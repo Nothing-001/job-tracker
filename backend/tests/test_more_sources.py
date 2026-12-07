@@ -97,3 +97,51 @@ def test_new_kinds_parse_and_name():
         assert comp.sources and not comp.sources[0].startswith("auto:"), cid
         for token in comp.sources:
             assert S.parse_source(token) == token, token
+
+
+ST_ROBOTS = "User-agent: *\nDisallow: /\nAllow: /$\nAllow: /careers\nAllow: /api/apply\nAllow: /api/pcsx\n"
+
+
+def test_eightfold_site_without_the_newer_search_api(monkeypatch):
+    """STMicroelectronics' Eightfold site answers only the older API that its careers page uses."""
+    jobs = [
+        {"id": 563637170419917, "name": "Analog Design Engineer", "display_job_id": "8835",
+         "location": "Greater Noida, India", "locations": ["Greater Noida, India"], "t_create": 1796044110,
+         "canonicalPositionUrl": "https://stmicroelectronics.eightfold.ai/careers/job/563637170419917"},
+        {"id": 563637173783672, "name": "Security Service Manager", "display_job_id": "15845",
+         "location": "Crolles, France", "locations": ["Crolles, France", "Greater Noida, India"], "t_create": 1796044110},
+    ] + [{"id": 900 + i, "name": f"Test Engineer {i}", "locations": ["Bengaluru, India"], "t_create": 1796044110}
+         for i in range(10)]
+
+    def handler(request):
+        p = request.url.params
+        assert request.url.host == "stmicroelectronics.eightfold.ai" and p["domain"] == "stmicroelectronics.com"
+        if request.url.path == "/api/pcsx/search":
+            return httpx.Response(403, text='{"message": "PCSX is not enabled for this user."}\n')
+        if request.url.path == "/api/apply/v2/jobs/563637170419917":
+            return httpx.Response(200, json={"id": 563637170419917, "job_description": "<p>Design LDOs and ADCs.</p>"})
+        assert request.url.path == "/api/apply/v2/jobs" and p["location"] == "India"
+        assert p["query"] == "software engineer" and p["num"] == "10"
+        start = int(p["start"])
+        return httpx.Response(200, json={"positions": jobs[start:start + 10], "count": len(jobs)})
+
+    calls = _mock(monkeypatch, handler, robots={"stmicroelectronics.eightfold.ai": ST_ROBOTS})
+    raws = S.fetch_eightfold("stmicroelectronics.com", "STMicroelectronics", TERMS)
+    assert len(raws) == 12 and len(calls) == 3  # one refused newer-API call, then two pages of 10
+    first, second = raws[0], raws[1]
+    assert first.title == "Analog Design Engineer" and first.company == "STMicroelectronics" and first.india_checked
+    assert first.external_id == "8835" and first.source == "eightfold:stmicroelectronics.com"
+    assert first.url == "https://stmicroelectronics.eightfold.ai/careers/job/563637170419917"
+    assert second.location == "Crolles, France; Greater Noida, India" and second.india_checked
+    assert second.url == "https://stmicroelectronics.eightfold.ai/careers/job/563637173783672"
+    assert first.posted_at.year == 2026 and "LDOs" in first.details()["description"]
+
+
+def test_eightfold_links_without_a_domain_and_the_newer_catalog_entries():
+    assert S.parse_source("https://stmicroelectronics.eightfold.ai/careers?location=India") == \
+        "eightfold:stmicroelectronics.com"
+    assert S.parse_source("https://morganstanley.eightfold.ai/careers?domain=morganstanley.com") == \
+        "eightfold:morganstanley.com"
+    assert catalog.BY_ID["st"].sources == ("eightfold:stmicroelectronics.com",)
+    assert catalog.BY_ID["nielsen"].sources == ("smartrecruiters:TheNielsenCompany",)
+    assert catalog.BY_ID["sandisk"].portal == "https://avature.sandisk.com/Careers"

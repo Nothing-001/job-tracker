@@ -22,7 +22,7 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 ### Ground rules the app enforces
 
 - **It never submits an application.** Form filling stops at a filled form in a window you control. It doesn't solve CAPTCHAs and doesn't automate LinkedIn, Naukri, Indeed or Glassdoor.
-- **It reads careers sites politely.** Before reading a careers website (Workday, Microsoft, amazon.jobs, Workable, RSS feeds, imported links) it checks that site's `robots.txt` and leaves alone anything the site asks automated tools not to read; those show as **Opted out**, with a link so you can set up the site's own job alerts. It spaces out requests to each site and honours `Crawl-delay`. The job APIs that Greenhouse, Lever, Ashby, SmartRecruiters, Adzuna, Jooble, Himalayas and Hacker News publish for programs are used as their documentation describes.
+- **It reads careers sites politely.** Before reading a careers website (Workday, Eightfold, Oracle and other company careers sites, amazon.jobs, Workable, RSS feeds, imported links) it checks that site's `robots.txt` and leaves alone anything the site asks automated tools not to read; those show as **Opted out**, with a link so you can set up the site's own job alerts. It spaces out requests to each site and honours `Crawl-delay`. The job APIs that Greenhouse, Lever, Ashby, SmartRecruiters, Adzuna, Jooble, Himalayas and Hacker News publish for programs are used as their documentation describes.
 - **It never guesses about you.** Screening answers (notice period, CTC, work authorisation, relocation) come only from your saved profile and answers. Gender, ethnicity, disability, date of birth and ID-number questions are never filled.
 - **It never emails anyone on its own.** Every email is a draft until you press Send and confirm. It only writes to people you added or who emailed you, and at most `OUTREACH_DAILY_LIMIT` (20) a day.
 - **The AI only uses what's in your resume.** It may reword, reorder and choose emphasis. It never invents skills, projects or numbers; where a number would help, it writes a placeholder like `[X%]`. Requirements you don't meet come back as gaps. These are instructions to the model, not guarantees, so read what it writes before you use it.
@@ -31,8 +31,8 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 
 | Source | How it's read |
 |---|---|
-| **Company careers sites** | A built-in list of 183 employers with engineering, data and embedded teams in India (big tech, semiconductors and EDA, embedded/automotive, Indian product companies, fintech, global SaaS, AI, quant). 131 are read automatically through the public job-listing APIs of their hiring platforms: **Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Workable**, plus Microsoft's, Qualcomm's and Amazon's own careers sites. Board names were checked against each platform in November 2026; companies whose platform couldn't be confirmed are looked up on the first check, and if no public feed turns up they show as **No public feed** with a link to their careers page (not as a failure). Results are filtered to India (or your cities) on the platform's side where it allows. The other 52 (Google, Apple, Dell, Grab, NXP, TI, AMD, JPMorgan, HARMAN, Thales…) run portals that can't be read automatically, or ask automated tools to stay away. The app links to each one so you can set up its job alerts. Tick or untick companies in **Settings → Job search**. |
-| **Your own careers links** | Paste any careers page or job link (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Amazon), or just a company name, and the app works out the platform. **Check** tries it right away and shows how many openings it lists in India. |
+| **Company careers sites** | A built-in list of 184 employers with engineering, data and embedded teams in India (big tech, semiconductors and EDA, embedded/automotive, Indian product companies, fintech, global SaaS, AI, quant). 140 are read automatically through the public job-listing APIs of their hiring platforms: **Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Workable**, **Eightfold** (Microsoft, Qualcomm, Infineon, Morgan Stanley, STMicroelectronics), **Oracle careers sites** (Oracle, Texas Instruments, JPMorgan Chase), AMD's careers site and amazon.jobs. Board names were checked against each platform in November and December 2026; companies whose platform couldn't be confirmed are looked up on the first check, and if no public feed turns up they show as **No public feed** with a link to their careers page (not as a failure). Results are filtered to India (or your cities) on the platform's side where it allows. The other 44 (Google, Apple, Meta, Dell, NXP, Sandisk, HARMAN, Thales…) run portals that can't be read automatically, or ask automated tools to stay away. The app links to each one so you can set up its job alerts. Tick or untick companies in **Settings → Job search**. |
+| **Your own careers links** | Paste any careers page or job link (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Eightfold, Oracle careers sites, Amazon), or just a company name, and the app works out the platform. **Check** tries it right away and shows how many openings it lists in India. |
 | **Job search APIs** | **Adzuna** (India) and **Jooble** (India), each with a free key; **Himalayas** for remote jobs open to India; the monthly **Hacker News "Who is hiring?"** thread, filtered to India and remote-friendly posts. |
 | **RSS / Atom feeds** | Any job feed you add. |
 | **Job-alert emails** | LinkedIn, Naukri, Indeed and Glassdoor don't allow automated reading, but their alert emails do the same job. So do Internshala, Unstop, Instahyre, Cutshort, Wellfound, foundit, hirist, iimjobs, Peerlist, apna, Shine, TimesJobs, Amazon, Google and Microsoft Careers, and any Workday company. Turn alerts on for your roles and cities; with Gmail connected, every job in them lands in Discover, read by the AI or, without it, straight from the email's links. |
@@ -57,6 +57,8 @@ Glassdoor, LinkedIn and AmbitionBox salary data isn't used: none of them offers 
 ```
 
 It prints, per source, whether it responded, how many openings it lists and how many are in India (`skip` means the site opted out through robots.txt, or the company has no public feed). Companies move platforms now and then: if one fails, open its careers site, copy a job link, and add it under **Other careers sites**.
+
+**Many Workday companies "rate-limited" at once?** Workday's servers sit behind Cloudflare, which is stricter with traffic that comes through a VPN such as Cloudflare WARP (1.1.1.1). The app already slows down, skips that company for 10 minutes and tries again on the next check; if it keeps happening, turn the VPN off while checks run.
 
 ## Run it locally (Windows / PowerShell)
 
@@ -90,6 +92,8 @@ npm install
 On first start, create an account. Forgot its email or password? Double-click **Reset password** in the project folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on). The first account is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). With no `DATABASE_URL`, data is in `backend\jobtracker.db`; uploaded PDFs and the form-filling browser profile are in `backend\data`. Upgrading keeps your data: new tables and columns are added on startup.
 
 **Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Copies you make yourself are never deleted. To restore one: stop the app, copy it over `backend\jobtracker.db`, start the app.
+
+**Code backup.** The code (without `.env`, the database, backups or uploaded files) is in a private GitHub repository, `Nothing-001/job-tracker`. To rebuild the app from it on another computer, clone it, follow the steps above, and copy over `backend\.env` and a database backup.
 
 **Tests:** `.venv\Scripts\python -m pytest` from `backend` (in-memory database; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database to run them on Postgres, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests.
 
@@ -189,12 +193,14 @@ backend/app/
   security.py / ratelimit.py / crypto.py / owner.py
   llm.py / prompts.py / ai_models.py
   pipeline.py          status rules shared by the API and email sync
-  scheduler.py         Gmail sync every 15 min, discovery every 12 h
+  scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup
+  backup.py            daily database copies (newest 7 kept), newest mirrored to OneDrive
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources
   services/
     sources.py         every job source: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday,
-                       Eightfold, Amazon, Adzuna, Jooble, Himalayas, Hacker News, RSS; link parsing
+                       Eightfold, Oracle, Jibe, Amazon, Adzuna, Jooble, Himalayas, Hacker News, RSS;
+                       link parsing
     catalog.py         the built-in employer list
     discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
     gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
