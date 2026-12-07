@@ -145,3 +145,37 @@ def test_eightfold_links_without_a_domain_and_the_newer_catalog_entries():
     assert catalog.BY_ID["st"].sources == ("eightfold:stmicroelectronics.com",)
     assert catalog.BY_ID["nielsen"].sources == ("smartrecruiters:TheNielsenCompany",)
     assert catalog.BY_ID["sandisk"].portal == "https://avature.sandisk.com/Careers"
+
+
+def test_jibe_site_with_its_own_job_links_and_written_dates(monkeypatch):
+    """Schneider Electric's site links jobs as /jobs/<id> and writes dates as "December 7, 2026"."""
+    def handler(request):
+        assert request.url.host == "careers.se.com" and request.url.path == "/api/jobs"
+        jobs = [{"data": {"slug": "149993", "req_id": "149993", "title": "Firmware Engineer", "country": "India",
+                          "full_location": "Bangalore, India", "posted_date": "December 7, 2026",
+                          "meta_data": {"canonical_url": "https://careers.se.com/jobs/149993?lang=en-us"}}},
+                {"data": {"slug": "146033", "req_id": "146033", "title": "Test Engineer", "country": "India",
+                          "full_location": "Gurugram, India", "posted_date": "not a date",
+                          "create_date": "2026-12-01T09:00:00+0000",
+                          "meta_data": {"canonical_url": "https://elsewhere.example/jobs/146033"}}}]
+        return httpx.Response(200, json={"jobs": jobs, "totalCount": 2})
+
+    _mock(monkeypatch, handler, robots={"careers.se.com": "User-agent: *\nAllow: /\ncrawl-delay: 5\n"})
+    first, second = S.fetch_jibe("careers.se.com", "Schneider Electric", TERMS)
+    assert first.url == "https://careers.se.com/jobs/149993?lang=en-us"
+    assert (first.posted_at.year, first.posted_at.month, first.posted_at.day) == (2026, 12, 7)
+    assert second.url == "https://careers.se.com/jobs/146033?lang=en-us"  # a link to another site isn't used
+    assert second.posted_at.day == 1
+    assert S.careers_page("jibe:careers.se.com") == "https://careers.se.com/jobs?location=India"
+
+
+def test_companies_added_in_december():
+    assert S.eightfold_host("ericsson.com") == "jobs.ericsson.com"
+    assert S.eightfold_host("eaton.com") == "eaton.eightfold.ai"
+    for cid in ("onsemi", "silabs", "altera", "ericsson", "nokia", "emerson", "eaton", "schneider", "hitachi",
+                "medtronic"):
+        comp = catalog.BY_ID[cid]
+        assert comp.default and comp.sources and not comp.sources[0].startswith("auto:"), cid
+        for token in comp.sources:
+            assert S.parse_source(token) == token, token
+        assert cid in catalog.DEFAULT_IDS

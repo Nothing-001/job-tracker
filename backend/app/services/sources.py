@@ -951,6 +951,8 @@ def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None
 # the full description included.
 _JIBE_HOST = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
 JIBE_PAGES = 12
+# Where each site lists its jobs, when it isn't AMD's /careers-home/jobs.
+JIBE_JOBS_PATH = {"careers.se.com": "/jobs"}
 
 
 def jibe_host(key: str) -> str:
@@ -958,6 +960,29 @@ def jibe_host(key: str) -> str:
     if not _JIBE_HOST.match(host):
         raise ValueError(f"'{key}' isn't a careers site address (like careers.amd.com).")
     return host
+
+
+def _jibe_date(d: dict) -> datetime | None:
+    """AMD's site gives ISO dates; Schneider Electric's gives "December 7, 2026"."""
+    for key in ("posted_date", "create_date"):
+        value = d.get(key)
+        got = parse_iso(value)
+        if got:
+            return got
+        if isinstance(value, str):
+            try:
+                return datetime.strptime(value.strip(), "%B %d, %Y")
+            except ValueError:
+                pass
+    return None
+
+
+def _jibe_url(host: str, slug: str, d: dict) -> str:
+    """The job page: the site's own link when it gives one (Schneider Electric's /jobs/<id>), else AMD's layout."""
+    canonical = str(((d.get("meta_data") or {}).get("canonical_url")) or "")
+    if canonical.startswith(f"https://{host}/"):
+        return canonical
+    return f"https://{host}{JIBE_JOBS_PATH.get(host, '/careers-home/jobs')}/{slug}?lang=en-us"
 
 
 def fetch_jibe(key: str, company: str | None = None, terms: SearchTerms | None = None) -> list[RawPosting]:
@@ -987,12 +1012,12 @@ def fetch_jibe(key: str, company: str | None = None, terms: SearchTerms | None =
             RawPosting(
                 source=f"jibe:{host}"[:60],
                 external_id=str(d.get("req_id") or slug),
-                url=f"https://{host}/careers-home/jobs/{slug}?lang=en-us",
+                url=_jibe_url(host, slug, d),
                 title=d.get("title") or "",
                 company=name,
                 location=loc or None,
                 description=desc or None,
-                posted_at=parse_iso(d.get("posted_date")),
+                posted_at=_jibe_date(d),
                 india_checked=india and (d.get("country") or "").strip().lower() == "india",
             )
         )
@@ -1002,7 +1027,7 @@ def fetch_jibe(key: str, company: str | None = None, terms: SearchTerms | None =
 # ------------------------------------------------------------------ Eightfold (Microsoft's careers site)
 EIGHTFOLD_HOSTS = {
     "microsoft.com": "apply.careers.microsoft.com", "qualcomm.com": "careers.qualcomm.com",
-    "infineon.com": "jobs.infineon.com",
+    "infineon.com": "jobs.infineon.com", "ericsson.com": "jobs.ericsson.com",
 }
 _DOMAIN = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
 
@@ -1636,7 +1661,8 @@ def careers_page(token: str) -> str | None:
             "workday": lambda: workday_site(key).careers_url,
             "eightfold": lambda: f"https://{eightfold_host(key)}/careers?domain={key}",
             "oracle": lambda: oracle_site(key).careers_url,
-            "jibe": lambda: f"https://{jibe_host(key)}/careers-home/jobs?location=India",
+            "jibe": lambda: f"https://{jibe_host(key)}{JIBE_JOBS_PATH.get(jibe_host(key), '/careers-home/jobs')}"
+                            "?location=India",
             "amazon": lambda: "https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=IND",
         }[kind]()
     except (KeyError, ValueError):
