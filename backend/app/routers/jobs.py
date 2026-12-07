@@ -1,0 +1,401 @@
+from datetime import datetime
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from ..config import get_settings
+from ..db import get_db
+from ..llm import LLM, LLMError, get_llm
+from ..models import Application, JobPosting, Status, User
+from ..pipeline import guess_role_type, log_event
+from ..ratelimit import limiter
+from ..schemas import ApplicationOut, http_url
+from ..security import get_current_user
+from ..services import catalog
+from ..services import sources as S
+from ..services.discovery import (
+    ALERT_PLATFORMS,
+    DETECT_VERSION,
+    DROP_REASONS,
+    DiscoveryBusy,
+    DiscoveryError,
+    discovery_status,
+    estimate_pay,
+    capped_ai,
+    import_posting,
+    plan_sources,
+    posting_visible,
+    run_discovery,
+    search_terms,
+    source_label,
+    start_discovery,
+    start_review,
+)
+from ..services.fit import stated_years
+from ..user_settings import get_user_settings, preferences_of
+from .ai import ai_allowed, require_ai_access
+
+router = APIRouter(prefix="/api/jobs", tags=["discovery"])
+
+
+class PostingOut(BaseModel):
+    id: int
+    source: str
+    source_label: str
+    source_link: str | None
+    url: str | None
+    title: str
+    company: str
+    location: str | None
+    description: str | None
+    posted_at: datetime | None
+    fetched_at: datetime
+    keyword_score: float
+    ai_score: int | None
+    ai_summary: str | None
+    ai_reasons: list
+    ai_gaps: list
+    # Pay range: {min, max, currency, period, source: posting|adzuna|ai, confidence, note}; None when unknown.
+    pay: dict | None = None
+    status: str
+    application_id: int | None
+    score: float
+    experience_years: int | None = None  # years of experience the description asks for, when it says
+
+
+_COMPUTED = {"score", "source_label", "source_link", "experience_years"}
+
+
+def _score(p: JobPosting, level: str | None = None) -> float:
+    ai, _ = capped_ai(p, level)
+    return float(ai) if ai is not None else p.keyword_score
+
+
+def _out(p: JobPosting, level: str | None = None) -> PostingOut:
+    """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped."""
+    label, link = source_label(p.source)
+    ai, gaps = capped_ai(p, level)
+    fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
+    fields.update(ai_score=ai, ai_gaps=gaps)
+    return PostingOut(
+        **fields,
+        score=float(ai) if ai is not None else p.keyword_score,
+        source_label=label,
+        source_link=link,
+        experience_years=stated_years(p.description),
+    )
+
+
+def _owned(db: Session, user: User, posting_id: int) -> JobPosting:
+    p = db.get(JobPosting, posting_id)
+    if p is None or p.user_id != user.id:
+        raise HTTPException(404, "Posting not found")
+    return p
+
+
+@router.get("", response_model=list[PostingOut])
+def list_postings(
+    status: str = "new",
+    min_score: float = 0,
+    q: str | None = None,
+    source: str | None = Query(None, max_length=60, description="Only postings whose source starts with this, e.g. 'alert' or 'workday'"),
+    limit: int = Query(200, le=500),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    stmt = select(JobPosting).where(JobPosting.user_id == user.id)
+    if status != "all":
+        stmt = stmt.where(JobPosting.status == status)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(JobPosting.title.ilike(like) | JobPosting.company.ilike(like) | JobPosting.location.ilike(like))
+    if source:
+        stmt = stmt.where(JobPosting.source.startswith(source.strip(), autoescape=True))
+    rows = list(db.scalars(stmt.order_by(JobPosting.fetched_at.desc()).limit(2000)))
+    prefs = preferences_of(db, user)
+    if status == "new":  # follow your current settings: postings that no longer fit them (or went stale) drop off
+        rows = [p for p in rows if posting_visible(p, prefs)]
+    scored = [(p, _score(p, prefs.level)) for p in rows]
+    scored = [(p, sc) for p, sc in scored if sc >= min_score]
+    scored.sort(key=lambda x: (-x[1], x[0].id))
+    return [_out(p, prefs.level) for p, _ in scored[:limit]]
+
+
+# ------------------------------------------------------------------ checking for new openings
+@router.post("/refresh")
+def refresh(
+    wait: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    llm: LLM = Depends(get_llm),
+):
+    """Start a check of every source in the background (or run it to completion with ?wait=true)."""
+    running = discovery_status(user.id)
+    if running and running.get("state") == "running":
+        return JSONResponse(running, status_code=202)
+    limiter.check(f"discover:{user.id}", 3, 600)
+    use_llm = llm if ai_allowed(db, user, llm) else None
+    if wait:
+        try:
+            return run_discovery(db, user, use_llm).as_dict()
+        except DiscoveryBusy as e:
+            raise HTTPException(409, str(e))
+    factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    status, _ = start_discovery(factory, user.id, use_llm)
+    return JSONResponse(status, status_code=202)
+
+
+@router.post("/review")
+def review(
+    limit: int = Query(12, ge=1, le=40),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    llm: LLM = Depends(require_ai_access),
+):
+    """Have the AI review the next postings waiting for it, in the background (progress: GET /refresh)."""
+    running = discovery_status(user.id)
+    if running and running.get("state") == "running":
+        return JSONResponse(running, status_code=202)
+    limiter.check(f"review:{user.id}", 10, 3600)
+    factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    status, _ = start_review(factory, user.id, llm, limit)
+    return JSONResponse(status, status_code=202)
+
+
+@router.get("/refresh")
+def refresh_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    st = discovery_status(user.id)
+    if st:
+        return st
+    report = get_user_settings(db, user).discovery_report or {}
+    return {"state": "idle", "finished_at": report.get("ran_at"), "result": None}
+
+
+# ------------------------------------------------------------------ where jobs come from
+@router.get("/sources")
+def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    s = get_settings()
+    prefs = preferences_of(db, user)
+    report = get_user_settings(db, user).discovery_report or {}
+    resolved = report.get("resolved") or {}
+    by_token = {r.get("token"): r for r in report.get("sources") or []}
+    selected = set(prefs.companies)
+
+    def status_of(tokens: list[str], portal: str | None = None) -> list[dict]:
+        out = []
+        for t in tokens:
+            r = by_token.get(t) or {}
+            entry = resolved.get(t) or {}
+            found = entry.get("to") if t.startswith("auto:") and entry.get("v") == DETECT_VERSION else None
+            out.append({
+                "token": t, "platform": S.platform_name(found or t), "board": S.board_label(found or t),
+                "careers_url": S.careers_page(found or t) or portal,
+                "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"), "error": r.get("error"),
+                "skipped": r.get("skipped"), "resolved": found, "note": r.get("note"), "dropped": r.get("dropped") or {},
+            })
+        return out
+
+    companies = []
+    for c in catalog.CATALOG:
+        portal = catalog.portal_of(c)
+        companies.append({
+            "id": c.id, "name": c.name, "group": c.group, "hubs": list(c.hubs), "automatic": bool(c.sources),
+            "portal": portal, "note": c.note, "default": c.default, "selected": c.id in selected,
+            "sources": status_of(list(c.sources), portal),
+        })
+    custom = []
+    for t in prefs.career_sites:
+        comp = catalog.BY_TOKEN.get(t)
+        custom.append({"label": comp.name if comp else t.split(":", 1)[-1], **status_of([t])[0]})
+    boards = [
+        {"id": "adzuna", "name": "Adzuna", "enabled": prefs.use_adzuna, "configured": bool(s.adzuna_app_id and s.adzuna_app_key),
+         "setup": "Free key from developer.adzuna.com → ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env"},
+        {"id": "jooble", "name": "Jooble", "enabled": prefs.use_jooble, "configured": bool(s.jooble_api_key),
+         "setup": "Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env"},
+        {"id": "himalayas", "name": "Himalayas (remote jobs)", "enabled": prefs.use_himalayas, "configured": True,
+         "setup": "Only used when remote roles are allowed."},
+        {"id": "hn", "name": "Hacker News: Who is hiring?", "enabled": prefs.use_hn, "configured": True,
+         "setup": "The monthly thread, filtered to India and remote-friendly posts."},
+    ]
+    for b in boards:
+        r = by_token.get(b["id"]) or {}
+        b.update(ok=r.get("ok"), fetched=r.get("fetched"), kept=r.get("kept"), error=r.get("error"),
+                 dropped=r.get("dropped") or {})
+    feeds = []
+    for url in prefs.rss_feeds:
+        r = by_token.get(f"rss:{url}") or {}
+        feeds.append({"url": url, "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"), "error": r.get("error"),
+                      "skipped": r.get("skipped")})
+    return {
+        "groups": [{"id": g, "name": n} for g, n in catalog.GROUPS],
+        "companies": companies,
+        "custom": custom,
+        "boards": boards,
+        "feeds": feeds,
+        "alerts": [{"id": pid, "name": name, "setup_url": url} for pid, name, _, url in ALERT_PLATFORMS],
+        "last_run": _last_run(report),
+        "planned": len(plan_sources(prefs)),
+        "drop_reasons": DROP_REASONS,
+    }
+
+
+def _last_run(report: dict) -> dict | None:
+    """The last check in numbers. Companies with no public job feed aren't counted as read or as failed."""
+    if not report:
+        return None
+    runs = report.get("sources") or []
+    out = {k: report.get(k) for k in ("ran_at", "seconds", "fetched", "added", "ai_scored")}
+    out.update(
+        read=sum(1 for r in runs if r.get("ok")),
+        no_feed=sum(1 for r in runs if r.get("skipped") == "no_feed"),
+        opted_out=sum(1 for r in runs if r.get("skipped") == "robots"),
+        failed=sum(1 for r in runs if not r.get("ok") and not r.get("skipped")),
+    )
+    return out
+
+
+class CheckIn(BaseModel):
+    source: str = Field(min_length=2, max_length=300)
+
+
+@router.post("/sources/check")
+def check_source(body: CheckIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Try a careers link or company name right away: which platform it is and what it lists today."""
+    limiter.check(f"source-check:{user.id}", 20, 3600)
+    try:
+        token = S.parse_source(body.source)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    try:
+        found = S.detect(token.split(":", 1)[1]) if token.startswith("auto:") else token
+        if found:
+            comp = catalog.BY_TOKEN.get(found)
+            raws = S.fetch_token(found, comp.name if comp else None, search_terms(preferences_of(db, user)))
+    except DiscoveryError as e:  # includes "the site's robots.txt says no"
+        raise HTTPException(422, str(e))
+    except httpx.HTTPError:
+        raise HTTPException(502, "Couldn't reach that careers site right now.")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(502, "That careers site answered with data in an unexpected format.")
+    if not found:
+        raise HTTPException(
+            404, "Couldn't find that company on Greenhouse, Lever, Ashby, Workable or SmartRecruiters. Paste a link to "
+            "one of its job postings instead."
+        )
+    india = [r for r in raws if S.is_indian(r.location) or r.india_checked]
+    return {
+        "token": token,
+        "resolved": found if found != token else None,
+        "platform": S.platform_name(found),
+        "company": (raws[0].company if raws else None),
+        "careers_url": S.careers_page(found),
+        "fetched": len(raws),
+        "in_india": len(india),
+        "sample": [{"title": r.title, "location": r.location} for r in (india or raws)[:5]],
+    }
+
+
+# ------------------------------------------------------------------ manual import
+class ImportIn(BaseModel):
+    url: str | None = None
+    text: str | None = Field(default=None, max_length=60000)
+    company: str | None = Field(default=None, max_length=200)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        return http_url(v)
+
+
+@router.post("/import", response_model=PostingOut)
+def import_job(body: ImportIn, db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)):
+    limiter.check(f"import:{user.id}", 20, 3600)
+    if not body.url and not body.text:
+        raise HTTPException(422, "Give a link or paste the job description.")
+    try:
+        p = import_posting(db, user, llm if ai_allowed(db, user, llm) else None, body.url, body.text, body.company)
+    except DiscoveryError as e:
+        raise HTTPException(422, str(e))
+    return _out(p)
+
+
+class PostingUpdate(BaseModel):
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def _status(cls, v: str) -> str:
+        if v not in ("new", "saved", "dismissed"):
+            raise ValueError("status must be new, saved or dismissed")
+        return v
+
+
+@router.patch("/{posting_id}", response_model=PostingOut)
+def update_posting(posting_id: int, body: PostingUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    p = _owned(db, user, posting_id)
+    if p.status == "added":
+        raise HTTPException(422, "Already in your pipeline")
+    p.status = body.status
+    db.commit()
+    return _out(p)
+
+
+_APP_SOURCE = {
+    "greenhouse": "greenhouse", "lever": "lever", "workday": "workday", "ashby": "company_site",
+    "smartrecruiters": "company_site", "workable": "company_site", "eightfold": "company_site", "amazon": "company_site",
+    "alert:linkedin": "linkedin", "alert:naukri": "naukri", "alert:wellfound": "wellfound",
+    "alert:instahyre": "instahyre", "alert:unstop": "unstop", "email": "email",
+}
+
+
+@router.post("/{posting_id}/add", response_model=ApplicationOut)
+def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    p = _owned(db, user, posting_id)
+    if p.application_id:
+        app = db.get(Application, p.application_id)
+        if app:
+            return ApplicationOut.model_validate(app)
+    kind = p.source.split(":")[0]
+    app = Application(
+        user_id=user.id,
+        company=p.company or "Unknown company",
+        role=p.title,
+        role_type=guess_role_type(p.title),
+        location=p.location,
+        source=_APP_SOURCE.get(p.source) or _APP_SOURCE.get(kind) or "discover",
+        job_url=p.url,
+        jd_text=p.description,
+        status=Status.wishlist,
+        notes=(f"Match {round(p.ai_score if p.ai_score is not None else p.keyword_score)}/100. {p.ai_summary or ''}").strip(),
+        events=[],
+    )
+    log_event(app, "created", "Added from Discover")
+    db.add(app)
+    db.flush()
+    p.status, p.application_id = "added", app.id
+    db.commit()
+    db.refresh(app)
+    return ApplicationOut.model_validate(app)
+
+
+@router.post("/{posting_id}/pay", response_model=PostingOut)
+def estimate_posting_pay(
+    posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+    llm: LLM = Depends(require_ai_access),
+):
+    """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced."""
+    p = _owned(db, user, posting_id)
+    if p.pay and p.pay.get("source") != "ai":
+        return _out(p)
+    try:
+        found = estimate_pay(db, user, llm, p)
+    except (LLMError, ValidationError):
+        raise HTTPException(502, "The AI couldn't estimate pay right now. Try again in a minute.")
+    if not found:
+        raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
+    db.commit()
+    return _out(p)

@@ -1,0 +1,99 @@
+"""Oracle Recruiting Cloud (Texas Instruments, JPMorgan, Oracle) and Jibe (AMD) careers sites."""
+
+from urllib.parse import unquote
+
+import httpx
+
+from app.services import catalog
+from app.services import sources as S
+
+from .test_discovery import TERMS, _mock
+
+
+def _oracle_handler(total_india=30):
+    seen: list[str] = []
+
+    def handler(request):
+        url = unquote(str(request.url))
+        seen.append(url)
+        if "recruitingCEJobRequisitionDetails" in url:
+            assert 'ById;Id="25020664",siteNumber=CX' in url
+            return httpx.Response(200, json={"items": [{
+                "ExternalDescriptionStr": "<p>Design analog blocks for motor drivers.</p>",
+                "ExternalQualificationsStr": "<ul><li>Bachelor's degree in Electrical Engineering</li></ul>",
+                "PrimaryLocation": "Bengaluru, Karnataka, India", "secondaryLocations": [],
+            }]})
+        assert "findReqs;siteNumber=CX" in url  # sent unencoded, as the careers page does
+        if "facetsList=LOCATIONS" in url:
+            return httpx.Response(200, json={"items": [{"TotalJobsCount": 874, "requisitionList": [], "locationsFacet": [
+                {"Id": 100001734561645, "Name": "Bengaluru, Karnataka, India", "TotalCount": 107},
+                {"Id": 300000000361484, "Name": "India", "TotalCount": total_india},
+            ]}]})
+        assert "selectedLocationsFacet=300000000361484" in url
+        offset = int(url.split("offset=")[1].split(",")[0])
+        rows = [{"Id": str(25020664 + i), "Title": "Analog Design Engineer" if i == 0 else f"Test Engineer {i}",
+                 "PostedDate": "2026-12-07", "PrimaryLocation": "Bengaluru, Karnataka, India", "secondaryLocations": []}
+                for i in range(offset, min(offset + 25, total_india))]
+        return httpx.Response(200, json={"items": [{"TotalJobsCount": total_india, "requisitionList": rows}]})
+
+    return handler, seen
+
+
+def test_oracle_careers_sites_are_read_for_india(monkeypatch):
+    handler, seen = _oracle_handler()
+    _mock(monkeypatch, handler)
+    raws = S.fetch_oracle("edbz.fa.us2.oraclecloud.com/CX", "Texas Instruments", TERMS)
+    assert len(raws) == 30 and len([u for u in seen if "offset=" in u]) == 2  # 25 a page
+    first = raws[0]
+    assert first.title == "Analog Design Engineer" and first.company == "Texas Instruments" and first.india_checked
+    assert first.url == "https://edbz.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/25020664"
+    assert first.posted_at.strftime("%Y-%m-%d") == "2026-12-07" and first.location == "Bengaluru, Karnataka, India"
+    d = first.details()
+    assert "motor drivers" in d["description"] and "Electrical Engineering" in d["description"]
+
+
+def test_oracle_site_with_nothing_in_india(monkeypatch):
+    def handler(request):
+        return httpx.Response(200, json={"items": [{"TotalJobsCount": 5, "requisitionList": [],
+                                                    "locationsFacet": [{"Id": 1, "Name": "Germany", "TotalCount": 5}]}]})
+
+    _mock(monkeypatch, handler)
+    assert S.fetch_oracle("jpmc.fa.oraclecloud.com/CX_1001", "JPMorgan Chase", TERMS) == []
+
+
+def test_jibe_careers_sites(monkeypatch):
+    pages = {1: [("104343", "Staff Researcher - AI Agents"), ("102332", "Firmware Applications Engineer")],
+             2: [("102297", "Board Design Engineer")]}
+
+    def handler(request):
+        assert request.url.host == "careers.amd.com" and request.url.path == "/api/jobs"
+        assert request.url.params["location"] == "India" and request.url.params["sortBy"] == "posted_date"
+        page = int(request.url.params["page"])
+        jobs = [{"data": {"slug": s, "req_id": s, "title": t, "city": "Bangalore", "country": "India",
+                          "full_location": "Bangalore, India", "posted_date": "2026-12-07T11:42:00+0000",
+                          "description": "<p>Build firmware.</p>", "qualifications": "<p>BE in EE</p>"}}
+                for s, t in pages.get(page, [])]
+        return httpx.Response(200, json={"jobs": jobs, "totalCount": 3, "count": 3})
+
+    calls = _mock(monkeypatch, handler, robots={"careers.amd.com": "User-agent: *\nAllow: /\ncrawl-delay: 5\n"})
+    raws = S.fetch_jibe("careers.amd.com", "AMD", TERMS)
+    assert [r.title for r in raws] == ["Staff Researcher - AI Agents", "Firmware Applications Engineer", "Board Design Engineer"]
+    r = raws[1]
+    assert r.url == "https://careers.amd.com/careers-home/jobs/102332?lang=en-us" and r.india_checked
+    assert "Build firmware" in r.description and "BE in EE" in r.description
+    assert len(calls) == 2  # stopped once all three were in
+
+
+def test_new_kinds_parse_and_name():
+    assert S.parse_source("https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs") == \
+        "oracle:jpmc.fa.oraclecloud.com/CX_1001"
+    assert S.parse_source("oracle:edbz.fa.us2.oraclecloud.com/CX") == "oracle:edbz.fa.us2.oraclecloud.com/CX"
+    assert S.parse_source("jibe:careers.amd.com") == "jibe:careers.amd.com"
+    assert S.platform_name("oracle:edbz.fa.us2.oraclecloud.com/CX") == "Oracle careers site"
+    assert S.careers_page("jibe:careers.amd.com") == "https://careers.amd.com/careers-home/jobs?location=India"
+    assert S.eightfold_host("infineon.com") == "jobs.infineon.com"
+    for cid in ("ti", "oracle", "jpmorgan", "amd", "infineon", "renesas", "morganstanley", "microchip"):
+        comp = catalog.BY_ID[cid]
+        assert comp.sources and not comp.sources[0].startswith("auto:"), cid
+        for token in comp.sources:
+            assert S.parse_source(token) == token, token

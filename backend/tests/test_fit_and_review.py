@@ -1,0 +1,327 @@
+"""The Discover review fixes: which postings fit (titles, experience, remote), what the AI reads and how its score
+is capped, the list following current settings, "Review now", drop reasons, partial reads, the website served
+by the API, and the Gmail return address."""
+
+import re
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+
+from app.services import fit
+from app.services import sources as S
+
+from .conftest import FakeLLM, register
+from .test_discovery import RECENT, TERMS, _mock, _prefs, _refresh, boards  # noqa: F401  (boards is a fixture)
+
+
+# ------------------------------------------------------------------ titles, experience, remote
+def test_titles_above_a_fresher_and_non_engineering_titles():
+    senior = ["Machine Learning Engineer 3", "Mgr, Software Development", "ASIC Engineering Analog Design Leader",
+              "Vice President, Product Engineering", "Software Engineer (L2) Supernetwork", "SDE-2", "Software Engineer II",
+              "Data Engineer (2-4 yrs in AWS)", "Data Scientist_ NLP GenAI_ 3 to 5yrs", "Staff Engineer"]
+    fine = ["Software Engineer", "Software Engineer, New Grad", "Engineer 5G Modem", "Machine Learning Intern",
+            "Computer Vision Engineer - 3D Perception", "Data Scientist (0-2 years)", "SDE 1"]
+    for t in senior:
+        assert fit.too_senior(t, "fresher"), t
+    for t in fine:
+        assert not fit.too_senior(t, "fresher"), t
+    assert fit.too_senior("Senior Software Engineer", "junior") and not fit.too_senior("SDE-2", "junior")
+    assert not fit.too_senior("Principal Engineer", "any")
+
+    roles = ["software engineer", "data scientist"]
+    for t in ["Sales Engineer", "Regional Sales Engineer - Delhi", "Account Executive, Federal", "Financial Analyst",
+              "Payroll Tax and Compliance Analyst", "Talent Acquisition Intern", "4614-Intern- Event Marketing",
+              "Privacy Operations Analyst", "Analyst, Treasury Operations"]:
+        assert fit.non_tech(t, roles), t
+    for t in ["Software Engineer, Sales Platform", "Data Engineer, Finance", "Salesforce Developer", "Marketing Data Scientist",
+              "Machine Learning Engineer, Ads", "Embedded Firmware Engineer"]:
+        assert not fit.non_tech(t, roles), t
+    assert not fit.non_tech("Financial Analyst", ["financial analyst"])  # a role you search for is never skipped
+
+
+def test_stated_experience_reads_requirements_not_company_history():
+    assert fit.stated_years("Requirements: 5+ years of software engineering experience. 2+ years of ML experience.") == 5
+    assert fit.stated_years("Minimum 4 years' experience in backend development") == 4
+    assert fit.stated_years("Experience of min. 3 years with Java") == 3
+    assert fit.stated_years("2+ years of relevant work experience and a Bachelors degree, OR 5+ years of relevant work experience") == 2
+    assert fit.stated_years("6–9 years of relevant experience in ML Engineering") == 6
+    assert fit.stated_years("Adobe has been changing the world for over 40 years.") is None
+    assert fit.stated_years("A 4-year degree in Computer Science.") is None
+    assert fit.stated_years("We have been in business for 12 years and love Python.") is None  # no experience word
+    assert fit.stated_years("") is None and fit.stated_years(None) is None
+    assert fit.over_level(3, "fresher") and fit.over_level(3, "junior") and not fit.over_level(2, "fresher")
+    assert not fit.over_level(8, "any") and not fit.over_level(None, "fresher")
+
+
+def test_remote_roles_must_be_open_to_india():
+    open_ = ["Remote", "Remote (worldwide)", "Remote (India)", "India - Remote Based", "IN - Remote - IND, India",
+             "Remote (India, United States)", "Fully Remote", "Remote - APAC", "Remote (Travel Required)"]
+    closed = ["Remote - Ireland", "Remote - CA", "Remote - US", "East Coast, Remote", "Paris, France, Remote",
+              "Remote-Friendly (Travel Required) | San Francisco, CA", "Remote - FL; Remote - GA; Remote - NC",
+              "San Francisco (preferred) or London |REMOTE or ONSITE", "Remote - EMEA"]
+    for loc in open_:
+        assert fit.remote_open_to_india(loc), loc
+    for loc in closed:
+        assert not fit.remote_open_to_india(loc), loc
+
+
+def test_ai_excerpt_keeps_the_requirements_of_long_descriptions():
+    intro = "About the team. " * 150  # ~2,400 characters of company and team description
+    jd = intro + "\nWhat you'll need\n\n5+ years of software engineering experience\nPython and Kubernetes\n" + "Benefits. " * 300
+    ex = fit.job_excerpt(jd)
+    assert len(jd) > 4000 and len(ex) <= 4100
+    assert "5+ years of software engineering experience" in ex and ex.startswith("About the team.")
+    assert fit.job_excerpt("short") == "short"
+    no_heading = intro + "\n" + "Filler. " * 200 + "\nMust bring 4+ years of experience with C++.\n" + "More. " * 300
+    assert "4+ years of experience" in fit.job_excerpt(no_heading)
+
+
+# ------------------------------------------------------------------ the AI review
+class LenientAI(FakeLLM):
+    """Rates every job 90, as an over-generous model might; records what it was shown."""
+
+    def complete_json(self, system, prompt, schema):
+        self.calls.append(prompt)
+        if "jobs" in schema["properties"]:
+            ids = re.findall(r"job id=(\d+)", prompt)
+            return {"jobs": [{"id": i, "score": 90, "summary": "Looks great", "reasons": ["Python"], "gaps": ["Kubernetes"]} for i in ids]}
+        return super().complete_json(system, prompt, schema)
+
+
+def _posting(db, user_id, title, location="Noida, India", description="Python and C++", **kw):
+    from app.models import JobPosting
+
+    jp = JobPosting(user_id=user_id, source=kw.pop("source", "greenhouse:acme"), dedupe_key=f"k|{title}|{location}",
+                    url=kw.pop("url", None), title=title, company=kw.pop("company", "Acme"), location=location,
+                    description=description, status=kw.pop("status", "new"), keyword_score=kw.pop("keyword_score", 30.0), **kw)
+    db.add(jp)
+    db.commit()
+    return jp
+
+
+def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db):
+    from app.llm import get_llm
+    from app.main import app
+    from app.services.discovery import wait_for_discovery
+
+    llm = LenientAI()
+    app.dependency_overrides[get_llm] = lambda: llm
+    h = register(client)
+    me = client.get("/api/auth/me", headers=h).json()["id"]
+    client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning"}, headers=h)
+    _prefs(client, h, locations=["Noida"], level="fresher", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
+    long_jd = "About BlackRock. " * 170 + "\nQualifications\n\n5+ years of software engineering experience designing systems.\n"
+    senior_ish = _posting(db, me, "AI/ML Engineer, Aladdin Data, Associate", description=long_jd + "More. " * 200)
+    fresher = _posting(db, me, "Software Engineer, New Grad", description="0-2 years of experience. Python.", keyword_score=25)
+    r = client.post("/api/jobs/review?limit=12", headers=h)
+    assert r.status_code == 202
+    wait_for_discovery(me, timeout=10)
+    st = client.get("/api/jobs/refresh", headers=h).json()
+    assert st["state"] == "done" and st["result"] == {"kind": "review", "ai_scored": 2}
+    prompt = llm.calls[-1]
+    assert "Stated experience: 5+ years" in prompt and "5+ years of software engineering experience" in prompt
+    jobs = {j["title"]: j for j in client.get("/api/jobs?status=all", headers=h).json()}
+    capped = jobs[senior_ish.title]
+    assert capped["ai_score"] == 35 and capped["ai_gaps"][0] == "Asks for 5+ years of experience"
+    assert capped["experience_years"] == 5
+    assert jobs[fresher.title]["ai_score"] == 90 and jobs[fresher.title]["experience_years"] == 0
+    assert client.post("/api/jobs/review", headers=h).status_code == 202  # nothing left: finishes with 0
+    wait_for_discovery(me, timeout=10)
+    assert client.get("/api/jobs/refresh", headers=h).json()["result"]["ai_scored"] == 0
+
+
+def test_new_list_follows_current_settings(client, db):
+    h = register(client)
+    me = client.get("/api/auth/me", headers=h).json()["id"]
+    _prefs(client, h, locations=["Noida"], level="fresher", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
+    _posting(db, me, "Software Engineer")
+    _posting(db, me, "Software Engineer (L2)", location="Remote - Ireland")
+    _posting(db, me, "Sales Engineer")
+    _posting(db, me, "Machine Learning Engineer 3")
+    _posting(db, me, "Data Scientist", posted_at=datetime.now() - timedelta(days=90))
+    _posting(db, me, "Payroll Specialist", source="manual")  # imported by you: always shown
+    _posting(db, me, "Backend Engineer", location="Bengaluru", source="alert:linkedin")  # your own alert: location not re-checked
+    titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()}
+    assert titles == {"Software Engineer", "Payroll Specialist", "Backend Engineer"}
+    _prefs(client, h, locations=["Noida"], level="any", greenhouse_boards=[], lever_sites=[], use_adzuna=False, max_age_days=120)
+    titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()}
+    assert {"Machine Learning Engineer 3", "Data Scientist"} <= titles and "Sales Engineer" not in titles
+    assert len(client.get("/api/jobs?status=all", headers=h).json()) == 7  # nothing is deleted
+
+
+def test_scores_reviewed_before_the_cap_are_shown_capped(client, db):
+    h = register(client)
+    me = client.get("/api/auth/me", headers=h).json()["id"]
+    _prefs(client, h, locations=["Noida"], level="fresher", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
+    _posting(db, me, "AI/ML Engineer, Associate", description="5+ years of software engineering experience.", ai_score=55,
+             ai_gaps=["No cloud experience shown"])
+    [j] = client.get("/api/jobs", headers=h).json()
+    assert j["ai_score"] == 35 and j["score"] == 35 and j["ai_gaps"][0] == "Asks for 5+ years of experience"
+    _prefs(client, h, locations=["Noida"], level="any", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
+    [j] = client.get("/api/jobs", headers=h).json()
+    assert j["ai_score"] == 55 and j["ai_gaps"] == ["No cloud experience shown"]  # stored as the AI said it
+
+
+# ------------------------------------------------------------------ checks: drop reasons and partial reads
+def test_check_reports_why_openings_were_left_out(client, boards):  # noqa: F811
+    h = register(client)
+    _prefs(client, h, locations=["Noida"], lever_sites=[], use_adzuna=False)
+    r = _refresh(client, h)
+    acme = next(s for s in r["sources"] if s["token"] == "greenhouse:acme")
+    assert acme["kept"] == 1 and acme["dropped"] == {"department": 1, "level": 1, "location": 1}
+    src = client.get("/api/jobs/sources", headers=h).json()
+    row = next(c for c in src["custom"] if c["token"] == "greenhouse:acme")
+    assert row["dropped"] == acme["dropped"] and row["board"] == "acme"
+    assert src["last_run"]["read"] == 1 and src["last_run"]["failed"] == 0 and src["drop_reasons"]["level"] == "above your level"
+
+
+def test_microsoft_retries_once_when_rate_limited_and_keeps_partial_results(monkeypatch):
+    waits = []
+    monkeypatch.setattr(S.time, "sleep", lambda s: waits.append(s))
+    hits = {"n": 0}
+
+    def handler(request):
+        hits["n"] += 1
+        start = int(request.url.params["start"])
+        if hits["n"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "3"})  # the first request: slow down, then fine
+        if start == 0:
+            return httpx.Response(200, json={"data": {"count": 30, "positions": [
+                {"id": n, "name": f"Software Engineer {n}", "locations": ["India, Noida"], "positionUrl": f"/careers/job/{n}"}
+                for n in range(1, 11)]}})
+        return httpx.Response(429)  # the next page stays refused
+
+    _mock(monkeypatch, handler)
+    with pytest.raises(S.PartialResults) as e:
+        S.fetch_eightfold("microsoft.com", "Microsoft", TERMS)
+    assert waits == [3.0, S.RETRY_429_DEFAULT]  # each refusal waited for once
+    assert len(e.value.raws) == 10 and "rate-limited part-way" in str(e.value) and "kept the 10 openings" in str(e.value)
+
+    hits["n"] = 1  # now even the first page is refused twice: nothing to keep, so it's an error
+    monkeypatch.setattr(S, "transport", httpx.MockTransport(lambda r: httpx.Response(429, headers={"Retry-After": "120"})))
+    with pytest.raises(S.DiscoveryError, match="rate-limited"):
+        S.fetch_eightfold("microsoft.com", "Microsoft", TERMS)  # a 2-minute wait isn't worth it: not retried
+
+
+def test_partial_source_counts_as_read_with_a_note(client, monkeypatch):
+    from app.services import discovery as D
+
+    def partial(*a, **kw):
+        raws = [S.RawPosting(source="eightfold:microsoft.com", title="Software Engineer", company="Microsoft", location="Noida, India",
+                             url="https://apply.careers.microsoft.com/careers/job/1", description="Python", india_checked=True)]
+        raise S.PartialResults("Microsoft careers: was rate-limited part-way, so this check kept the 1 openings listed before that.", raws)
+
+    monkeypatch.setattr(D.S, "fetch_token", partial)
+    h = register(client)
+    _prefs(client, h, locations=["Noida"], greenhouse_boards=[], lever_sites=[], use_adzuna=False, companies=["microsoft"])
+    r = _refresh(client, h)
+    ms = next(s for s in r["sources"] if s["token"] == "eightfold:microsoft.com")
+    assert ms["ok"] is True and ms["kept"] == 1 and "part-way" in ms["note"] and r["errors"] == []
+
+
+def test_hn_titles_are_never_links(monkeypatch):
+    def handler(request):
+        if request.url.path == "/api/v1/search_by_date":
+            return httpx.Response(200, json={"hits": [{"objectID": "77", "title": "Ask HN: Who is hiring? (December 2026)"}]})
+        return httpx.Response(200, json={"hits": [
+            {"objectID": "1", "parent_id": 77, "created_at_i": 1764547200,
+             "comment_text": "Native | https://withnative.ai | AI Engineer | Remote (India)<p>Build agents"},
+            {"objectID": "2", "parent_id": 77, "created_at_i": 1764547200,
+             "comment_text": "Acme | Backend Engineer | San Francisco (preferred) or London |REMOTE or ONSITE<p>Go"}]})
+
+    _mock(monkeypatch, handler)
+    posts = S.fetch_hn(TERMS)
+    native = next(p for p in posts if p.company == "Native")
+    assert native.title == "AI Engineer" and native.india_checked
+    acme = next((p for p in posts if p.company == "Acme"), None)
+    assert acme is None or not fit.remote_open_to_india(acme.location or "")
+
+
+# ------------------------------------------------------------------ the website, served by the API
+def test_api_serves_the_website_with_page_addresses(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app import webui
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>app</html>")
+    (dist / "assets" / "index-1.js").write_text("console.log(1)")
+    (dist / "favicon.svg").write_text("<svg/>")
+    (tmp_path / "secret.txt").write_text("not public")
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)  # as with docs turned off
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    webui.mount(app, dist)
+    c = TestClient(app)
+    assert c.get("/").text == "<html>app</html>" and c.get("/").headers["cache-control"] == "no-cache"
+    assert c.get("/discover").text == "<html>app</html>" and c.get("/applications/12").text == "<html>app</html>"
+    assert c.get("/assets/index-1.js").text == "console.log(1)" and c.get("/favicon.svg").text == "<svg/>"
+    assert c.get("/api/health").json() == {"ok": True}
+    assert c.get("/api/nope").status_code == 404 and c.get("/docs").status_code == 404
+    assert "not public" not in c.get("/../secret.txt").text and "not public" not in c.get("/%2e%2e/secret.txt").text
+
+
+def test_website_rebuilds_only_when_its_source_changed(tmp_path):
+    import os
+
+    from app import webui
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.tsx").write_text("x")
+    assert webui.stale(tmp_path)  # never built
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("built")
+    later = (tmp_path / "src" / "main.tsx").stat().st_mtime + 10
+    os.utime(tmp_path / "dist" / "index.html", (later, later))
+    assert not webui.stale(tmp_path)
+    os.utime(tmp_path / "src" / "main.tsx", (later + 10, later + 10))
+    assert webui.stale(tmp_path)
+
+
+# ------------------------------------------------------------------ Gmail: back to where you started
+def test_gmail_returns_to_the_address_the_connection_started_from(client, google):
+    h = register(client)
+
+    def callback_location(return_to):
+        url = client.get("/api/gmail/connect", params={"return_to": return_to}, headers=h).json()["url"]
+        state = parse_qs(url.split("?", 1)[1])["state"][0]
+        r = client.get(f"/api/gmail/callback?error=access_denied&state={state}", follow_redirects=False)
+        assert r.status_code == 302
+        return r.headers["location"]
+
+    assert callback_location("http://localhost:8000").startswith("http://localhost:8000/settings?tab=connections&gmail=error")
+    assert callback_location("http://localhost:5173").startswith("http://localhost:5173/settings?")
+    from app.config import get_settings
+
+    fallback = get_settings().frontend_url
+    assert callback_location("https://evil.example").startswith(fallback + "/settings?")  # never somewhere else
+    assert callback_location("http://localhost:8000/x?y=1").startswith(fallback + "/settings?")  # an origin only
+    assert RECENT  # (shared fixtures imported above)
+
+
+# ------------------------------------------------------------------ forgotten email or password
+def test_reset_password_from_this_computer(client, monkeypatch, session_factory):
+    from app import reset_password as R
+
+    h = register(client)
+    monkeypatch.setattr(R, "SessionLocal", session_factory)
+    out: list[str] = []
+    answers = iter(["short", "brand-new-pass-1", "brand-new-pass-1"])
+    assert R.run(ask=lambda _: "1", ask_secret=lambda _: next(answers), say=out.append) == 0
+    text = "\n".join(out)
+    assert "kush@example.com" in text and "Use at least 8 characters." in text and "Done." in text
+    assert client.get("/api/auth/me", headers=h).status_code == 401  # signed out everywhere
+    r = client.post("/api/auth/login", data={"username": "kush@example.com", "password": "brand-new-pass-1"})
+    if r.status_code == 422:  # JSON login
+        r = client.post("/api/auth/login", json={"email": "kush@example.com", "password": "brand-new-pass-1"})
+    assert r.status_code == 200, r.text
+
+    mismatched = iter(["first-password-1", "second-password-2"] * 3)
+    assert R.run(ask=lambda _: "1", ask_secret=lambda _: next(mismatched), say=out.append) == 1

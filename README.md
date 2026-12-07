@@ -1,0 +1,209 @@
+# Job Tracker
+
+A job-search manager with an AI assistant. It finds openings that fit your resume across company careers sites, job boards and job-alert emails. It also fills application forms for you to review and submit, reads your inbox to keep every application's status current, and drafts the follow-up emails you send. Your pipeline, interview rounds and prep all live in one place.
+
+**Stack:** FastAPI · SQLAlchemy 2 · SQLite or Postgres · React 19 + TypeScript + Vite · Claude (through the Claude Code CLI or the Anthropic API) · Gmail API · Playwright
+
+## What it does
+
+| Area | Features |
+|---|---|
+| **Pipeline** | Kanban board (Wishlist → Applied → OA → Interviewing → Offer, plus Closed) with drag and drop, search and role-type filters. A strip on top shows applications in progress, new matches, inbox updates in the last week and your next interview. |
+| **Discover** | Checks every source you've chosen (see [Where jobs come from](#where-jobs-come-from)), drops what doesn't fit (wrong city, senior titles, non-tech roles, too old), scores the rest against your resume and asks the AI to rank the best few with reasons and gaps. Save, dismiss, or add a posting to your pipeline in one click. Checks run in the background with live progress, and automatically every 12 hours. A **Sources** tab shows how each source did on the last check. |
+| **Inbox** | Connect Gmail (personal and college accounts). Only job-related emails are read. Each one is classified: application received, assessment, interview, offer, rejection, recruiter or job alert. Your pipeline updates on its own: a new application, a status moved forward, a round added with its date. Job-alert emails feed Discover. Fix any wrong link in one click. |
+| **Outreach** | Suggestions for follow-ups (10+ quiet days) and thank-you notes (after an interview). The AI writes a first draft from your application and resume. You edit it and press Send (from your own Gmail, in the original thread for replies). Contacts are recruiters who emailed you plus people you add. |
+| **Form filling** | On an application, **Fill application** opens the posting in a browser window, goes to the form, and fills in your profile, saved answers, resume PDF and cover letter. Fields it can't answer from what you've saved are outlined in orange. **You review it and click Submit yourself.** |
+| **Application page** | Details, rounds (OA, DSA, system design, behavioral…) with outcomes, questions and "struggled with" topics, linked emails, a timeline of every change, and the AI assistant. |
+| **AI assistant** | Tailor a resume to the JD (saved as a child version, with match score before/after, keywords, gaps and placeholders), cover letter, screening answers, and an interview prep sheet weighted by your past weak spots. |
+| **Resumes** | Every version's LaTeX or text, AI review (score, issues by severity, bullet rewrites, ATS notes), and an attached PDF per version: upload one, or compile the LaTeX if a TeX engine is installed. |
+| **Upcoming / Analytics** | Overdue items and the next 14 days. Funnel, clear rate per round type, most-struggled topics, and shortlist rate by resume version, role type and source. |
+| **Settings** | Profile used for forms, saved answers, job search (companies, careers sites, boards, feeds, alerts, scoring), connections, and account security. Light and dark themes. |
+
+### Ground rules the app enforces
+
+- **It never submits an application.** Form filling stops at a filled form in a window you control. It doesn't solve CAPTCHAs and doesn't automate LinkedIn, Naukri, Indeed or Glassdoor.
+- **It reads careers sites politely.** Before reading a careers website (Workday, Microsoft, amazon.jobs, Workable, RSS feeds, imported links) it checks that site's `robots.txt` and leaves alone anything the site asks automated tools not to read; those show as **Opted out**, with a link so you can set up the site's own job alerts. It spaces out requests to each site and honours `Crawl-delay`. The job APIs that Greenhouse, Lever, Ashby, SmartRecruiters, Adzuna, Jooble, Himalayas and Hacker News publish for programs are used as their documentation describes.
+- **It never guesses about you.** Screening answers (notice period, CTC, work authorisation, relocation) come only from your saved profile and answers. Gender, ethnicity, disability, date of birth and ID-number questions are never filled.
+- **It never emails anyone on its own.** Every email is a draft until you press Send and confirm. It only writes to people you added or who emailed you, and at most `OUTREACH_DAILY_LIMIT` (20) a day.
+- **The AI only uses what's in your resume.** It may reword, reorder and choose emphasis. It never invents skills, projects or numbers; where a number would help, it writes a placeholder like `[X%]`. Requirements you don't meet come back as gaps. These are instructions to the model, not guarantees, so read what it writes before you use it.
+
+## Where jobs come from
+
+| Source | How it's read |
+|---|---|
+| **Company careers sites** | A built-in list of 183 employers with engineering, data and embedded teams in India (big tech, semiconductors and EDA, embedded/automotive, Indian product companies, fintech, global SaaS, AI, quant). 131 are read automatically through the public job-listing APIs of their hiring platforms: **Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Workable**, plus Microsoft's, Qualcomm's and Amazon's own careers sites. Board names were checked against each platform in November 2026; companies whose platform couldn't be confirmed are looked up on the first check, and if no public feed turns up they show as **No public feed** with a link to their careers page (not as a failure). Results are filtered to India (or your cities) on the platform's side where it allows. The other 52 (Google, Apple, Dell, Grab, NXP, TI, AMD, JPMorgan, HARMAN, Thales…) run portals that can't be read automatically, or ask automated tools to stay away. The app links to each one so you can set up its job alerts. Tick or untick companies in **Settings → Job search**. |
+| **Your own careers links** | Paste any careers page or job link (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Amazon), or just a company name, and the app works out the platform. **Check** tries it right away and shows how many openings it lists in India. |
+| **Job search APIs** | **Adzuna** (India) and **Jooble** (India), each with a free key; **Himalayas** for remote jobs open to India; the monthly **Hacker News "Who is hiring?"** thread, filtered to India and remote-friendly posts. |
+| **RSS / Atom feeds** | Any job feed you add. |
+| **Job-alert emails** | LinkedIn, Naukri, Indeed and Glassdoor don't allow automated reading, but their alert emails do the same job. So do Internshala, Unstop, Instahyre, Cutshort, Wellfound, foundit, hirist, iimjobs, Peerlist, apna, Shine, TimesJobs, Amazon, Google and Microsoft Careers, and any Workday company. Turn alerts on for your roles and cities; with Gmail connected, every job in them lands in Discover, read by the AI or, without it, straight from the email's links. |
+| **Import** | Paste a link or a job description on Discover. |
+
+**Matching:** postings are filtered by your cities (Delhi, Noida and Gurugram count as one NCR area), level (intern/fresher skips senior, lead, manager and "II/2" titles), title keywords and age. They're scored by how much of the JD your resume covers, then the AI ranks the top few per check (`AI reviews per check` in settings).
+
+**Pay:** each posting shows a pay range with where it came from. In order of trust:
+
+- **From the posting** (green): pay the employer states, read from the platform's salary fields (Lever, Ashby, Adzuna, Jooble, Himalayas) or from the description ("CTC 18-24 LPA", "₹50,000/month", "6-10 Lacs P.A.", "$120K–$160K"). Bonuses, insurance cover, funding and company figures aren't mistaken for pay.
+- **Adzuna estimate** (low confidence): Adzuna's own prediction when the ad states none.
+- **AI estimate** (≈, low or medium confidence, never high): when nothing is stated, the AI estimates from widely reported pay for that company, level, role and city, and says what it based that on. It comes with the AI ranking during a check; for any other posting, click **Estimate pay**. Stated pay always replaces an estimate.
+
+Glassdoor, LinkedIn and AmbitionBox salary data isn't used: none of them offers a public API, and their terms forbid automated collection. Sort by **Highest pay first** to compare (different currencies and monthly stipends are converted roughly to a yearly figure for sorting only).
+
+**Check the sources live** (from `backend`, with your venv):
+
+```powershell
+.venv\Scripts\python -m app.check_sources                    # every company with an automatic source
+.venv\Scripts\python -m app.check_sources --company adobe microsoft samsung
+.venv\Scripts\python -m app.check_sources --source https://jobs.lever.co/cred razorpay --boards
+```
+
+It prints, per source, whether it responded, how many openings it lists and how many are in India (`skip` means the site opted out through robots.txt, or the company has no public feed). Companies move platforms now and then: if one fails, open its careers site, copy a job link, and add it under **Other careers sites**.
+
+## Run it locally (Windows / PowerShell)
+
+Requirements:
+
+- **Python 3.11+**
+- **Node 20.19+ or 22.12+** (Vite 8 needs one of these; check with `node -v`)
+- **[Claude Code](https://code.claude.com/docs/en/overview)**, installed and logged in (run `claude` once), for the AI features
+- **Microsoft Edge** (already on Windows) for form filling
+
+**Backend** (terminal 1). These commands call the venv's Python directly, so PowerShell's script execution policy doesn't matter:
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+copy .env.example .env                  # then set JWT_SECRET to a long random string
+.venv\Scripts\python -m app.check_ai    # optional: one real AI request, to confirm Claude Code works
+.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
+```
+
+**Website** (once):
+
+```powershell
+cd frontend
+npm install
+```
+
+**Day to day:** double-click **Start Job Tracker** in the project folder. One window opens (keep it open while you use the app, close it to stop), and the app opens at http://localhost:8000: the API serves the website too. After an update, the first start rebuilds the website, which takes about a minute (`python -m app.webui` does the same by hand). To work on the website itself with live reload, run `npm run dev` in `frontend` and open http://localhost:5173 instead.
+
+On first start, create an account. Forgot its email or password? Double-click **Reset password** in the project folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on). The first account is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). With no `DATABASE_URL`, data is in `backend\jobtracker.db`; uploaded PDFs and the form-filling browser profile are in `backend\data`. Upgrading keeps your data: new tables and columns are added on startup.
+
+**Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Copies you make yourself are never deleted. To restore one: stop the app, copy it over `backend\jobtracker.db`, start the app.
+
+**Tests:** `.venv\Scripts\python -m pytest` from `backend` (in-memory database; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database to run them on Postgres, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests.
+
+## Connect Gmail
+
+One-time setup in Google Cloud (about 15 minutes). The app asks for two permissions only: **read** (`gmail.readonly`, used with a search that matches job emails) and **send** (`gmail.send`, used only when you press Send).
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com), create a project (e.g. "Job Tracker"), and enable the **Gmail API** (APIs & Services → Library).
+2. Open **Google Auth Platform** and click **Get started**: app name, your email as support contact, audience **External**.
+3. **Data Access → Add or remove scopes:** add `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.send`.
+4. **Clients → Create client:** type **Web application**, authorised redirect URI `http://localhost:8000/api/gmail/callback`.
+5. **Audience → Test users:** add each Gmail address you'll connect. While the app is in **Testing**, only these can connect, and Google ends each connection after 7 days (one click on **Reconnect** in the app starts another week).
+6. *Optional, to stop the weekly reconnect:* **Audience → Publish app** (status **In production**). Google asks for an app home page and a privacy-policy link first (**Branding**), on a website you own, such as a free GitHub Pages site, with its domain under **Authorized domains**. An app only you use (fewer than 100 users) doesn't need Google's verification; you click through an "unverified app" screen when connecting.
+7. Copy the client ID and secret into `backend/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (Google shows the secret only once, when the client is created), restart the app, and use **Settings → Connections → Connect an inbox**. On Google's "Google hasn't verified this app" screen, click **Advanced → Go to Job Tracker (unsafe)** (it's your own app), then allow both permissions. Repeat for each inbox.
+
+The sidebar shows whether Gmail is connected and when it last synced.
+
+### Keeping it connected
+
+- **Publish before connecting, if you publish.** An inbox connected while the app was still in Testing keeps the 7-day limit: reconnect it once after publishing.
+- **Keep the backend running.** Inboxes sync every 15 minutes (and job checks run every 12 hours) only while the API runs. To keep that going without the app open, double-click **Start in background.vbs** in the project folder: no window opens, and the log is in `backend\data\logs\api.log`. **Stop Job Tracker.cmd** stops it. To start it whenever you sign in to Windows, double-click **Start at login (on or off).vbs** once (double-click it again to turn that off); it adds or removes a "Job Tracker" shortcut in your Startup folder and nothing else. When the app is already running in the background, **Start Job Tracker** just opens it. While the laptop is off or asleep nothing syncs; the next sync catches up.
+- **When it says "Reconnect needed"** (in the sidebar and Settings): Google stopped the connection, for example after a password change or if you removed the app's access in your Google account. One click on **Reconnect** fixes it.
+
+Notes:
+
+- A college Google Workspace account works only if the college's admin allows third-party apps. If Google says the app is blocked, set up forwarding from the college address to your personal Gmail instead.
+- Tokens are stored encrypted. **Disconnect** revokes the app's access at Google and deletes that inbox's synced emails here.
+
+## Job-search keys (optional, free)
+
+- **Adzuna:** sign up at [developer.adzuna.com](https://developer.adzuna.com), then set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
+- **Jooble:** request a key at [in.jooble.org/api/about](https://in.jooble.org/api/about) (keys are per country, so use the India page), then set `JOOBLE_API_KEY`.
+
+Each check searches at most 3 roles × 2 places on each (6 searches), well inside their free limits. The first Jooble check may also try up to two other Jooble country sites to find the one your key belongs to; the app then remembers it.
+
+## Form filling
+
+**Fill application** (on an application with a job link) starts a helper that opens the posting in **Edge** on Windows (`AUTOFILL_BROWSER_CHANNEL`, or Playwright's Chromium elsewhere: run `.venv\Scripts\python -m playwright install chromium`). It uses its own browser profile in `backend\data\autofill-browser`, so you sign in to each careers site once and stay signed in.
+
+It goes from the job page to the application form, then fills in:
+
+- your profile (name, contact details, links, education, notice period, CTC, yes/no questions)
+- matching saved answers, plus screening answers generated for this application
+- the resume version's PDF and the latest cover letter
+
+A banner lists what's left, and those fields are outlined in orange. Close the window when you're done, then **Mark applied**.
+
+Form filling runs only for the owner account, on the computer running the backend. It's turned off in Docker (`AUTOFILL_ENABLED=false`).
+
+## AI providers
+
+Set `LLM_PROVIDER` in `backend/.env`.
+
+### `claude_code` (default): your Claude Code login, no API key
+
+Each request runs `claude -p` headless in an empty temp folder. Built-in tools are off (`--tools ""`), and your plugins, hooks, MCP servers and CLAUDE.md files are skipped (`--safe-mode`, `--strict-mcp-config`). The prompt is passed through stdin and a file, never on the command line. If your Claude Code is too old for an optional flag, the app retries without it; if it can't do structured output, it tells you to run `claude update`. `CLAUDE_CODE_MODEL` picks the model (`sonnet` by default) and `LLM_TIMEOUT_S` (default 300) is the cutoff.
+
+**Personal use only.** Anthropic's terms say a Free/Pro/Max login is for [ordinary, individual use and can't route requests on behalf of other users](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use). So in this mode AI works only for the **owner account** (`OWNER_EMAIL`, or the first account created). Other accounts can use everything else and see why AI is off.
+
+### `anthropic_api`: an API key, for anyone
+
+Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`). AI works for every account.
+
+## Security
+
+- Passwords: bcrypt, common and repetitive passwords refused, 72-byte limit enforced. Login is rate-limited per IP and per email, with timing-safe checks.
+- Sessions: JWTs that can be revoked. **Change password** and **Log out everywhere** invalidate every other session.
+- Rate limits on registration, login, AI, discovery, imports, form filling, LaTeX and sending email.
+- Fetching a link you paste: http(s) only, private and local addresses blocked, every redirect re-checked, 2 MB cap. Careers-site hosts are validated before anything is fetched.
+- Security headers and a strict Content-Security-Policy on the API; request-size limits (5 MB for PDF uploads).
+- Gmail tokens encrypted at rest; OAuth `state` is signed and expires in 10 minutes.
+- **Delete account** removes everything, including uploaded files.
+
+For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `LLM_PROVIDER=anthropic_api`, serve over HTTPS, and keep form filling off.
+
+## Run the full stack with Docker
+
+```bash
+# .env next to docker-compose.yml
+JWT_SECRET=<long random string>
+ANTHROPIC_API_KEY=sk-ant-...
+# optional: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, ADZUNA_APP_ID / ADZUNA_APP_KEY, JOOBLE_API_KEY, OWNER_EMAIL
+
+docker compose up --build      # http://localhost:8080
+```
+
+For Gmail in Docker, add `http://localhost:8080/api/gmail/callback` as a redirect URI. The container has no Claude Code login, desktop browser or TeX engine, so Docker uses the API provider, and form filling and LaTeX compiling are off.
+
+## Project layout
+
+```
+backend/app/
+  main.py              app setup, security headers, size limits, scheduler
+  config.py            settings (see .env.example)
+  models.py            users, applications, rounds, resumes, AI outputs, settings, Gmail, emails, postings, contacts
+  migrate.py           adds new columns to an existing database on startup
+  security.py / ratelimit.py / crypto.py / owner.py
+  llm.py / prompts.py / ai_models.py
+  pipeline.py          status rules shared by the API and email sync
+  scheduler.py         Gmail sync every 15 min, discovery every 12 h
+  check_ai.py          python -m app.check_ai
+  check_sources.py     python -m app.check_sources
+  services/
+    sources.py         every job source: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday,
+                       Eightfold, Amazon, Adzuna, Jooble, Himalayas, Hacker News, RSS; link parsing
+    catalog.py         the built-in employer list
+    discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
+    gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
+    latex.py           LaTeX → PDF
+  autofill/            planner (pure logic) and the Playwright runner
+  routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply
+backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations
+frontend/src/
+  api.ts               typed API client
+  pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
+  components/          JobSearchSettings, AIAssistant, ApplicationForm, RoundEditor, Feedback (toasts, confirm), ui, Icon…
+```

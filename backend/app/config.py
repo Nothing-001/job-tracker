@@ -1,0 +1,113 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEV_SECRET = "dev-only-secret-change-me-in-production-0123456789"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # ---------- core ----------
+    # SQLite works out of the box for local dev; docker-compose sets a Postgres URL.
+    database_url: str = "sqlite:///./jobtracker.db"
+    jwt_secret: str = DEV_SECRET
+    jwt_algorithm: str = "HS256"
+    access_token_minutes: int = 60 * 24 * 7
+    # Comma-separated list of allowed frontend origins (the dev server; the built website is same-origin).
+    cors_origins: str = "http://localhost:5173"
+    # Where the browser lands after connecting Gmail when the page that started it didn't say (the app normally
+    # returns you to the address you connected from).
+    frontend_url: str = "http://localhost:8000"
+    # The API also serves the built website (frontend/dist), so the whole app is one program on port 8000.
+    serve_frontend: bool = True
+    frontend_dist: str = ""  # a different build folder; empty = frontend/dist next to the backend
+    # Uploaded PDFs, autofill payloads and the autofill browser profile live here.
+    data_dir: str = "./data"
+    # A copy of the database goes to data/backups this often, and the newest BACKUP_KEEP copies are kept
+    # (0 turns automatic backups off).
+    backup_hours: int = 24
+    backup_keep: int = 7
+    # The newest copy is also put here, so one lives off the laptop. "auto" = a "Job Tracker backups" folder in
+    # your OneDrive folder, when Windows has one; a path = that folder; empty = no second copy.
+    backup_mirror_dir: str = "auto"
+    # Interactive API docs at /docs. Turn off for a shared deployment.
+    docs_enabled: bool = True
+    # The account that "owns" this installation: AI over a personal Claude Code login, LaTeX compiling and
+    # form autofill run only for it. Defaults to the first account created.
+    owner_email: str | None = None
+
+    # ---------- security ----------
+    login_attempts_per_minute: int = 10
+    ai_requests_per_hour: int = 60
+    max_body_bytes: int = 2_000_000
+    max_upload_bytes: int = 5_000_000
+
+    # ---------- AI ----------
+    # "claude_code" uses your local Claude Code login; "anthropic_api" uses ANTHROPIC_API_KEY.
+    llm_provider: str = "claude_code"
+    claude_code_bin: str = "claude"
+    claude_code_model: str | None = "sonnet"
+    claude_code_owner_email: str | None = None  # older name for owner_email; still honoured
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-sonnet-5-5"
+    llm_timeout_s: int = 300
+
+    # ---------- Gmail ----------
+    # Gmail tokens are encrypted with a key derived from this, or from jwt_secret when it isn't set.
+    token_encryption_key: str | None = None
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_redirect_uri: str = "http://localhost:8000/api/gmail/callback"
+    # How far back the first sync of a newly connected inbox looks.
+    gmail_initial_days: int = 45
+
+    # ---------- job discovery ----------
+    adzuna_app_id: str | None = None
+    adzuna_app_key: str | None = None
+    jooble_api_key: str | None = None  # free key, per country: in.jooble.org/api/about
+    jooble_host: str = "jooble.org"
+    discovery_workers: int = 6  # sources fetched in parallel during a check
+
+    # ---------- background jobs ----------
+    scheduler_enabled: bool = True
+    gmail_sync_minutes: int = 15
+    discovery_hours: int = 12
+
+    # ---------- outreach ----------
+    outreach_daily_limit: int = 20
+
+    # ---------- apply assistant ----------
+    autofill_enabled: bool = True
+    # "msedge" or "chrome" uses a browser already installed; empty uses Playwright's own Chromium
+    # (python -m playwright install chromium). Defaults to Edge on Windows.
+    autofill_browser_channel: str | None = None
+    autofill_headless: bool = False
+    # Command used to turn LaTeX into PDF, e.g. "tectonic". Empty = auto-detect tectonic/xelatex/pdflatex.
+    latex_compiler: str | None = None
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def data_path(self) -> Path:
+        p = Path(self.data_dir).resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def frontend_dist_path(self) -> Path | None:
+        """The built website, if there is one to serve."""
+        p = Path(self.frontend_dist).resolve() if self.frontend_dist else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+        return p if (p / "index.html").is_file() else None
+
+    @property
+    def gmail_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

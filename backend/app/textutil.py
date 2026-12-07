@@ -1,0 +1,160 @@
+"""Text helpers: HTML to text, tokenising, and name normalisation used for matching."""
+
+import html as htmllib
+import re
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+
+_BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "ul", "ol", "table"}
+_SKIP = {"script", "style", "noscript", "svg", "head", "template"}
+
+
+class _Extractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.links: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP:
+            self._skip += 1
+        elif tag in _BLOCK:
+            self.parts.append("\n")
+        if tag == "a":
+            href = dict(attrs).get("href")
+            if href and href.startswith(("http://", "https://")) and href not in self.links:
+                self.links.append(href)
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP and self._skip:
+            self._skip -= 1
+        elif tag in _BLOCK:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(html: str | None) -> tuple[str, list[str]]:
+    """Visible text (with paragraph breaks) and the http(s) links in the document."""
+    if not html:
+        return "", []
+    p = _Extractor()
+    try:
+        p.feed(html)
+        p.close()
+    except Exception:  # malformed markup: fall back to a crude strip
+        return re.sub(r"<[^>]+>", " ", html), []
+    text = "".join(p.parts)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\n\s*\n\s*(\n\s*)+", "\n\n", text)
+    return text.strip(), p.links
+
+
+class _AnchorExtractor(HTMLParser):
+    """Links with their visible text and the text right after them (job-alert emails put company and city there)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.anchors: list[list[str]] = []  # [href, text, following text]
+        self._open: list[str] | None = None
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP:
+            self._skip += 1
+        elif tag == "a":
+            href = dict(attrs).get("href") or ""
+            self._open = [href, "", ""] if href.startswith(("http://", "https://")) else None
+            if self._open:
+                self.anchors.append(self._open)
+        elif tag in _BLOCK and self.anchors and self._open is None and len(self.anchors[-1][2]) < 300:
+            self.anchors[-1][2] += "\n"
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP and self._skip:
+            self._skip -= 1
+        elif tag == "a":
+            self._open = None
+        elif tag in _BLOCK and self.anchors and self._open is None and len(self.anchors[-1][2]) < 300:
+            self.anchors[-1][2] += "\n"
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._open is not None:
+            self._open[1] += data
+        elif self.anchors and len(self.anchors[-1][2]) < 300:
+            self.anchors[-1][2] += data
+
+
+def html_anchors(html: str | None, limit: int = 120) -> list[tuple[str, str, str]]:
+    """(href, link text, text that follows the link) for each http(s) link, in document order."""
+    if not html:
+        return []
+    p = _AnchorExtractor()
+    try:
+        p.feed(html)
+        p.close()
+    except Exception:
+        return []
+    out = []
+    for href, text, tail in p.anchors[:limit]:
+        lines = [" ".join(l.split()) for l in tail.splitlines()]
+        out.append((href, " ".join(text.split()), "\n".join(l for l in lines if l)))
+    return out
+
+
+def strip_tags(s: str | None) -> str:
+    return htmllib.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
+
+
+_TOKEN = re.compile(r"[a-z][a-z0-9+#]*(?:\.[a-z0-9]+)*[+#]*")
+STOPWORDS = set(
+    """a about above after again all also am an and any are as at be because been before being below between both
+    but by can could did do does doing down during each few for from further had has have having he her here hers
+    him his how i if in into is it its itself just me more most my no nor not now of off on once only or other our
+    out over own same she should so some such than that the their them then there these they this those through to
+    too under until up very was we were what when where which while who whom why will with would you your yours
+    able ability across work working works team teams strong good great excellent skills skill knowledge experience
+    experienced years year role roles job jobs candidate candidates company opportunity responsibilities
+    requirements required preferred plus etc including within well new using use used help ensure across must
+    like looking join apply people based world best one two three day days time full part""".split()
+)
+
+
+def tokens(text: str | None) -> list[str]:
+    return [t for t in _TOKEN.findall((text or "").lower()) if t not in STOPWORDS and len(t) > 1]
+
+
+_COMPANY_SUFFIX = re.compile(
+    r"\b(inc|llc|ltd|limited|pvt|private|corp|corporation|co|plc|gmbh|technologies|technology|india|global|"
+    r"careers?|recruit(?:ing|ment)|talent|acquisition|team|hr|jobs|hiring|group|the)\b"
+)
+
+
+def norm_company(name: str | None) -> str:
+    s = (name or "").lower().replace("&", " and ")
+    s = re.sub(r"[^a-z0-9 ]+", " ", s)
+    s = _COMPANY_SUFFIX.sub(" ", s)
+    return " ".join(s.split())
+
+
+def norm_text(s: str | None) -> str:
+    return " ".join(re.sub(r"[^a-z0-9+# ]+", " ", (s or "").lower()).split())
+
+
+def parse_iso(value: str | int | float | None) -> datetime | None:
+    """Parse an ISO 8601 string (or epoch ms) to a naive datetime; None if it can't be parsed."""
+    if value in (None, ""):
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value / 1000, tz=timezone.utc).replace(tzinfo=None)
+        v = str(value).strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(v)
+        return dt.replace(tzinfo=None) if dt.tzinfo is None else dt.astimezone(timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError, OSError):
+        return None

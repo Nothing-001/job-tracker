@@ -1,0 +1,170 @@
+import json
+import os
+import sys
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from app.autofill import host_blocked
+from app.autofill.planner import FieldInfo as F
+from app.autofill.planner import classify, match_answer, plan_fill
+
+from .conftest import FakeLLM, register
+
+PROFILE = {"first_name": "Kush", "last_name": "Sharma", "email": "kush@example.com", "phone": "+91 98765 43210",
+           "linkedin_url": "https://linkedin.com/in/kush", "country": "India", "work_authorized": True,
+           "needs_sponsorship": False, "willing_to_relocate": None, "expected_ctc": ""}
+ANSWERS = [{"question": "Why do you want to work here?", "answer": "The role matches my RL and systems work."}]
+
+
+# ------------------------------------------------------------------ planner (pure)
+def test_classify_labels():
+    assert classify("First Name *") == "first_name"
+    assert classify("", name="urls[GitHub]") == "github_url"
+    assert classify("Expected CTC (in LPA)") == "expected_ctc"
+    assert classify("Are you legally authorized to work in India?") == "work_authorized"
+    for sensitive in ("Gender", "Date of birth", "Disability status", "Aadhaar number", "Veteran status"):
+        assert classify(sensitive) == "sensitive", sensitive
+
+
+def test_plan_never_touches_sensitive_fields_or_existing_values():
+    fields = [F(0, 0, "input", "text", label="Gender identity"), F(0, 1, "input", "text", label="Phone", value="already there"),
+              F(0, 2, "input", "checkbox", label="I agree to the terms", required=True)]
+    plan = plan_fill(fields, PROFILE, ANSWERS, None, None)
+    assert plan.actions == [] and plan.sensitive == ["Gender identity"] and plan.needs_input == ["I agree to the terms"]
+
+
+def test_yes_no_only_when_profile_says_so():
+    fields = [F(0, 0, "select", "select", label="Willing to relocate?", options=["Yes", "No"], required=True)]
+    assert plan_fill(fields, PROFILE, [], None, None).needs_input == ["Willing to relocate?"]
+    plan = plan_fill(fields, {**PROFILE, "willing_to_relocate": False}, [], None, None)
+    assert [(a.op, a.value) for a in plan.actions] == [("select", "No")]
+
+
+def test_answer_bank_matching():
+    assert match_answer("Why do you want to work here? *", ANSWERS) == ANSWERS[0]["answer"]
+    assert match_answer("Describe a conflict with a teammate", ANSWERS) is None
+
+
+def test_blocked_hosts():
+    assert host_blocked("www.linkedin.com") and host_blocked("naukri.com") and not host_blocked("boards.greenhouse.io")
+
+
+# ------------------------------------------------------------------ endpoint
+@pytest.fixture()
+def popen(monkeypatch):
+    calls = []
+
+    class FakePopen:
+        def __init__(self, args, **kw):
+            calls.append((args, kw))
+
+    monkeypatch.setattr("app.routers.apply.subprocess.Popen", FakePopen)
+    return calls
+
+
+def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
+    from app.llm import get_llm
+    from app.main import app
+
+    app.dependency_overrides[get_llm] = lambda: FakeLLM()
+    monkeypatch.setattr("app.routers.apply.importlib.util.find_spec", lambda name: object())
+    h = register(client)
+    client.put("/api/settings/profile", json={"first_name": "Kush", "phone": "+91 1", "work_authorized": True}, headers=h)
+    r = client.post("/api/resumes", json={"name": "base", "content": "x"}, headers=h).json()
+    client.post(f"/api/resumes/{r['id']}/pdf", files={"file": ("cv.pdf", b"%PDF-1.4 test", "application/pdf")}, headers=h)
+    a = client.post("/api/applications", json={"company": "Acme", "role": "SWE", "job_url": "https://boards.greenhouse.io/acme/jobs/1",
+                                               "resume_version_id": r["id"]}, headers=h).json()
+    client.post(f"/api/applications/{a['id']}/answer", json={"question": "Why Acme?"}, headers=h)
+    res = client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=h)
+    assert res.status_code == 200, res.text
+    assert res.json()["started"] and res.json()["warnings"] == []
+    args, kw = popen[0]
+    assert args[1:3] == ["-m", "app.autofill"] and kw["cwd"].endswith("backend")
+    payload = json.loads(Path(args[3]).read_text())
+    assert payload["url"].startswith("https://boards.greenhouse.io") and payload["profile"]["phone"] == "+91 1"
+    assert payload["resume_pdf"].endswith(f"{r['id']}.pdf") and Path(payload["resume_pdf"]).read_bytes().startswith(b"%PDF")
+    assert {"question": "Why Acme?", "answer": "Because"} in payload["answers"]
+    assert payload["channel"] == ("msedge" if sys.platform == "win32" else None)
+    assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["status"] == "none"
+    Path(payload["result_path"]).write_text(json.dumps({"ok": True, "filled": 7, "needs_input": ["Expected CTC"]}))
+    assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["filled"] == 7
+
+
+def test_autofill_guards(client, popen, monkeypatch, settings):
+    monkeypatch.setattr("app.routers.apply.importlib.util.find_spec", lambda name: object())
+    owner = register(client)
+    friend = register(client, "friend@example.com")
+    a = client.post("/api/applications", json={"company": "X", "role": "Y"}, headers=owner).json()
+    assert client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=owner).status_code == 422  # no link
+    client.patch(f"/api/applications/{a['id']}", json={"job_url": "https://www.linkedin.com/jobs/view/123"}, headers=owner)
+    r = client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=owner)
+    assert r.status_code == 422 and "LinkedIn" in r.json()["detail"]
+    b = client.post("/api/applications", json={"company": "X", "role": "Y", "job_url": "https://jobs.lever.co/x/1"}, headers=friend).json()
+    assert client.post(f"/api/applications/{b['id']}/autofill", json={}, headers=friend).status_code == 403  # not the owner
+    settings(autofill_enabled=False)
+    assert client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=owner).status_code == 403
+    assert popen == []
+
+
+# ------------------------------------------------------------------ real browser (opt-in: JT_TEST_BROWSER=/path/to/chrome)
+BROWSER = os.environ.get("JT_TEST_BROWSER")
+
+
+@pytest.fixture()
+def form_server():
+    root = Path(__file__).parent / "fixtures" / "forms"
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+    server.RequestHandlerClass.log_message = lambda *a, **k: None
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+@pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
+def test_browser_fills_form_and_never_submits(form_server, tmp_path):
+    from playwright.sync_api import sync_playwright
+
+    from app.autofill import runner
+
+    pdf = tmp_path / "cv.pdf"
+    pdf.write_bytes(b"%PDF-1.4 fake")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
+        page = browser.new_page()
+        runner._goto_form(page, f"{form_server}/job.html")  # follows the "Apply now" link, not the search form
+        assert page.url.endswith("/apply.html")
+        assert page.evaluate("() => window.__searched === true") is False
+        fields = runner.collect(page)
+        plan = plan_fill(fields, PROFILE, ANSWERS, str(pdf), None)
+        filled, failed = runner.apply_plan(page, plan)
+        got = page.evaluate("""() => ({
+            first: first_name.value, last: last_name.value, email: email.value, phone: phone.value, li: li.value,
+            auth: auth.value, spon: document.querySelector('input[name=spon]:checked')?.parentElement.textContent.trim(),
+            gender: gender.value, why: why.value, ctc: ctc.value, consent: consent.checked, files: resume.files.length,
+            submitted: window.__submitted === true })""")
+        browser.close()
+    assert failed == []
+    assert got == {"first": "Kush", "last": "Sharma", "email": "kush@example.com", "phone": "+91 98765 43210",
+                   "li": "https://linkedin.com/in/kush", "auth": "Yes", "spon": "No", "gender": "", "why": ANSWERS[0]["answer"],
+                   "ctc": "", "consent": False, "files": 1, "submitted": False}
+    assert set(plan.needs_input) == {"Expected CTC *", "I agree to the privacy policy"}
+    assert plan.sensitive == ["Gender"]
+
+
+@pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
+def test_runner_end_to_end_writes_result(form_server, tmp_path):
+    from app.autofill.runner import run
+
+    payload = {"url": f"{form_server}/job.html", "profile": PROFILE, "answers": ANSWERS, "resume_pdf": None, "cover_letter": None,
+               "result_path": str(tmp_path / "result.json"), "profile_dir": str(tmp_path / "profile"), "headless": True,
+               "executable_path": BROWSER, "browser_args": ["--no-sandbox"]}
+    result = run(payload, wait_for_close=False)
+    assert result["ok"] and result["filled"] >= 6 and "Resume/CV *" in result["needs_input"]
+    assert json.loads((tmp_path / "result.json").read_text())["filled"] == result["filled"]
+    blocked = run({**payload, "url": "https://www.linkedin.com/jobs/view/1"}, wait_for_close=False)
+    assert not blocked["ok"] and "doesn't allow" in blocked["error"]

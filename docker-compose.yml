@@ -1,0 +1,58 @@
+# Full stack: Postgres + API + web, served at http://localhost:8080.
+#
+# AI inside Docker: set LLM_PROVIDER=anthropic_api and ANTHROPIC_API_KEY (the container has no Claude Code login).
+# To use your Claude Code login, form filling (it opens a browser on your desktop) or LaTeX compiling, run the
+# backend natively instead (see README).
+#
+# Put secrets in a .env file next to this one: JWT_SECRET, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID/SECRET, ADZUNA_*,
+# JOOBLE_API_KEY. For Gmail, add http://localhost:8080/api/gmail/callback as a redirect URI in Google Cloud.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: jobtracker
+      POSTGRES_PASSWORD: jobtracker
+      POSTGRES_DB: jobtracker
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobtracker"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://jobtracker:jobtracker@db:5432/jobtracker
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (python -c "import secrets; print(secrets.token_urlsafe(48))")}
+      CORS_ORIGINS: http://localhost:8080
+      FRONTEND_URL: http://localhost:8080
+      DATA_DIR: /app/data
+      DOCS_ENABLED: "false"
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic_api}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      GOOGLE_REDIRECT_URI: http://localhost:8080/api/gmail/callback
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+      JOOBLE_API_KEY: ${JOOBLE_API_KEY:-}
+      AUTOFILL_ENABLED: "false"
+    volumes:
+      - appdata:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  appdata:

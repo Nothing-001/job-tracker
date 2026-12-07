@@ -1,0 +1,246 @@
+"""Shared test setup.
+
+Tests never touch your real database: DATABASE_URL is pointed at a throwaway database before the app is
+imported (an in-memory SQLite by default). To run the same suite against Postgres:
+
+    TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/jobtracker_test pytest
+
+Every table in that database is dropped between tests, so use a dedicated test database.
+"""
+
+import os
+import tempfile
+
+TEST_DB = os.environ.get("TEST_DATABASE_URL")
+os.environ["DATABASE_URL"] = TEST_DB or "sqlite://"
+os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="jobtracker-test-data-")
+os.environ["BACKUP_MIRROR_DIR"] = ""  # tests never copy anything into your OneDrive
+os.environ["AUTOFILL_HEADLESS"] = "true"
+# Never call a real model from tests: AI is "unavailable" unless a test substitutes a fake LLM.
+os.environ["LLM_PROVIDER"] = "anthropic_api"
+os.environ["ANTHROPIC_API_KEY"] = ""
+PASSWORD = "Tr4cker-test-pass"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+
+from app.db import Base, get_db, make_engine  # noqa: E402
+from app.llm import get_llm  # noqa: E402
+from app.main import app  # noqa: E402
+from app.ratelimit import limiter  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _polite_fetching_without_waits(monkeypatch):
+    """Discovery spaces out requests to each site; tests talk to mocks, so no waiting and no cached robots.txt."""
+    from app.services import sources as S
+
+    monkeypatch.setattr(S, "MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(S, "HOST_INTERVALS", {})
+    monkeypatch.setattr(S, "WORKDAY_INTERVAL", 0.0)
+    monkeypatch.setattr(S, "WORKDAY_PAUSE", 0.0)
+    monkeypatch.setattr(S, "MAX_CRAWL_DELAY", 0.0)
+    S.reset_politeness()
+    yield
+    S.reset_politeness()
+
+
+@pytest.fixture()
+def session_factory():
+    engine = make_engine(TEST_DB) if TEST_DB else make_engine("sqlite://", poolclass=StaticPool)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.fixture()
+def db(session_factory):
+    s = session_factory()
+    yield s
+    s.close()
+
+
+@pytest.fixture()
+def client(session_factory):
+    TestSession = session_factory
+
+    def override():
+        db = TestSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override
+    limiter.reset()
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+def register(client, email="kush@example.com", password=PASSWORD):
+    r = client.post("/api/auth/register", json={"email": email, "name": "Kush", "password": password})
+    assert r.status_code == 201, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+class FakeLLM:
+    """Returns well-formed output for whichever schema it's asked for."""
+
+    name = "fake"
+
+    def __init__(self):
+        self.calls: list[str] = []
+
+    def status(self):
+        return True, "fake"
+
+    def complete_json(self, system, prompt, schema):
+        self.calls.append(prompt)
+        props = schema["properties"]
+        if "tailored_resume" in props:
+            return {
+                "tailored_resume": "TAILORED " + prompt[:20],
+                "match_score_before": 55,
+                "match_score_after": 78,
+                "matched_keywords": ["python"],
+                "missing_keywords": ["kubernetes"],
+                "changes": [{"section": "Projects", "change": "moved RL first", "reason": "JD wants RL"}],
+                "gaps": ["kubernetes"],
+                "placeholders": [],
+            }
+        if "overall_score" in props:
+            return {"overall_score": 72, "summary": "ok", "strengths": [], "issues": [], "bullet_rewrites": [],
+                    "missing_sections": ["Skills"], "ats_notes": []}
+        if "pitch" in props:
+            return {"pitch": "hi", "focus_topics": [], "likely_questions": [], "project_deep_dive": [],
+                    "behavioral": [], "questions_to_ask": []}
+        if "subject" in props:
+            return {"subject": "Application", "body": "Dear team"}
+        return {"answer": "Because", "notes": ""}
+
+
+@pytest.fixture()
+def fake_llm():
+    f = FakeLLM()
+    app.dependency_overrides[get_llm] = lambda: f
+    yield f
+    app.dependency_overrides.pop(get_llm, None)
+
+
+@pytest.fixture()
+def settings(monkeypatch):
+    """Patch settings for one test: settings(google_client_id="x", ...)."""
+    from app.config import get_settings
+
+    def patch(**kw):
+        for k, v in kw.items():
+            monkeypatch.setattr(get_settings(), k, v)
+        return get_settings()
+
+    return patch
+
+
+# ------------------------------------------------------------------ fake Google
+import base64 as _b64  # noqa: E402
+import json as _json  # noqa: E402
+from urllib.parse import parse_qs  # noqa: E402
+
+import httpx  # noqa: E402
+
+
+def b64url(text: str) -> str:
+    return _b64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
+def gmail_message(mid, sender, subject, body, when_ms=1_795_000_000_000, thread=None, html=None):
+    parts = [{"mimeType": "text/plain", "body": {"data": b64url(body)}}]
+    if html:
+        parts.append({"mimeType": "text/html", "body": {"data": b64url(html)}})
+    return {
+        "id": mid, "threadId": thread or f"t-{mid}", "internalDate": str(when_ms), "snippet": body[:80],
+        "payload": {
+            "mimeType": "multipart/alternative",
+            "headers": [{"name": "From", "value": sender}, {"name": "Subject", "value": subject},
+                        {"name": "Message-ID", "value": f"<{mid}@mail.example>"}],
+            "parts": parts,
+        },
+    }
+
+
+class FakeGoogle:
+    """Just enough of Google's OAuth + Gmail APIs. Inspect .sent / .revoked / .queries in tests."""
+
+    def __init__(self):
+        self.messages: dict[str, dict] = {}
+        self.sent: list[dict] = []
+        self.revoked: list[str] = []
+        self.queries: list[str] = []
+        self.email = "kush@gmail.com"
+        self.scope = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
+        self.valid_tokens = {"at-1", "at-2"}
+        self.quota_errors: dict[str, int] = {}  # message id -> how many more reads of it Gmail refuses (quota)
+        self.reads: list[str] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://oauth2.googleapis.com/token"):
+            form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+            if form.get("grant_type") == "authorization_code":
+                if form.get("code") != "good-code":
+                    return httpx.Response(400, json={"error": "invalid_grant"})
+                return httpx.Response(200, json={"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600, "scope": self.scope})
+            if form.get("refresh_token") == "rt-1":
+                return httpx.Response(200, json={"access_token": "at-2", "expires_in": 3600})
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        if url.startswith("https://oauth2.googleapis.com/revoke"):
+            self.revoked.append(request.url.params.get("token"))
+            return httpx.Response(200)
+        if url.startswith("https://gmail.googleapis.com/"):
+            if request.headers.get("authorization", "").removeprefix("Bearer ") not in self.valid_tokens:
+                return httpx.Response(401, json={"error": "unauthorized"})
+            path = request.url.path
+            if path.endswith("/profile"):
+                return httpx.Response(200, json={"emailAddress": self.email})
+            if path.endswith("/messages/send"):
+                self.sent.append(_json.loads(request.content))
+                return httpx.Response(200, json={"id": f"sent-{len(self.sent)}", "threadId": "thread-x"})
+            if path.endswith("/messages"):
+                self.queries.append(request.url.params.get("q", ""))
+                return httpx.Response(200, json={"messages": [{"id": i} for i in self.messages]})
+            mid = path.rsplit("/", 1)[-1]
+            if self.quota_errors.get(mid, 0) > 0:
+                self.quota_errors[mid] -= 1
+                return httpx.Response(403, json={"error": {"code": 403, "message": (
+                    "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of "
+                    "service 'gmail.googleapis.com'"), "errors": [{"reason": "rateLimitExceeded"}]}})
+            if mid in self.messages:
+                self.reads.append(mid)
+                return httpx.Response(200, json=self.messages[mid])
+        return httpx.Response(404, json={"error": "not found"})
+
+
+@pytest.fixture()
+def google(monkeypatch, settings):
+    from app.services import gmail as G
+
+    fake = FakeGoogle()
+    monkeypatch.setattr(G, "transport", httpx.MockTransport(fake.handler))
+    G.reset_quota()
+    settings(google_client_id="cid.apps.googleusercontent.com", google_client_secret="secret")
+    return fake
+
+
+def connect_gmail(client, headers, google_fake) -> dict:
+    """Run the real connect → callback flow against the fake Google; returns the account JSON."""
+    url = client.get("/api/gmail/connect", headers=headers).json()["url"]
+    state = parse_qs(url.split("?", 1)[1])["state"][0]
+    r = client.get(f"/api/gmail/callback?code=good-code&state={state}", follow_redirects=False)
+    assert r.status_code == 302 and "gmail=connected" in r.headers["location"], r.headers.get("location")
+    accts = client.get("/api/gmail/status", headers=headers).json()["accounts"]
+    return accts[-1]
