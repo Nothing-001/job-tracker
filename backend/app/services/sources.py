@@ -204,6 +204,19 @@ def _save_facet(key: str, value: Any) -> None:
     _india_facets[key] = (time.time() + FACET_TTL, value)
 
 
+def facet_snapshot() -> dict:
+    """The India filters still valid, for the check report (so they outlast a restart of the app)."""
+    now = time.time()
+    return {k: [exp, v] for k, (exp, v) in list(_india_facets.items()) if exp > now}
+
+
+def load_facets(saved: dict | None) -> None:
+    now = time.time()
+    for key, item in (saved or {}).items():
+        if isinstance(item, list) and len(item) == 2 and isinstance(item[0], (int, float)) and item[0] > now:
+            _india_facets.setdefault(key, (float(item[0]), item[1]))
+
+
 def reset_politeness() -> None:
     """Forget cached robots.txt files, pacing, cool-downs and India filters (tests)."""
     _india_facets.clear()

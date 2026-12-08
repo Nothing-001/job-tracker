@@ -606,6 +606,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     us = get_user_settings(db, user)
     report_before = dict(us.discovery_report or {})
     resolved: dict = dict(report_before.get("resolved") or {})
+    S.load_facets(report_before.get("facets"))  # India filters found by earlier checks, also before a restart
     terms = search_terms(prefs)
     plan = plan_sources(prefs)
 
@@ -702,6 +703,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
         "ai_scored": scored,
         "sources": report,
         "resolved": resolved,
+        "facets": S.facet_snapshot(),
     }
     db.commit()
     errors = [r.error for r, _ in results if r.error and not r.skipped]
