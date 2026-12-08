@@ -1,4 +1,5 @@
-' Double-click once: Job Tracker then starts by itself, in the background, whenever you log in to Windows.
+' Double-click once: Job Tracker then starts by itself, in the background, whenever you log in to Windows,
+' and opens in your browser once it's ready.
 ' Double-click again to turn that off. Nothing else on the computer is changed: it only adds or removes the
 ' "Job Tracker" shortcut in your Startup folder.
 Option Explicit
@@ -26,7 +27,8 @@ Else
     link.Save
     ' Start it now as well (it does nothing if Job Tracker is already running).
     sh.Run """" & here & "\Start in background.vbs""", 0, False
-    MsgBox "Done. Job Tracker now starts by itself, in the background, whenever you log in to Windows." & _
-           vbCrLf & vbCrLf & "Open it at http://localhost:8000 (worth a bookmark)." & vbCrLf & _
+    MsgBox "Done. Job Tracker now starts by itself whenever you log in to Windows, and opens in your " & _
+           "browser once it's ready (usually a minute or two after you log in)." & vbCrLf & vbCrLf & _
+           "It keeps running with no window; its address is http://localhost:8000." & vbCrLf & _
            "Double-click this file again to turn it off.", vbInformation, "Job Tracker"
 End If
