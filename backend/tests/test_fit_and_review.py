@@ -82,7 +82,7 @@ def test_ai_excerpt_keeps_the_requirements_of_long_descriptions():
 class LenientAI(FakeLLM):
     """Rates every job 90, as an over-generous model might; records what it was shown."""
 
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         self.calls.append(prompt)
         if "jobs" in schema["properties"]:
             ids = re.findall(r"job id=(\d+)", prompt)
@@ -112,8 +112,12 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     me = client.get("/api/auth/me", headers=h).json()["id"]
     client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning"}, headers=h)
     _prefs(client, h, locations=["Noida"], level="fresher", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
-    long_jd = "About BlackRock. " * 170 + "\nQualifications\n\n5+ years of software engineering experience designing systems.\n"
-    senior_ish = _posting(db, me, "AI/ML Engineer, Aladdin Data, Associate", description=long_jd + "More. " * 200)
+    long_jd = "About BlackRock. " * 170 + "\nQualifications\n\n2+ years of software engineering experience designing systems.\n"
+    mid = _posting(db, me, "AI/ML Engineer, Aladdin Data, Associate", description=long_jd + "More. " * 200)
+    senior = _posting(db, me, "Backend Engineer, Payments", description="5+ years of experience building services.",
+                      keyword_score=60)
+    earlier = _posting(db, me, "Data Engineer, Risk", description="4+ years of experience with Spark.", ai_score=80,
+                       ai_gaps=["Scala"])  # reviewed before jobs above your level were skipped
     fresher = _posting(db, me, "Software Engineer, New Grad", description="0-2 years of experience. Python.", keyword_score=25)
     r = client.post("/api/jobs/review?limit=12", headers=h)
     assert r.status_code == 202
@@ -121,11 +125,16 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     st = client.get("/api/jobs/refresh", headers=h).json()
     assert st["state"] == "done" and st["result"] == {"kind": "review", "ai_scored": 2}
     prompt = llm.calls[-1]
-    assert "Stated experience: 5+ years" in prompt and "5+ years of software engineering experience" in prompt
+    # the requirements reach the AI even when they sit deep in a long description
+    assert "Stated experience: 2+ years" in prompt and "2+ years of software engineering experience" in prompt
+    assert senior.title not in prompt  # 5+ years for a fresher: its score would be capped anyway, so no AI review
     jobs = {j["title"]: j for j in client.get("/api/jobs?status=all", headers=h).json()}
-    capped = jobs[senior_ish.title]
-    assert capped["ai_score"] == 35 and capped["ai_gaps"][0] == "Asks for 5+ years of experience"
-    assert capped["experience_years"] == 5
+    assert jobs[mid.title]["ai_score"] == 90
+    skipped = jobs[senior.title]
+    assert skipped["ai_score"] is None and skipped["over_level"] and skipped["score"] <= 35
+    assert skipped["experience_years"] == 5
+    capped = jobs[earlier.title]
+    assert capped["ai_score"] == 35 and capped["ai_gaps"][0] == "Asks for 4+ years of experience"
     assert jobs[fresher.title]["ai_score"] == 90 and jobs[fresher.title]["experience_years"] == 0
     assert client.post("/api/jobs/review", headers=h).status_code == 202  # nothing left: finishes with 0
     wait_for_discovery(me, timeout=10)

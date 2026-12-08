@@ -102,7 +102,7 @@ def test_status_never_moves_backwards(client, google):
 
 
 class EmailAI(FakeLLM):
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         if "postings" in schema["properties"]:
             return {
                 "emails": [

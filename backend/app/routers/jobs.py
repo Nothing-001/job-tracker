@@ -18,6 +18,7 @@ from ..security import get_current_user
 from ..services import catalog
 from ..services import sources as S
 from ..services.discovery import (
+    AI_CAP_OVER_LEVEL,
     ALERT_PLATFORMS,
     DETECT_VERSION,
     DROP_REASONS,
@@ -35,7 +36,7 @@ from ..services.discovery import (
     start_discovery,
     start_review,
 )
-from ..services.fit import stated_years
+from ..services.fit import over_level, stated_years
 from ..user_settings import get_user_settings, preferences_of
 from .ai import ai_allowed, require_ai_access
 
@@ -65,14 +66,20 @@ class PostingOut(BaseModel):
     application_id: int | None
     score: float
     experience_years: int | None = None  # years of experience the description asks for, when it says
+    # It asks for more experience than your level: the AI doesn't review it (its score would be capped anyway).
+    over_level: bool = False
 
 
-_COMPUTED = {"score", "source_label", "source_link", "experience_years"}
+_COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_level"}
 
 
 def _score(p: JobPosting, level: str | None = None) -> float:
     ai, _ = capped_ai(p, level)
-    return float(ai) if ai is not None else p.keyword_score
+    if ai is not None:
+        return float(ai)
+    if level and over_level(stated_years(p.description), level):
+        return min(p.keyword_score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
+    return p.keyword_score
 
 
 def _out(p: JobPosting, level: str | None = None) -> PostingOut:
@@ -81,12 +88,14 @@ def _out(p: JobPosting, level: str | None = None) -> PostingOut:
     ai, gaps = capped_ai(p, level)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
     fields.update(ai_score=ai, ai_gaps=gaps)
+    years = stated_years(p.description)
     return PostingOut(
         **fields,
-        score=float(ai) if ai is not None else p.keyword_score,
+        score=_score(p, level),
         source_label=label,
         source_link=link,
-        experience_years=stated_years(p.description),
+        experience_years=years,
+        over_level=bool(level) and over_level(years, level),
     )
 
 

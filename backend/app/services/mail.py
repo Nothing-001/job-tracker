@@ -34,13 +34,21 @@ PERSONAL_DOMAINS = (
     "icloud.com", "proton.me", "protonmail.com", "rediffmail.com",
 )
 
+# LinkedIn's own account mail is never about a job: connection requests, sign-in checks, billing, newsletters
+# and marketing. It matched the search only because it comes from linkedin.com, so it's neither read nor sent to the AI.
+NOISE_SENDERS = (
+    "invitations@linkedin.com", "security-noreply@linkedin.com", "billing-noreply@linkedin.com",
+    "editors-noreply@linkedin.com", "linkedin@em.linkedin.com",
+)
+NOISE_DOMAINS = ("em.linkedin.com", "e.linkedin.com")
+
 # Gmail search query that limits sync to likely job mail (sync never reads the rest of the inbox).
 JOB_QUERY = (
     "(from:(" + " OR ".join(PLATFORM_DOMAINS + JOB_BOARD_DOMAINS) + ") OR subject:(application OR applying OR "
     'applied OR interview OR assessment OR "coding test" OR "online test" OR offer OR shortlisted OR '
     '"next steps" OR candidature OR "job alert" OR "jobs for you" OR "your profile" OR opportunity OR '
     '"new jobs" OR "jobs matching" OR "matching jobs" OR "recommended jobs" OR "job recommendations" OR '
-    '"saved search" OR "new openings")) -in:chats'
+    '"saved search" OR "new openings")) -in:chats -from:(' + " OR ".join(NOISE_SENDERS) + ")"
 )
 
 
@@ -161,6 +169,37 @@ _RX = {
         r"\b(?:role|position|opening|opportunit(?:y|ies)|your profile|your resume|your cv|hiring for)\b"
     ),
 }
+
+
+# Marketing that matched the search on a word like "offer" or "opportunity" ("Save up to ₹500 with your offer").
+_PROMO = re.compile(
+    r"\b\d{1,3}\s?% off\b|save up to|\bdiscount|\bcoupon|cashback|free trial|\bmonths? free\b|limited[- ]time|"
+    r"\bsale\b|subscription|\bpremium\b|webinar|live event|newsletter|mutual funds?|\bsip\b|\binvest",
+    re.I,
+)
+_MARKETING_SENDER = re.compile(r"news|marketing|promo|offers?|deals|communications?|events?|campaign|digest", re.I)
+_JOB_WORDS = re.compile(
+    r"\b(?:application|applied|applying|apply|interview|assessment|shortlist(?:ed)?|candidat\w*|recruit\w*|hiring|"
+    r"position|role|jobs?|internships?|placements?|ppo|ppi|offer letter|resume|cv)\b",
+    re.I,
+)
+
+
+def is_noise(e: ParsedEmail) -> bool:
+    """Mail the AI needn't read: LinkedIn's account notices and marketing that only matched the search by a word like
+    "offer" or "opportunity". Anything the rules read as job mail (an application, test, interview, offer, alert),
+    anything from a person, a hiring platform or a job board, and anything naming a job is never noise."""
+    if e.from_email in NOISE_SENDERS or _matches(e.domain, NOISE_DOMAINS):
+        return True
+    marketing = bool(_MARKETING_SENDER.search(e.from_email.split("@")[0]))
+    if (is_person(e) and not marketing) or _matches(e.domain, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS):
+        return False
+    # (the rules read "opportunity" from what looks like a person as a recruiter; a marketing sender isn't one)
+    if classify_rules(e) not in (("other", "recruiter") if marketing else ("other",)):
+        return False
+    if _JOB_WORDS.search(e.subject):
+        return False
+    return "unsubscribe" in e.text.lower() and bool(_PROMO.search(e.subject + "\n" + e.text[:2000]))
 
 
 def is_person(e: ParsedEmail) -> bool:
@@ -295,6 +334,8 @@ def alert_postings_rules(e: ParsedEmail) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
+        if re.search(r"(?:^|\.)linkedin\.com$", parts.netloc, re.I) and re.search(r"/jobs/view/\d+", parts.path):
+            href = f"https://www.linkedin.com{parts.path}"  # the job itself, without the tracking that ties it to you
         lines = [l.strip(" -|·•") for l in tail.splitlines() if l.strip(" -|·•")]
         company, location = "", ""
         if lines:

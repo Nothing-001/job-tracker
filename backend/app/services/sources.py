@@ -189,8 +189,24 @@ _limited: dict[str, dict[str, float]] = {}  # Workday data centre -> {site: when
 _pace_guard = threading.Lock()
 
 
+# A careers site's India filter (Workday's and Oracle's id for the country) hardly ever changes, so it's kept for a
+# few days and the request that looks it up is skipped: one request fewer per company per check.
+FACET_TTL = 3 * 86400.0
+_india_facets: dict[str, tuple[float, Any]] = {}
+
+
+def _saved_facet(key: str) -> Any:
+    hit = _india_facets.get(key)
+    return hit[1] if hit and hit[0] > time.time() else None
+
+
+def _save_facet(key: str, value: Any) -> None:
+    _india_facets[key] = (time.time() + FACET_TTL, value)
+
+
 def reset_politeness() -> None:
-    """Forget cached robots.txt files, pacing and cool-downs (tests)."""
+    """Forget cached robots.txt files, pacing, cool-downs and India filters (tests)."""
+    _india_facets.clear()
     with _robots_guard:
         _robots.clear()
         _robots_locks.clear()
@@ -770,15 +786,28 @@ def fetch_workday(key: str, company: str | None = None, terms: SearchTerms | Non
     if not robots_rules(site.host).allowed(site.page_path, ignore_case=True):
         raise RobotsDisallowed(site.host, f"{name}'s careers site")
     with client() as c:
-        first = search(c, {}, 0)
         facets: dict = {}
         checked = False
         text = ""
-        if india:
-            facets = _workday_country_facet(first.get("facets") or []) or {}
-            checked = bool(facets)
-            text = "" if facets else "India"
-        total = collect(c, facets, text, max_jobs, first if not (facets or text) else None)
+        first: dict | None = None
+        saved = _saved_facet(f"workday:{site.key}") if india else None
+        if saved:
+            facets, checked = saved, True
+        else:
+            first = search(c, {}, 0)
+            if india:
+                facets = _workday_country_facet(first.get("facets") or []) or {}
+                checked = bool(facets)
+                text = "" if facets else "India"
+                if facets:
+                    _save_facet(f"workday:{site.key}", facets)
+        try:
+            total = collect(c, facets, text, max_jobs, first if not (facets or text) else None)
+        except DiscoveryError:
+            _india_facets.pop(f"workday:{site.key}", None)  # a saved filter may be out of date: look it up next time
+            raise
+        if saved and total == 0:
+            _india_facets.pop(f"workday:{site.key}", None)
         if total > max_jobs and terms:  # a big employer: search for your roles as well
             for q in terms.queries[:4]:
                 collect(c, facets, q, 40)
@@ -901,13 +930,23 @@ def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None
     checked = False
     with client() as c:
         extra = ""
-        if india:
+        saved = _saved_facet(f"oracle:{site.key}") if india else None
+        if saved:
+            extra, checked = saved, True
+        elif india:
             facets = block(c, ",facetsList=LOCATIONS,limit=1").get("locationsFacet") or []
             country = next((f for f in facets if (f.get("Name") or "").strip().lower() == "india"), None)
             if country is None:
                 return []  # nothing open in India on this site
             extra, checked = f",selectedLocationsFacet={country['Id']}", True
-        total = collect(c, extra, max_jobs)
+            _save_facet(f"oracle:{site.key}", extra)
+        try:
+            total = collect(c, extra, max_jobs)
+        except DiscoveryError:
+            _india_facets.pop(f"oracle:{site.key}", None)
+            raise
+        if saved and total == 0:
+            _india_facets.pop(f"oracle:{site.key}", None)
         if total > max_jobs and terms:  # a big employer: search for your roles as well
             for q in terms.queries[:4]:
                 kw = re.sub(r"[^A-Za-z0-9+#. -]", " ", q).strip().replace(" ", "%20")

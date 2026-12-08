@@ -34,6 +34,7 @@ def main() -> int:
             "Rewrite this bullet to be concise and give the original a 0-100 score:\n"
             "'Was responsible for working on making a web dashboard for tracking things'",
             SCHEMA,
+            task="check",
         )
     except LLMError as e:
         print(f"  FAIL  {e}")

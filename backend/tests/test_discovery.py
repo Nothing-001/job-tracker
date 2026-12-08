@@ -48,7 +48,7 @@ def boards(monkeypatch, settings):
 
 
 class MatchAI(FakeLLM):
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         if "jobs" in schema["properties"]:
             import re
             ids = re.findall(r"job id=(\d+)", prompt)

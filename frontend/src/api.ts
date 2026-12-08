@@ -245,6 +245,7 @@ export interface AIStatus {
   provider: string
   available: boolean
   detail: string
+  usage: string // today's AI requests since the app started; empty when none
 }
 
 export interface Profile {
@@ -366,6 +367,7 @@ export interface Posting {
   score: number
   /** Years of experience the description asks for, when it says. */
   experience_years: number | null
+  over_level: boolean // asks for more experience than your level: the AI doesn't review it
 }
 /** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */
 export interface Pay {

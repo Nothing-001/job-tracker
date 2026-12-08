@@ -5,6 +5,8 @@ emphasis are fine; inventing skills, projects, employers or numbers is not. Gaps
 user as gaps, never papered over.
 """
 
+import re
+
 from .services.fit import job_excerpt
 from .services.pay import AI_FIELDS as PAY_FIELDS
 from .services.pay import AI_RULES as PAY_RULES
@@ -253,6 +255,18 @@ def pay_prompt(job: dict, level: str) -> str:
     )
 
 
+def compact(text: str | None) -> str:
+    """The same words with less padding: runs of spaces and blank lines (common in text taken from PDFs) cost tokens
+    but tell the AI nothing."""
+    t = re.sub(r"[ \t\u00a0]+", " ", text or "")
+    t = re.sub(r" ?\n ?", "\n", t)
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
+# How much of each job the matcher reads: the opening, then the requirements section (fit.job_excerpt).
+MATCH_EXCERPT, MATCH_EXCERPT_HEAD = 3200, 1200
+
+
 def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
     parts = [
         "Rate how well each job fits this candidate, 0-100, considering skills, seniority (the candidate's level "
@@ -261,14 +275,15 @@ def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
         "experience it asks for as a gap. reasons: up to 3 concrete matches. gaps: up to 3 requirements the resume "
         "doesn't show. summary: one sentence. " + PAY_RULES,
         block("candidate_preferences", preferences),
-        block("resume", resume[:7000]),
+        block("resume", compact(resume)[:7000]),
     ]
     for j in jobs:
         years = j.get("years")
         header = f"{j['title']} at {j['company']} ({j.get('location') or 'location not stated'})"
         if years is not None:
             header += f"\nStated experience: {years}+ years"
-        parts.append(block(f"job id={j['id']}", f"{header}\n\n{job_excerpt(j.get('description'))}"))
+        excerpt = job_excerpt(compact(j.get("description")), MATCH_EXCERPT, MATCH_EXCERPT_HEAD)
+        parts.append(block(f"job id={j['id']}", f"{header}\n\n{excerpt}"))
     return "\n\n".join(parts)
 
 

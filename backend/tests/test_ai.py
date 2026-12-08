@@ -97,7 +97,7 @@ def test_claude_code_provider_parsing(monkeypatch):
 
 # ---------------- regressions found in the cross-check ----------------
 class MalformedLLM(FakeLLM):
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         if "tailored_resume" in schema["properties"]:
             return {"tailored_resume": ""}  # empty core content
         if "overall_score" in schema["properties"]:
@@ -129,7 +129,7 @@ def test_malformed_ai_output_is_rejected_and_not_stored(client):
 
 def test_scores_are_clamped_and_missing_lists_default(client):
     class Sloppy(FakeLLM):
-        def complete_json(self, system, prompt, schema):
+        def complete_json(self, system, prompt, schema, **kw):
             return {"overall_score": 140, "summary": "s", "issues": [{"problem": "no skills section"}]}
     from app.llm import get_llm
     from app.main import app

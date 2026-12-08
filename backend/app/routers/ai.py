@@ -3,6 +3,8 @@
 Endpoints are plain `def` so FastAPI runs them in a worker thread; the LLM call can take a minute.
 """
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
@@ -12,7 +14,7 @@ from .. import ai_models as M
 from .. import prompts as P
 from ..config import get_settings
 from ..db import get_db
-from ..llm import LLM, LLMError, get_llm
+from ..llm import LLM, USAGE, LLMError, get_llm
 from ..models import AIOutput, Application, ApplicationEvent, ResumeVersion, Round, User
 from ..owner import is_owner
 from ..ratelimit import limiter
@@ -62,7 +64,7 @@ def require_ai_access(
 
 def call_llm(llm: LLM, system: str, prompt: str, schema: dict, model: type[BaseModel]) -> dict:
     try:
-        raw = llm.complete_json(system, prompt, schema)
+        raw = llm.complete_json(system, prompt, schema, task=model.__name__.removesuffix("Out").lower())
     except LLMError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
     try:
@@ -98,13 +100,24 @@ def _save(db: Session, app: Application, kind: str, inp: dict, out: dict) -> AIO
     return row
 
 
+def usage_today() -> str:
+    """A one-line summary of today's AI use since the app started (the server log has every request)."""
+    day = USAGE.get(date.today().isoformat()) or {}
+    calls = sum(int(t["calls"]) for t in day.values())
+    if not calls:
+        return ""
+    tokens = sum(int(t["in"]) + int(t["out"]) for t in day.values())
+    parts = ", ".join(f"{task} {int(t['calls'])}" for task, t in sorted(day.items(), key=lambda kv: -kv[1]["calls"]))
+    return f"Today: {calls} AI request{'' if calls == 1 else 's'}, about {max(1, round(tokens / 1000))}k tokens ({parts})."
+
+
 @router.get("/ai/status", response_model=AIStatus)
 def ai_status(llm: LLM = Depends(get_llm), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     reason = _owner_only_reason(db, user, llm)
     if reason:
         return AIStatus(provider=llm.name, available=False, detail=reason)
     ok, detail = llm.status()
-    return AIStatus(provider=llm.name, available=ok, detail=detail)
+    return AIStatus(provider=llm.name, available=ok, detail=detail, usage=usage_today())
 
 
 @router.post("/resumes/{resume_id}/review", response_model=ResumeOut)

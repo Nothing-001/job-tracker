@@ -42,6 +42,7 @@ from .mail import (
     classify_rules,
     guess_company,
     guess_role,
+    is_noise,
     is_person,
     parse_gmail_message,
 )
@@ -200,33 +201,43 @@ def _save_contact(db: Session, user: User, parsed: ParsedEmail, company: str | N
 
 
 # ------------------------------------------------------------------ AI pass
+EMAIL_BATCH = 8  # emails per AI request
+
+
 def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailItem], list[M.AlertPosting]]:
+    """Sort emails with the AI. Job-alert digests only need their jobs listed, which the light model does well;
+    everything else (confirmations, tests, interviews, offers, recruiters) goes to the main model."""
     items: dict[str, M.EmailItem] = {}
     postings: list[M.AlertPosting] = []
     today = utcnow().strftime("%Y-%m-%d")
-    for i in range(0, len(parsed), 6):
-        batch = parsed[i : i + 6]
-        emails = [
-            {
-                "id": p.gmail_id,
-                "from": f"{p.from_name} <{p.from_email}>",
-                "date": p.date.isoformat(timespec="minutes"),
-                "subject": p.subject,
-                "body": p.text[:3000],
-                "links": p.links,
-            }
-            for p in batch
-        ]
-        try:
-            out = M.EmailBatchOut.model_validate(llm.complete_json(P.EMAIL_SYSTEM, P.email_prompt(emails, today), P.EMAIL_SCHEMA))
-        except (LLMError, ValidationError) as e:
-            log.warning("AI email classification failed, using rules for this batch: %s", e)
-            continue
-        ids = {p.gmail_id for p in batch}
-        for it in out.emails:
-            if it.id in ids:
-                items[it.id] = it
-        postings += [p for p in out.postings if p.email_id in ids]
+    alerts = [p for p in parsed if classify_rules(p) == "job_alert"]
+    others = [p for p in parsed if classify_rules(p) != "job_alert"]
+    for group, tier, body in ((others, None, 2500), (alerts, "light", 3000)):
+        for i in range(0, len(group), EMAIL_BATCH):
+            batch = group[i : i + EMAIL_BATCH]
+            emails = [
+                {
+                    "id": p.gmail_id,
+                    "from": f"{p.from_name} <{p.from_email}>",
+                    "date": p.date.isoformat(timespec="minutes"),
+                    "subject": p.subject,
+                    "body": p.text[:body],
+                    "links": p.links,
+                }
+                for p in batch
+            ]
+            try:
+                out = M.EmailBatchOut.model_validate(
+                    llm.complete_json(P.EMAIL_SYSTEM, P.email_prompt(emails, today), P.EMAIL_SCHEMA, task="email", tier=tier)
+                )
+            except (LLMError, ValidationError) as e:
+                log.warning("AI email classification failed, using rules for this batch: %s", e)
+                continue
+            ids = {p.gmail_id for p in batch}
+            for it in out.emails:
+                if it.id in ids:
+                    items[it.id] = it
+            postings += [p for p in out.postings if p.email_id in ids]
     return items, postings
 
 
@@ -268,11 +279,28 @@ def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gma
         return result
     parsed = sorted(got, key=lambda p: p.date)
     result.fetched = len(ids)
-    ai_items, alert_postings = ai_classify(llm, parsed) if (llm and parsed) else ({}, [])
+    # Only what the rules can't settle goes to the AI: noise (LinkedIn's account notices, marketing) is filed as
+    # "other", and job-alert digests whose job links the rules can read (LinkedIn, Naukri, Indeed…) are read by them.
+    noise = {p.gmail_id for p in parsed if is_noise(p)}
+    rule_alerts: dict[str, list[dict]] = {}
+    for p in parsed:
+        if p.gmail_id not in noise and classify_rules(p) == "job_alert":
+            found = alert_postings_rules(p)
+            if found:
+                rule_alerts[p.gmail_id] = found
+    to_ai = [p for p in parsed if p.gmail_id not in noise and p.gmail_id not in rule_alerts]
+    ai_items, alert_postings = ai_classify(llm, to_ai) if (llm and to_ai) else ({}, [])
 
+    categories: dict[str, str] = {}
     for p in parsed:
         ai = ai_items.get(p.gmail_id)
-        category = ai.category if ai else classify_rules(p)
+        if p.gmail_id in noise:
+            category = "other"
+        elif p.gmail_id in rule_alerts:
+            category = "job_alert"
+        else:
+            category = ai.category if ai else classify_rules(p)
+        categories[p.gmail_id] = category
         company = (ai.company if ai and ai.company else None) or (guess_company(p) if category != "job_alert" else None)
         role = (ai.role if ai and ai.role else None) or guess_role(p)
         extracted = {
@@ -323,9 +351,9 @@ def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gma
             location=a.location or None, url=a.url or None,
         ))
     for p in parsed:
-        if p.gmail_id in from_ai or (ai_items.get(p.gmail_id).category if ai_items.get(p.gmail_id) else classify_rules(p)) != "job_alert":
+        if p.gmail_id in from_ai or categories[p.gmail_id] != "job_alert":
             continue
-        for a in alert_postings_rules(p):
+        for a in rule_alerts.get(p.gmail_id) or alert_postings_rules(p):
             raws.append(RawPosting(
                 source=f"alert:{alert_platform(p.domain)}", title=a["title"], company=a["company"],
                 location=a["location"] or None, url=a["url"],

@@ -157,6 +157,16 @@ Each request runs `claude -p` headless in an empty temp folder. Built-in tools a
 
 Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`). AI works for every account.
 
+### Keeping AI use down
+
+The AI only gets work the rules can't do, and gets it in as few requests as possible:
+
+- **Email.** LinkedIn's account mail (connection requests, sign-in checks, billing, marketing) isn't read at all, and marketing that only matched the search on a word like "offer" is filed by the rules. Job-alert digests whose job links the rules can read (LinkedIn, Naukri, Indeed and others) are read by the rules. The AI sorts what's left, 8 emails per request.
+- **Job matching.** Jobs that ask for more experience than your level (3+ years for an intern, fresher or junior search) aren't sent: their score would be capped below the minimum anyway, so Discover shows them capped without a review. The rest go 6 per request, with the resume compacted and each job cut to its opening and requirements.
+- **Smaller model for extraction.** Job-alert digests the rules can't read, job pages you import and pay estimates use `CLAUDE_CODE_LIGHT_MODEL` (`haiku` by default; `ANTHROPIC_LIGHT_MODEL` with the API). Matching, email sorting and everything you ask for yourself use the main model. If your Claude Code doesn't offer the light model, the main one is used.
+
+**Settings → Connections** shows today's AI requests, and the server log has a line per request with its tokens.
+
 ## Security
 
 - Passwords: bcrypt, common and repetitive passwords refused, 72-byte limit enforced. Login is rate-limited per IP and per email, with timing-safe checks.

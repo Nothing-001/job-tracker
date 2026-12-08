@@ -47,11 +47,11 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { k: T
   )
 }
 
-export function ScorePill({ score, ai }: { score: number; ai?: boolean }) {
+export function ScorePill({ score, ai, title }: { score: number; ai?: boolean; title?: string }) {
   const s = Math.round(score)
   const tone = s >= 75 ? 'good' : s >= 50 ? 'mid' : 'low'
   return (
-    <span className={`score-pill ${tone}`} title={ai ? 'AI match score' : 'Keyword match score (AI score pending)'}>
+    <span className={`score-pill ${tone}`} title={title ?? (ai ? 'AI match score' : 'Keyword match score (AI score pending)')}>
       {ai && <Icon name="sparkle" size={12} />}
       {s}
     </span>

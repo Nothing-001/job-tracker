@@ -257,6 +257,7 @@ class AIStatus(BaseModel):
     provider: str
     available: bool
     detail: str
+    usage: str = ""  # today's AI requests since the app started, e.g. "4 AI requests, about 21k tokens (match 2, …)"
 
 
 class ReviewRequest(BaseModel):

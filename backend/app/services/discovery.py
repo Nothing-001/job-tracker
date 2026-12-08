@@ -251,7 +251,9 @@ def estimate_pay(db: Session, user: User, llm: LLM, jp: JobPosting) -> bool:
     level = preferences_of(db, user).level
     job = {"title": jp.title, "company": jp.company, "location": jp.location, "description": jp.description}
     try:
-        item = M.PayFields.model_validate(llm.complete_json(P.BASE_SYSTEM, P.pay_prompt(job, level), P.PAY_SCHEMA))
+        item = M.PayFields.model_validate(
+            llm.complete_json(P.BASE_SYSTEM, P.pay_prompt(job, level), P.PAY_SCHEMA, task="pay", tier="light")
+        )
     except (LLMError, ValidationError) as e:
         log.warning("AI pay estimate failed: %s", e)
         raise
@@ -328,14 +330,24 @@ def _apply_ai(p: JobPosting, item: M.MatchItem, level: str) -> None:
 
 
 def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -> list[JobPosting]:
-    """Postings waiting for an AI review that still fit your settings, most promising (by keyword score) first."""
+    """Postings waiting for an AI review that still fit your settings, most promising (by keyword score) first.
+
+    A job that asks for more experience than your level (3+ years for an intern, fresher or junior search) is left
+    out: whatever the AI said, its score would be capped below the minimum (AI_CAP_OVER_LEVEL), so a review would
+    spend AI usage without changing what you see. Ones you saved are still reviewed."""
     rows = db.scalars(
         select(JobPosting)
         .where(JobPosting.user_id == user.id, JobPosting.status.in_(["new", "saved"]), JobPosting.ai_score.is_(None))
         .order_by(JobPosting.keyword_score.desc(), JobPosting.id.desc())
         .limit(max(limit * 10, 200))
     ).all()
-    return [p for p in rows if p.status == "saved" or posting_visible(p, prefs)][:limit]
+    return [
+        p for p in rows
+        if p.status == "saved" or (posting_visible(p, prefs) and not over_level(stated_years(p.description), prefs.level))
+    ][:limit]
+
+
+MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
 
 
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:
@@ -344,13 +356,13 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
         return 0
     candidates = review_candidates(db, user, prefs, limit)
     scored = 0
-    for i in range(0, len(candidates), 4):
+    for i in range(0, len(candidates), MATCH_BATCH):
         if progress:
             progress(f"Reviewing {len(candidates)} postings with AI", i, len(candidates))
-        batch = candidates[i : i + 4]
+        batch = candidates[i : i + MATCH_BATCH]
         try:
             raw = llm.complete_json(P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(p) for p in batch]),
-                                    P.MATCH_SCHEMA)
+                                    P.MATCH_SCHEMA, task="match")
             result = M.MatchOut.model_validate(raw)
         except (LLMError, ValidationError) as e:
             log.warning("AI job scoring failed: %s", e)
@@ -877,7 +889,9 @@ def import_posting(
     description = text.strip()[:20000]
     if llm:
         try:
-            jd = M.JDOut.model_validate(llm.complete_json(P.BASE_SYSTEM, P.jd_prompt(text, page_url), P.JD_SCHEMA))
+            jd = M.JDOut.model_validate(
+                llm.complete_json(P.BASE_SYSTEM, P.jd_prompt(text, page_url), P.JD_SCHEMA, task="job page", tier="light")
+            )
             title, company, location = jd.title, jd.company, jd.location
             description = jd.description or description
         except (LLMError, ValidationError) as e:
@@ -912,7 +926,8 @@ def ai_rerank_one(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
         return
     prefs = preferences_of(db, user)
     try:
-        raw = llm.complete_json(P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(jp)]), P.MATCH_SCHEMA)
+        raw = llm.complete_json(P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(jp)]), P.MATCH_SCHEMA,
+                                task="match")
         items = M.MatchOut.model_validate(raw).jobs
     except (LLMError, ValidationError) as e:
         log.warning("AI job scoring failed: %s", e)

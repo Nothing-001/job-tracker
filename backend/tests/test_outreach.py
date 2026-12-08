@@ -66,7 +66,7 @@ def test_reply_threads_and_daily_cap(client, google, settings):
 
 
 class DraftAI(FakeLLM):
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         if set(schema["properties"]) == {"subject", "body"} and "Under 150 words" in prompt:
             assert "Adobe" in prompt
             return {"subject": "Thank you — MTS interview", "body": "Hi [Name], thank you for your time today. — Kush"}

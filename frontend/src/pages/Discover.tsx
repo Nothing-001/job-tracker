@@ -165,8 +165,9 @@ export default function Discover() {
   const shown = inFrom.filter((p) => view !== 'new' || p.score >= min).sort(order)
   const below = view === 'new' ? inFrom.filter((p) => p.score < min) : []
   // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
-  // group instead of disappearing. Reviewed ones below the minimum stay behind the slider.
-  const waiting = aiReady ? below.filter((p) => p.ai_score === null) : below
+  // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
+  // more experience than your level, which the AI doesn't review (their score would be capped below it anyway).
+  const waiting = aiReady ? below.filter((p) => p.ai_score === null && !p.over_level) : below
   const reviewedBelow = aiReady ? below.length - waiting.length : 0
   const lastRan = sources?.last_run?.ran_at ? sources.last_run.ran_at + 'Z' : null
   const counts = (items ?? []).reduce<Record<From, number>>(
@@ -272,7 +273,7 @@ export default function Discover() {
             ) : (
               <EmptyState icon="compass" title={view === 'new' ? 'Nothing new right now' : 'Nothing here'}>
                 {view === 'new' && reviewedBelow > 0
-                  ? `${reviewedBelow} reviewed posting${reviewedBelow === 1 ? '' : 's'} scored below ${min}. Lower the minimum score to see them.`
+                  ? `${reviewedBelow} posting${reviewedBelow === 1 ? '' : 's'} scored below ${min}. Lower the minimum score to see them.`
                   : view === 'new'
                     ? 'Press Check now, or import a job you found yourself.'
                     : ''}
@@ -290,7 +291,7 @@ export default function Discover() {
               )}
               {shown.length > 0 && reviewedBelow > 0 && (
                 <p className="muted small-text">
-                  {reviewedBelow} more reviewed posting{reviewedBelow === 1 ? '' : 's'} scored below {min}. Lower the minimum score to see them.
+                  {reviewedBelow} more posting{reviewedBelow === 1 ? '' : 's'} scored below {min}. Lower the minimum score to see them.
                 </p>
               )}
               {waiting.length > 0 && (
@@ -362,7 +363,8 @@ function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, on
   const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady
   return (
     <div className={`card item compact ${open ? 'open' : ''}`}>
-      <ScorePill score={p.score} ai={p.ai_score !== null} />
+      <ScorePill score={p.score} ai={p.ai_score !== null}
+        title={p.ai_score === null && p.over_level ? 'Keyword match score. The AI skips jobs that ask for more experience than your level.' : undefined} />
       <div className="item-main">
         <div className="item-title">
           <span className="item-name">{p.title}</span>

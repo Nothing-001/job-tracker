@@ -100,7 +100,7 @@ class FakeLLM:
     def status(self):
         return True, "fake"
 
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         self.calls.append(prompt)
         props = schema["properties"]
         if "tailored_resume" in props:

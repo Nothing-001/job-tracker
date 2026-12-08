@@ -160,7 +160,7 @@ def test_platform_salary_fields(monkeypatch, settings):
 class PayAI(FakeLLM):
     """Scores jobs and estimates pay: 22-30 LPA, medium confidence, for every job."""
 
-    def complete_json(self, system, prompt, schema):
+    def complete_json(self, system, prompt, schema, **kw):
         self.calls.append(prompt)
         est = {"pay_min": 2200000, "pay_max": 3000000, "pay_currency": "INR", "pay_period": "year",
                "pay_confidence": "medium", "pay_basis": "new-grad SDE packages at similar companies"}
@@ -222,7 +222,7 @@ def test_estimate_endpoint_reports_when_the_ai_cant(client, monkeypatch, db):
     from app.models import JobPosting, User
 
     class NoIdea(FakeLLM):
-        def complete_json(self, system, prompt, schema):
+        def complete_json(self, system, prompt, schema, **kw):
             return {"pay_min": None, "pay_max": None, "pay_currency": "", "pay_period": "none", "pay_confidence": "low",
                     "pay_basis": ""}
 

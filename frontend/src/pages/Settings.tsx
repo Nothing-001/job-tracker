@@ -339,6 +339,7 @@ function Connections({ data }: { data: SettingsData }) {
         <h2>Other services</h2>
         <StatusRow title="AI" ok={ai ? ai.available : null}>
           {ai ? `${ai.provider === 'claude_code' ? 'Claude Code' : 'Anthropic API'} · ${ai.detail}` : 'Checking…'}
+          {ai?.usage && <div className="muted small-text">{ai.usage}</div>}
         </StatusRow>
         <StatusRow title="Adzuna job search" ok={data.features.adzuna}>
           {data.features.adzuna ? 'Searching Indian job listings.' : 'Free key from developer.adzuna.com → ADZUNA_APP_ID / ADZUNA_APP_KEY in backend/.env.'}
