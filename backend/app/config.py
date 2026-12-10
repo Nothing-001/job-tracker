@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8-sig", extra="ignore")
 
     # ---------- core ----------
-    # SQLite works out of the box for local dev; docker-compose sets a Postgres URL.
+    # SQLite works out of the box; a postgresql+psycopg:// URL works too.
     database_url: str = "sqlite:///./jobtracker.db"
     jwt_secret: str = DEV_SECRET
     jwt_algorithm: str = "HS256"

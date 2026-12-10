@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import ai_models as M
 from .. import prompts as P
 from ..config import get_settings
-from ..llm import LLM, LLMError
+from ..llm import LLM, LLMError, complete_checked
 from ..models import (
     Application,
     Contact,
@@ -213,10 +213,12 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
     today = utcnow().strftime("%Y-%m-%d")
     alerts = [p for p in parsed if classify_rules(p) == "job_alert"]
     others = [p for p in parsed if classify_rules(p) != "job_alert"]
-    size = EMAIL_BATCH_SMALL if getattr(llm, "small_requests", False) else EMAIL_BATCH
     for group, tier, body in ((others, None, 2500), (alerts, "light", 3000)):
-        for i in range(0, len(group), size):
-            batch = group[i : i + size]
+        i = 0
+        while i < len(group):
+            # Sized per batch: if Claude hits its limit partway through, the rest go in batches a free backup takes.
+            size = EMAIL_BATCH_SMALL if getattr(llm, "small_requests", False) else EMAIL_BATCH
+            batch, i = group[i : i + size], i + size
             emails = [
                 {
                     "id": p.gmail_id,
@@ -230,7 +232,8 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
             ]
             try:
                 out = M.EmailBatchOut.model_validate(
-                    llm.complete_json(P.EMAIL_SYSTEM, P.email_prompt(emails, today), P.EMAIL_SCHEMA, task="email", tier=tier)
+                    complete_checked(llm, P.EMAIL_SYSTEM, P.email_prompt(emails, today), P.EMAIL_SCHEMA,
+                                     M.EmailBatchOut.model_validate, task="email", tier=tier)
                 )
             except (LLMError, ValidationError) as e:
                 log.warning("AI email classification failed, using rules for this batch: %s", e)

@@ -583,6 +583,14 @@ class LLMChain:
         raise LLMError("; ".join(errors)[:700])
 
 
+def complete_checked(llm: LLM, system: str, prompt: str, schema: dict, check: Callable[[dict], object],
+                     **kw) -> dict:
+    """complete_json, where with backups an answer that `check` rejects goes to the next provider instead of failing."""
+    if isinstance(llm, LLMChain):
+        return llm.complete_json(system, prompt, schema, check=check, **kw)
+    return llm.complete_json(system, prompt, schema, **kw)
+
+
 def backups(s) -> list[OpenAICompatLLM]:
     """The free backups that have keys, in the order AI_BACKUPS lists them."""
     made = {

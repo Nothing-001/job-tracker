@@ -215,6 +215,38 @@ def test_reviews_skip_jobs_above_your_level_and_go_six_at_a_time(client, db):
     assert all(p.ai_score == 70 for p in fits)
 
 
+def test_a_garbled_review_goes_to_the_next_provider(client, db):
+    from app.llm import LLMChain
+    from app.models import User
+    from app.services.discovery import MATCH_BATCH_SMALL, ai_rerank
+    from app.user_settings import preferences_of
+
+    class Garbled(MatchAI):
+        name, label = "groq", "Groq"
+
+        def status(self):
+            return True, "Groq ready"
+
+        def complete_json(self, system, prompt, schema, **kw):
+            self.sizes.append(-1)
+            return {"jobs": "not a list"}
+
+    class Good(MatchAI):
+        name, label = "cloudflare", "Cloudflare"
+
+        def status(self):
+            return True, "Cloudflare ready"
+
+    _, me = _me(client)
+    fits = [_posting(db, me, f"Software Engineer, Team {chr(65 + i)}", "Python, SQL. 0-1 years.", 60 - i) for i in range(3)]
+    user = db.get(User, me)
+    bad, good = Garbled(), Good()
+    assert ai_rerank(db, user, LLMChain([bad, good]), preferences_of(db, user), 12) == 3
+    # Every batch is tried with Groq first and, when its answer is garbled, answered by Cloudflare, in small batches.
+    assert bad.sizes == [-1, -1] and good.sizes == [MATCH_BATCH_SMALL, 3 - MATCH_BATCH_SMALL]
+    assert all(p.ai_score == 70 for p in fits)
+
+
 def test_jobs_above_your_level_are_shown_capped_and_not_waiting_for_the_ai(client, db):
     h, me = _me(client)
     _posting(db, me, "Backend Engineer", "5+ years of experience building services.", 80)

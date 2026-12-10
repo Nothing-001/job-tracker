@@ -14,7 +14,7 @@ from .. import ai_models as M
 from .. import prompts as P
 from ..config import get_settings
 from ..db import get_db
-from ..llm import LLM, USAGE, LLMChain, LLMError, get_llm
+from ..llm import LLM, USAGE, LLMChain, LLMError, complete_checked, get_llm
 from ..models import AIOutput, Application, ApplicationEvent, ResumeVersion, Round, User
 from ..owner import is_owner
 from ..ratelimit import limiter
@@ -69,10 +69,9 @@ def require_ai_access(
 
 
 def call_llm(llm: LLM, system: str, prompt: str, schema: dict, model: type[BaseModel]) -> dict:
-    # With backups, an answer that doesn't fit the model goes to the next provider instead of failing the request.
-    check = {"check": model.model_validate} if isinstance(llm, LLMChain) else {}
     try:
-        raw = llm.complete_json(system, prompt, schema, task=model.__name__.removesuffix("Out").lower(), **check)
+        raw = complete_checked(llm, system, prompt, schema, model.model_validate,
+                               task=model.__name__.removesuffix("Out").lower())
     except LLMError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
     try:

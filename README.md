@@ -155,7 +155,7 @@ It goes from the job page to the application form, then fills in:
 
 A banner lists what's left, and those fields are outlined in orange. Close the window when you're done, then **Mark applied**.
 
-Form filling runs only for the owner account, on the computer running the backend. It's turned off in Docker (`AUTOFILL_ENABLED=false`).
+Form filling runs only for the owner account, on the computer running the backend (`AUTOFILL_ENABLED=false` turns it off).
 
 ## AI providers
 
@@ -209,19 +209,6 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 
 For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `ALLOW_REGISTRATION=true`, `LLM_PROVIDER=anthropic_api`, serve over HTTPS, and keep form filling off.
 
-## Run the full stack with Docker
-
-```bash
-# .env next to docker-compose.yml
-JWT_SECRET=<long random string>
-ANTHROPIC_API_KEY=sk-ant-...
-# optional: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, ADZUNA_APP_ID / ADZUNA_APP_KEY, JOOBLE_API_KEY, OWNER_EMAIL
-
-docker compose up --build      # http://localhost:8080
-```
-
-For Gmail in Docker, add `http://localhost:8080/api/gmail/callback` as a redirect URI. The container has no Claude Code login, desktop browser or TeX engine, so Docker uses the API provider, and form filling and LaTeX compiling are off.
-
 ## Project layout
 
 ```
@@ -237,6 +224,7 @@ backend/app/
   backup.py            daily database copies (newest 7 kept), newest mirrored to OneDrive
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources
+  check_public_link.py python -m app.check_public_link (Check public link.cmd)
   services/
     sources.py         every job source: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday,
                        Eightfold, Oracle, Jibe, Amazon, Adzuna, Jooble, Himalayas, Hacker News, RSS;

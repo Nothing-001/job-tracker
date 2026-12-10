@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .. import ai_models as M
 from .. import prompts as P
 from ..config import get_settings
-from ..llm import LLM, LLMError
+from ..llm import LLM, LLMError, complete_checked
 from ..models import JobPosting, ResumeVersion, User, utcnow
 from ..textutil import html_to_text, norm_company, norm_text, tokens
 from ..user_settings import Preferences, get_user_settings, preferences_of
@@ -254,7 +254,8 @@ def estimate_pay(db: Session, user: User, llm: LLM, jp: JobPosting) -> bool:
     job = {"title": jp.title, "company": jp.company, "location": jp.location, "description": jp.description}
     try:
         item = M.PayFields.model_validate(
-            llm.complete_json(P.BASE_SYSTEM, P.pay_prompt(job, level), P.PAY_SCHEMA, task="pay", tier="light")
+            complete_checked(llm, P.BASE_SYSTEM, P.pay_prompt(job, level), P.PAY_SCHEMA, M.PayFields.model_validate,
+                             task="pay", tier="light")
         )
     except (LLMError, ValidationError) as e:
         log.warning("AI pay estimate failed: %s", e)
@@ -358,15 +359,17 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
     if not resume.strip() or limit <= 0:
         return 0
     candidates = review_candidates(db, user, prefs, limit)
-    scored = 0
-    size = MATCH_BATCH_SMALL if getattr(llm, "small_requests", False) else MATCH_BATCH
-    for i in range(0, len(candidates), size):
+    scored, i = 0, 0
+    while i < len(candidates):
         if progress:
             progress(f"Reviewing {len(candidates)} postings with AI", i, len(candidates))
-        batch = candidates[i : i + size]
+        # Sized per batch: if Claude hits its limit partway through, the rest go in batches a free backup takes.
+        size = MATCH_BATCH_SMALL if getattr(llm, "small_requests", False) else MATCH_BATCH
+        batch, i = candidates[i : i + size], i + size
         try:
-            raw = llm.complete_json(P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(p) for p in batch]),
-                                    P.MATCH_SCHEMA, task="match")
+            raw = complete_checked(llm, P.BASE_SYSTEM,
+                                   P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(p) for p in batch]),
+                                   P.MATCH_SCHEMA, M.MatchOut.model_validate, task="match")
             result = M.MatchOut.model_validate(raw)
         except (LLMError, ValidationError) as e:
             log.warning("AI job scoring failed: %s", e)
@@ -896,7 +899,8 @@ def import_posting(
     if llm:
         try:
             jd = M.JDOut.model_validate(
-                llm.complete_json(P.BASE_SYSTEM, P.jd_prompt(text, page_url), P.JD_SCHEMA, task="job page", tier="light")
+                complete_checked(llm, P.BASE_SYSTEM, P.jd_prompt(text, page_url), P.JD_SCHEMA, M.JDOut.model_validate,
+                                 task="job page", tier="light")
             )
             title, company, location = jd.title, jd.company, jd.location
             description = jd.description or description
@@ -932,8 +936,8 @@ def ai_rerank_one(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
         return
     prefs = preferences_of(db, user)
     try:
-        raw = llm.complete_json(P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(jp)]), P.MATCH_SCHEMA,
-                                task="match")
+        raw = complete_checked(llm, P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(jp)]),
+                               P.MATCH_SCHEMA, M.MatchOut.model_validate, task="match")
         items = M.MatchOut.model_validate(raw).jobs
     except (LLMError, ValidationError) as e:
         log.warning("AI job scoring failed: %s", e)

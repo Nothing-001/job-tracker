@@ -189,3 +189,37 @@ def test_batches_shrink_when_a_free_backup_answers():
     L.rest("claude_code", time.time() + 60, "limit")
     assert chain.small_requests is True
     assert chain.for_owner(False).members == [backup] and chain.for_owner(True).members == [claude, backup]
+
+
+def test_batches_shrink_mid_run_when_claude_hits_its_limit():
+    from datetime import datetime, timezone
+
+    from app.services.email_sync import EMAIL_BATCH, EMAIL_BATCH_SMALL, ai_classify
+    from app.services.mail import ParsedEmail
+
+    sizes = []
+
+    def answer(prompt):
+        ids = [line.split("id=")[1].rstrip(">") for line in prompt.splitlines() if line.startswith("<email id=")]
+        sizes.append(len(ids))
+        return {"emails": [{"id": i, "category": "other", "company": "", "summary": "s"} for i in ids], "postings": []}
+
+    class Claude(Member):
+        def complete_json(self, system, prompt, schema, **kw):
+            self.calls += 1
+            if self.calls > 1:
+                raise LLMLimitError("You've hit your 5-hour limit", time.time() + 600)
+            return answer(prompt)
+
+    class Groq(Member):
+        def complete_json(self, system, prompt, schema, **kw):
+            self.calls += 1
+            return answer(prompt)
+
+    emails = [ParsedEmail(f"m{i}", None, "HR", "hr@acme.com", "me", f"Update {i}", datetime(2026, 12, 10, tzinfo=timezone.utc), None, "", "Hi")
+              for i in range(20)]
+    claude, groq = Claude("claude_code", []), Groq("groq", [])
+    items, _ = ai_classify(LLMChain([claude, groq]), emails)
+    assert len(items) == 20
+    # The batch Claude was on goes to the backup as it was; every batch after that is the smaller size.
+    assert sizes[:2] == [EMAIL_BATCH, EMAIL_BATCH] and max(sizes[2:]) <= EMAIL_BATCH_SMALL < EMAIL_BATCH
