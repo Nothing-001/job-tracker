@@ -7,7 +7,7 @@ endpoints only serve the owner account in this mode (see routers/ai.py).
 
 `anthropic_api` calls the Messages API with ANTHROPIC_API_KEY. Use it when other people use your deployment.
 
-Free backups (Groq, OpenRouter, Cloudflare Workers AI, each with its own free key in .env) take over in that order
+Free backups (Groq and Cloudflare Workers AI by default, OpenRouter if listed; each has its own free key in .env) take over in that order
 when the main provider hits a usage limit or fails, and are the only AI other accounts get in `claude_code` mode.
 A provider that hits a limit rests until its limit resets (Claude Code says when; the APIs send Retry-After).
 
@@ -274,6 +274,7 @@ class AnthropicAPILLM:
         body = {
             "model": model,
             "max_tokens": 16000,  # a tailored LaTeX resume plus notes can run to several thousand tokens
+            "temperature": 0,
             "system": system,
             "messages": [{"role": "user", "content": prompt}],
             "tools": [{"name": "respond", "description": "Return the result.", "input_schema": schema}],
@@ -424,12 +425,13 @@ class OpenAICompatLLM:
 
     def __init__(self, name: str, label: str, url: str, api_key: str | None, model: str, light_model: str | None,
                  timeout_s: int, *, token_budget: int | None = None, extra: dict | None = None,
-                 headers: dict | None = None):
+                 fixed: dict | None = None, headers: dict | None = None):
         self.name, self.label, self.url = name, label, url
         self.api_key, self.model, self.light_model = api_key, model, light_model
         self.timeout_s = timeout_s
         self.token_budget = token_budget  # tokens one request may use (in + out); Groq's free tier allows 8,000 a minute
-        self.extra = extra or {}
+        self.extra = extra or {}  # optional options, dropped if a model rejects them
+        self.fixed = fixed or {}  # always sent (OpenRouter's "never route to providers that train on prompts")
         self.headers = headers or {}
 
     def status(self) -> tuple[bool, str]:
@@ -453,8 +455,9 @@ class OpenAICompatLLM:
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             "response_format": {"type": "json_object"},
             "max_tokens": max_out,
-            "temperature": 0.2,
+            "temperature": 0,  # the same question gets the same answer, run after run
             **self.extra,
+            **self.fixed,
         }
         headers = {"Authorization": f"Bearer {self.api_key}", **self.headers}
         started, waited = time.monotonic(), 0.0
@@ -473,6 +476,8 @@ class OpenAICompatLLM:
                 until = time.time() + wait if wait is not None else (
                     _next_utc_midnight() if "day" in text or "daily" in text else time.time() + 600)
                 raise LLMLimitError(f"{self.label}: limit reached ({_error_text(r)})", until)
+            if "data policy" in text or "data_collection" in text:
+                raise LLMError(f"{self.label}: no free model that keeps prompts out of training is available right now.")
             if r.status_code == 413 or "too large" in text or "context length" in text or "maximum context" in text:
                 raise LLMTooLargeError(f"{self.label}: request too large ({_error_text(r)})")
             if r.status_code == 400 and ("response_format" in body or self.extra) and any(
@@ -587,12 +592,14 @@ def backups(s) -> list[OpenAICompatLLM]:
         "openrouter": lambda: OpenAICompatLLM(
             "openrouter", "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", s.openrouter_api_key,
             s.openrouter_model, s.openrouter_light_model or None, s.llm_timeout_s,
-            extra={"reasoning": {"effort": "low"}}, headers={"X-Title": "Job Tracker"},
+            extra={"reasoning": {"effort": "low"}}, fixed={"provider": {"data_collection": "deny"}},
+            headers={"X-Title": "Job Tracker"},
         ) if s.openrouter_api_key else None,
         "cloudflare": lambda: OpenAICompatLLM(
             "cloudflare", "Cloudflare Workers AI",
             f"https://api.cloudflare.com/client/v4/accounts/{s.cloudflare_account_id}/ai/v1/chat/completions",
             s.cloudflare_api_token, s.cloudflare_model, s.cloudflare_light_model or None, s.llm_timeout_s,
+            extra={"reasoning_effort": "low"},
         ) if s.cloudflare_api_token and s.cloudflare_account_id else None,
     }
     out = []

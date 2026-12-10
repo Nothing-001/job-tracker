@@ -95,6 +95,19 @@ def block(tag: str, text: str | None) -> str:
     return f"<{tag}>\n{(text or '').strip() or '(not provided)'}\n</{name}>"
 
 
+# Explicit bands keep scores comparable whichever model answers (Claude, or gpt-oss on a free backup).
+FIT_BANDS = (
+    "Score bands: 90-100 meets every must-have requirement at the right level; 80-89 meets nearly all must-haves "
+    "with one minor gap; 60-79 a relevant role with one or two real gaps; 40-59 partly relevant, several gaps or a "
+    "different focus; 0-39 a poor fit (another field, more experience than the candidate's level, or most "
+    "requirements missing). Use any number in a band, not only round ones. Judge only what the resume shows."
+)
+RESUME_BANDS = (
+    "Score bands: 85-100 ready to send, at most small polish left; 70-84 solid, with a few fixes that would "
+    "change outcomes; 50-69 real problems in impact, clarity or relevance; below 50 likely filtered out as it is."
+)
+
+
 def review_prompt(resume: str, target: str | None, jd: str | None) -> str:
     return "\n\n".join(
         [
@@ -102,7 +115,7 @@ def review_prompt(resume: str, target: str | None, jd: str | None) -> str:
             f"Target role type: {target or 'not specified'}",
             block("resume", resume),
             block("job_description", jd) if jd else "",
-            "Score it 0-100 for shortlisting odds at a strong product company. List the most important issues "
+            "Score it 0-100 for shortlisting odds at a strong product company. " + RESUME_BANDS + " List the most important issues "
             "first, each with a concrete fix. Give up to 8 bullet rewrites, quoting the original bullet exactly. "
             "ats_notes covers formatting or parsing problems an applicant tracking system may have.",
         ]
@@ -120,7 +133,7 @@ def tailor_prompt(resume: str, jd: str, company: str, role: str) -> str:
             "it still compiles. Keep it to the same length (one page if the original is one page).\n"
             "Reorder and reword bullets and the skills list so the most relevant true experience comes first, "
             "and use the job's terminology where the resume already supports it.\n"
-            "match_score_before/after: how well the resume matches the job, 0-100. missing_keywords: important "
+            "match_score_before/after: how well the resume matches the job, 0-100. " + FIT_BANDS + " missing_keywords: important "
             "job terms the resume can't honestly claim. gaps: requirements the candidate should address in "
             "prep or a cover letter. placeholders: every [X] placeholder you introduced.",
         ]
@@ -270,10 +283,10 @@ MATCH_EXCERPT, MATCH_EXCERPT_HEAD = 3200, 1200
 def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
     parts = [
         "Rate how well each job fits this candidate, 0-100, considering skills, seniority (the candidate's level "
-        "is in the preferences), location and role type. 80+ = strong fit worth applying today; below 40 = poor "
-        "fit. A job that asks for more years of experience than the candidate's level has scores below 40, with the "
-        "experience it asks for as a gap. reasons: up to 3 concrete matches. gaps: up to 3 requirements the resume "
-        "doesn't show. summary: one sentence. " + PAY_RULES,
+        "is in the preferences), location and role type. " + FIT_BANDS + " 80+ means worth applying today. A job "
+        "that asks for more years of experience than the candidate's level scores below 40, with the experience it "
+        "asks for as a gap. reasons: up to 3 concrete matches. gaps: up to 3 requirements the resume doesn't show. "
+        "summary: one sentence. " + PAY_RULES,
         block("candidate_preferences", preferences),
         block("resume", compact(resume)[:7000]),
     ]

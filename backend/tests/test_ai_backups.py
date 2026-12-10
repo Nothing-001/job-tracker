@@ -96,6 +96,22 @@ def test_free_backup_drops_options_a_model_does_not_take(monkeypatch):
     assert "response_format" not in r.bodies[1] and "reasoning_effort" not in r.bodies[1]
 
 
+def test_openrouter_never_routes_to_providers_that_train(monkeypatch):
+    from app.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "ai_backups", "openrouter")
+    monkeypatch.setattr(s, "openrouter_api_key", "o")
+    router = L.backups(s)[0]
+    assert router.model == "openrouter/free"
+    r = Replies(monkeypatch, (400, {"error": {"message": "reasoning is not supported"}}, {}), ok('{"c": 3}'))
+    assert router.complete_json("sys", "prompt", {}) == {"c": 3}
+    assert all(b["provider"] == {"data_collection": "deny"} for b in r.bodies)  # kept on the retry too
+    Replies(monkeypatch, (404, {"error": {"message": "No endpoints found matching your data policy"}}, {}))
+    with pytest.raises(LLMError, match="keeps prompts out of training"):
+        router.complete_json("sys", "prompt", {})
+
+
 class Member(FakeLLM):
     def __init__(self, name, answers):
         super().__init__()
