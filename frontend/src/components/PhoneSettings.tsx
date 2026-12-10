@@ -281,9 +281,10 @@ function CalendarFeed() {
             </button>
           </div>
           <p className="hint-text" style={{ marginBottom: 0 }}>
-            Google Calendar fetches changes every few hours, and only while your laptop is on, so for a round in the next day
-            also use the calendar button on the Upcoming page. Anyone with this link can see your schedule; "New link" retires
-            it.
+            Google's phone app can't add a calendar by link, so press "Add to Google Calendar" on a computer (this laptop
+            works): it then shows in Google Calendar on your phone too. Google fetches changes every few hours, and only while
+            your laptop is on, so for a round in the next day also use the calendar button on the Upcoming page. Anyone with
+            this link can see your schedule; "New link" retires it.
           </p>
         </>
       )}
