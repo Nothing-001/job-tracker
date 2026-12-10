@@ -1,14 +1,15 @@
 """End-to-end check of the configured AI provider.
 
 Run from the backend folder:  python -m app.check_ai
-It reads the same .env as the server and makes one small real request.
+It reads the same .env as the server and makes one small real request to each provider: the main one
+(Claude Code or the Anthropic API) and every free backup that has a key.
 """
 
 import sys
 import time
 
 from .config import get_settings
-from .llm import LLMError, get_llm
+from .llm import LLMChain, LLMError, get_llm
 
 SCHEMA = {
     "type": "object",
@@ -18,15 +19,11 @@ SCHEMA = {
 }
 
 
-def main() -> int:
-    s = get_settings()
-    llm = get_llm()
-    print(f"Provider: {llm.name}" + (f" (model: {s.claude_code_model})" if llm.name == "claude_code" else ""))
+def try_one(llm) -> bool:
     ok, detail = llm.status()
-    print(("  ok    " if ok else "  FAIL  ") + detail)
+    print(("  ok    " if ok else "  --    ") + detail)
     if not ok:
-        return 1
-    print("  Sending one small test request...")
+        return False
     started = time.time()
     try:
         out = llm.complete_json(
@@ -38,10 +35,24 @@ def main() -> int:
         )
     except LLMError as e:
         print(f"  FAIL  {e}")
-        return 1
+        return False
     print(f"  ok    reply in {time.time() - started:.0f}s: {out}")
-    print("AI features are ready.")
-    return 0
+    return True
+
+
+def main() -> int:
+    s = get_settings()
+    llm = get_llm()
+    members = llm.members if isinstance(llm, LLMChain) else [llm]
+    working = 0
+    for i, m in enumerate(members):
+        what = "Main AI" if i == 0 else f"Backup {i}"
+        print(f"{what}: {m.label}" + (f" (model: {s.claude_code_model})" if m.name == "claude_code" else ""))
+        working += try_one(m)
+    if len(members) == 1:
+        print("No free backups are set up (GROQ_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_API_TOKEN in backend/.env).")
+    print(f"{working} of {len(members)} AI provider{'s' if len(members) != 1 else ''} answered.")
+    return 0 if working else 1
 
 
 if __name__ == "__main__":

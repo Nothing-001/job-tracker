@@ -62,6 +62,19 @@ class Settings(BaseSettings):
     claude_code_light_model: str | None = "haiku"
     anthropic_light_model: str | None = "claude-haiku-5-5"
     llm_timeout_s: int = 300
+    # Free AI backups, tried in this order when the main provider hits a usage limit or fails, and the only AI that
+    # accounts other than the owner's get in claude_code mode. Each needs its own free key; ones without are skipped.
+    ai_backups: str = "groq,openrouter,cloudflare"
+    groq_api_key: str | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_light_model: str | None = "openai/gpt-oss-20b"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "openai/gpt-oss-120b:free"
+    openrouter_light_model: str | None = None
+    cloudflare_account_id: str | None = None
+    cloudflare_api_token: str | None = None
+    cloudflare_model: str = "@cf/openai/gpt-oss-120b"
+    cloudflare_light_model: str | None = "@cf/openai/gpt-oss-20b"
 
     # ---------- Gmail ----------
     # Gmail tokens are encrypted with a key derived from this, or from jwt_secret when it isn't set.

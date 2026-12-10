@@ -38,7 +38,7 @@ from ..services.discovery import (
 )
 from ..services.fit import over_level, stated_years
 from ..user_settings import get_user_settings, preferences_of
-from .ai import ai_allowed, require_ai_access
+from .ai import require_ai_access, use_ai
 
 router = APIRouter(prefix="/api/jobs", tags=["discovery"])
 
@@ -147,7 +147,7 @@ def refresh(
     if running and running.get("state") == "running":
         return JSONResponse(running, status_code=202)
     limiter.check(f"discover:{user.id}", 3, 600)
-    use_llm = llm if ai_allowed(db, user, llm) else None
+    use_llm = use_ai(db, user, llm)
     if wait:
         try:
             return run_discovery(db, user, use_llm).as_dict()
@@ -326,7 +326,7 @@ def import_job(body: ImportIn, db: Session = Depends(get_db), user: User = Depen
     if not body.url and not body.text:
         raise HTTPException(422, "Give a link or paste the job description.")
     try:
-        p = import_posting(db, user, llm if ai_allowed(db, user, llm) else None, body.url, body.text, body.company)
+        p = import_posting(db, user, use_ai(db, user, llm), body.url, body.text, body.company)
     except DiscoveryError as e:
         raise HTTPException(422, str(e))
     return _out(p)

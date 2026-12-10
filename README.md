@@ -165,11 +165,25 @@ Set `LLM_PROVIDER` in `backend/.env`.
 
 Each request runs `claude -p` headless in an empty temp folder. Built-in tools are off (`--tools ""`), and your plugins, hooks, MCP servers and CLAUDE.md files are skipped (`--safe-mode`, `--strict-mcp-config`). The prompt is passed through stdin and a file, never on the command line. If your Claude Code is too old for an optional flag, the app retries without it; if it can't do structured output, it tells you to run `claude update`. `CLAUDE_CODE_MODEL` picks the model (`sonnet` by default) and `LLM_TIMEOUT_S` (default 300) is the cutoff.
 
-**Personal use only.** Anthropic's terms say a Free/Pro/Max login is for [ordinary, individual use and can't route requests on behalf of other users](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use). So in this mode AI works only for the **owner account** (`OWNER_EMAIL`, or the first account created). Other accounts can use everything else and see why AI is off.
+**Personal use only.** Anthropic's terms say a Free/Pro/Max login is for [ordinary, individual use and can't route requests on behalf of other users](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use). So in this mode Claude Code works only for the **owner account** (`OWNER_EMAIL`, or the first account created). Other accounts get AI only from the [free backups](#free-ai-backups), when one is set up; otherwise they can use everything else and see why AI is off.
 
 ### `anthropic_api`: an API key, for anyone
 
 Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`). AI works for every account.
+
+### Free AI backups
+
+When Claude Code hits a usage limit (or the Anthropic API fails), the app moves on to free backups, in the order `AI_BACKUPS` lists them, and goes back to Claude Code once its limit resets. A provider that hits its limit rests until then: Claude Code's message says when, and the APIs send a retry time. **Settings → Connections** shows which provider answers and which are resting.
+
+| Backup | Free allowance | Key in `backend/.env` |
+|---|---|---|
+| [Groq](https://console.groq.com/keys) | gpt-oss-120b: about 1,000 requests and 200,000 tokens a day, 8,000 tokens a minute | `GROQ_API_KEY` |
+| [OpenRouter](https://openrouter.ai/settings/keys) | 50 free-model requests a day (1,000 after a one-time $10 top-up) | `OPENROUTER_API_KEY` |
+| [Cloudflare Workers AI](https://dash.cloudflare.com/) | 10,000 Neurons a day | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
+
+None of the three trains on what you send (in OpenRouter's privacy settings, keep model training switched off; a free model with no provider that respects that just hands over to the next backup). Google's free Gemini tier and Mistral's free tier are left out because they may read or train on it, and this app sends emails and resumes. Free tiers cap how much one request can hold, so when a backup answers, emails go 3 per request and jobs 2. They do email sorting and job scoring well; tailoring and interview prep are weaker than Claude's.
+
+**Other accounts.** In `claude_code` mode other accounts never reach your Claude Code login; with a backup set up, they get AI from the backups, through your free accounts. After adding keys, restart the app and double-click **Check AI.cmd**: it sends one small request to each provider and says which answered.
 
 ### Keeping AI use down
 

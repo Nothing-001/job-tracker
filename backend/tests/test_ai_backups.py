@@ -1,0 +1,175 @@
+"""Free AI backups: limits are recognised, exhausted providers rest, other accounts never reach Claude Code."""
+
+import json
+import subprocess
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+
+from app import llm as L
+from app.llm import LLMChain, LLMError, LLMLimitError, LLMTooLargeError, OpenAICompatLLM
+
+from .conftest import FakeLLM, register
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+@pytest.fixture(autouse=True)
+def _no_resting():
+    L._resting.clear()
+    yield
+    L._resting.clear()
+
+
+def test_claude_limit_messages_say_when_to_try_again():
+    now = datetime(2026, 12, 9, 20, 0, tzinfo=IST)
+    weekly = "You've hit your weekly limit · resets 4:30am (Asia/Kolkata)"
+    assert L.is_limit_message(weekly)
+    assert L.claude_limit_until(weekly, now) == datetime(2026, 12, 10, 4, 30, tzinfo=IST).timestamp() + 60
+    dated = "You've hit your weekly limit · resets Dec 13, 4:30am (Asia/Kolkata)"
+    assert L.claude_limit_until(dated, now) == datetime(2026, 12, 13, 4, 30, tzinfo=IST).timestamp() + 60
+    assert L.claude_limit_until("Claude AI usage limit reached|1796900000", now) == 1796900000.0
+    assert abs(L.claude_limit_until("You've hit your limit", now) - (time.time() + 3600)) < 5
+    assert not L.is_limit_message("Not logged in · Please run /login")
+
+
+def test_claude_code_limit_is_a_limit_error():
+    proc = subprocess.CompletedProcess([], 1, json.dumps(
+        {"is_error": True, "result": "You've hit your weekly limit · resets 4:30am (Asia/Kolkata)"}), "")
+    with pytest.raises(LLMLimitError) as e:
+        L.ClaudeCodeLLM._parse(proc)
+    assert e.value.until > time.time()
+
+
+class Replies:
+    """Stands in for httpx.post: answers with the queued responses, recording each request body."""
+
+    def __init__(self, monkeypatch, *responses):
+        self.queue, self.bodies = list(responses), []
+        monkeypatch.setattr(L.httpx, "post", self)
+        self.slept: list[float] = []
+        monkeypatch.setattr(L.time, "sleep", self.slept.append)
+
+    def __call__(self, url, json=None, headers=None, timeout=None):
+        self.bodies.append(json)
+        status, body, hdrs = self.queue.pop(0)
+        return httpx.Response(status, json=body, headers=hdrs, request=httpx.Request("POST", url))
+
+
+def ok(content, usage=(100, 20)):
+    return 200, {"choices": [{"message": {"content": content}}],
+                 "usage": {"prompt_tokens": usage[0], "completion_tokens": usage[1]}}, {}
+
+
+def groq(**kw):
+    return OpenAICompatLLM("groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", "key", "big", "small",
+                           30, token_budget=kw.get("budget", 7800), extra={"reasoning_effort": "low"})
+
+
+def test_free_backup_returns_json_and_waits_out_a_short_limit(monkeypatch):
+    r = Replies(monkeypatch, (429, {"error": {"message": "slow down"}}, {"retry-after": "2"}),
+                ok('```json\n{"a": 1}\n```'))
+    assert groq().complete_json("sys", "prompt", {"type": "object"}, task="check", tier="light") == {"a": 1}
+    assert r.slept == [2.5] and r.bodies[0]["model"] == "small"
+    assert r.bodies[0]["response_format"] == {"type": "json_object"} and "JSON Schema" in r.bodies[0]["messages"][0]["content"]
+
+
+def test_free_backup_limits_and_sizes(monkeypatch):
+    Replies(monkeypatch, (429, {"error": {"message": "requests per day (RPD): Limit 1000"}}, {"retry-after": "3600"}))
+    with pytest.raises(LLMLimitError) as e:
+        groq().complete_json("sys", "prompt", {})
+    assert 3500 < e.value.until - time.time() <= 3600
+    Replies(monkeypatch, (413, {"error": {"message": "Request too large for model"}}, {}))
+    with pytest.raises(LLMTooLargeError):
+        groq().complete_json("sys", "prompt", {})
+    with pytest.raises(LLMTooLargeError):  # never sent: it can't fit Groq's free 8,000 tokens a minute
+        groq().complete_json("sys", "x" * 30000, {})
+
+
+def test_free_backup_drops_options_a_model_does_not_take(monkeypatch):
+    r = Replies(monkeypatch, (400, {"error": {"message": "response_format json_object is not supported"}}, {}),
+                ok('{"b": 2}'))
+    assert groq().complete_json("sys", "prompt", {}) == {"b": 2}
+    assert "response_format" not in r.bodies[1] and "reasoning_effort" not in r.bodies[1]
+
+
+class Member(FakeLLM):
+    def __init__(self, name, answers):
+        super().__init__()
+        self.name, self.label, self.answers, self.calls = name, name.title(), list(answers), 0
+
+    def status(self):
+        return True, f"{self.label} ready"
+
+    def complete_json(self, system, prompt, schema, **kw):
+        self.calls += 1
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+def test_chain_rests_a_provider_that_hit_its_limit():
+    claude = Member("claude_code", [LLMLimitError("weekly limit", time.time() + 100), {"never": "used"}])
+    backup = Member("groq", [{"a": 1}, {"a": 2}])
+    chain = LLMChain([claude, backup])
+    assert chain.complete_json("s", "p", {}) == {"a": 1}
+    assert chain.complete_json("s", "p", {}) == {"a": 2}
+    assert claude.calls == 1  # resting, so not asked again
+    ok_, detail = chain.status()
+    assert ok_ and detail.startswith("Groq ready") and "Claude_Code resting until" in detail
+
+
+def test_chain_skips_incomplete_answers_and_reports_when_all_fail():
+    first, second = Member("groq", [{"bad": 1}]), Member("openrouter", [{"good": 1}])
+    def check(out):
+        if "good" not in out:
+            raise ValueError("incomplete")
+    assert LLMChain([first, second]).complete_json("s", "p", {}, check=check) == {"good": 1}
+    dead = LLMChain([Member("groq", [LLMError("boom")]), Member("openrouter", [LLMTooLargeError("too big")])])
+    with pytest.raises(LLMError, match="boom; too big"):
+        dead.complete_json("s", "p", {})
+
+
+def test_other_accounts_never_reach_claude_code(client):
+    from app.main import app
+
+    claude = Member("claude_code", [])
+    backup = Member("groq", [])
+    backup.answers = None  # answer every call
+    backup.complete_json = lambda system, prompt, schema, **kw: FakeLLM().complete_json(system, prompt, schema, **kw)
+    app.dependency_overrides[L.get_llm] = lambda: LLMChain([claude, backup])
+    register(client, "owner@example.com")
+    friend = register(client, "friend@example.com")
+    st = client.get("/api/ai/status", headers=friend).json()
+    assert st["available"] is True and st["provider"] == "groq"
+    base = client.post("/api/resumes", json={"name": "base", "content": "resume"}, headers=friend).json()
+    assert client.post(f"/api/resumes/{base['id']}/review", json={}, headers=friend).status_code == 200
+    assert claude.calls == 0
+
+
+def test_backups_come_from_settings_in_order(monkeypatch):
+    from app.config import get_settings
+
+    s = get_settings()
+    for k, v in {"ai_backups": "openrouter,groq,cloudflare,groq", "groq_api_key": "g", "openrouter_api_key": "o",
+                 "cloudflare_api_token": "c", "cloudflare_account_id": None}.items():
+        monkeypatch.setattr(s, k, v)
+    assert [b.name for b in L.backups(s)] == ["openrouter", "groq"]  # Cloudflare also needs its account ID
+    monkeypatch.setattr(s, "cloudflare_account_id", "acct")
+    cf = L.backups(s)[-1]
+    assert cf.name == "cloudflare" and "/accounts/acct/ai/v1/chat/completions" in cf.url
+    assert isinstance(L.get_llm(), LLMChain)
+
+
+def test_batches_shrink_when_a_free_backup_answers():
+    claude = Member("claude_code", [])
+    backup = Member("groq", [])
+    chain = LLMChain([claude, backup])
+    assert chain.small_requests is False
+    L.rest("claude_code", time.time() + 60, "limit")
+    assert chain.small_requests is True
+    assert chain.for_owner(False).members == [backup] and chain.for_owner(True).members == [claude, backup]

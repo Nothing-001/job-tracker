@@ -16,7 +16,7 @@ from ..ratelimit import limiter
 from ..security import create_signed_state, get_current_user, read_signed_claims
 from ..services import gmail as G
 from ..services.email_sync import sync_account
-from .ai import ai_allowed
+from .ai import use_ai
 
 router = APIRouter(prefix="/api", tags=["gmail"])
 
@@ -152,7 +152,7 @@ def sync_now(
     limiter.check(f"sync:{a.id}", 2, 30)
     # 60 full emails fit in one minute of Gmail's quota, so the button answers without waiting; the scheduled
     # sync (every 15 minutes) reads bigger backlogs at Gmail's pace.
-    r = sync_account(db, a, llm if ai_allowed(db, user, llm) else None, limit=60)
+    r = sync_account(db, a, use_ai(db, user, llm), limit=60)
     return r.__dict__
 
 

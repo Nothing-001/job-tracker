@@ -16,7 +16,7 @@ from .config import get_settings
 from .db import SessionLocal
 from .llm import get_llm
 from .models import GmailAccount, User, UserSettings, utcnow
-from .routers.ai import ai_allowed
+from .routers.ai import use_ai
 from .services.discovery import DiscoveryBusy, has_sources, run_discovery
 from .services.email_sync import sync_account
 from .user_settings import preferences_of
@@ -41,7 +41,7 @@ def run_due_jobs() -> dict:
                 continue
             user = db.get(User, acct.user_id)
             try:
-                sync_account(db, acct, llm if ai_allowed(db, user, llm) else None)
+                sync_account(db, acct, use_ai(db, user, llm))
                 done["synced"] += 1
             except Exception:
                 log.exception("Scheduled Gmail sync failed for %s", acct.email)
@@ -56,7 +56,7 @@ def run_due_jobs() -> dict:
             if not prefs.auto_discover or not has_sources(prefs):
                 continue
             try:
-                run_discovery(db, user, llm if ai_allowed(db, user, llm) else None)
+                run_discovery(db, user, use_ai(db, user, llm))
                 done["discovered"] += 1
             except DiscoveryBusy:
                 continue  # a check you started is already running

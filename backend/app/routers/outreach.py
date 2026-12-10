@@ -215,7 +215,7 @@ def create_draft(
     account = _check_account(db, user, body.account_id)
     subject, text = body.subject, body.body
     if body.generate:
-        require_ai_access(db, user, llm)
+        llm = require_ai_access(db, user, llm)
         prof = profile_of(db, user)
         sender = {
             "name": f"{prof.first_name} {prof.last_name}".strip() or user.name,

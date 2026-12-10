@@ -348,6 +348,7 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -
 
 
 MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
+MATCH_BATCH_SMALL = 2  # when a free backup answers: free tiers cap tokens per request
 
 
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:
@@ -356,10 +357,11 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
         return 0
     candidates = review_candidates(db, user, prefs, limit)
     scored = 0
-    for i in range(0, len(candidates), MATCH_BATCH):
+    size = MATCH_BATCH_SMALL if getattr(llm, "small_requests", False) else MATCH_BATCH
+    for i in range(0, len(candidates), size):
         if progress:
             progress(f"Reviewing {len(candidates)} postings with AI", i, len(candidates))
-        batch = candidates[i : i + MATCH_BATCH]
+        batch = candidates[i : i + size]
         try:
             raw = llm.complete_json(P.BASE_SYSTEM, P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(p) for p in batch]),
                                     P.MATCH_SCHEMA, task="match")

@@ -21,6 +21,7 @@ os.environ["AUTOFILL_HEADLESS"] = "true"
 # Never call a real model from tests: AI is "unavailable" unless a test substitutes a fake LLM.
 os.environ["LLM_PROVIDER"] = "anthropic_api"
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["AI_BACKUPS"] = ""  # ...nor a real free backup (Groq, OpenRouter, Cloudflare), whatever .env says
 PASSWORD = "Tr4cker-test-pass"
 
 import pytest  # noqa: E402

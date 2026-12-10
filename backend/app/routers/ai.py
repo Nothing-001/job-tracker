@@ -14,7 +14,7 @@ from .. import ai_models as M
 from .. import prompts as P
 from ..config import get_settings
 from ..db import get_db
-from ..llm import LLM, USAGE, LLMError, get_llm
+from ..llm import LLM, USAGE, LLMChain, LLMError, get_llm
 from ..models import AIOutput, Application, ApplicationEvent, ResumeVersion, Round, User
 from ..owner import is_owner
 from ..ratelimit import limiter
@@ -36,35 +36,47 @@ from .resumes import get_owned_resume
 router = APIRouter(prefix="/api", tags=["ai"])
 
 
-def _owner_only_reason(db: Session, user: User, llm: LLM) -> str | None:
-    # Anthropic doesn't allow routing other people's requests through a Free/Pro/Max login, so in
-    # claude_code mode only the owner gets AI. Other accounts need LLM_PROVIDER=anthropic_api.
-    if llm.name != "claude_code" or is_owner(db, user):
-        return None
-    return (
-        "AI here runs on the app owner's Claude Code login, which is for their personal use only. "
-        "To enable AI for other accounts, the owner needs to set LLM_PROVIDER=anthropic_api."
-    )
+OWNER_ONLY = (
+    "AI here runs on the app owner's Claude Code login, which is for their personal use only. To enable AI for other "
+    "accounts, the owner can add a free backup (GROQ_API_KEY and others in backend/.env) or set "
+    "LLM_PROVIDER=anthropic_api."
+)
+
+
+def ai_for(db: Session, user: User, llm: LLM) -> LLM | None:
+    """The AI this account's data may go to. Anthropic doesn't allow routing other people's requests through a
+    Free/Pro/Max login, so only the owner gets Claude Code; others get the free backups or the Anthropic API."""
+    owner = is_owner(db, user)
+    if isinstance(llm, LLMChain):
+        return llm.for_owner(owner)
+    return llm if owner or llm.name != "claude_code" else None
+
+
+def use_ai(db: Session, user: User, llm: LLM) -> LLM | None:
+    """For background work (email sync, discovery): the AI for this account's data, or None to go without."""
+    mine = ai_for(db, user, llm)
+    return mine if mine is not None and mine.status()[0] else None
 
 
 def ai_allowed(db: Session, user: User, llm: LLM) -> bool:
-    """For background work (email sync, discovery): may this user's data be sent to the LLM?"""
-    return _owner_only_reason(db, user, llm) is None and llm.status()[0]
+    return use_ai(db, user, llm) is not None
 
 
 def require_ai_access(
     db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)
 ) -> LLM:
-    reason = _owner_only_reason(db, user, llm)
-    if reason:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, reason)
+    mine = ai_for(db, user, llm)
+    if mine is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, OWNER_ONLY)
     limiter.check(f"ai:{user.id}", get_settings().ai_requests_per_hour, 3600)
-    return llm
+    return mine
 
 
 def call_llm(llm: LLM, system: str, prompt: str, schema: dict, model: type[BaseModel]) -> dict:
+    # With backups, an answer that doesn't fit the model goes to the next provider instead of failing the request.
+    check = {"check": model.model_validate} if isinstance(llm, LLMChain) else {}
     try:
-        raw = llm.complete_json(system, prompt, schema, task=model.__name__.removesuffix("Out").lower())
+        raw = llm.complete_json(system, prompt, schema, task=model.__name__.removesuffix("Out").lower(), **check)
     except LLMError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
     try:
@@ -113,11 +125,11 @@ def usage_today() -> str:
 
 @router.get("/ai/status", response_model=AIStatus)
 def ai_status(llm: LLM = Depends(get_llm), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    reason = _owner_only_reason(db, user, llm)
-    if reason:
-        return AIStatus(provider=llm.name, available=False, detail=reason)
-    ok, detail = llm.status()
-    return AIStatus(provider=llm.name, available=ok, detail=detail, usage=usage_today())
+    mine = ai_for(db, user, llm)
+    if mine is None:
+        return AIStatus(provider=llm.name, available=False, detail=OWNER_ONLY)
+    ok, detail = mine.status()
+    return AIStatus(provider=mine.name, available=ok, detail=detail, usage=usage_today())
 
 
 @router.post("/resumes/{resume_id}/review", response_model=ResumeOut)

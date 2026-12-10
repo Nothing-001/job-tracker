@@ -202,6 +202,7 @@ def _save_contact(db: Session, user: User, parsed: ParsedEmail, company: str | N
 
 # ------------------------------------------------------------------ AI pass
 EMAIL_BATCH = 8  # emails per AI request
+EMAIL_BATCH_SMALL = 3  # when a free backup answers: free tiers cap tokens per request
 
 
 def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailItem], list[M.AlertPosting]]:
@@ -212,9 +213,10 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
     today = utcnow().strftime("%Y-%m-%d")
     alerts = [p for p in parsed if classify_rules(p) == "job_alert"]
     others = [p for p in parsed if classify_rules(p) != "job_alert"]
+    size = EMAIL_BATCH_SMALL if getattr(llm, "small_requests", False) else EMAIL_BATCH
     for group, tier, body in ((others, None, 2500), (alerts, "light", 3000)):
-        for i in range(0, len(group), EMAIL_BATCH):
-            batch = group[i : i + EMAIL_BATCH]
+        for i in range(0, len(group), size):
+            batch = group[i : i + size]
             emails = [
                 {
                     "id": p.gmail_id,
