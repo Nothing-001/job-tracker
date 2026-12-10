@@ -26,9 +26,29 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def registration_open(db: Session) -> bool:
+    """The first account can always be made (it becomes the owner); later ones only when sign-ups are on."""
+    return get_settings().allow_registration or db.scalar(select(User.id).limit(1)) is None
+
+
+class AuthOptions(BaseModel):
+    registration_open: bool
+
+
+@router.get("/options", response_model=AuthOptions)
+def options(db: Session = Depends(get_db)):
+    return AuthOptions(registration_open=registration_open(db))
+
+
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
 def register(body: UserCreate, request: Request, db: Session = Depends(get_db)):
     limiter.check(f"register:{_client_ip(request)}", 10, 3600)
+    if not registration_open(db):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Sign-ups are closed: this Job Tracker already has its owner. Set ALLOW_REGISTRATION=true in "
+            "backend/.env to let others create accounts.",
+        )
     email = body.email.lower()
     problem = password_problem(body.password, email)
     if problem:

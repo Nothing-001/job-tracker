@@ -122,6 +122,16 @@ Notes:
 - A college Google Workspace account works only if the college's admin allows third-party apps. If Google says the app is blocked, set up forwarding from the college address to your personal Gmail instead.
 - Tokens are stored encrypted. **Disconnect** revokes the app's access at Google and deletes that inbox's synced emails here.
 
+## Open it from your phone (public link)
+
+Job Tracker keeps running on your laptop; a free [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) address lets any browser reach it while the laptop is on and the app is running.
+
+1. Install [Tailscale for Windows](https://tailscale.com/download/windows) and sign in (a free personal account).
+2. Double-click **Public link (on or off).cmd** in the project folder. The first time, Tailscale opens a page asking you to allow Funnel: allow it. The window then shows your address, `https://<this-pc>.<your-tailnet>.ts.net`. It stays on after restarts; double-click the file again to turn it off.
+3. Open the address on your phone and sign in with your usual email and password.
+
+Through the link, sign-ups are closed (only the first account, yours, exists; `ALLOW_REGISTRATION=true` opens them), the API docs are hidden, and the app refuses to answer at all if `JWT_SECRET` is still the built-in development value. Connect or reconnect Gmail on the laptop at http://localhost:8000: Google only sends you back to that address. Everything else, AI included, works the same from the phone.
+
 ## Job-search keys (optional, free)
 
 - **Adzuna:** sign up at [developer.adzuna.com](https://developer.adzuna.com), then set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
@@ -177,7 +187,7 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 - Gmail tokens encrypted at rest; OAuth `state` is signed and expires in 10 minutes.
 - **Delete account** removes everything, including uploaded files.
 
-For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `LLM_PROVIDER=anthropic_api`, serve over HTTPS, and keep form filling off.
+For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `ALLOW_REGISTRATION=true`, `LLM_PROVIDER=anthropic_api`, serve over HTTPS, and keep form filling off.
 
 ## Run the full stack with Docker
 

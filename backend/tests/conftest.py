@@ -14,6 +14,7 @@ import tempfile
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
 os.environ["DATABASE_URL"] = TEST_DB or "sqlite://"
 os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["ALLOW_REGISTRATION"] = "true"  # many tests use a second account; test_hosting checks the closed default
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="jobtracker-test-data-")
 os.environ["BACKUP_MIRROR_DIR"] = ""  # tests never copy anything into your OneDrive
 os.environ["AUTOFILL_HEADLESS"] = "true"

@@ -55,12 +55,32 @@ app.add_middleware(
 )
 
 _UPLOAD_PATH = re.compile(r"^/api/resumes/\d+/pdf$")
+_DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def is_local(request: Request) -> bool:
+    """A request made on this computer, not one passed on by a proxy such as a Tailscale Funnel public link (a proxy
+    adds X-Forwarded-For, and uvicorn then reports the visitor's address as the client)."""
+    host = request.client.host if request.client else ""
+    return "x-forwarded-for" not in request.headers and host in _LOCAL_HOSTS
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    # Refuse oversized bodies before they're read (uploads get their own, larger limit).
     s = get_settings()
+    if not is_local(request):
+        # Through a public link: never with the built-in development secret (anyone could forge a sign-in with
+        # it), and no API docs.
+        if s.jwt_secret == DEV_SECRET:
+            return JSONResponse(
+                {"detail": "This Job Tracker still uses the built-in development secret, so it only answers on its own "
+                           "computer. Set JWT_SECRET in backend/.env and restart it."},
+                status_code=503,
+            )
+        if request.url.path.startswith(_DOCS_PATHS):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+    # Refuse oversized bodies before they're read (uploads get their own, larger limit).
     limit = s.max_upload_bytes + 200_000 if _UPLOAD_PATH.match(request.url.path) else s.max_body_bytes
     length = request.headers.get("content-length")
     if length and length.isdigit() and int(length) > limit:

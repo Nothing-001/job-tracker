@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { api } from '../api'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
 
@@ -20,6 +21,12 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState(false)
+  // Sign-ups close once the owner's account exists (ALLOW_REGISTRATION opens them), so a public link shows no sign-up.
+  const [canRegister, setCanRegister] = useState(false)
+
+  useEffect(() => {
+    api.authOptions().then((o) => setCanRegister(o.registration_open)).catch(() => setCanRegister(true))
+  }, [])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -86,16 +93,18 @@ export default function Login() {
           <button className="primary" disabled={busy}>
             {busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}
           </button>
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login')
-              setError(null)
-            }}
-          >
-            {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}
-          </button>
+          {(canRegister || mode === 'register') && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setMode(mode === 'login' ? 'register' : 'login')
+                setError(null)
+              }}
+            >
+              {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}
+            </button>
+          )}
           {mode === 'login' && (
             <button type="button" className="link small-text" onClick={() => setForgot(!forgot)} aria-expanded={forgot}>
               Forgot your email or password?

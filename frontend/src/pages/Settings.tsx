@@ -224,6 +224,13 @@ function Connections({ data }: { data: SettingsData }) {
   }, [])
 
   const connect = async () => {
+    // Google sends you back only to the address registered for this app (localhost on the laptop), so connecting
+    // through the public link would end on a page your phone can't open.
+    const here = window.location.hostname
+    if (gmail && !['localhost', '127.0.0.1', '[::1]'].includes(here) && new URL(gmail.redirect_uri).hostname !== here) {
+      toast.error('Connect Gmail on the laptop that runs Job Tracker, at http://localhost:8000. Google only sends you back there.')
+      return
+    }
     setBusy('connect')
     try {
       window.location.href = (await api.gmailConnect()).url

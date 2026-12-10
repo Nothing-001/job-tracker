@@ -634,6 +634,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = (body: unknown) => JSON.stringify(body)
 
 export const api = {
+  authOptions: () => request<{ registration_open: boolean }>('/api/auth/options'),
   register: (email: string, name: string, password: string) =>
     request<{ access_token: string }>('/api/auth/register', {
       method: 'POST',

@@ -32,8 +32,12 @@ class Settings(BaseSettings):
     # The newest copy is also put here, so one lives off the laptop. "auto" = a "Job Tracker backups" folder in
     # your OneDrive folder, when Windows has one; a path = that folder; empty = no second copy.
     backup_mirror_dir: str = "auto"
-    # Interactive API docs at /docs. Turn off for a shared deployment.
+    # Interactive API docs at /docs, on this computer only (never through a public link). Turn off for a shared
+    # deployment.
     docs_enabled: bool = True
+    # New accounts after the first one. Off by default: with a public link anyone can reach the sign-up page, and
+    # this Job Tracker has one owner. Turn on for a deployment other people use.
+    allow_registration: bool = False
     # The account that "owns" this installation: AI over a personal Claude Code login, LaTeX compiling and
     # form autofill run only for it. Defaults to the first account created.
     owner_email: str | None = None

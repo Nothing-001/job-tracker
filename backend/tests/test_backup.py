@@ -81,14 +81,15 @@ def test_the_newest_copy_is_mirrored_off_the_laptop(live_db, tmp_path, monkeypat
     assert mirrored.read_bytes() == made.read_bytes()
     assert backup.mirror_latest() is None  # already there
 
-    for day in range(1, 5):  # four more days: the mirror keeps the newest 3, like the local folder
-        when = datetime(2026, 12, 10 + day, 9, 0)
+    start = (datetime.now() + timedelta(days=1, hours=1)).replace(microsecond=0)  # a day after the first copy
+    days = [start + timedelta(days=d) for d in range(4)]  # four more days: the mirror keeps the newest 3
+    for when in days:
         newer = backup.backup_if_due(now=when)
         assert newer is not None
         os.utime(newer, (when.timestamp(), when.timestamp()))
         assert backup.mirror_latest() is not None
     assert [p.name for p in backup.automatic_copies(cloud / "Job Tracker backups")] == [
-        "jobtracker-auto-20261212-090000.db", "jobtracker-auto-20261213-090000.db", "jobtracker-auto-20261214-090000.db"]
+        f"jobtracker-auto-{d:%Y%m%d-%H%M%S}.db" for d in days[1:]]
 
 
 def test_no_mirror_without_onedrive_or_when_turned_off(live_db, monkeypatch, tmp_path):
