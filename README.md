@@ -132,6 +132,8 @@ Job Tracker keeps running on your laptop; a free [Tailscale Funnel](https://tail
 
 Through the link, sign-ups are closed (only the first account, yours, exists; `ALLOW_REGISTRATION=true` opens them), the API docs are hidden, and the app refuses to answer at all if `JWT_SECRET` is still the built-in development value. Connect or reconnect Gmail on the laptop at http://localhost:8000: Google only sends you back to that address. Form filling opens its browser window on the laptop, so it starts only from there. Everything else, AI included, works the same from the phone. Anyone who finds the address sees the sign-in page, so keep a strong password.
 
+If the address doesn't open from your phone, double-click **Check public link.cmd**: it tests each step (Tailscale, the app, the public address, a request from the internet) and says which one fails. The report is saved to `backend/data/logs/public-link-check.txt`.
+
 ## Job-search keys (optional, free)
 
 - **Adzuna:** sign up at [developer.adzuna.com](https://developer.adzuna.com), then set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
