@@ -7,7 +7,8 @@ DEV_SECRET = "dev-only-secret-change-me-in-production-0123456789"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # utf-8-sig: a .env saved by an editor that adds a byte-order mark still reads its first line correctly.
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8-sig", extra="ignore")
 
     # ---------- core ----------
     # SQLite works out of the box for local dev; docker-compose sets a Postgres URL.
