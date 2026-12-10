@@ -1,10 +1,5 @@
 // Date helpers. Dates from the API are 'YYYY-MM-DD'; datetimes are naive local ISO strings.
 
-export const todayISO = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 export const daysUntil = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
   const target = new Date(y, m - 1, d)

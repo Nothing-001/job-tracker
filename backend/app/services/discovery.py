@@ -16,6 +16,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 import httpx
 from pydantic import ValidationError
@@ -35,7 +36,7 @@ from .fit import non_tech, over_level, remote_open_to_india, stated_years, too_s
 from .pay import from_ai, parse_pay
 from .sources import DiscoveryError, RawPosting, is_indian
 
-__all__ = ["DiscoveryError", "RawPosting", "add_postings", "run_discovery", "import_posting", "safe_fetch"]
+__all__ = ["DiscoveryError", "RawPosting", "add_postings", "import_posting", "run_discovery", "safe_fetch"]
 
 log = logging.getLogger("uvicorn.error")
 
@@ -61,6 +62,7 @@ DETAILS_PER_SOURCE = 12
 DETAILS_TOTAL = 200
 
 
+@lru_cache(maxsize=4096)  # place names repeat across postings and list loads
 def _canon(s: str) -> str:
     s = s.lower()
     for a, b in _SYNONYMS.items():

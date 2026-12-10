@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from . import models  # noqa: F401  (registers tables on Base.metadata)
@@ -54,6 +55,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+# Compress anything over 1 KB (job lists, the website's script), which matters on the phone link. Added before the
+# guard below, so it sees whole responses (and can leave small ones alone) while the guard still sets headers.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 _UPLOAD_PATH = re.compile(r"^/api/resumes/\d+/pdf$")
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
@@ -87,7 +91,11 @@ async def guard(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         h.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith("/assets/") and response.status_code == 200:
+        # Built files carry a hash of their content in the name, so a browser can keep them for good.
+        h["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
+
 
 
 for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply):

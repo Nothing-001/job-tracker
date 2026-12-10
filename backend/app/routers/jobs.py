@@ -66,11 +66,14 @@ class PostingOut(BaseModel):
     application_id: int | None
     score: float
     experience_years: int | None = None  # years of experience the description asks for, when it says
+    # False when description is only its opening (lists send that); GET /api/jobs/{id} has the whole text.
+    description_full: bool = True
     # It asks for more experience than your level: the AI doesn't review it (its score would be capped anyway).
     over_level: bool = False
 
 
-_COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_level"}
+_COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_level", "description_full"}
+PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
 def _score(p: JobPosting, level: str | None = None) -> float:
@@ -82,12 +85,18 @@ def _score(p: JobPosting, level: str | None = None) -> float:
     return p.keyword_score
 
 
-def _out(p: JobPosting, level: str | None = None) -> PostingOut:
-    """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped."""
+def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> PostingOut:
+    """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped. preview sends
+    only the description's opening, which keeps the list small on a phone."""
     label, link = source_label(p.source)
     ai, gaps = capped_ai(p, level)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
     fields.update(ai_score=ai, ai_gaps=gaps)
+    desc, full = p.description, True
+    if preview and desc and len(desc) > PREVIEW_CHARS:
+        cut = desc.rfind(" ", 0, PREVIEW_CHARS)
+        desc, full = desc[: cut if cut > PREVIEW_CHARS // 2 else PREVIEW_CHARS].rstrip() + "…", False
+    fields["description"] = desc
     years = stated_years(p.description)
     return PostingOut(
         **fields,
@@ -96,6 +105,7 @@ def _out(p: JobPosting, level: str | None = None) -> PostingOut:
         source_link=link,
         experience_years=years,
         over_level=bool(level) and over_level(years, level),
+        description_full=full,
     )
 
 
@@ -131,7 +141,16 @@ def list_postings(
     scored = [(p, _score(p, prefs.level)) for p in rows]
     scored = [(p, sc) for p, sc in scored if sc >= min_score]
     scored.sort(key=lambda x: (-x[1], x[0].id))
-    return [_out(p, prefs.level) for p, _ in scored[:limit]]
+    return [_out(p, prefs.level, preview=True) for p, _ in scored[:limit]]
+
+
+@router.get("/count")
+def count_postings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """The sidebar badge: new postings that fit your settings, and how many reach your minimum score."""
+    prefs = preferences_of(db, user)
+    rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.status == "new"))
+    visible = [p for p in rows if posting_visible(p, prefs)]
+    return {"new": len(visible), "strong": sum(_score(p, prefs.level) >= prefs.min_score for p in visible)}
 
 
 # ------------------------------------------------------------------ checking for new openings
@@ -341,6 +360,12 @@ class PostingUpdate(BaseModel):
         if v not in ("new", "saved", "dismissed"):
             raise ValueError("status must be new, saved or dismissed")
         return v
+
+
+@router.get("/{posting_id}", response_model=PostingOut)
+def get_posting(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """One posting with its whole description (lists send only the opening)."""
+    return _out(_owned(db, user, posting_id), preferences_of(db, user).level)
 
 
 @router.patch("/{posting_id}", response_model=PostingOut)

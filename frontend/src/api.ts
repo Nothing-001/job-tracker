@@ -368,6 +368,8 @@ export interface Posting {
   /** Years of experience the description asks for, when it says. */
   experience_years: number | null
   over_level: boolean // asks for more experience than your level: the AI doesn't review it
+  /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
+  description_full?: boolean
 }
 /** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */
 export interface Pay {
@@ -727,6 +729,8 @@ export const api = {
     if (source) qs.set('source', source)
     return request<Posting[]>(`/api/jobs?${qs}`)
   },
+  posting: (id: number) => request<Posting>(`/api/jobs/${id}`),
+  jobCount: () => request<{ new: number; strong: number }>('/api/jobs/count'),
   refreshJobs: () => request<RefreshStatus>('/api/jobs/refresh', { method: 'POST' }),
   refreshStatus: () => request<RefreshStatus>('/api/jobs/refresh'),
   reviewJobs: (limit = 12) => request<RefreshStatus>(`/api/jobs/review?limit=${limit}`, { method: 'POST' }),

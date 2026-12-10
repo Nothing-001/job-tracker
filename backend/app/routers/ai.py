@@ -58,10 +58,6 @@ def use_ai(db: Session, user: User, llm: LLM) -> LLM | None:
     return mine if mine is not None and mine.status()[0] else None
 
 
-def ai_allowed(db: Session, user: User, llm: LLM) -> bool:
-    return use_ai(db, user, llm) is not None
-
-
 def require_ai_access(
     db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)
 ) -> LLM:

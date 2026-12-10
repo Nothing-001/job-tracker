@@ -25,8 +25,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
-from typing import Callable, Protocol
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -522,7 +523,7 @@ class LLMChain:
     def name(self) -> str:
         return self.members[0].name
 
-    def for_owner(self, owner: bool) -> "LLMChain | None":
+    def for_owner(self, owner: bool) -> LLMChain | None:
         """The providers one account's data may go to: everyone but the owner skips a personal Claude login."""
         members = [m for m in self.members if owner or m.name not in OWNER_ONLY]
         return LLMChain(members) if members else None

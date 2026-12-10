@@ -7,7 +7,6 @@ element isn't a form submit button. The browser stays open for you to review and
 import json
 import re
 import time
-from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -200,7 +199,3 @@ def run(payload: dict, wait_for_close: bool = True) -> dict:
             except Exception:
                 pass
     return result
-
-
-def plan_dict(plan: Plan) -> dict:
-    return asdict(plan)

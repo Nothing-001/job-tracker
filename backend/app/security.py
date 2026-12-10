@@ -102,11 +102,6 @@ def read_signed_claims(state: str, purpose: str) -> dict | None:
     return payload
 
 
-def read_signed_state(state: str, purpose: str) -> int | None:
-    claims = read_signed_claims(state, purpose)
-    return claims["sub"] if claims else None
-
-
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     s = get_settings()
     unauthorized = HTTPException(

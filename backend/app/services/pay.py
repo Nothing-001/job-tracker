@@ -297,12 +297,3 @@ def from_ai(item) -> Pay | None:
     return make_pay(getattr(item, "pay_min", None), getattr(item, "pay_max", None),
                     getattr(item, "pay_currency", "") or "INR", period, "ai", confidence,
                     f"AI estimate: {basis}" if basis else "AI estimate")
-
-
-def from_dict(d: dict | None) -> Pay | None:
-    if not d:
-        return None
-    try:
-        return Pay(**{k: d.get(k) for k in ("min", "max", "currency", "period", "source", "confidence", "note")})
-    except TypeError:
-        return None

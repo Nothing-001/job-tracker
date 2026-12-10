@@ -48,8 +48,7 @@ export default function Board() {
   useEffect(() => {
     api.listResumes().then(setResumes).catch(() => {})
     // The strip above the board: new matches, recent inbox updates, and the next scheduled round.
-    Promise.allSettled([api.settings(), api.postings('new'), api.emails({}), api.listRounds()]).then(([st, jobs, mails, rounds]) => {
-      const min = st.status === 'fulfilled' ? st.value.preferences.min_score : 0
+    Promise.allSettled([api.jobCount(), api.emails({}), api.listRounds()]).then(([jobs, mails, rounds]) => {
       const weekAgo = Date.now() - 7 * 86400_000
       const now = Date.now()
       const next =
@@ -59,7 +58,7 @@ export default function Board() {
               .sort((a, b) => (a.scheduled_at ?? '').localeCompare(b.scheduled_at ?? ''))[0]
           : undefined
       setSummary({
-        matches: jobs.status === 'fulfilled' ? jobs.value.filter((j) => j.score >= min).length : null,
+        matches: jobs.status === 'fulfilled' ? jobs.value.strong : null,
         updates:
           mails.status === 'fulfilled'
             ? mails.value.filter((m) => TRACKING.has(m.category) && new Date(m.received_at + 'Z').getTime() > weekAgo).length

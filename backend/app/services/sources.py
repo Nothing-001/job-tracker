@@ -1087,12 +1087,12 @@ _DOMAIN = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
 def eightfold_host(domain: str) -> str:
     if not _DOMAIN.match(domain):
         raise ValueError(f"'{domain}' isn't a company domain.")
-    return EIGHTFOLD_HOSTS.get(domain) or f"{domain.split('.')[0]}.eightfold.ai"
+    return EIGHTFOLD_HOSTS.get(domain) or f"{domain.split('.', maxsplit=1)[0]}.eightfold.ai"
 
 
 def fetch_eightfold(domain: str, company: str | None = None, terms: SearchTerms | None = None) -> list[RawPosting]:
     host = eightfold_host(domain)
-    what = f"{company or _title(domain.split('.')[0])} careers"
+    what = f"{company or _title(domain.split('.', maxsplit=1)[0])} careers"
     india = terms.india if terms else True
     found: dict[str, dict] = {}
     stopped: str | None = None  # why paging stopped early, when it did
@@ -1151,7 +1151,7 @@ def fetch_eightfold(domain: str, company: str | None = None, terms: SearchTerms 
                 external_id=str(p.get("displayJobId") or pid),
                 url=f"https://{host}{path}" if path.startswith("/") else path,
                 title=p.get("name") or "",
-                company=company or _title(domain.split(".")[0]),
+                company=company or _title(domain.split(".", maxsplit=1)[0]),
                 location=loc or None,
                 posted_at=_epoch(p.get("postedTs") or p.get("creationTs")),
                 india_checked=india and is_indian(loc),
@@ -1173,7 +1173,7 @@ EIGHTFOLD_V2_PAGE = 10
 def _fetch_eightfold_v2(host: str, domain: str, company: str | None, terms: SearchTerms | None) -> list[RawPosting]:
     """Eightfold careers sites that haven't switched on the newer search API (STMicroelectronics', for one) still
     answer the older one, which the careers page itself uses: 10 openings a page, descriptions fetched one by one."""
-    what = f"{company or _title(domain.split('.')[0])} careers"
+    what = f"{company or _title(domain.split('.', maxsplit=1)[0])} careers"
     india = terms.india if terms else True
     found: dict[str, dict] = {}
     stopped: str | None = None
@@ -1225,7 +1225,7 @@ def _fetch_eightfold_v2(host: str, domain: str, company: str | None, terms: Sear
                 external_id=str(p.get("display_job_id") or pid),
                 url=url if url.startswith(f"https://{host}/") else f"https://{host}/careers/job/{pid}",
                 title=p.get("name") or p.get("posting_name") or "",
-                company=company or _title(domain.split(".")[0]),
+                company=company or _title(domain.split(".", maxsplit=1)[0]),
                 location=loc or None,
                 posted_at=_epoch(p.get("t_create")),
                 india_checked=india and is_indian(loc),

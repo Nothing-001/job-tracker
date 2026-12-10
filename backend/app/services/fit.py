@@ -5,6 +5,7 @@ score) and the Discover list (which stored postings still match your current set
 """
 
 import re
+from functools import lru_cache
 
 from .sources import is_indian
 
@@ -75,6 +76,7 @@ _EXP_WORD = re.compile(r"experience|\bexp\b|\byoe\b", re.I)
 MAX_STATED_YEARS = 15  # above this it's company history ("with 20+ years of experience serving clients")
 
 
+@lru_cache(maxsize=1024)  # asked several times per posting on every list load; the answer only depends on the text
 def stated_years(text: str | None) -> int | None:
     """The years of experience a job description asks for, or None when it states none.
 

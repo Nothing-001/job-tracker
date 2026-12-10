@@ -360,7 +360,23 @@ interface RowProps {
 function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const [fullText, setFullText] = useState(false)
+  // Lists carry only the description's opening; the rest loads the first time you ask for it.
+  const [whole, setWhole] = useState<string | null>(null)
+  const [loadingText, setLoadingText] = useState(false)
   const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady
+  const toggleFullText = async () => {
+    if (!fullText && p.description_full === false && whole === null) {
+      setLoadingText(true)
+      try {
+        setWhole((await api.posting(p.id)).description)
+      } catch {
+        // keep the opening; the button stays so it can be tried again
+      } finally {
+        setLoadingText(false)
+      }
+    }
+    setFullText(!fullText)
+  }
   return (
     <div className={`card item compact ${open ? 'open' : ''}`}>
       <ScorePill score={p.score} ai={p.ai_score !== null}
@@ -419,10 +435,10 @@ function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, on
             {p.description && (
               <div className="item-body">
                 <p className={fullText ? 'letter' : 'muted clamp'} style={{ margin: 0 }}>
-                  {p.description}
+                  {fullText ? (whole ?? p.description) : p.description}
                 </p>
-                <button className="link small-text" onClick={() => setFullText(!fullText)}>
-                  {fullText ? 'Show less' : 'Show full description'}
+                <button className="link small-text" onClick={toggleFullText} disabled={loadingText}>
+                  {loadingText ? <Spinner /> : fullText ? 'Show less' : 'Show full description'}
                 </button>
               </div>
             )}

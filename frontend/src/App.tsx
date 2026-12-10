@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import type { ComponentType } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api'
 import type { AIStatus, GmailStatus } from './api'
@@ -6,18 +7,35 @@ import { useAuth } from './auth'
 import ErrorBoundary from './components/ErrorBoundary'
 import Icon from './components/Icon'
 import { Spinner } from './components/ui'
-import AnalyticsPage from './pages/Analytics'
-import ApplicationPage from './pages/ApplicationPage'
 import Board from './pages/Board'
-import Discover from './pages/Discover'
-import Inbox from './pages/Inbox'
 import Login from './pages/Login'
-import Outreach from './pages/Outreach'
-import Resumes from './pages/Resumes'
-import Settings from './pages/Settings'
-import Upcoming from './pages/Upcoming'
 import { setTheme } from './theme'
 import { ago } from './util'
+
+// Pages other than the board load the first time they're opened, so the first visit (often over the phone link)
+// downloads less. If a newer build replaced the file this tab knew about, reload once to pick up the new one.
+const page = (load: () => Promise<{ default: ComponentType }>) =>
+  lazy(() =>
+    load().catch((e: unknown) => {
+      try {
+        if (!sessionStorage.getItem('jt-reloaded')) {
+          sessionStorage.setItem('jt-reloaded', '1')
+          window.location.reload()
+        }
+      } catch {
+        // no session storage: let the error boundary show the problem
+      }
+      throw e
+    }),
+  )
+const AnalyticsPage = page(() => import('./pages/Analytics'))
+const ApplicationPage = page(() => import('./pages/ApplicationPage'))
+const Discover = page(() => import('./pages/Discover'))
+const Inbox = page(() => import('./pages/Inbox'))
+const Outreach = page(() => import('./pages/Outreach'))
+const Resumes = page(() => import('./pages/Resumes'))
+const Settings = page(() => import('./pages/Settings'))
+const Upcoming = page(() => import('./pages/Upcoming'))
 
 const NAV = [
   { to: '/', icon: 'board', label: 'Pipeline', end: true },
@@ -61,9 +79,9 @@ export default function App() {
   useEffect(() => {
     if (!user) return
     let alive = true
-    Promise.all([api.settings(), api.postings('new'), api.suggestions()])
-      .then(([s, jobs, sugg]) => {
-        if (alive) setCounts({ jobs: jobs.filter((j) => j.score >= s.preferences.min_score).length, outreach: sugg.length })
+    Promise.all([api.jobCount(), api.suggestions()])
+      .then(([jobs, sugg]) => {
+        if (alive) setCounts({ jobs: jobs.strong, outreach: sugg.length })
       })
       .catch(() => {})
     return () => {
@@ -127,6 +145,13 @@ export default function App() {
       </aside>
       <main>
         <ErrorBoundary key={location.pathname}>
+          <Suspense
+            fallback={
+              <div className="center">
+                <Spinner label="Loading…" />
+              </div>
+            }
+          >
           <Routes>
             <Route path="/" element={<Board />} />
             <Route path="/applications/:id" element={<ApplicationPage />} />
@@ -139,6 +164,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </ErrorBoundary>
       </main>
     </div>

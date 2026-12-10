@@ -91,7 +91,7 @@ PREP_SCHEMA = _obj(
 
 
 def block(tag: str, text: str | None) -> str:
-    name = tag.split()[0]  # "<job id=3>" closes as "</job>"
+    name = tag.split(maxsplit=1)[0]  # "<job id=3>" closes as "</job>"
     return f"<{tag}>\n{(text or '').strip() or '(not provided)'}\n</{name}>"
 
 
