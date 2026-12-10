@@ -89,6 +89,16 @@ def warp_on(status: str | None) -> bool:
     return "connected" in s and "disconnected" not in s
 
 
+def derp_only() -> bool | None:
+    """Whether the WARP fix is on (Tailscale told to always use its relay servers); None if the file can't be read."""
+    f = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Tailscale" / "tailscaled-env.txt"
+    try:
+        text = f.read_text(encoding="utf-8", errors="replace") if f.exists() else ""
+    except OSError:
+        return None
+    return any(ln.strip().lower() == "ts_debug_always_use_derp=true" for ln in text.splitlines())
+
+
 def relay_paths(st: dict) -> list[str]:
     """How this computer reaches each of Tailscale's public relays: directly (an address) or through a DERP server."""
     out = []
@@ -111,7 +121,8 @@ def firewall_summary() -> list[str]:
         elif line.startswith(("State", "Firewall Policy")) and profile:
             lines.append(f"{profile} profile: {' '.join(line.split())}")
     cmd = "Get-NetConnectionProfile | ForEach-Object { $_.InterfaceAlias + ': ' + $_.NetworkCategory }"
-    for line in run("powershell", "-NoProfile", "-Command", cmd, timeout=30)[1].splitlines():
+    code, out = run("powershell", "-NoProfile", "-Command", cmd, timeout=30)
+    for line in out.splitlines() if code != -1 else []:
         if line.strip():
             lines.append(f"Network {line.strip()}")
     rules = run("netsh", "advfirewall", "firewall", "show", "rule", "name=all", "dir=in", timeout=60)[1]
@@ -163,12 +174,12 @@ def verdict(r: dict) -> str:
         if any("BlockInboundAlways" in line for line in r.get("firewall", [])):
             return ("Windows Firewall blocks all incoming connections. In Windows Security, Firewall, untick Block "
                     "all incoming connections for your network, then check again.")
-        if r.get("public_ok_without_warp"):
-            return ("The link works with Cloudflare WARP off but not with it on: WARP is what blocks Tailscale's "
-                    "relays. Send this report to Claude.")
-        if warp_on(r.get("warp")):
-            return ("Cloudflare WARP is on, and Tailscale's relays can't reach this computer through it. Turn WARP "
-                    "off and check again.")
+        if r.get("derp_only"):
+            return ("The link doesn't answer even through Tailscale's relay servers (the WARP fix is on). Send this "
+                    "report to Claude.")
+        if r.get("public_ok_without_warp") or warp_on(r.get("warp")):
+            return ("Cloudflare WARP is in the way: the link works only with WARP off. Double-click WARP fix for "
+                    "public link (on or off).cmd once (it asks for administrator approval) so it works either way.")
         return ("Tailscale's relays can't reach this computer, so the link works only inside your Tailscale network. "
                 "Send this report to Claude.")
     return "Everything works: the link answers from the internet."
@@ -196,6 +207,8 @@ def main() -> int:
         say(f"This computer: {host or '(no name)'}")
         for h in st.get("Health") or []:
             say(f"Tailscale warning: {h}")
+        r["derp_only"] = derp_only()
+        say(f"WARP fix (always use Tailscale's relay servers): {'on' if r['derp_only'] else 'off' if r['derp_only'] is False else 'unknown'}")
         prefs = blocking_prefs(ts)
         r["shields_up"] = bool(prefs.get("ShieldsUp"))
         say(f"Refuses incoming connections (shields up): {prefs.get('ShieldsUp')}; uses an exit node: {prefs.get('ExitNode')}")

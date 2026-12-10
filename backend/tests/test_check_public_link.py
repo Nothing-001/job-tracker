@@ -20,10 +20,20 @@ def test_verdict_names_the_first_failing_step():
         {**OK, "public_ok": False, "shields_up": True})
     assert "Block all incoming" in C.verdict(
         {**OK, "public_ok": False, "firewall": ["Public profile: Firewall Policy BlockInboundAlways,AllowOutbound"]})
-    assert "WARP is on" in C.verdict({**OK, "public_ok": False, "warp": "Status update: Connected"})
+    assert "WARP fix" in C.verdict({**OK, "public_ok": False, "warp": "Status update: Connected"})
     assert "WARP" not in C.verdict({**OK, "public_ok": False, "warp": "Status update: Disconnected"})
-    assert "works with Cloudflare WARP off" in C.verdict(
+    assert "WARP fix" in C.verdict(
         {**OK, "public_ok": False, "warp": "Status update: Connected", "public_ok_without_warp": True})
+    assert "even through Tailscale's relay servers" in C.verdict(
+        {**OK, "public_ok": False, "warp": "Status update: Connected", "derp_only": True})
+
+
+def test_derp_only_reads_tailscales_env_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("ProgramData", str(tmp_path))
+    assert C.derp_only() is False  # no file yet
+    (tmp_path / "Tailscale").mkdir()
+    (tmp_path / "Tailscale" / "tailscaled-env.txt").write_text("FOO=1\nTS_DEBUG_ALWAYS_USE_DERP=true\n")
+    assert C.derp_only() is True
 
 
 def test_relay_paths_describe_how_each_relay_is_reached():

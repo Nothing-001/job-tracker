@@ -132,6 +132,8 @@ Job Tracker keeps running on your laptop; a free [Tailscale Funnel](https://tail
 
 Through the link, sign-ups are closed (only the first account, yours, exists; `ALLOW_REGISTRATION=true` opens them), the API docs are hidden, and the app refuses to answer at all if `JWT_SECRET` is still the built-in development value. Connect or reconnect Gmail on the laptop at http://localhost:8000: Google only sends you back to that address. Form filling opens its browser window on the laptop, so it starts only from there. Everything else, AI included, works the same from the phone. Anyone who finds the address sees the sign-in page, so keep a strong password.
 
+If you use Cloudflare WARP, double-click **WARP fix for public link (on or off).cmd** once and approve the administrator prompt. With WARP on, Tailscale reaches its public relays directly through WARP's tunnel, which drops larger packets, so pages stall; the fix makes Tailscale always go through its own relay servers (it sets `TS_DEBUG_ALWAYS_USE_DERP=true` in `%ProgramData%\Tailscale\tailscaled-env.txt` and restarts Tailscale), which works with WARP on or off. Double-click it again to undo.
+
 If the address doesn't open from your phone, double-click **Check public link.cmd**: it tests each step (Tailscale, the app, the public address, a request from the internet) and says which one fails. The report is saved to `backend/data/logs/public-link-check.txt`.
 
 ## Job-search keys (optional, free)
