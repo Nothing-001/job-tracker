@@ -13,7 +13,8 @@ from . import webui
 from .config import DEV_SECRET, get_settings
 from .db import Base, engine
 from .migrate import upgrade_schema
-from .routers import ai, analytics, applications, apply, auth, gmail, jobs, outreach, resumes, settings
+from .routers import (ai, analytics, applications, apply, auth, calendar, gmail, jobs, notifications, outreach,
+                      resumes, settings)
 from .scheduler import scheduler_loop
 from .security import is_local
 
@@ -98,7 +99,7 @@ async def guard(request: Request, call_next):
 
 
 
-for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply):
+for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, notifications):
     app.include_router(r.router)
 
 

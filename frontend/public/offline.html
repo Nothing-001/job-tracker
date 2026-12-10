@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Job Tracker · can't reach your laptop</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232f5bea'/><path d='M9 17l5 5 9-11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f6f8;
+        --surface: #ffffff;
+        --text: #1b1f2a;
+        --muted: #667085;
+        --border: #e4e7ec;
+        --accent: #3b5bfd;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1014;
+          --surface: #161920;
+          --text: #e7e9ee;
+          --muted: #98a2b3;
+          --border: #262b36;
+          --accent: #6d86ff;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px;
+        background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      }
+      .card { max-width: 420px; width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
+      h1 { font-size: 19px; margin: 14px 0 8px; }
+      p { margin: 0 0 10px; }
+      ul { margin: 0 0 14px; padding-left: 20px; }
+      .muted { color: var(--muted); font-size: 13px; }
+      button {
+        font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 9px;
+        padding: 9px 16px; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <svg width="44" height="44" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#2f5bea" /><path d="M9 17l5 5 9-11" stroke="white" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      <h1>Can't reach your laptop</h1>
+      <p>Job Tracker runs on your laptop, so check that it is:</p>
+      <ul>
+        <li>on, awake and connected to the internet</li>
+        <li>running Job Tracker (Start in background.vbs)</li>
+        <li>sharing the public link, if you're on your phone</li>
+      </ul>
+      <p class="muted" id="status">Trying again by itself every few seconds.</p>
+      <button id="retry" type="button">Try again now</button>
+    </main>
+    <script>
+      // Opens the page you asked for as soon as the laptop answers again.
+      const status = document.getElementById('status')
+      let busy = false
+      async function check() {
+        if (busy) return
+        busy = true
+        status.textContent = 'Checking…'
+        try {
+          const ctl = new AbortController()
+          const t = setTimeout(() => ctl.abort(), 10000)
+          const r = await fetch('/api/health', { cache: 'no-store', signal: ctl.signal })
+          clearTimeout(t)
+          if (r.ok) {
+            status.textContent = 'Back online. Opening…'
+            location.reload()
+            return
+          }
+        } catch {
+          /* still unreachable */
+        }
+        status.textContent = 'Still not answering. Trying again by itself every few seconds.'
+        busy = false
+      }
+      document.getElementById('retry').addEventListener('click', check)
+      setInterval(check, 8000)
+    </script>
+  </body>
+</html>

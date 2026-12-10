@@ -7,6 +7,7 @@ import { useAuth } from '../auth'
 import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import JobSearchSettings from '../components/JobSearchSettings'
+import PhoneSettings from '../components/PhoneSettings'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
 import { setTheme, storedTheme } from '../theme'
 import type { ThemeChoice } from '../theme'
@@ -341,6 +342,8 @@ function Connections({ data }: { data: SettingsData }) {
           </p>
         )}
       </div>
+
+      <PhoneSettings />
 
       <div className="card">
         <h2>Other services</h2>

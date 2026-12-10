@@ -585,6 +585,27 @@ export const tokenStore = {
   },
 }
 
+export interface CalendarInfo {
+  enabled: boolean
+  path: string | null // the feed's address on the server, /api/calendar/<secret>.ics
+  public_origin: string | null // the public link while it's on
+  tz: string | null
+}
+
+export interface PushDevice {
+  id: number
+  label: string
+  endpoint: string
+  created_at: string
+  last_sent_at: string | null
+  last_error: string | null
+}
+
+export interface NotificationsInfo {
+  public_key: string
+  devices: PushDevice[]
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -780,4 +801,25 @@ export const api = {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   },
   deleteAIOutput: (id: number) => request<void>(`/api/ai-outputs/${id}`, { method: 'DELETE' }),
+
+  // your schedule in a calendar app
+  calendar: () => request<CalendarInfo>('/api/calendar'),
+  calendarOn: (tz: string) => request<CalendarInfo>('/api/calendar', { method: 'POST', body: json({ tz }) }),
+  calendarOff: () => request<CalendarInfo>('/api/calendar', { method: 'DELETE' }),
+
+  // notifications on your devices
+  notifications: () => request<NotificationsInfo>('/api/notifications'),
+  pushSubscribe: (sub: PushSubscriptionJSON, label: string) =>
+    request<NotificationsInfo>('/api/notifications/subscribe', {
+      method: 'POST',
+      body: json({ endpoint: sub.endpoint, keys: sub.keys, label }),
+    }),
+  pushUnsubscribe: (endpoint: string) =>
+    request<NotificationsInfo>('/api/notifications/unsubscribe', { method: 'POST', body: json({ endpoint }) }),
+  pushRemoveDevice: (id: number) => request<NotificationsInfo>(`/api/notifications/devices/${id}`, { method: 'DELETE' }),
+  pushTest: (endpoint = '') =>
+    request<{ sent: number; failed: number; errors: string[] }>('/api/notifications/test', {
+      method: 'POST',
+      body: json({ endpoint }),
+    }),
 }

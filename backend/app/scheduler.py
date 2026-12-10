@@ -19,6 +19,7 @@ from .models import GmailAccount, User, UserSettings, utcnow
 from .routers.ai import use_ai
 from .services.discovery import DiscoveryBusy, has_sources, run_discovery
 from .services.email_sync import sync_account
+from .services.notify import notify_new_matches
 from .user_settings import preferences_of
 
 log = logging.getLogger("uvicorn.error")
@@ -56,12 +57,18 @@ def run_due_jobs() -> dict:
             if not prefs.auto_discover or not has_sources(prefs):
                 continue
             try:
-                run_discovery(db, user, use_ai(db, user, llm))
+                result = run_discovery(db, user, use_ai(db, user, llm))
                 done["discovered"] += 1
             except DiscoveryBusy:
                 continue  # a check you started is already running
             except Exception:
                 log.exception("Scheduled discovery failed for user %s", user.id)
+                db.rollback()
+                continue
+            try:
+                notify_new_matches(db, user, result.new_ids)  # your phone hears about strong matches right away
+            except Exception:
+                log.exception("Notifying about new matches failed for user %s", user.id)
                 db.rollback()
     return done
 

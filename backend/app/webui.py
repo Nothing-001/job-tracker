@@ -5,6 +5,7 @@ the start scripts run first. For working on the website itself, `npm run dev` in
 port 5173 with live reload, talking to this API.
 """
 
+import mimetypes
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,9 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 _SOURCES = ("src", "public", "index.html", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json",
             "tsconfig.app.json", "tsconfig.node.json")
 _NOT_PAGES = ("api", "docs", "redoc", "openapi.json")  # never answered with the website
+_ALWAYS_FRESH = {"sw.js", "manifest.webmanifest", "offline.html"}
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")  # Windows can map .js to text/plain, which browsers refuse to run
 
 
 def mount(app: FastAPI, dist: Path) -> None:
@@ -33,7 +37,8 @@ def mount(app: FastAPI, dist: Path) -> None:
             raise HTTPException(404, "Not found")
         f = (root / path).resolve()
         if path and f.is_file() and root in f.parents:
-            return FileResponse(f)
+            # The service worker, app manifest and offline page keep their names across builds: always revalidated.
+            return FileResponse(f, headers={"Cache-Control": "no-cache"} if path in _ALWAYS_FRESH else None)
         return FileResponse(index, headers={"Cache-Control": "no-cache"})  # a new build shows on the next load
 
 

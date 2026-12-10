@@ -18,13 +18,13 @@ from ..security import get_current_user
 from ..services import catalog
 from ..services import sources as S
 from ..services.discovery import (
-    AI_CAP_OVER_LEVEL,
     ALERT_PLATFORMS,
     DETECT_VERSION,
     DROP_REASONS,
     DiscoveryBusy,
     DiscoveryError,
     discovery_status,
+    display_score,
     estimate_pay,
     capped_ai,
     import_posting,
@@ -76,15 +76,6 @@ _COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_l
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
-def _score(p: JobPosting, level: str | None = None) -> float:
-    ai, _ = capped_ai(p, level)
-    if ai is not None:
-        return float(ai)
-    if level and over_level(stated_years(p.description), level):
-        return min(p.keyword_score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
-    return p.keyword_score
-
-
 def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> PostingOut:
     """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped. preview sends
     only the description's opening, which keeps the list small on a phone."""
@@ -100,7 +91,7 @@ def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> Post
     years = stated_years(p.description)
     return PostingOut(
         **fields,
-        score=_score(p, level),
+        score=display_score(p, level),
         source_label=label,
         source_link=link,
         experience_years=years,
@@ -138,7 +129,7 @@ def list_postings(
     prefs = preferences_of(db, user)
     if status == "new":  # follow your current settings: postings that no longer fit them (or went stale) drop off
         rows = [p for p in rows if posting_visible(p, prefs)]
-    scored = [(p, _score(p, prefs.level)) for p in rows]
+    scored = [(p, display_score(p, prefs.level)) for p in rows]
     scored = [(p, sc) for p, sc in scored if sc >= min_score]
     scored.sort(key=lambda x: (-x[1], x[0].id))
     return [_out(p, prefs.level, preview=True) for p, _ in scored[:limit]]
@@ -150,7 +141,7 @@ def count_postings(db: Session = Depends(get_db), user: User = Depends(get_curre
     prefs = preferences_of(db, user)
     rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.status == "new"))
     visible = [p for p in rows if posting_visible(p, prefs)]
-    return {"new": len(visible), "strong": sum(_score(p, prefs.level) >= prefs.min_score for p in visible)}
+    return {"new": len(visible), "strong": sum(display_score(p, prefs.level) >= prefs.min_score for p in visible)}
 
 
 # ------------------------------------------------------------------ checking for new openings

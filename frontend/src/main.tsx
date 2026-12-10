@@ -4,10 +4,12 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider } from './auth'
 import { FeedbackProvider } from './components/Feedback'
+import { initPwa } from './pwa'
 import { applyTheme } from './theme'
 import './index.css'
 
 applyTheme()
+initPwa()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

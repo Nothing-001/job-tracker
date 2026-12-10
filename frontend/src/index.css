@@ -84,6 +84,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--a
 input[type='range'] { padding: 0; accent-color: var(--accent); }
 textarea { resize: vertical; }
 textarea.mono, pre.code, code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 12.5px; }
+code { overflow-wrap: anywhere; } /* long addresses wrap instead of widening the page */
 
 button {
   font: inherit; font-weight: 550; border-radius: var(--radius-sm); padding: 7px 14px; cursor: pointer;
@@ -381,9 +382,12 @@ pre.code { white-space: pre-wrap; background: var(--surface-2); border: 1px soli
 .resume-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* ============================================================ settings */
-.settings-grid { display: grid; gap: 14px; }
+.settings-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .setting-row:last-child { border-bottom: none; }
+.row-title { font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.error-text { color: var(--bad); }
+.cal-add { padding: 3px 6px; }
 .answer-row { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .steps { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .danger-zone { border-color: var(--bad-soft); }
@@ -423,7 +427,7 @@ a.tag:hover { text-decoration: none; border-color: var(--accent); }
   .detail-grid > :first-child { grid-column: span 2; }
 }
 @media (max-width: 960px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar { position: static; height: auto; flex-direction: row; align-items: center; padding: 8px 12px; gap: 8px; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
   .brand { padding: 0 8px 0 0; }
   .brand span:last-child { display: none; }
@@ -444,6 +448,15 @@ a.tag:hover { text-decoration: none; border-color: var(--accent); }
   .form-grid .span2, .form-grid h3 { grid-column: span 1; }
   .item { flex-direction: column; }
   .item-actions { justify-content: flex-start; }
+}
+@media (max-width: 480px) {
+  /* every top-bar button fits on a phone; the theme switch is also in Settings → Account & security */
+  .sidebar { gap: 4px; padding: 8px; }
+  .nav { gap: 0; }
+  .nav a { padding: 7px; }
+  .sidebar-foot .theme-btn { display: none; }
+  .setting-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .setting-row > .head-actions, .setting-row > button { align-self: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

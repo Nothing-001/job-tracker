@@ -318,6 +318,17 @@ def capped_ai(p: JobPosting, level: str | None) -> tuple[int | None, list]:
     return AI_CAP_OVER_LEVEL, gaps
 
 
+def display_score(p: JobPosting, level: str | None = None) -> float:
+    """The score the Discover page shows, sorts by and counts as a strong match: the AI's (capped for a job above
+    your level), else the keyword score with the same cap."""
+    ai, _ = capped_ai(p, level)
+    if ai is not None:
+        return float(ai)
+    if level and over_level(stated_years(p.description), level):
+        return min(p.keyword_score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
+    return p.keyword_score
+
+
 def _apply_ai(p: JobPosting, item: M.MatchItem, level: str) -> None:
     """Store the AI's verdict. A job that asks for more experience than your level is capped below the default
     'show matches from' score, whatever the model said, and the gap is named."""
@@ -556,6 +567,7 @@ class DiscoveryResult:
     errors: list[str]
     sources: list[dict] = field(default_factory=list)
     seconds: float = 0.0
+    new_ids: list[int] = field(default_factory=list)  # postings this check added
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -716,7 +728,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     errors = [r.error for r, _ in results if r.error and not r.skipped]
     return DiscoveryResult(
         fetched=sum(r.fetched for r, _ in results), added=len(new), ai_scored=scored, errors=errors,
-        sources=report, seconds=seconds,
+        sources=report, seconds=seconds, new_ids=[p.id for p in new],
     )
 
 

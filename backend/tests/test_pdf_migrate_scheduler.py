@@ -81,6 +81,7 @@ def test_upgrade_adds_missing_columns_and_keeps_data(tmp_path):
 def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, settings):
     from app import scheduler
     from app.models import GmailAccount, User, UserSettings, utcnow
+    from app.services.discovery import DiscoveryResult
 
     h = register(client)
     uid = db.query(User).one().id
@@ -94,7 +95,8 @@ def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, 
     synced, discovered = [], []
     monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "sync_account", lambda db, acct, llm: synced.append(acct.email))
-    monkeypatch.setattr(scheduler, "run_discovery", lambda db, user, llm: discovered.append(user.id))
+    monkeypatch.setattr(scheduler, "run_discovery",
+                        lambda db, user, llm: discovered.append(user.id) or DiscoveryResult(0, 0, 0, []))
     assert scheduler.run_due_jobs() == {"synced": 1, "discovered": 1, "backed_up": 0}
     assert synced == ["due@gmail.com"] and discovered == [uid]
     us = db.get(UserSettings, uid)

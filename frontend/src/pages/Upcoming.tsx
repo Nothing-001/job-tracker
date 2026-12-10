@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, label } from '../api'
 import type { Application, RoundWithApp } from '../api'
+import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
 import { daysUntil, fmtDate, fmtDateTime, relDays } from '../util'
 
@@ -13,11 +14,13 @@ interface Item {
   title: string
   sub: string
   kind: 'round' | 'deadline' | 'follow_up'
+  start: string // a round's local date and time, or a date
 }
 
 const CLOSED = new Set(['rejected', 'withdrawn', 'ghosted', 'offer'])
 
 export default function Upcoming() {
+  const navigate = useNavigate()
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -36,7 +39,15 @@ export default function Upcoming() {
 
   return (
     <div className="narrow">
-      <PageHeader title="Upcoming" subtitle="Interview rounds, assessment deadlines and follow-ups across all your applications." />
+      <PageHeader
+        title="Upcoming"
+        subtitle="Interview rounds, assessment deadlines and follow-ups across all your applications."
+        actions={
+          <button className="ghost small" onClick={() => navigate('/settings?tab=connections')} title="Keep these in Google Calendar or your phone's calendar">
+            <Icon name="calendar" size={14} /> Calendar sync
+          </button>
+        }
+      />
       {items.length === 0 && (
         <EmptyState icon="calendar" title="Nothing scheduled">
           Rounds with a date, deadlines and follow-up dates show up here. Interview invites in your inbox add them automatically.
@@ -61,6 +72,14 @@ function Group({ title, items, late }: { title: string; items: Item[]; late?: bo
             <span className={`tag k-${i.kind}`}>{i.kind === 'round' ? 'Round' : i.kind === 'deadline' ? 'Deadline' : 'Follow up'}</span>
             <Link to={`/applications/${i.appId}`}>{i.title}</Link>
             <span className="muted right">{i.sub}</span>
+            <button
+              className="ghost small cal-add"
+              title="Add to Google Calendar"
+              aria-label={`Add ${i.title} to Google Calendar`}
+              onClick={() => window.open(googleCalendarLink(i), '_blank', 'noopener')}
+            >
+              <Icon name="calendar" size={14} />
+            </button>
           </li>
         ))}
       </ul>
@@ -80,6 +99,7 @@ function build(rounds: RoundWithApp[], apps: Application[]): Item[] {
       title: `${r.company} — ${r.title || label(r.round_type)}`,
       sub: fmtDateTime(r.scheduled_at),
       kind: 'round',
+      start: r.scheduled_at,
     })
   }
   for (const a of apps) {
@@ -93,6 +113,7 @@ function build(rounds: RoundWithApp[], apps: Application[]): Item[] {
         title: `${a.company} — ${a.role}`,
         sub: fmtDate(a.deadline),
         kind: 'deadline',
+        start: a.deadline,
       })
     if (a.follow_up_on)
       out.push({
@@ -103,7 +124,30 @@ function build(rounds: RoundWithApp[], apps: Application[]): Item[] {
         title: `${a.company} — ${a.role}`,
         sub: fmtDate(a.follow_up_on),
         kind: 'follow_up',
+        start: a.follow_up_on,
       })
   }
   return out.sort((x, y) => x.sortKey.localeCompare(y.sortKey))
+}
+
+// Google Calendar's "new event" page, filled in: one tap to save it, at once (a subscribed calendar can lag hours).
+function googleCalendarLink(i: Item): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const day = (d: Date) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
+  const at = (d: Date) => `${day(d)}T${pad(d.getHours())}${pad(d.getMinutes())}00`
+  let dates: string
+  if (i.kind === 'round') {
+    const start = new Date(i.start) // entered as a local clock time
+    dates = `${at(start)}/${at(new Date(start.getTime() + 60 * 60 * 1000))}`
+  } else {
+    const [y, m, d] = i.start.slice(0, 10).split('-').map(Number)
+    dates = `${day(new Date(y, m - 1, d))}/${day(new Date(y, m - 1, d + 1))}`
+  }
+  const what = i.kind === 'deadline' ? 'Deadline: ' : i.kind === 'follow_up' ? 'Follow up: ' : ''
+  const params = new URLSearchParams({ action: 'TEMPLATE', text: what + i.title, dates })
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (tz) params.set('ctz', tz)
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname))
+    params.set('details', `Open in Job Tracker: ${window.location.origin}/applications/${i.appId}`)
+  return `https://calendar.google.com/calendar/render?${params}`
 }

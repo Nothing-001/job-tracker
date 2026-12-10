@@ -58,6 +58,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     # Bumped on password change / "log out everywhere"; tokens carrying an older value stop working.
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Secret part of the calendar feed's address (None: no feed), and the time zone the dates were entered in.
+    calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calendar_tz: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -311,3 +314,20 @@ class OutboundEmail(Base):
     gmail_thread_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PushSubscription(Base):
+    """A browser (usually your phone) that gets notifications: where to send them and the keys to encrypt them with.
+    The browser's push service (Google's for Chrome, Apple's, Mozilla's) delivers them without seeing their text."""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    label: Mapped[str] = mapped_column(String(120), default="")  # "Android · Chrome"
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)

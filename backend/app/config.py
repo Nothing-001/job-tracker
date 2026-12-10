@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     # How far back the first sync of a newly connected inbox looks.
     gmail_initial_days: int = 45
 
+    # ---------- notifications ----------
+    # A contact address push services (Google, Apple, Mozilla) require with each notification: the app's home page.
+    push_contact: str = "https://nothing-001.github.io/job-tracker-site/"
+
     # ---------- job discovery ----------
     adzuna_app_id: str | None = None
     adzuna_app_key: str | None = None

@@ -16,8 +16,9 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 | **Application page** | Details, rounds (OA, DSA, system design, behavioral…) with outcomes, questions and "struggled with" topics, linked emails, a timeline of every change, and the AI assistant. |
 | **AI assistant** | Tailor a resume to the JD (saved as a child version, with match score before/after, keywords, gaps and placeholders), cover letter, screening answers, and an interview prep sheet weighted by your past weak spots. |
 | **Resumes** | Every version's LaTeX or text, AI review (score, issues by severity, bullet rewrites, ATS notes), and an attached PDF per version: upload one, or compile the LaTeX if a TeX engine is installed. |
-| **Upcoming / Analytics** | Overdue items and the next 14 days. Funnel, clear rate per round type, most-struggled topics, and shortlist rate by resume version, role type and source. |
+| **Upcoming / Analytics** | Overdue items and the next 14 days, each one a tap away from Google Calendar. Funnel, clear rate per round type, most-struggled topics, and shortlist rate by resume version, role type and source. |
 | **Settings** | Profile used for forms, saved answers, job search (companies, careers sites, boards, feeds, alerts, scoring), connections, and account security. Light and dark themes. |
+| **On your phone** | Install it like an app (home-screen icon, full screen, a clear page when the laptop can't be reached), get a notification when a scheduled check finds new strong matches, and subscribe your calendar to your rounds, deadlines and follow-ups. See [On your phone](#on-your-phone). |
 
 ### Ground rules the app enforces
 
@@ -136,6 +137,14 @@ If you use Cloudflare WARP, double-click **WARP fix for public link (on or off).
 
 If the address doesn't open from your phone, double-click **Check public link.cmd**: it tests each step (Tailscale, the app, the public address, a request from the internet) and says which one fails. The report is saved to `backend/data/logs/public-link-check.txt`.
 
+### On your phone
+
+Open **Settings → Connections** on the phone, through the public link:
+
+- **Install the app**: adds Job Tracker to the home screen; it opens full screen. On iPhone: Safari → Share → Add to Home Screen. When the laptop can't be reached, pages show a short explanation and reopen by themselves once it's back, instead of the browser timing out.
+- **Notifications**: **Turn on here** on each device that should get them (a test arrives right away). After each automatic check, one notification names the new postings that reach your minimum score; nothing is sent when there are none. Messages are encrypted for your browser, so the push service that carries them (Google's for Chrome, Apple's for Safari) can't read them. The server's signing key is made once and kept in `backend/data/push-key.pem`. On iPhone, notifications work from the installed app only.
+- **Calendar**: **Turn on** gives a private link to an `.ics` calendar of your rounds (with a reminder an hour before), deadlines and follow-ups. **Add to Google Calendar** subscribes your Google account (it then shows on your phone too); **iPhone / Mac** subscribes Apple Calendar. Google refreshes subscribed calendars every few hours and only while the laptop is on, so for a round tomorrow use the calendar button next to it on **Upcoming**, which adds it at once. Anyone with the link sees your schedule: **New link** retires the old one.
+
 ## Job-search keys (optional, free)
 
 - **Adzuna:** sign up at [developer.adzuna.com](https://developer.adzuna.com), then set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
@@ -225,6 +234,7 @@ backend/app/
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources
   check_public_link.py python -m app.check_public_link (Check public link.cmd)
+  public_link.py       the public link's address, for links meant for other devices
   services/
     sources.py         every job source: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday,
                        Eightfold, Oracle, Jibe, Amazon, Adzuna, Jooble, Himalayas, Hacker News, RSS;
@@ -233,11 +243,15 @@ backend/app/
     discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
     gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
     latex.py           LaTeX → PDF
+    ical.py            calendar files (.ics) · webpush.py / notify.py  encrypted notifications to your devices
   autofill/            planner (pure logic) and the Playwright runner
-  routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply
+  routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar,
+                       notifications
 backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations
 frontend/src/
   api.ts               typed API client
   pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
-  components/          JobSearchSettings, AIAssistant, ApplicationForm, RoundEditor, Feedback (toasts, confirm), ui, Icon…
+  components/          JobSearchSettings, PhoneSettings, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon…
+  pwa.ts               install prompt, service worker and notification subscriptions
+frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/
 ```

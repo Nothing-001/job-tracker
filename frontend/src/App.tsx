@@ -134,7 +134,7 @@ export default function App() {
             <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {user.name}
             </span>
-            <button className="icon-btn" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme">
+            <button className="icon-btn theme-btn" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme">
               <Icon name={dark ? 'sun' : 'moon'} />
             </button>
             <button className="icon-btn" onClick={logout} title="Log out" aria-label="Log out">
