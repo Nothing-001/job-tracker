@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,7 +21,7 @@ from ..models import AIOutput, User
 from ..owner import require_owner
 from ..pipeline import log_event
 from ..ratelimit import limiter
-from ..security import get_current_user
+from ..security import get_current_user, is_local
 from ..user_settings import answers_of, profile_of
 from .applications import _owned_app
 from .resumes import get_owned_resume, pdf_file
@@ -54,10 +54,19 @@ def autofill_status(db: Session = Depends(get_db), user: User = Depends(get_curr
 
 
 @router.post("/applications/{app_id}/autofill")
-def start_autofill(app_id: int, body: AutofillIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def start_autofill(
+    app_id: int, body: AutofillIn, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+):
     s = get_settings()
     if not s.autofill_enabled:
         raise HTTPException(403, "Form autofill is turned off on this server (AUTOFILL_ENABLED=false).")
+    if not is_local(request):
+        # Through the public link the browser window would open on the laptop, out of reach of whoever asked.
+        raise HTTPException(
+            409,
+            "Form filling opens its browser window on the computer that runs Job Tracker, so start it there "
+            "(http://localhost:8000).",
+        )
     require_owner(db, user, "Form autofill")
     limiter.check(f"autofill:{user.id}", 20, 3600)
     app = _owned_app(db, user, app_id)

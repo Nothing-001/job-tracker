@@ -127,10 +127,10 @@ Notes:
 Job Tracker keeps running on your laptop; a free [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) address lets any browser reach it while the laptop is on and the app is running.
 
 1. Install [Tailscale for Windows](https://tailscale.com/download/windows) and sign in (a free personal account).
-2. Double-click **Public link (on or off).cmd** in the project folder. The first time, Tailscale opens a page asking you to allow Funnel: allow it. The window then shows your address, `https://<this-pc>.<your-tailnet>.ts.net`. It stays on after restarts; double-click the file again to turn it off.
+2. Double-click **Public link (on or off).cmd** in the project folder. The first time, Tailscale shows a link asking you to allow Funnel: open it and allow it. (If the window says access is denied, right-click the file and choose **Run as administrator**.) The window then shows your address, `https://<this-pc>.<your-tailnet>.ts.net`. It stays on after restarts; double-click the file again to turn it off.
 3. Open the address on your phone and sign in with your usual email and password.
 
-Through the link, sign-ups are closed (only the first account, yours, exists; `ALLOW_REGISTRATION=true` opens them), the API docs are hidden, and the app refuses to answer at all if `JWT_SECRET` is still the built-in development value. Connect or reconnect Gmail on the laptop at http://localhost:8000: Google only sends you back to that address. Everything else, AI included, works the same from the phone.
+Through the link, sign-ups are closed (only the first account, yours, exists; `ALLOW_REGISTRATION=true` opens them), the API docs are hidden, and the app refuses to answer at all if `JWT_SECRET` is still the built-in development value. Connect or reconnect Gmail on the laptop at http://localhost:8000: Google only sends you back to that address. Form filling opens its browser window on the laptop, so it starts only from there. Everything else, AI included, works the same from the phone. Anyone who finds the address sees the sign-in page, so keep a strong password.
 
 ## Job-search keys (optional, free)
 

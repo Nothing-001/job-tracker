@@ -1,4 +1,5 @@
-"""Running behind a public link (Tailscale Funnel): sign-ups closed, no API docs, never with the development secret."""
+"""Running behind a public link (Tailscale Funnel): sign-ups closed, no API docs, never with the development secret,
+and form filling only on the laptop."""
 
 from app.config import DEV_SECRET, get_settings
 
@@ -31,3 +32,13 @@ def test_public_requests_refused_with_the_development_secret(client, monkeypatch
     r = client.get("/api/health", headers=PROXIED)
     assert r.status_code == 503 and "JWT_SECRET" in r.json()["detail"]
     assert client.get("/api/health").status_code == 200  # still fine on this computer
+
+
+def test_form_filling_starts_only_on_the_laptop(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "jwt_secret", "a-real-secret-" * 4)
+    h = register(client)
+    a = client.post("/api/applications", json={"company": "Acme", "role": "SWE", "job_url": "https://boards.greenhouse.io/acme/jobs/1"},
+                    headers=h).json()
+    r = client.post(f"/api/applications/{a['id']}/autofill", json={}, headers={**h, **PROXIED})
+    assert r.status_code == 409 and "computer that runs Job Tracker" in r.json()["detail"]
+    assert client.get(f"/api/applications/{a['id']}", headers={**h, **PROXIED}).json()["company"] == "Acme"  # the rest works

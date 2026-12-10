@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
 from pwdlib.hashers.bcrypt import BcryptHasher
@@ -10,6 +10,16 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import User
+
+_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def is_local(request: Request) -> bool:
+    """A request made on this computer, not one passed on by a proxy such as a Tailscale Funnel public link (a proxy
+    adds X-Forwarded-For, and uvicorn then reports the visitor's address as the client)."""
+    host = request.client.host if request.client else ""
+    return "x-forwarded-for" not in request.headers and host in _LOCAL_HOSTS
+
 
 password_hash = PasswordHash((BcryptHasher(),))
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")

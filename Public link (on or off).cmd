@@ -19,12 +19,14 @@ if errorlevel 1 (
 if not errorlevel 1 goto isOn
 
 echo Turning on Job Tracker's public link...
-echo The first time, Tailscale opens a page asking you to allow Funnel: allow it, and this carries on.
+echo The first time, Tailscale asks you to allow Funnel: open the link it shows
+echo ^(Ctrl+click it, or copy it into your browser^), allow Funnel, and this carries on.
 echo.
 "%TS%" funnel --bg 8000
 if errorlevel 1 (
     echo.
     echo That didn't work. Check that Tailscale is signed in ^(its icon by the clock^), then try again.
+    echo If it says access is denied, right-click this file and choose Run as administrator.
     echo.
     pause
     exit /b 1

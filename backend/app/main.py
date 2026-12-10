@@ -14,6 +14,7 @@ from .db import Base, engine
 from .migrate import upgrade_schema
 from .routers import ai, analytics, applications, apply, auth, gmail, jobs, outreach, resumes, settings
 from .scheduler import scheduler_loop
+from .security import is_local
 
 log = logging.getLogger("uvicorn.error")
 
@@ -56,15 +57,6 @@ app.add_middleware(
 
 _UPLOAD_PATH = re.compile(r"^/api/resumes/\d+/pdf$")
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
-
-
-def is_local(request: Request) -> bool:
-    """A request made on this computer, not one passed on by a proxy such as a Tailscale Funnel public link (a proxy
-    adds X-Forwarded-For, and uvicorn then reports the visitor's address as the client)."""
-    host = request.client.host if request.client else ""
-    return "x-forwarded-for" not in request.headers and host in _LOCAL_HOSTS
-
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
