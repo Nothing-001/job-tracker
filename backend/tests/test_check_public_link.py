@@ -16,6 +16,21 @@ def test_verdict_names_the_first_failing_step():
     assert "certificate" in C.verdict({**OK, "local_ok": False})
     assert "public DNS" in C.verdict({**OK, "public_ips": []})
     assert "relays can't reach" in C.verdict({**OK, "public_ok": False})
+    assert "shields" not in C.verdict({**OK, "public_ok": False}) and "Allow incoming" in C.verdict(
+        {**OK, "public_ok": False, "shields_up": True})
+    assert "Block all incoming" in C.verdict(
+        {**OK, "public_ok": False, "firewall": ["Public profile: Firewall Policy BlockInboundAlways,AllowOutbound"]})
+    assert "WARP is on" in C.verdict({**OK, "public_ok": False, "warp": "Status update: Connected"})
+    assert "WARP" not in C.verdict({**OK, "public_ok": False, "warp": "Status update: Disconnected"})
+    assert "works with Cloudflare WARP off" in C.verdict(
+        {**OK, "public_ok": False, "warp": "Status update: Connected", "public_ok_without_warp": True})
+
+
+def test_relay_paths_describe_how_each_relay_is_reached():
+    st = {"Peer": {"a": {"HostName": "funnel-ingress-node", "TailscaleIPs": ["fd7a:115c:a1e0::1"], "CurAddr": "",
+                         "Relay": "bom", "Active": True, "RxBytes": 10, "TxBytes": 20, "LastHandshake": "t"},
+                   "b": {"HostName": "laptop", "TailscaleIPs": ["100.1.2.3"]}}}
+    assert C.relay_paths(st) == ["fd7a:115c:a1e0::1: direct=- derp=bom active=True rx=10 tx=20 handshake=t"]
 
 
 def test_report_is_saved_without_tailscale(monkeypatch, tmp_path, capsys):

@@ -70,6 +70,68 @@ def public_ips(host: str) -> tuple[list[str], str]:
     return [], "; ".join(errors)
 
 
+def warp_cli() -> str | None:
+    exe = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Cloudflare" / "Cloudflare WARP" / "warp-cli.exe"
+    return str(exe) if exe.is_file() else shutil.which("warp-cli")
+
+
+def warp_status() -> str | None:
+    """Cloudflare WARP / Cloudflare One's state, if it's installed ("Connected" means its VPN is on)."""
+    found = warp_cli()
+    if not found:
+        return None
+    out = run(found, "--accept-tos", "status", timeout=20)[1]
+    return " ".join(out.split("\n")[:2]) or "no answer"
+
+
+def warp_on(status: str | None) -> bool:
+    s = (status or "").lower()
+    return "connected" in s and "disconnected" not in s
+
+
+def relay_paths(st: dict) -> list[str]:
+    """How this computer reaches each of Tailscale's public relays: directly (an address) or through a DERP server."""
+    out = []
+    for p in (st.get("Peer") or {}).values():
+        if "funnel-ingress" in (p.get("HostName") or "") or "tag:funnel-ingress-node" in (p.get("Tags") or []):
+            ip = (p.get("TailscaleIPs") or ["?"])[0]
+            out.append(f"{ip}: direct={p.get('CurAddr') or '-'} derp={p.get('Relay') or '-'} active={p.get('Active')} "
+                       f"rx={p.get('RxBytes')} tx={p.get('TxBytes')} handshake={p.get('LastHandshake')}")
+    return out
+
+
+def firewall_summary() -> list[str]:
+    """Windows Firewall: each profile's state and policy, the Tailscale network's category, and Tailscale's rules."""
+    if os.name != "nt":
+        return []
+    lines, profile = [], ""
+    for line in run("netsh", "advfirewall", "show", "allprofiles", timeout=30)[1].splitlines():
+        if line.strip().endswith("Profile Settings:"):
+            profile = line.split()[0]
+        elif line.startswith(("State", "Firewall Policy")) and profile:
+            lines.append(f"{profile} profile: {' '.join(line.split())}")
+    cmd = "Get-NetConnectionProfile | ForEach-Object { $_.InterfaceAlias + ': ' + $_.NetworkCategory }"
+    for line in run("powershell", "-NoProfile", "-Command", cmd, timeout=30)[1].splitlines():
+        if line.strip():
+            lines.append(f"Network {line.strip()}")
+    rules = run("netsh", "advfirewall", "firewall", "show", "rule", "name=all", "dir=in", timeout=60)[1]
+    for block in rules.replace("\r", "").split("\n\n"):
+        if "tailscale" in block.lower():
+            fields = dict(ln.split(":", 1) for ln in block.splitlines() if ":" in ln)
+            pick = ("Rule Name", "Enabled", "Profiles", "Protocol", "Action")
+            lines.append("Rule " + ", ".join(f"{k.strip()}={fields[k].strip()}" for k in fields if k.strip() in pick))
+    return lines
+
+
+def blocking_prefs(ts: str) -> dict:
+    """Tailscale settings that stop incoming connections, read from its preferences (nothing secret is kept)."""
+    try:
+        prefs = json.loads(run(ts, "debug", "prefs", timeout=20)[1])
+    except ValueError:
+        return {}
+    return {"ShieldsUp": prefs.get("ShieldsUp"), "ExitNode": bool(prefs.get("ExitNodeID") or prefs.get("ExitNodeIP"))}
+
+
 def app_answers() -> tuple[bool, str]:
     try:
         with urllib.request.urlopen(APP, timeout=10) as r:
@@ -95,6 +157,18 @@ def verdict(r: dict) -> str:
         return ("The address isn't in public DNS yet. Tailscale can take up to 10 minutes after the link is first "
                 "turned on; check again later.")
     if not r.get("public_ok"):
+        if r.get("shields_up"):
+            return ("Tailscale is set to refuse incoming connections. In Tailscale's settings, turn Allow incoming "
+                    "connections back on, then check again.")
+        if any("BlockInboundAlways" in line for line in r.get("firewall", [])):
+            return ("Windows Firewall blocks all incoming connections. In Windows Security, Firewall, untick Block "
+                    "all incoming connections for your network, then check again.")
+        if r.get("public_ok_without_warp"):
+            return ("The link works with Cloudflare WARP off but not with it on: WARP is what blocks Tailscale's "
+                    "relays. Send this report to Claude.")
+        if warp_on(r.get("warp")):
+            return ("Cloudflare WARP is on, and Tailscale's relays can't reach this computer through it. Turn WARP "
+                    "off and check again.")
         return ("Tailscale's relays can't reach this computer, so the link works only inside your Tailscale network. "
                 "Send this report to Claude.")
     return "Everything works: the link answers from the internet."
@@ -122,6 +196,17 @@ def main() -> int:
         say(f"This computer: {host or '(no name)'}")
         for h in st.get("Health") or []:
             say(f"Tailscale warning: {h}")
+        prefs = blocking_prefs(ts)
+        r["shields_up"] = bool(prefs.get("ShieldsUp"))
+        say(f"Refuses incoming connections (shields up): {prefs.get('ShieldsUp')}; uses an exit node: {prefs.get('ExitNode')}")
+        relays = [p for p in (st.get("Peer") or {}).values()
+                  if "funnel-ingress" in (p.get("HostName") or "") or "tag:funnel-ingress-node" in (p.get("Tags") or [])]
+        say(f"Tailscale's public relays linked to this computer: {len(relays)}")
+        for line in relay_paths(st)[:4]:
+            say(f"  relay {line}")
+        if relays and (ips := relays[0].get("TailscaleIPs")):
+            out = run(ts, "ping", "--c", "3", "--timeout", "5s", ips[0], timeout=60)[1]
+            say(f"Ping to relay {ips[0]}: " + "; ".join(out.splitlines()[:4]))
         code, out = run(ts, "funnel", "status", "--json")
         try:
             fs = json.loads(out or "{}")
@@ -130,6 +215,15 @@ def main() -> int:
         r["funnel_on"] = any((fs.get("AllowFunnel") or {}).values())
         say(f"Public link (Funnel): {'on' if r['funnel_on'] else 'off'}")
         say("  " + run(ts, "funnel", "status")[1].replace("\n", "\n  "))
+    r["warp"] = warp_status()
+    say(f"Cloudflare WARP: {r['warp'] or 'warp-cli not found'}")
+    if r["warp"] and (cli := warp_cli()):
+        settings = run(cli, "--accept-tos", "settings", timeout=20)[1].splitlines()
+        for line in [ln for ln in settings if ln.strip()][:40]:
+            say(f"  WARP setting: {line.strip()}")
+    r["firewall"] = firewall_summary()
+    for line in r["firewall"]:
+        say(f"Windows Firewall: {line}")
     r["app_ok"], msg = app_answers()
     say(f"Job Tracker on this computer ({APP}): {msg}")
     if host:
@@ -142,6 +236,29 @@ def main() -> int:
         r["public_ok"] = any(ok for ok, _ in results)
         for ip, (_, msg) in zip(ips, results):
             say(f"From the internet, through Tailscale's relay {ip}: {msg}")
+        if ips and not r["public_ok"] and warp_on(r.get("warp")) and (cli := warp_cli()):
+            say("")
+            say("Trying again with Cloudflare WARP switched off for a moment...")
+            say("  " + run(cli, "--accept-tos", "disconnect", timeout=30)[1])
+            time.sleep(15)
+            r["public_ok_without_warp"] = False
+            for _ in range(3):
+                ok, msg = https_get(host, ips[0])
+                say(f"  With WARP off, through relay {ips[0]}: {msg}")
+                if ok:
+                    r["public_ok_without_warp"] = True
+                    break
+                time.sleep(5)
+            if ts:
+                code, out = run(ts, "status", "--json")
+                try:
+                    for line in relay_paths(json.loads(out))[:2]:
+                        say(f"  relay with WARP off {line}")
+                except ValueError:
+                    pass
+            say("  " + run(cli, "--accept-tos", "connect", timeout=30)[1])
+            time.sleep(3)
+            say(f"  WARP switched back on: {warp_status()}")
     if ts:
         say("")
         say("Network check (tailscale netcheck):")
