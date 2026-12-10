@@ -335,6 +335,7 @@ pre.code { white-space: pre-wrap; background: var(--surface-2); border: 1px soli
 .item.compact { padding: 11px 14px; gap: 12px; }
 .item.compact .item-name { min-width: 0; }
 .item.compact .item-sub { margin-top: 1px; }
+.sub-line > .pay-inline, .sub-line > .tag { margin-left: 2px; vertical-align: 1px; }
 .summary-line { margin-top: 5px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .details-toggle { padding: 2px 0; margin-top: 2px; }
 .item-details { margin-top: 4px; }
@@ -406,6 +407,7 @@ pre.code { white-space: pre-wrap; background: var(--surface-2); border: 1px soli
 .group { border-top: 1px solid var(--border); padding: 8px 0; }
 .group:first-of-type { border-top: none; }
 .group-head { display: flex; align-items: center; gap: 10px; }
+.group-head .group-toggle { white-space: normal; text-align: left; min-width: 0; } /* long group names wrap on a phone */
 .group-toggle { font-weight: 620; color: var(--text); font-size: 14px; padding-left: 0; }
 .chev { display: inline-block; transition: transform .15s; color: var(--muted); width: 12px; }
 .chev.open { transform: rotate(90deg); }
@@ -434,20 +436,30 @@ a.tag:hover { text-decoration: none; border-color: var(--accent); }
   .nav { flex-direction: row; }
   .nav a { padding: 7px 9px; }
   .nav a span.label { display: none; }
+  /* the count sits on the icon, as phone apps show it, so the bar stays narrow */
+  .nav a { position: relative; }
+  .nav .count { position: absolute; top: 0; right: -3px; margin: 0; padding: 0 4px; min-width: 15px; font-size: 9.5px; line-height: 15px; text-align: center; }
   .sidebar-foot { margin: 0 0 0 auto; flex-direction: row; border: none; padding: 0; }
   .sidebar-foot .user-row span, .sidebar-foot .ai-status { display: none; }
   main { padding: 18px 14px 40px; }
-  .detail-grid, .analytics-grid { grid-template-columns: 1fr; }
+  .detail-grid, .analytics-grid { grid-template-columns: minmax(0, 1fr); }
   .detail-grid > :first-child { grid-column: auto; }
-  .stats, .summary { grid-template-columns: repeat(2, 1fr); }
+  .stats, .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .auth-wrap { grid-template-columns: 1fr; }
   .auth-hero { display: none; }
 }
 @media (max-width: 640px) {
-  .form-grid, .answer-row { grid-template-columns: 1fr; }
+  .form-grid, .answer-row { grid-template-columns: minmax(0, 1fr); }
   .form-grid .span2, .form-grid h3 { grid-column: span 1; }
-  .item { flex-direction: column; }
+  /* stacked rows take the card's width, so long lines wrap or end in "…" instead of running past the card */
+  .item { flex-direction: column; align-items: stretch; }
   .item-actions { justify-content: flex-start; }
+  /* Discover rows: the score beside the title, the buttons underneath */
+  .item.compact { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: start; }
+  .item.compact > .score-pill { margin-top: 1px; }
+  .item.compact > .item-actions { grid-column: 1 / -1; gap: 4px; }
+  .item.compact .item-actions button.small { padding: 5px 9px; }
+  .item.compact .item-actions button.ghost svg { display: none; } /* so the four buttons fit one line */
 }
 @media (max-width: 480px) {
   /* every top-bar button fits on a phone; the theme switch is also in Settings → Account & security */

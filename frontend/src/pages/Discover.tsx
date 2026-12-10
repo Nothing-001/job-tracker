@@ -357,6 +357,10 @@ interface RowProps {
 }
 
 /** One posting: a compact row (what, where, pay, the AI's one-line verdict) that opens to the full review. */
+// Between the parts of a detail line. The no-break space keeps each dot at the end of a line when the text
+// wraps on a phone, never at the start of the next one.
+const SEP = '\u00a0· '
+
 function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const [fullText, setFullText] = useState(false)
@@ -393,15 +397,22 @@ function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, on
           )}
         </div>
         <div className="item-sub">
-          <span>{p.company || 'Company not listed'}</span>
-          <span>· {p.location || 'Location not stated'}</span>
-          {p.posted_at && <span>· posted {fmtDate(p.posted_at)}</span>}
-          {p.pay && <PayInline pay={p.pay} />}
-          {p.experience_years !== null && p.experience_years >= 1 && (
-            <span className="tag exp-tag" title="Years of experience the description asks for">
-              asks {p.experience_years}+ yrs
-            </span>
-          )}
+          <span className="sub-line">
+            {p.company || 'Company not listed'}
+            {SEP}
+            {p.location || 'Location not stated'}
+            {p.posted_at && `${SEP}${`posted ${fmtDate(p.posted_at)}`.replace(/ /g, '\u00a0')}`}
+            {/* the pay and experience pills flow with the text, right after it */}
+            {p.pay && <> <PayInline pay={p.pay} /></>}
+            {p.experience_years !== null && p.experience_years >= 1 && (
+              <>
+                {' '}
+                <span className="tag exp-tag" title="Years of experience the description asks for">
+                  asks {p.experience_years}+ yrs
+                </span>
+              </>
+            )}
+          </span>
         </div>
         {p.ai_summary && !open && <div className="summary-line">{p.ai_summary}</div>}
         {open && (

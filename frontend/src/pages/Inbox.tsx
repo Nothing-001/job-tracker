@@ -111,9 +111,13 @@ export default function Inbox() {
                       {em.subject || '(no subject)'}
                     </div>
                     <div className="item-sub">
-                      <span>{em.from_name || em.from_email}</span>
-                      <span>· {fmtDateTime(em.received_at + 'Z')}</span>
-                      <span>· {em.account_email}</span>
+                      <span>
+                        {em.from_name || em.from_email}
+                        {'\u00a0· '}
+                        {fmtDateTime(em.received_at + 'Z')}
+                        {'\u00a0· '}
+                        {em.account_email}
+                      </span>
                       {em.processed_by === 'ai' && (
                         <span title="Classified by AI">
                           <Icon name="sparkle" size={12} />
