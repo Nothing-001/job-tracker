@@ -675,6 +675,17 @@ export interface NotificationsInfo {
   alerts: AlertInfo[]
 }
 
+export interface RestoreCheck {
+  ok: boolean
+  checked_at: string
+  copy: string | null
+  rows?: Record<string, number>
+  pages?: number
+  pages_ok?: number
+  problems: string[]
+  warnings: string[]
+}
+
 export interface BackupStatus {
   enabled: boolean
   newest: { name: string; at: string; bytes: number } | null
@@ -682,6 +693,7 @@ export interface BackupStatus {
   mirror: string | null
   mirrored: boolean
   problem: string | null
+  restore: RestoreCheck | null
 }
 
 export interface QuietApplication {

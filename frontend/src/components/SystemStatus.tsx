@@ -89,6 +89,34 @@ export function Backups() {
         </div>
         {(b.problem || b.newest) && <Icon name={b.problem ? 'x' : 'check'} />}
       </div>
+      {b.newest && <RestoreRow r={b.restore} />}
+    </div>
+  )
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+// The weekly rehearsal: a copy of the newest backup opened with the app (backend/app/check_restore.py).
+function RestoreRow({ r }: { r: BackupStatus['restore'] }) {
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <div className="row-title">
+          Restore check{' '}
+          {r && <span className={`tag ${r.ok ? 'st-ok' : 'st-failed'}`}>{r.ok ? 'Passed' : 'Failed'}</span>}
+        </div>
+        <div className="muted small-text">
+          {!r
+            ? 'Once a week the app opens a copy of the newest backup, as a restore would, and checks every page loads. The first check runs shortly after the app starts; Check restore.cmd runs one now.'
+            : r.ok
+              ? `${fmtDateTime(r.checked_at)}: a copy of ${r.copy} opened in the app with ${plural(r.rows?.applications ?? 0, 'application')} and ${plural(r.rows?.job_postings ?? 0, 'job')}, and ${r.pages_ok} of ${r.pages} pages loaded. Checked weekly.`
+              : `${fmtDateTime(r.checked_at)}: ${r.problems[0] ?? 'it failed'}`}
+          {r?.warnings.map((w) => (
+            <div key={w}>{w}</div>
+          ))}
+        </div>
+      </div>
+      {r && <Icon name={r.ok ? 'check' : 'x'} />}
     </div>
   )
 }

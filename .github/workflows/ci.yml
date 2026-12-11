@@ -1,6 +1,7 @@
-# Runs on every push: the backend's lint, type check and tests, the website's lint and build, and the end-to-end
-# tests of the built website in Chromium. A red cross on a commit means one of these failed; the step's log says
-# which. Nothing here touches your laptop or your data: each run starts from the code alone.
+# Runs on every push: the backend's lint, type check and tests (on SQLite, and again on Postgres), the website's
+# lint and build, and the end-to-end tests of the built website in Chromium. Python packages are installed at the
+# versions pinned in backend/constraints.txt, the ones the laptop runs. A red cross on a commit means one of these
+# failed; the step's log says which. Nothing here touches your laptop or your data: each run starts from the code.
 name: CI
 
 on:
@@ -23,13 +24,48 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: backend/requirements*.txt
-      - run: python -m pip install -r requirements-dev.txt
+          cache-dependency-path: |
+            backend/requirements*.txt
+            backend/constraints.txt
+      - run: python -m pip install -r requirements-dev.txt -c constraints.txt
       - name: Lint (ruff)
         run: python -m ruff check .
       - name: Type check (mypy)
         run: python -m mypy
       - name: Tests (pytest)
+        run: python -m pytest -q
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jobtracker_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements*.txt
+            backend/constraints.txt
+      - run: python -m pip install -r requirements-dev.txt -c constraints.txt
+      - name: Tests on Postgres (pytest)
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/jobtracker_test
         run: python -m pytest -q
 
   website:
@@ -63,8 +99,10 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: backend/requirements*.txt
-      - run: python -m pip install -r backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements*.txt
+            backend/constraints.txt
+      - run: python -m pip install -r backend/requirements.txt -c backend/constraints.txt
       - uses: actions/setup-node@v5
         with:
           node-version: 24

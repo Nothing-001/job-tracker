@@ -7,14 +7,18 @@ retried on the next tick rather than stopping the loop.
 """
 
 import asyncio
+import json
 import logging
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import backup
+from . import backup, check_restore
 from . import llm as llm_module
 from .config import get_settings
 from .db import SessionLocal, must_get
@@ -29,16 +33,18 @@ from .services.notify import notify_new_matches, send_to_user
 from .user_settings import get_user_settings, preferences_of, zone_of
 
 log = logging.getLogger("uvicorn.error")
+BACKEND = Path(__file__).resolve().parents[1]
 
 
 def run_due_jobs() -> dict:
     s = get_settings()
     llm = get_llm()
     started = time.monotonic()
-    done = {"synced": 0, "discovered": 0, "backed_up": 0, "summaries": 0}
+    done = {"synced": 0, "discovered": 0, "backed_up": 0, "summaries": 0, "restore_checked": 0}
     with SessionLocal() as db:
         owner = get_owner(db)
         _backup(db, owner, done)
+        _restore_check(db, owner, done)
         now = utcnow()
         for acct in db.scalars(select(GmailAccount).where(GmailAccount.status != "reauth")).all():
             if acct.last_synced_at and now - acct.last_synced_at < timedelta(minutes=s.gmail_sync_minutes):
@@ -100,6 +106,31 @@ def _backup(db: Session, owner: User | None, done: dict) -> None:
     done["backed_up"] = int(made is not None)
     if made is not None and owner is not None:
         alerts.resolve(db, owner, "backup")
+
+
+def _restore_check(db: Session, owner: User | None, done: dict) -> None:
+    """Once a week (daily after a failure), rehearse restoring the newest copy, in a separate process so this one's
+    database connections are never involved (app/check_restore.py). A failure opens an alert."""
+    if owner is None or check_restore.newest_copy() is None or not check_restore.due():
+        return
+    try:
+        run = subprocess.run([sys.executable, "-m", "app.check_restore", "--json"], cwd=BACKEND, capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=600, check=False,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        report = json.loads((run.stdout.strip().splitlines() or ["{}"])[-1])
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        report = {"ok": False, "checked_at": datetime.now().isoformat(timespec="seconds"), "copy": None,
+                  "problems": [f"The restore check couldn't run: {e}"], "warnings": []}
+        check_restore.save(report)  # so it waits a day before trying again
+    done["restore_checked"] = 1
+    if report.get("ok"):
+        alerts.resolve(db, owner, "restore")
+        log.info("Restore check passed: %s", report.get("copy"))
+    else:
+        problem = (report.get("problems") or ["unknown"])[0]
+        log.warning("Restore check failed: %s", problem)
+        alerts.open_alert(db, owner, "restore", "A backup didn't restore cleanly", problem[:500],
+                          "/settings?tab=connections")
 
 
 def _gmail_alerts(db: Session) -> None:

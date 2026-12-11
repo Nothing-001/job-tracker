@@ -78,4 +78,31 @@ def test_packages_are_installed_once_per_requirements_change(monkeypatch):
     monkeypatch.setattr(deps.subprocess, "run", lambda cmd, **kw: runs.append(cmd) or Done())
     assert deps.stale()
     assert deps.main(["--if-stale"]) == 0 and len(runs) == 1 and runs[0][1:4] == ["-m", "pip", "install"]
+    assert runs[0][-2:] == ["-c", str(deps.CONSTRAINTS)]  # at the pinned versions
     assert not deps.stale() and deps.main(["--if-stale"]) == 0 and len(runs) == 1  # nothing changed: nothing to do
+
+
+def test_every_package_the_app_needs_is_pinned():
+    """Each package in requirements.txt (and requirements-dev.txt) has an exact version in constraints.txt."""
+    import re
+
+    from app import deps
+
+    pins = {deps.normalise(m[1]) for line in deps.CONSTRAINTS.read_text().splitlines() if (m := deps.PIN.match(line))}
+    wanted = set()
+    for f in (deps.REQUIREMENTS, deps.BACKEND / "requirements-dev.txt"):
+        for line in f.read_text().splitlines():
+            m = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", line.strip())
+            if m and not line.startswith("-"):
+                wanted.add(deps.normalise(m[1]))
+    assert wanted and wanted <= pins, sorted(wanted - pins)
+
+
+def test_freezing_records_installed_versions_and_keeps_the_rest(tmp_path):
+    from app import deps
+
+    f = tmp_path / "constraints.txt"
+    f.write_text("# header\n# kept\nfastapi==0.1\nuvloop==0.24.0\n")
+    changed = deps.freeze(f, installed={"fastapi": "0.2", "pip": "26.0", "numpy": "2.5.5"})
+    assert changed == {"fastapi": "0.1 -> 0.2", "numpy": "2.5.5"}
+    assert f.read_text() == "# header\n# kept\nfastapi==0.2\nnumpy==2.5.5\nuvloop==0.24.0\n"

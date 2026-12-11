@@ -1,7 +1,9 @@
 """Migrations: a new database and an old one both end up exactly like the models, safely."""
 
+import os
 import sqlite3
 
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import inspect, text
@@ -26,6 +28,8 @@ def test_a_new_database_gets_every_migration_and_matches_the_models(tmp_path):
     applied = migrate.run_migrations(eng)
     assert applied[0] == migrate.BASELINE and applied[-1] == migrate.head_revision()
     assert _diff(eng) == []
+    # the use_alter key between resume_versions and applications (0004 adds it where 0001 couldn't)
+    assert any(k["constrained_columns"] == ["application_id"] for k in inspect(eng).get_foreign_keys("resume_versions"))
     assert migrate.run_migrations(eng) == []  # nothing left to do the second time
     assert not list((get_settings().data_path / "backups").glob("jobtracker-before-upgrade-*"))  # nothing to save
 
@@ -122,3 +126,53 @@ def test_backups_of_a_wal_database_are_single_checked_files(tmp_path, monkeypatc
         assert c.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
         assert c.execute("SELECT count(*) FROM users").fetchone()[0] == 1
     assert backup.verify(made, path)["rows"]["users"] == 1
+
+
+# ------------------------------------------------------------------ the same on Postgres (TEST_DATABASE_URL)
+PG = os.environ.get("TEST_DATABASE_URL", "")
+on_postgres = pytest.mark.skipif(not PG.startswith("postgresql"), reason="needs TEST_DATABASE_URL, a Postgres test database")
+
+
+def _empty(eng) -> None:
+    """Start from nothing, whichever way the tables were made (their constraint names can differ)."""
+    with eng.begin() as c:
+        c.exec_driver_sql("DROP SCHEMA public CASCADE")
+        c.exec_driver_sql("CREATE SCHEMA public")
+
+
+@on_postgres
+def test_on_postgres_the_migrations_build_exactly_the_models():
+    eng = make_engine(PG)
+    _empty(eng)
+    try:
+        applied = migrate.run_migrations(eng)
+        assert applied[0] == migrate.BASELINE and applied[-1] == migrate.head_revision()
+        assert _diff(eng) == []
+        assert any(k["constrained_columns"] == ["application_id"]
+                   for k in inspect(eng).get_foreign_keys("resume_versions"))
+        assert migrate.run_migrations(eng) == []
+    finally:
+        _empty(eng)
+        eng.dispose()
+
+
+@on_postgres
+def test_on_postgres_an_upgrade_from_an_earlier_migration_keeps_data():
+    from alembic import command
+
+    eng = make_engine(PG)
+    _empty(eng)
+    try:
+        migrate._apply(eng, migrate._config(), lambda cfg: command.upgrade(cfg, migrate.BASELINE))
+        with eng.begin() as c:
+            c.execute(text("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
+                           "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')"))
+            c.execute(text("INSERT INTO applications (user_id, company, role, role_type, status, created_at, "
+                           "updated_at) VALUES (1, 'Adobe', 'SDE', 'sde', 'applied', '2026-11-02', '2026-11-02')"))
+        assert migrate.run_migrations(eng)[-1] == migrate.head_revision()
+        with eng.connect() as c:
+            assert c.execute(text("SELECT company, ghost_snooze_until FROM applications")).one() == ("Adobe", None)
+        assert _diff(eng) == []
+    finally:
+        _empty(eng)
+        eng.dispose()

@@ -57,6 +57,14 @@ def session_factory(tmp_path):
     engine = make_engine(TEST_DB) if TEST_DB else make_engine(f"sqlite:///{tmp_path / 'test.db'}")
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    if TEST_DB:
+        # On a shared test database the app's own start-up (run_migrations) sees these tables too: mark them as
+        # made by the newest migration, as they are, so it doesn't apply the migrations to them again.
+        from alembic import command
+
+        from app.migrate import _apply, _config
+
+        _apply(engine, _config(), lambda cfg: command.stamp(cfg, "head", purge=True))
     yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     Base.metadata.drop_all(engine)
     engine.dispose()

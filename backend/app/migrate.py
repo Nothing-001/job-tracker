@@ -83,8 +83,11 @@ def _apply(engine: Engine, cfg: Config, action) -> None:
                 conn.commit()
 
 
-def run_migrations(engine: Engine) -> list[str]:
-    """Bring the database up to the newest migration. Returns the migrations applied, oldest first."""
+def run_migrations(engine: Engine, copy_first: bool = True) -> list[str]:
+    """Bring the database up to the newest migration. Returns the migrations applied, oldest first.
+
+    copy_first saves a checked copy of the app's database before upgrading it; the restore check turns it off,
+    since the database it upgrades is itself a throwaway copy."""
     cfg = _config()
     script = ScriptDirectory.from_config(cfg)
     tables = set(inspect(engine).get_table_names())
@@ -98,7 +101,7 @@ def run_migrations(engine: Engine) -> list[str]:
     todo = _pending(script, current)
     if not todo:
         return []
-    if current is not None:
+    if current is not None and copy_first:
         copy = backup.copy_before_upgrade()
         if copy:
             log.info("Copied the database to %s before upgrading it", copy)

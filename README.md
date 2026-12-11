@@ -80,12 +80,12 @@ Requirements:
 - **[Claude Code](https://code.claude.com/docs/en/overview)**, installed and logged in (run `claude` once), for the AI features
 - **Microsoft Edge** (already on Windows) for form filling
 
-**Backend** (terminal 1). These commands call the venv's Python directly, so PowerShell's script execution policy doesn't matter:
+**Backend** (terminal 1). These commands call the venv's Python directly, so PowerShell's script execution policy doesn't matter. `requirements.txt` lists the packages the app needs and `constraints.txt` pins the exact version of each (the ones the app runs on and the checks test), so a rebuild gets what's known to work:
 
 ```powershell
 cd backend
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pip install -r requirements-dev.txt -c constraints.txt
 copy .env.example .env                  # then set JWT_SECRET to a long random string
 .venv\Scripts\python -m app.check_ai    # optional: one real AI request, to confirm Claude Code works
 .venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
@@ -104,15 +104,19 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). Each copy is opened and checked as soon as it's made (SQLite's integrity check, every table present, no fewer applications than the database), and a copy that fails is deleted and reported as an alert. The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Settings → Connections shows the newest copy. `.venv\Scripts\python -m app.backup --verify` checks every copy. Copies you make yourself are never deleted. To restore one: stop the app, delete `jobtracker.db-wal` and `jobtracker.db-shm` next to `backend\jobtracker.db` if they're there, copy the backup over `backend\jobtracker.db`, start the app.
 
+**Restore check.** Once a week the app rehearses a restore: it copies the newest daily backup into a temporary folder, brings it up to date with any newer migrations, opens it with the app's own code, loads every page's data as you, and checks that its Gmail sign-ins decrypt with the current key and that OneDrive holds the same copy. It never touches your database or the backups, and it runs in a separate process, so the app's own connections aren't involved. The result is on the Backups card in Settings, and a failure opens an alert (the check is then repeated daily). Double-click **Check restore.cmd** to run one now (`.venv\Scripts\python -m app.check_restore [copy.db]`).
+
 **The database** runs in SQLite's write-ahead-log mode, so pages keep loading while a check or sync writes. That's why `jobtracker.db-wal` and `jobtracker.db-shm` appear beside it while the app runs; to copy the database, use a backup rather than the live file.
 
 **Code backup.** The code (without `.env`, the database, backups or uploaded files) is in a private GitHub repository, `Nothing-001/job-tracker`. To rebuild the app from it on another computer, clone it, follow the steps above, and copy over `backend\.env` and a database backup.
 
-**Tests:** `.venv\Scripts\python -m pytest` from `backend` (a throwaway database per test; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database to run them on Postgres, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests. Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy` (settings in `backend\pyproject.toml`). The website: `npm run lint` and `npm run build` in `frontend` (the build type-checks first).
+**Tests:** `.venv\Scripts\python -m pytest` from `backend` (a throwaway database per test; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database (`postgresql+psycopg://user:pass@localhost:5432/jobtracker_test`) to run them on Postgres, including the migrations, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests. Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy` (settings in `backend\pyproject.toml`). The website: `npm run lint` and `npm run build` in `frontend` (the build type-checks first).
 
 **End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test`. They sign in and out, add an application, use Discover and the Rate tab, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
 
-**Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests, the website's lint and build, and the end-to-end tests. A red cross next to a commit on GitHub means one failed; its log says which.
+**Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests, the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
+
+**Upgrading a Python package** on purpose: `.venv\Scripts\python -m pip install -U <package>`, run the tests, then `.venv\Scripts\python -m app.deps --freeze`, which writes the versions installed now into `constraints.txt`. Commit it, and the checks on GitHub test the same versions. A red cross next to a commit on GitHub means one failed; its log says which.
 
 ## Connect Gmail
 
@@ -251,7 +255,8 @@ backend/app/
   pipeline.py          status rules shared by the API and email sync
   scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup, morning summary, alerts
   backup.py            daily database copies, each checked (newest 7 kept), newest mirrored to OneDrive
-  deps.py              installs new Python packages on the first start after an update
+  deps.py              installs new Python packages, at the pinned versions, on the first start after an update
+  check_restore.py     the restore check: a copy of the newest backup opened with the app (Check restore.cmd)
   rotate_secrets.py    Rotate secrets.cmd: new JWT secret and token key, Gmail tokens re-encrypted
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources

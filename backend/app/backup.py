@@ -161,14 +161,18 @@ def copy_before_upgrade(now: datetime | None = None) -> Path | None:
 
 
 def status() -> dict:
-    """The newest automatic copy and whether the mirror has it, for Settings."""
+    """The newest automatic copy, whether the mirror has it, and the last restore check, for Settings."""
+    from .check_restore import last_result
+
     copies = automatic_copies()
     target = mirror_folder()
     if not copies:
         return {"enabled": sqlite_file(get_settings().database_url) is not None and get_settings().backup_keep > 0,
-                "newest": None, "count": 0, "mirror": str(target) if target else None, "mirrored": False}
+                "newest": None, "count": 0, "mirror": str(target) if target else None, "mirrored": False,
+                "restore": last_result()}
     newest = copies[-1]
     return {
+        "restore": last_result(),
         "enabled": True,
         "newest": {"name": newest.name, "at": datetime.fromtimestamp(newest.stat().st_mtime).isoformat(timespec="seconds"),
                    "bytes": newest.stat().st_size},
@@ -200,9 +204,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Made {made}" if made else "Nothing to copy (not a SQLite database file, or backups are off).")
     return 0
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
 
 
 def mirror_folder() -> Path | None:
@@ -239,3 +240,7 @@ def mirror_latest() -> Path | None:
         old.unlink(missing_ok=True)
     log.info("Database backup mirrored to %s", dest)
     return dest
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
