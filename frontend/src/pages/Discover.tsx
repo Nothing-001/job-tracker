@@ -10,10 +10,10 @@ import RateJobs from '../components/RateJobs'
 import { EmptyState, PageHeader, ScorePill, Skeleton, Spinner, Tabs } from '../components/ui'
 import { ago, annualInr, fmtDate, fmtDateTime, formatPay, safeHref } from '../util'
 
-type View = 'new' | 'saved' | 'added' | 'dismissed' | 'sources' | 'rate'
+type View = 'new' | 'saved' | 'added' | 'dismissed' | 'closed' | 'sources' | 'rate'
 type From = 'all' | 'company' | 'alerts' | 'boards'
 
-const COMPANY = /^(greenhouse|lever|ashby|smartrecruiters|workable|workday|eightfold|oracle|jibe|amazon)(:|$)/
+const COMPANY = /^(greenhouse|lever|ashby|smartrecruiters|workable|workday|eightfold|oracle|jibe|amazon|radancy)(:|$)/
 const ALERTS = /^(alert|email)(:|$)/
 const fromOf = (source: string): From => (COMPANY.test(source) ? 'company' : ALERTS.test(source) ? 'alerts' : 'boards')
 
@@ -132,6 +132,19 @@ export default function Discover() {
     }
   }
 
+  // Closed jobs leave New, and Not closed takes one off the Closed list; anywhere else the row just updates.
+  const markClosed = async (p: Posting, closed: boolean) => {
+    const leaves = (view === 'new' && closed) || (view === 'closed' && !closed)
+    if (leaves) setItems((xs) => xs?.filter((x) => x.id !== p.id) ?? null)
+    try {
+      const updated = await api.setPostingClosed(p.id, closed)
+      if (!leaves) setItems((xs) => xs?.map((x) => (x.id === updated.id ? updated : x)) ?? null)
+    } catch (e) {
+      toast.error((e as Error).message)
+      load()
+    }
+  }
+
   const estimate = async (p: Posting) => {
     setEstimating(p.id)
     try {
@@ -232,6 +245,7 @@ export default function Discover() {
           { k: 'saved', label: 'Saved' },
           { k: 'added', label: 'In pipeline' },
           { k: 'dismissed', label: 'Dismissed' },
+          { k: 'closed', label: 'Closed' },
           { k: 'sources', label: 'Sources' },
           { k: 'rate', label: 'Rate' },
         ]}
@@ -280,7 +294,9 @@ export default function Discover() {
                   ? `${reviewedBelow} posting${reviewedBelow === 1 ? '' : 's'} scored below ${min}. Lower the minimum score to see them.`
                   : view === 'new'
                     ? 'Press Check now, or import a job you found yourself.'
-                    : ''}
+                    : view === 'closed'
+                      ? "Jobs taken down from the company's own site land here, and so do ones you mark Closed."
+                      : ''}
               </EmptyState>
             )
           ) : (
@@ -289,7 +305,7 @@ export default function Discover() {
                 <div className="list">
                   {shown.map((p) => (
                     <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} estimating={estimating === p.id}
-                      onAct={act} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
+                      onAct={act} onClosed={markClosed} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
                   ))}
                 </div>
               )}
@@ -324,7 +340,7 @@ export default function Discover() {
                     <div className="list" style={{ marginTop: 12 }}>
                       {[...waiting].sort((a, b) => order(a, b) || b.score - a.score).map((p) => (
                         <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} estimating={estimating === p.id}
-                          onAct={act} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
+                          onAct={act} onClosed={markClosed} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
                       ))}
                     </div>
                   )}
@@ -355,6 +371,7 @@ interface RowProps {
   aiReady: boolean
   estimating: boolean
   onAct: (p: Posting, status: 'saved' | 'dismissed' | 'new') => void
+  onClosed: (p: Posting, closed: boolean) => void
   onEstimate: (p: Posting) => void
   onAdd: (p: Posting) => void
   onOpenApp: (applicationId: number) => void
@@ -365,7 +382,7 @@ interface RowProps {
 // wraps on a phone, never at the start of the next one.
 const SEP = '\u00a0· '
 
-function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, onOpenApp }: RowProps) {
+function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const [fullText, setFullText] = useState(false)
   // Lists carry only the description's opening; the rest loads the first time you ask for it.
@@ -399,12 +416,28 @@ function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, on
           ) : (
             <span className="tag">{p.source_label}</span>
           )}
+          {p.closed_at && (
+            <span className="tag closed-tag"
+              title={p.closed_by === 'you' ? `You marked it closed (${fmtDateTime(p.closed_at + 'Z')})`
+                : `Taken down from the company's site: a check noticed on ${fmtDateTime(p.closed_at + 'Z')}`}>
+              Closed
+            </span>
+          )}
         </div>
         <div className="item-sub">
           <span className="sub-line">
             {p.company || 'Company not listed'}
             {SEP}
             {p.location || 'Location not stated'}
+            {safeHref(p.twin_url) && (
+              <>
+                {SEP}
+                <a href={safeHref(p.twin_url)} target="_blank" rel="noreferrer noopener"
+                  title="The same job on the company's own careers site. Checks follow this one to see whether the job is still open.">
+                  {`on ${p.company || 'the company'}'s site`.replace(/ /g, '\u00a0')}
+                </a>
+              </>
+            )}
             {p.posted_at && `${SEP}${`posted ${fmtDate(p.posted_at)}`.replace(/ /g, '\u00a0')}`}
             {/* the pay and experience pills flow with the text, right after it */}
             {p.pay && <> <PayInline pay={p.pay} /></>}
@@ -477,6 +510,17 @@ function PostingRow({ p, view, aiReady, estimating, onAct, onEstimate, onAdd, on
           </button>
         ) : (
           <>
+            {view !== 'dismissed' && (p.closed_at ? (
+              <button className="ghost small" onClick={() => onClosed(p, false)}
+                title="It still takes applications: keep it, and checks won't close it again">
+                Not closed
+              </button>
+            ) : (
+              <button className="ghost small" onClick={() => onClosed(p, true)}
+                title="It no longer takes applications. Unlike Dismiss, this doesn't tell the ranking you disliked it.">
+                Closed
+              </button>
+            ))}
             {view !== 'dismissed' && (
               <button className="ghost small" onClick={() => onAct(p, 'dismissed')} title="Not interested">
                 <Icon name="x" size={14} /> Dismiss
@@ -554,6 +598,10 @@ function SourcesView({ data, onManage }: { data: SourcesData | null; onManage: (
   const unreachable = failing.filter((c) => c.sources.some((s) => /couldn't connect|timed out/.test(s.error ?? ''))).length
   const rows = showAll ? auto : [...failing, ...auto.filter((c) => !failing.includes(c))].slice(0, 25)
   const last = data.last_run
+  const heldBack = (c: { held?: string[]; suspect?: string[] }) => {
+    const n = new Set([...(c.held ?? []), ...(c.suspect ?? [])]).size
+    return n ? `${n} ${n === 1 ? 'site' : 'sites'} held back after a sudden change` : ''
+  }
   return (
     <div className="settings-grid">
       <div className="card">
@@ -584,6 +632,20 @@ function SourcesView({ data, onManage }: { data: SourcesData | null; onManage: (
               <span className="label">New matches added</span>
               <span className="summary-v">{last.added}</span>
             </div>
+            {last.closing && (
+              <div className="card">
+                <span className="label">Taken down</span>
+                <span className="summary-v">{last.closing.closed}</span>
+                <span className="muted small-text">
+                  {[
+                    last.closing.reopened ? `${last.closing.reopened} listed again` : '',
+                    last.closing.looked_up ? `${last.closing.looked_up} looked up` : '',
+                    last.closing.twins ? `${last.closing.twins} alert jobs matched to company sites` : '',
+                    heldBack(last.closing),
+                  ].filter(Boolean).join(' · ') || 'since the check before'}
+                </span>
+              </div>
+            )}
             <div className="card">
               <span className="label">Took</span>
               <span className="summary-v">{Math.round(last.seconds)}s</span>

@@ -17,6 +17,7 @@ from ..schemas import ApplicationOut, http_url
 from ..security import get_current_user
 from ..services import catalog
 from ..services import sources as S
+from ..services.closing import set_closed
 from ..services.discovery import (
     ALERT_PLATFORMS,
     DETECT_VERSION,
@@ -72,6 +73,11 @@ class PostingOut(BaseModel):
     over_level: bool = False
     label: int | None = None  # your rating on the Rate tab: 2 good, 1 maybe, 0 no
     semantic_sim: float | None = None  # how close its meaning is to your resume (-1..1), when measured
+    # When the job was taken down: closed_by "check" (a check saw it go) or "you" (marked closed); see closing.py.
+    closed_at: datetime | None = None
+    closed_by: str | None = None
+    seen_at: datetime | None = None  # when a check last found it listed
+    twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
 
 
 _COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_level", "description_full"}
@@ -120,8 +126,12 @@ def list_postings(
     user: User = Depends(get_current_user),
 ):
     stmt = select(JobPosting).where(JobPosting.user_id == user.id)
-    if status != "all":
+    if status == "closed":  # taken down, wherever you'd put them, except ones you dismissed
+        stmt = stmt.where(JobPosting.closed_at.is_not(None), JobPosting.status.not_in(("dismissed", "expired")))
+    elif status != "all":
         stmt = stmt.where(JobPosting.status == status)
+        if status == "new":
+            stmt = stmt.where(JobPosting.closed_at.is_(None))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(JobPosting.title.ilike(like) | JobPosting.company.ilike(like) | JobPosting.location.ilike(like))
@@ -141,7 +151,8 @@ def list_postings(
 def count_postings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """The sidebar badge: new postings that fit your settings, and how many reach your minimum score."""
     prefs = preferences_of(db, user)
-    rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.status == "new"))
+    rows = db.scalars(select(JobPosting).where(
+        JobPosting.user_id == user.id, JobPosting.status == "new", JobPosting.closed_at.is_(None)))
     visible = [p for p in rows if posting_visible(p, prefs)]
     return {"new": len(visible), "strong": sum(display_score(p, prefs.level) >= prefs.min_score for p in visible)}
 
@@ -269,7 +280,7 @@ def _last_run(report: dict) -> dict | None:
     if not report:
         return None
     runs = report.get("sources") or []
-    out = {k: report.get(k) for k in ("ran_at", "seconds", "fetched", "added", "ai_scored")}
+    out = {k: report.get(k) for k in ("ran_at", "seconds", "fetched", "added", "ai_scored", "closing")}
     out.update(
         read=sum(1 for r in runs if r.get("ok")),
         no_feed=sum(1 for r in runs if r.get("skipped") == "no_feed"),
@@ -371,9 +382,24 @@ def update_posting(posting_id: int, body: PostingUpdate, db: Session = Depends(g
     return _out(p)
 
 
+class ClosedIn(BaseModel):
+    closed: bool
+
+
+@router.put("/{posting_id}/closed", response_model=PostingOut)
+def mark_closed(posting_id: int, body: ClosedIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """You saw that the job no longer takes applications (closed), or that it still does (then checks don't close it
+    again). Unlike Dismiss, this says nothing about whether you'd like the job, so the ranking doesn't learn from it."""
+    p = _owned(db, user, posting_id)
+    set_closed(p, body.closed)
+    db.commit()
+    return _out(p, preferences_of(db, user).level)
+
+
 _APP_SOURCE = {
     "greenhouse": "greenhouse", "lever": "lever", "workday": "workday", "ashby": "company_site",
     "smartrecruiters": "company_site", "workable": "company_site", "eightfold": "company_site", "amazon": "company_site",
+    "radancy": "company_site",
     "alert:linkedin": "linkedin", "alert:naukri": "naukri", "alert:wellfound": "wellfound",
     "alert:instahyre": "instahyre", "alert:unstop": "unstop", "email": "email",
 }

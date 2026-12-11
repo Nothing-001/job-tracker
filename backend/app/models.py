@@ -294,6 +294,20 @@ class JobPosting(Base):
     # The 0-100 score from the ranking you chose (keywords, keywords + meaning, or learned from you), used when
     # there's no AI review. None: the keyword score.
     rank_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Whether the job is still up (services/closing.py): when it was last found open, how many checks in a row it has
+    # been missing from a listing, how many lookups of the job itself in a row said it's gone and when the last one
+    # was, and when it was taken down. closed_by: "check" (the app saw it go), "you" (marked closed), "open" (you said
+    # it's still open, so checks don't close it again). A closed job leaves New.
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    missed: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    gone: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_by: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # For a job from an alert email (LinkedIn...): the same job on the company's own careers site, which the checks
+    # follow instead. The app never reads LinkedIn itself.
+    twin_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    twin_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
 
 # ---------------------------------------------------------------- outreach

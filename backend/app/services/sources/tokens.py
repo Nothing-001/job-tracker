@@ -15,13 +15,14 @@ from .jibe import JIBE_JOBS_PATH, fetch_jibe, jibe_host
 from .lever import fetch_lever
 from .oracle import _ORACLE_HOST, fetch_oracle, oracle_site
 from .polite import client
+from .radancy import RADANCY_HOSTS, fetch_radancy, radancy_host
 from .smartrecruiters import fetch_smartrecruiters
 from .workable import fetch_workable
 from .workday import fetch_workday, workday_site
 
 # ------------------------------------------------------------------ source tokens
 KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workday", "eightfold", "oracle", "jibe", "amazon",
-         "auto")
+         "radancy", "auto")
 _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 
@@ -46,6 +47,8 @@ def parse_source(text: str) -> str:
             return "oracle:" + oracle_site(key).key
         if kind == "jibe":
             return "jibe:" + jibe_host(key)
+        if kind == "radancy":
+            return "radancy:" + radancy_host(key)
         if kind == "amazon":
             return "amazon"
         if not _SLUG.match(key):
@@ -85,6 +88,8 @@ def parse_source(text: str) -> str:
         return "oracle:" + oracle_site(url).key
     if host in ("www.amazon.jobs", "amazon.jobs"):
         return "amazon"
+    if host in RADANCY_HOSTS:
+        return f"radancy:{host}"
     if host in EIGHTFOLD_HOSTS.values():
         domain = next(d for d, h in EIGHTFOLD_HOSTS.items() if h == host)
         return f"eightfold:{domain}"
@@ -119,7 +124,7 @@ def platform_name(token: str) -> str:
     return {
         "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "smartrecruiters": "SmartRecruiters",
         "workable": "Workable", "workday": "Workday", "eightfold": "Careers site", "oracle": "Oracle careers site",
-        "jibe": "Careers site", "amazon": "Amazon careers",
+        "jibe": "Careers site", "amazon": "Amazon careers", "radancy": "Careers site",
         "auto": "auto-detect",
     }.get(kind, kind)
 
@@ -139,6 +144,7 @@ def careers_page(token: str) -> str | None:
             "jibe": lambda: f"https://{jibe_host(key)}{JIBE_JOBS_PATH.get(jibe_host(key), '/careers-home/jobs')}"
                             "?location=India",
             "amazon": lambda: "https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=IND",
+            "radancy": lambda: f"https://{radancy_host(key)}/",
         }[kind]()
     except (KeyError, ValueError):
         return None
@@ -166,6 +172,8 @@ def fetch_token(token: str, company: str | None, terms: SearchTerms) -> list[Raw
         return fetch_jibe(key, company, terms)
     if kind == "amazon":
         return fetch_amazon(terms)
+    if kind == "radancy":
+        return fetch_radancy(key, company, terms)
     raise DiscoveryError(f"Unknown source '{token}'.")
 
 

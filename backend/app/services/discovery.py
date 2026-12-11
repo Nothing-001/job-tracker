@@ -49,7 +49,7 @@ TECH_TITLE = re.compile(
     re.I,
 )
 COMPANY_KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workday", "eightfold", "oracle", "jibe",
-                 "amazon")
+                 "amazon", "radancy")
 SEARCH_KINDS = ("adzuna", "jooble", "himalayas", "hn", "rss")
 NCR = ("delhi", "new delhi", "noida", "greater noida", "gurugram", "ghaziabad", "faridabad", "ncr")
 _SYNONYMS = {
@@ -364,7 +364,8 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -
     spend AI usage without changing what you see. Ones you saved are still reviewed."""
     rows = db.scalars(
         select(JobPosting)
-        .where(JobPosting.user_id == user.id, JobPosting.status.in_(["new", "saved"]), JobPosting.ai_score.is_(None))
+        .where(JobPosting.user_id == user.id, JobPosting.status.in_(["new", "saved"]), JobPosting.ai_score.is_(None),
+               JobPosting.closed_at.is_(None))
         .order_by(func.coalesce(JobPosting.rank_score, JobPosting.keyword_score).desc(), JobPosting.id.desc())
         .limit(max(limit * 10, 200))
     ).all()
@@ -568,10 +569,14 @@ def _apply_details(raw: RawPosting) -> None:
     except (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
         log.info("Couldn't fetch details for %s: %r", raw.url, e)
         return
+    if info.get("title"):  # sites whose listing has only a link's words (Radancy) give the exact title here
+        raw.title = info["title"]
     if info.get("description"):
         raw.description = info["description"]
     if info.get("location"):
         raw.location = info["location"]
+    if info.get("posted_at") and not raw.posted_at:
+        raw.posted_at = info["posted_at"]
 
 
 @dataclass
@@ -714,13 +719,18 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     _rank_new(db, user, prefs, new)
     db.flush()
 
-    # 5. AI ranking of the most promising
+    # 5. which stored jobs were taken down, or are back (closing.py), before the AI spends anything on them
+    from . import closing  # here, not at the top: closing uses this module's keys
+    closing_report = closing.track(db, user, results, progress,
+                                   previous=(report_before.get("closing") or {}).get("counts"))
+
+    # 6. AI ranking of the most promising
     scored = 0
     if llm and prefs.ai_per_run:
         progress("Ranking the best matches with AI", 0, 1)
         scored = ai_rerank(db, user, llm, prefs, prefs.ai_per_run, progress)
 
-    # 6. housekeeping and the report the Sources tab shows
+    # 7. housekeeping and the report the Sources tab shows
     for old in db.scalars(
         select(JobPosting).where(
             JobPosting.user_id == user.id, JobPosting.status == "new", JobPosting.fetched_at < utcnow() - timedelta(days=30)
@@ -736,6 +746,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
         "fetched": sum(r.fetched for r, _ in results),
         "added": len(new),
         "ai_scored": scored,
+        "closing": closing_report,
         "sources": report,
         "resolved": resolved,
         "facets": S.facet_snapshot(),

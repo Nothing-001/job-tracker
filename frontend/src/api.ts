@@ -381,6 +381,14 @@ export interface Posting {
   /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */
   label?: number | null
   semantic_sim?: number | null
+  /** When the job was taken down. closed_by: 'check' (a check saw it go), 'you' (marked closed), or 'open' (you said
+   * it's still open, so checks don't close it again). */
+  closed_at?: string | null
+  closed_by?: 'check' | 'you' | 'open' | null
+  /** When a check last found it listed. */
+  seen_at?: string | null
+  /** A job from an alert email (LinkedIn...): the same job on the company's own site, which the checks follow. */
+  twin_url?: string | null
 }
 
 export type Ranker = 'keywords' | 'meaning' | 'learned'
@@ -521,6 +529,16 @@ export interface SourcesData {
     fetched: number
     added: number
     ai_scored: number
+    /** Jobs taken down since the check before, ones listed again, ones looked up one by one, and alert jobs matched
+     * to the same job on the company's own site. */
+    closing?: {
+      closed: number
+      reopened: number
+      looked_up: number
+      twins: number
+      held?: string[] // sources whose check would have closed too many jobs at once
+      suspect?: string[] // sources that listed under half as many jobs as the time before
+    } | null
     /** Sources read; companies with no public feed or that opted out aren't counted as read or failed. */
     read?: number
     no_feed?: number
@@ -860,6 +878,8 @@ export const api = {
     request<Posting>('/api/jobs/import', { method: 'POST', body: json(body) }),
   setPostingStatus: (id: number, status: 'new' | 'saved' | 'dismissed') =>
     request<Posting>(`/api/jobs/${id}`, { method: 'PATCH', body: json({ status }) }),
+  setPostingClosed: (id: number, closed: boolean) =>
+    request<Posting>(`/api/jobs/${id}/closed`, { method: 'PUT', body: json({ closed }) }),
   addPosting: (id: number) => request<Application>(`/api/jobs/${id}/add`, { method: 'POST' }),
 
   // outreach
