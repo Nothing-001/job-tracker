@@ -7,8 +7,9 @@ Texts about the same things get vectors pointing the same way, so the cosine of 
 texts are in meaning, even with different words ("PyTorch" and "deep learning frameworks").
 
 The model is downloaded once (about 30 MB) from Hugging Face into backend/data/models and works offline after
-that. It needs numpy and tokenizers (requirements.txt); without them, or the model, meaning scores are skipped
-and everything else works as before.
+that. It needs numpy (requirements.txt); the word pieces come from wordpiece.py, which reads the model's
+tokenizer.json in plain Python. Without numpy or the model, meaning scores are skipped and everything else works
+as before.
 """
 
 from __future__ import annotations
@@ -46,7 +47,6 @@ def folder() -> Path:
 def packages_ok() -> bool:
     try:
         import numpy  # noqa: F401
-        import tokenizers  # noqa: F401
     except ImportError:
         return False
     return True
@@ -55,7 +55,7 @@ def packages_ok() -> bool:
 def status() -> dict:
     """{state: ready | missing | downloading | error | no-packages, detail}."""
     if not packages_ok():
-        return {"state": "no-packages", "detail": "numpy and tokenizers aren't installed (restart with the update script)."}
+        return {"state": "no-packages", "detail": "numpy isn't installed (double-click Restart Job Tracker to install it)."}
     if _state["state"] in ("downloading", "error"):
         return dict(_state)
     if all((folder() / f).is_file() for f in FILES):
@@ -128,10 +128,14 @@ def read_safetensors(path: Path) -> dict:
 class Model:
     def __init__(self, where: Path):
         import numpy as np
-        from tokenizers import Tokenizer
+
+        from .wordpiece import Tokenizer
 
         self.np = np
-        self.tokenizer = Tokenizer.from_file(str(where / "tokenizer.json"))
+        try:
+            self.tokenizer = Tokenizer.from_file(where / "tokenizer.json")
+        except ValueError as e:
+            raise Unavailable(f"The model's tokenizer.json can't be used: {e}") from e
         tensors = read_safetensors(where / "model.safetensors")
         if "embeddings" not in tensors:
             raise Unavailable("The model file has no embeddings")
@@ -139,7 +143,9 @@ class Model:
         self.weights = tensors.get("weights")  # newer models: a weight per word piece
         self.mapping = tensors.get("mapping")  # newer models: word piece -> row of the table
         json.loads((where / "config.json").read_text(encoding="utf-8"))  # present and readable
-        self.unknown = self.tokenizer.token_to_id("[UNK]")
+        rows = len(self.mapping) if self.mapping is not None else self.vectors.shape[0]
+        if max(self.tokenizer.vocab.values()) >= rows:
+            raise Unavailable("The model's tokenizer and its table of vectors don't match")
 
     @property
     def dim(self) -> int:
@@ -149,9 +155,8 @@ class Model:
         """One unit-length vector per text (a text with no known word pieces gets zeros)."""
         np = self.np
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
-        encodings = self.tokenizer.encode_batch([t[:MAX_CHARS] for t in texts], add_special_tokens=False)
-        for i, enc in enumerate(encodings):
-            ids = [t for t in enc.ids[:MAX_TOKENS] if t != self.unknown]
+        for i, text in enumerate(texts):
+            ids = self.tokenizer.ids(text[:MAX_CHARS])[:MAX_TOKENS]  # unknown pieces are already left out
             if not ids:
                 continue
             idx = np.asarray(ids)

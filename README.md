@@ -265,7 +265,7 @@ backend/app/
     catalog.py         the built-in employer list
     discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
     ranking.py         your ratings, the three rankers, the learned model, the measures, comparing AI providers
-    semantic.py        the meaning model: download, read, encode
+    semantic.py        the meaning model: download, read, encode · wordpiece.py  its tokenizer, in plain Python
     alerts.py          alerts when something stops working · reminders.py  morning summary, no-reply prompt
     gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
     latex.py           LaTeX → PDF

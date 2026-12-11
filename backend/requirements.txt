@@ -12,4 +12,3 @@ cryptography>=43
 playwright>=1.48
 alembic>=1.13
 numpy>=2.0
-tokenizers>=0.20

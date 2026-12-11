@@ -109,16 +109,18 @@ def test_jobs_to_rate_cover_high_middle_and_low_scores(client, db, jobs):
 
 # ------------------------------------------------------------------ the meaning model
 def _tiny_model(where):
-    """A Model2Vec-shaped model with five words: python and pytorch close together, sales far away."""
-    from tokenizers import Tokenizer, models, normalizers, pre_tokenizers
-
-    vocab = {"[UNK]": 0, "python": 1, "pytorch": 2, "machine": 3, "sales": 4, "calling": 5}
-    tok = Tokenizer(models.WordLevel(vocab=vocab, unk_token="[UNK]"))
-    tok.normalizer = normalizers.Lowercase()
-    tok.pre_tokenizer = pre_tokenizers.Whitespace()
+    """A Model2Vec-shaped model with a few word pieces: python and pytorch close together, sales far away. Its
+    tokenizer.json has the same layout as the real model's: BERT's normalizer and pre-tokenizer, and WordPiece."""
+    vocab = {"[UNK]": 0, "python": 1, "py": 2, "##torch": 3, "machine": 4, "sales": 5, "calling": 6}
+    tokenizer = {"version": "1.0", "normalizer": {"type": "BertNormalizer", "clean_text": True, "handle_chinese_chars": True,
+                                                  "strip_accents": None, "lowercase": True},
+                 "pre_tokenizer": {"type": "BertPreTokenizer"},
+                 "model": {"type": "WordPiece", "unk_token": "[UNK]", "continuing_subword_prefix": "##",
+                           "max_input_chars_per_word": 100, "vocab": vocab}}
     where.mkdir(parents=True, exist_ok=True)
-    tok.save(str(where / "tokenizer.json"))
-    vectors = np.array([[0, 0, 0], [1, 0.1, 0], [0.9, 0.2, 0], [0.8, 0.3, 0.1], [0, 0, 1], [0, 0.1, 0.9]], dtype=np.float32)
+    (where / "tokenizer.json").write_text(json.dumps(tokenizer))
+    vectors = np.array([[0, 0, 0], [1, 0.1, 0], [0.9, 0.2, 0], [0.9, 0.2, 0], [0.8, 0.3, 0.1], [0, 0, 1], [0, 0.1, 0.9]],
+                       dtype=np.float32)
     data = vectors.tobytes()
     header = json.dumps({"embeddings": {"dtype": "F32", "shape": list(vectors.shape), "data_offsets": [0, len(data)]}}).encode()
     (where / "model.safetensors").write_bytes(len(header).to_bytes(8, "little") + header + data)
