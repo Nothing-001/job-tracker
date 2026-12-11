@@ -104,12 +104,12 @@ def profile_value(key: str, profile: dict) -> str | None:
     if key == "full_name":
         v = f"{profile.get('first_name', '')} {profile.get('last_name', '')}".strip()
         return v or None
-    v = profile.get(key)
+    raw = profile.get(key)
     if key in YES_NO_KEYS:
-        return None if v is None else ("Yes" if v else "No")
-    if v is None:
+        return None if raw is None else ("Yes" if raw else "No")
+    if raw is None:
         return None
-    v = str(v).strip()
+    v = str(raw).strip()
     return v or None
 
 
@@ -185,7 +185,7 @@ def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resum
             choice = pick_option([g.option_label for g in group], value, key or "") if value else None
             target = next((g for g in group if g.option_label == choice), None) if choice else None
             if target:
-                plan.actions.append(Action(target.frame, target.idx, "check", choice, key or "", label))
+                plan.actions.append(Action(target.frame, target.idx, "check", choice or "", key or "", label))
             elif f.required:
                 plan.needs_input.append(label)
             continue
@@ -194,7 +194,7 @@ def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resum
             # Only explicit yes/no profile answers; consent and terms boxes stay with you.
             value = profile_value(key, profile) if key in YES_NO_KEYS else None
             if value == "Yes" and not f.value:
-                plan.actions.append(Action(f.frame, f.idx, "check", "Yes", key, label))
+                plan.actions.append(Action(f.frame, f.idx, "check", "Yes", key or "", label))
             elif f.required and not f.value:
                 plan.needs_input.append(label)
             continue

@@ -19,6 +19,7 @@ if errorlevel 1 (
 if not errorlevel 1 goto isOn
 
 echo Turning on Job Tracker's public link...
+echo ^(If the private link was on, this replaces it: anyone with the address now reaches the sign-in page.^)
 echo The first time, Tailscale asks you to allow Funnel: open the link it shows
 echo ^(Ctrl+click it, or copy it into your browser^), allow Funnel, and this carries on.
 echo.

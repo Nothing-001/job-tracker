@@ -1,9 +1,12 @@
 """Per-user applicant profile, answer bank and job-search preferences (stored as JSON on UserSettings)."""
 
 import re
+from datetime import datetime
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .models import User, UserSettings
@@ -93,11 +96,29 @@ class Preferences(BaseModel):
     min_score: int = Field(default=50, ge=0, le=100)
     ai_per_run: int = Field(default=12, ge=0, le=40)
     auto_discover: bool = True
+    # How postings without an AI review are scored and ranked (services/ranking.py): by keywords, keywords plus
+    # meaning, or a model learned from your own ratings and actions.
+    ranker: Literal["keywords", "meaning", "learned"] = "keywords"
+    # Notifications and reminders
+    notify_matches: bool = True  # new strong matches after a scheduled check
+    notify_alerts: bool = True  # something stopped working (services/alerts.py)
+    notify_digest: bool = True  # the morning summary of the day's interviews, deadlines and follow-ups
+    digest_hour: int = Field(default=8, ge=0, le=23)
+    time_zone: str = Field(default="", max_length=64)  # where you are, for the morning summary; "" = this computer's
+    ghost_after_days: int = Field(default=28, ge=0, le=180)  # suggest "ghosted" after this long with no reply; 0 = off
 
     @field_validator("roles", "locations", "exclude_keywords")
     @classmethod
     def _lists(cls, v: list[str]) -> list[str]:
         return _clean_list(v)
+
+    @field_validator("time_zone")
+    @classmethod
+    def _zone(cls, v: str) -> str:
+        v = v.strip()
+        if v and not valid_zone(v):
+            raise ValueError(f"Unknown time zone: {v}")
+        return v
 
     @field_validator("companies")
     @classmethod
@@ -116,7 +137,7 @@ class Preferences(BaseModel):
     @field_validator("rss_feeds")
     @classmethod
     def _feeds(cls, v: list[str]) -> list[str]:
-        return list(dict.fromkeys(http_url(u) for u in _clean_list(v, max_items=20, max_len=500)))
+        return list(dict.fromkeys(url for u in _clean_list(v, max_items=20, max_len=500) if (url := http_url(u))))
 
     @field_validator("greenhouse_boards", "lever_sites")
     @classmethod
@@ -144,9 +165,16 @@ class Preferences(BaseModel):
 def get_user_settings(db: Session, user: User) -> UserSettings:
     us = db.get(UserSettings, user.id)
     if us is None:
-        us = UserSettings(user_id=user.id, profile={}, answers=[], preferences={})
-        db.add(us)
-        db.flush()
+        # A new account's first page fires several requests at once, and each may try to create this row: the
+        # one that loses the race uses the row the other made.
+        try:
+            with db.begin_nested():
+                us = UserSettings(user_id=user.id, profile={}, answers=[], preferences={})
+                db.add(us)
+        except IntegrityError:
+            us = db.get(UserSettings, user.id, populate_existing=True)
+            if us is None:
+                raise
     return us
 
 
@@ -163,6 +191,32 @@ def profile_of(db: Session, user: User) -> Profile:
 
 def answers_of(db: Session, user: User) -> list[Answer]:
     return Answers.model_validate({"items": get_user_settings(db, user).answers or []}).items
+
+
+def valid_zone(name: str) -> bool:
+    """An IANA time zone name like Asia/Kolkata (refused names never reach ZoneInfo's file lookup)."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+)*", name) or len(name) > 64:
+        return False
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return name in COMMON_ZONES  # without time zone data (Windows without tzdata), accept the usual names
+    return True
+
+
+COMMON_ZONES = {"Asia/Kolkata", "Asia/Calcutta", "UTC", "Etc/UTC", "Europe/London", "America/New_York",
+                "America/Los_Angeles", "Asia/Singapore", "Asia/Dubai", "Europe/Berlin", "Asia/Tokyo"}
+
+
+def zone_of(prefs: "Preferences", fallback: str | None = None):
+    """The time zone for your reminders: your setting, else `fallback` (e.g. the calendar's), else this computer's."""
+    for name in (prefs.time_zone, fallback):
+        if name:
+            try:
+                return ZoneInfo(name)
+            except (ZoneInfoNotFoundError, ValueError):
+                continue
+    return datetime.now().astimezone().tzinfo
 
 
 def preferences_of(db: Session, user: User) -> Preferences:

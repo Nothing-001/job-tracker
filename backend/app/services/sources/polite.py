@@ -1,0 +1,325 @@
+"""Being a polite visitor: robots.txt, spacing requests per host, waiting when told to slow down, and the
+HTTP client every source uses (its request hook enforces all of it)."""
+
+import ipaddress
+import logging
+import re
+import socket
+import threading
+import time
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from typing import Any
+from urllib.parse import urljoin, urlsplit
+
+import httpx
+
+from .. import robots as R
+from .base import NO_FETCH, UA, DiscoveryError, RobotsDisallowed, RobotsUnavailable, SlowDown
+
+log = logging.getLogger("uvicorn.error")
+
+transport: httpx.BaseTransport | None = None  # tests inject httpx.MockTransport
+
+def client() -> httpx.Client:
+    return httpx.Client(
+        timeout=25,
+        transport=transport,
+        follow_redirects=False,
+        headers={"User-Agent": UA, "Accept": "application/json"},
+        event_hooks={"request": [_polite]},
+    )
+
+
+# ------------------------------------------------------------------ politeness: robots.txt and pacing
+# Job APIs that hiring platforms document for programs to read (to build careers pages and job boards). The
+# robots.txt files on these hosts are written for search engines, so the platforms' API terms apply instead.
+# Everything else (Workday and Microsoft careers sites, amazon.jobs, Workable pages, RSS feeds, imported
+# links) is read only where the site's robots.txt allows it.
+DOCUMENTED_APIS = (
+    ("boards-api.greenhouse.io", "/v1/boards/"),
+    ("api.lever.co", "/v0/postings/"),
+    ("api.eu.lever.co", "/v0/postings/"),
+    ("api.ashbyhq.com", "/posting-api/"),
+    ("api.smartrecruiters.com", "/v1/companies/"),
+    ("api.adzuna.com", "/v1/api/"),
+    ("jooble.org", "/api/"),  # and its country sites, e.g. in.jooble.org
+    ("himalayas.app", "/jobs/api/"),
+    ("hn.algolia.com", "/api/"),
+)
+MIN_INTERVAL = 0.25  # seconds between two requests to the same host
+HOST_INTERVALS = {
+    "api.lever.co": 1.0, "api.eu.lever.co": 1.0,  # api.lever.co/robots.txt asks for Crawl-delay: 1
+    "apply.careers.microsoft.com": 1.5, "careers.qualcomm.com": 1.0,  # refuse quick bursts with 429
+}
+RETRY_429_DEFAULT = 6.0  # seconds to wait after a 429 that names no Retry-After
+RETRY_429_MAX = 30.0  # a longer wait isn't worth holding a check for: the source is retried next time
+MAX_CRAWL_DELAY = 10.0
+ROBOTS_TTL = 12 * 3600
+ROBOTS_RETRY = 600  # after a robots.txt server error
+# Every company on Workday's wd5 shares wd5's servers, so requests to all of them share one pace. A 429 from one
+# company leaves that company alone for a while and pauses the data centre briefly; once a second company on the
+# same data centre says it too, the whole data centre is left alone. (Workday answered 429 at two requests a
+# second, so the pace is one a second.)
+WORKDAY_INTERVAL = 1.0
+WORKDAY_PAUSE = 30.0  # after one company's 429, every request to its data centre waits this long
+COOLDOWN = 600.0  # after a site rate-limits the app (and one polite retry didn't help), leave it alone this long
+COOLDOWN_MAX = 6 * 3600.0
+_WD_CENTRE = re.compile(r"^(?:[a-z0-9-]+\.)?(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
+
+_robots: dict[str, tuple[float, R.Rules | None, int]] = {}  # rules None: robots.txt errored (with that status)
+_robots_locks: dict[str, threading.Lock] = {}
+_robots_guard = threading.Lock()
+_next_slot: dict[str, float] = {}
+_cooldown: dict[str, float] = {}  # a site, or a Workday data centre -> until when it's left alone
+_limited: dict[str, dict[str, float]] = {}  # Workday data centre -> {site: when it rate-limited the app}
+_pace_guard = threading.Lock()
+
+
+# A careers site's India filter (Workday's and Oracle's id for the country) hardly ever changes, so it's kept for a
+# few days and the request that looks it up is skipped: one request fewer per company per check.
+FACET_TTL = 3 * 86400.0
+_india_facets: dict[str, tuple[float, Any]] = {}
+
+
+def _saved_facet(key: str) -> Any:
+    hit = _india_facets.get(key)
+    return hit[1] if hit and hit[0] > time.time() else None
+
+
+def _save_facet(key: str, value: Any) -> None:
+    _india_facets[key] = (time.time() + FACET_TTL, value)
+
+
+def facet_snapshot() -> dict:
+    """The India filters still valid, for the check report (so they outlast a restart of the app)."""
+    now = time.time()
+    return {k: [exp, v] for k, (exp, v) in list(_india_facets.items()) if exp > now}
+
+
+def load_facets(saved: dict | None) -> None:
+    now = time.time()
+    for key, item in (saved or {}).items():
+        if isinstance(item, list) and len(item) == 2 and isinstance(item[0], (int, float)) and item[0] > now:
+            _india_facets.setdefault(key, (float(item[0]), item[1]))
+
+
+def reset_politeness() -> None:
+    """Forget cached robots.txt files, pacing, cool-downs and India filters (tests)."""
+    _india_facets.clear()
+    with _robots_guard:
+        _robots.clear()
+        _robots_locks.clear()
+    with _pace_guard:
+        _next_slot.clear()
+        _cooldown.clear()
+        _limited.clear()
+
+
+def _documented_api(host: str, path: str) -> bool:
+    return any((host == h or host.endswith("." + h)) and path.startswith(p) for h, p in DOCUMENTED_APIS)
+
+
+def _pace_key(host: str) -> tuple[str, float, str | None]:
+    """Which queue a request waits in, how far apart its requests go, and the Workday data centre if any. Queues
+    are per site, except that Workday companies on one data centre (wd1, wd5...) share one."""
+    host = host.lower()
+    if m := _WD_CENTRE.match(host):
+        return m.group(1), max(WORKDAY_INTERVAL, HOST_INTERVALS.get(host, 0.0)), m.group(1)
+    return host, HOST_INTERVALS.get(host, MIN_INTERVAL), None
+
+
+def _pace(key: str, delay: float) -> None:
+    """Wait for this queue's next free slot, so parallel workers never burst requests at one site."""
+    if delay <= 0:
+        return
+    with _pace_guard:
+        now = time.monotonic()
+        slot = max(now, _next_slot.get(key, 0.0))
+        _next_slot[key] = slot + delay
+    if slot > now:
+        time.sleep(slot - now)
+
+
+def _hold(host: str, seconds: float) -> None:
+    """Pause every request to this site (all of a Workday data centre) for a while: it asked to slow down."""
+    key = _pace_key(host)[0]
+    with _pace_guard:
+        _next_slot[key] = max(_next_slot.get(key, 0.0), time.monotonic() + seconds)
+
+
+def _cool_down(host: str, retry_after: str | None = None) -> None:
+    """The site rate-limited the app even after waiting: send it nothing more for a while. When a second company
+    on the same Workday data centre does the same, the whole data centre is left alone."""
+    host = host.lower()
+    centre = _pace_key(host)[2]
+    wait = min(max(COOLDOWN, _retry_after(retry_after) or 0.0), COOLDOWN_MAX)
+    now = time.monotonic()
+    whole = False
+    with _pace_guard:
+        _cooldown[host] = max(_cooldown.get(host, 0.0), now + wait)
+        if centre:
+            sites = _limited.setdefault(centre, {})
+            sites[host] = now
+            if sum(1 for t in sites.values() if now - t < COOLDOWN) >= 2:
+                _cooldown[centre] = max(_cooldown.get(centre, 0.0), now + wait)
+                whole = True
+            else:
+                _next_slot[centre] = max(_next_slot.get(centre, 0.0), now + WORKDAY_PAUSE)
+    log.info("%s rate-limited the app; leaving %s alone for %.0f minutes", host,
+             f"all of Workday's {centre}" if whole else "it", wait / 60)
+
+
+def _check_cooldown(host: str) -> None:
+    host = host.lower()
+    centre = _pace_key(host)[2]
+    now = time.monotonic()
+    with _pace_guard:
+        whole = bool(centre) and _cooldown.get(centre or "", 0.0) > now
+        site = _cooldown.get(host, 0.0) > now
+    if whole:
+        raise SlowDown(host, centre)
+    if site:
+        raise SlowDown(host)
+
+
+def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:
+    """The site's rules; or None and the status when robots.txt said "not now" (a server error or 429)."""
+    url = base + "/robots.txt"
+    headers = {"User-Agent": UA, "Accept": "text/plain, */*"}
+    with httpx.Client(timeout=15, transport=transport, follow_redirects=False, headers=headers) as c:
+        for _ in range(6):  # RFC 9309: follow at least five redirects
+            at = urlsplit(url).hostname or host
+            _pace(*_pace_key(at)[:2])
+            with c.stream("GET", url) as r:
+                if r.is_redirect:
+                    nxt = urljoin(url, r.headers.get("location", ""))
+                    try:
+                        check_host(nxt)
+                    except DiscoveryError:
+                        return R.ALLOW_ALL, r.status_code  # a redirect somewhere we won't go counts as "no robots.txt"
+                    url = nxt
+                    continue
+                if 200 <= r.status_code < 300:
+                    body = b""
+                    for chunk in r.iter_bytes():
+                        body += chunk
+                        if len(body) >= R.MAX_BYTES:
+                            break
+                    return R.parse(body[: R.MAX_BYTES].decode("utf-8", "replace"), UA), r.status_code
+                if r.status_code == 429:
+                    _cool_down(at, r.headers.get("retry-after"))
+                    return None, 429
+                if r.status_code >= 500:
+                    log.info("robots.txt on %s answered %s", at, r.status_code)
+                    return None, r.status_code
+                return R.ALLOW_ALL, r.status_code  # 4xx: the site has no robots.txt, so everything is allowed
+    return R.ALLOW_ALL, 0
+
+
+def robots_rules(host: str, scheme: str = "https", port: int | None = None) -> R.Rules:
+    """The site's rules for this app (cached). Network errors propagate; a robots.txt server error raises, and so
+    does asking a site that rate-limited the app a moment ago."""
+    _check_cooldown(host)
+    base = f"{scheme}://{host}" + (f":{port}" if port else "")
+    with _robots_guard:
+        hit = _robots.get(base)
+        lock = _robots_locks.setdefault(base, threading.Lock())
+    if not (hit and hit[0] > time.monotonic()):
+        with lock:  # one fetch per site even when several workers arrive at once
+            with _robots_guard:
+                hit = _robots.get(base)
+            if not (hit and hit[0] > time.monotonic()):
+                rules, status = _fetch_robots(base, host)
+                hit = (time.monotonic() + (ROBOTS_TTL if rules is not None else ROBOTS_RETRY), rules, status)
+                with _robots_guard:
+                    _robots[base] = hit
+    if hit[1] is None:
+        raise RobotsUnavailable(host, hit[2])
+    return hit[1]
+
+
+def _workday_host(host: str) -> bool:
+    return bool(_WD_HOST.match(host) or _WD_SITE_HOST.match(host))
+
+
+def _polite(request: httpx.Request) -> None:
+    url = request.url
+    host = url.host.lower()
+    key, delay, _ = _pace_key(host)
+    if url.path != "/robots.txt":
+        _check_cooldown(host)
+        if not _documented_api(host, url.path):
+            rules = robots_rules(host, url.scheme, url.port)
+            if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=_workday_host(host)):
+                raise RobotsDisallowed(host)
+            if rules.crawl_delay:
+                delay = max(delay, min(rules.crawl_delay, MAX_CRAWL_DELAY))
+    _pace(key, delay)
+
+
+def _retry_after(value: str | None) -> float | None:
+    """Seconds from a Retry-After header (a number of seconds or an HTTP date); None if absent or unreadable."""
+    if not value:
+        return None
+    v = value.strip()
+    if v.isdigit():
+        return float(v)
+    try:
+        when = parsedate_to_datetime(v)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+def _send(c: httpx.Client, method: str, url: str, **kw: Any) -> httpx.Response:
+    """One request, retried once after a 429 ("too many requests") when the site asks for a short enough wait.
+    While waiting, every other request to that site waits too; if it's still refused, the site is left alone
+    for a while (see _cool_down)."""
+    r = c.request(method, url, **kw)
+    if r.status_code != 429:
+        return r
+    host = urlsplit(url).hostname or ""
+    wait = _retry_after(r.headers.get("retry-after"))
+    wait = RETRY_429_DEFAULT if wait is None else wait
+    if wait > RETRY_429_MAX:
+        _cool_down(host, r.headers.get("retry-after"))
+        return r
+    log.info("%s asked to slow down; retrying in %.0fs", host, wait)
+    _hold(host, wait)
+    time.sleep(wait)
+    r = c.request(method, url, **kw)
+    if r.status_code == 429:
+        _cool_down(host, r.headers.get("retry-after"))
+    return r
+
+
+_WD_HOST = re.compile(r"^[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com$")
+_WD_SITE_HOST = re.compile(r"^wd\d{1,3}\.myworkdaysite\.com$")
+# ------------------------------------------------------------------ safe fetching of user-supplied links
+def _resolve(host: str) -> list[str]:
+    return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
+
+
+def check_host(url: str) -> None:
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise DiscoveryError("Only http(s) links can be imported.")
+    host = parts.hostname.lower()
+    if any(host == d or host.endswith("." + d) for d in NO_FETCH):
+        raise DiscoveryError(
+            "That site doesn't allow automated reading (and usually needs a login). Copy the job description and "
+            "paste it as text instead."
+        )
+    try:
+        addrs = _resolve(host)
+    except socket.gaierror:
+        raise DiscoveryError(f"Couldn't find {host}.") from None
+    for a in addrs:
+        ip = ipaddress.ip_address(a.split("%")[0])
+        if not ip.is_global:  # blocks localhost, private networks, link-local, metadata endpoints
+            raise DiscoveryError("That address points to a private network, which isn't allowed.")
+
+

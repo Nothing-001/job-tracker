@@ -31,7 +31,7 @@ def tailscale_exe() -> str | None:
 
 def run(*args: str, timeout: int = 60) -> tuple[int, str]:
     try:
-        r = subprocess.run(list(args), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        r = subprocess.run(list(args), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
         return r.returncode, (r.stdout + r.stderr).strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         return -1, f"{type(e).__name__}: {e}"
@@ -41,8 +41,8 @@ def https_get(host: str, ip: str | None = None, path: str = "/api/health") -> tu
     """GET https://host/path, connecting to `ip` when given (otherwise this computer's own lookup of `host`)."""
     start = time.monotonic()
     try:
-        with socket.create_connection((ip or host, 443), timeout=TIMEOUT) as raw:
-            with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as s:
+        with socket.create_connection((ip or host, 443), timeout=TIMEOUT) as raw, \
+                ssl.create_default_context().wrap_socket(raw, server_hostname=host) as s:
                 s.settimeout(TIMEOUT)
                 s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
                 data = b""
@@ -157,13 +157,17 @@ def verdict(r: dict) -> str:
         return "Tailscale isn't installed. Install it from https://tailscale.com/download/windows and sign in."
     if r.get("backend_state") != "Running":
         return "Tailscale isn't connected. Open Tailscale, sign in and switch it on."
-    if not r.get("funnel_on"):
-        return "The public link is off. Double-click Public link (on or off).cmd."
+    if not r.get("funnel_on") and not r.get("private_on"):
+        return ("Both links are off. Double-click Public link (on or off).cmd, or Private link (on or off).cmd to "
+                "reach the app only from your own devices signed in to Tailscale.")
     if not r.get("app_ok"):
         return "Job Tracker isn't running. Double-click Start in background.vbs and give it a minute."
     if not r.get("local_ok"):
         return ("Tailscale isn't passing requests to Job Tracker on this computer (often its HTTPS certificate "
                 "isn't ready yet). Wait a minute and check again.")
+    if r.get("private_on"):
+        return ("The private link works: devices signed in to your Tailscale open it. (It isn't meant to answer "
+                "from the internet, so Google Calendar can't subscribe to the calendar feed while it's on.)")
     if not r.get("public_ips"):
         return ("The address isn't in public DNS yet. Tailscale can take up to 10 minutes after the link is first "
                 "turned on; check again later.")
@@ -226,7 +230,9 @@ def main() -> int:
         except ValueError:
             fs = {}
         r["funnel_on"] = any((fs.get("AllowFunnel") or {}).values())
+        r["private_on"] = bool(fs.get("Web")) and not r["funnel_on"]
         say(f"Public link (Funnel): {'on' if r['funnel_on'] else 'off'}")
+        say(f"Private link (Serve, your Tailscale devices only): {'on' if r['private_on'] else 'off'}")
         say("  " + run(ts, "funnel", "status")[1].replace("\n", "\n  "))
     r["warp"] = warp_status()
     say(f"Cloudflare WARP: {r['warp'] or 'warp-cli not found'}")
@@ -242,12 +248,13 @@ def main() -> int:
     if host:
         r["local_ok"], msg = https_get(host)
         say(f"Through Tailscale on this computer (https://{host}): {msg}")
+    if host and not r.get("private_on"):  # a private link isn't meant to answer from the internet
         ips, err = public_ips(host)
         r["public_ips"] = ips
         say(f"Public DNS for {host}: {', '.join(ips) or 'none'}{' (' + err + ')' if err else ''}")
         results = [https_get(host, ip) for ip in ips[:2]]
         r["public_ok"] = any(ok for ok, _ in results)
-        for ip, (_, msg) in zip(ips, results):
+        for ip, (_, msg) in zip(ips, results, strict=False):  # results cover the first two
             say(f"From the internet, through Tailscale's relay {ip}: {msg}")
         if ips and not r["public_ok"] and warp_on(r.get("warp")) and (cli := warp_cli()):
             say("")

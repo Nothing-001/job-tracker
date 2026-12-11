@@ -180,6 +180,7 @@ export interface Application extends ApplicationFields {
   updated_at: string
   resume_name: string | null
   round_count: number
+  ghost_snooze_until: string | null
 }
 
 export interface AppEvent {
@@ -295,6 +296,13 @@ export interface Preferences {
   min_score: number
   ai_per_run: number
   auto_discover: boolean
+  ranker: 'keywords' | 'meaning' | 'learned'
+  notify_matches: boolean
+  notify_alerts: boolean
+  notify_digest: boolean
+  digest_hour: number
+  time_zone: string
+  ghost_after_days: number
 }
 export interface SettingsData {
   profile: Profile
@@ -370,6 +378,44 @@ export interface Posting {
   over_level: boolean // asks for more experience than your level: the AI doesn't review it
   /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
   description_full?: boolean
+  /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */
+  label?: number | null
+  semantic_sim?: number | null
+}
+
+export type Ranker = 'keywords' | 'meaning' | 'learned'
+
+export interface RankingMetric {
+  name: string
+  label: string
+  n: number
+  precision_at_10: number
+  ndcg_at_10: number
+  auc: number | null
+}
+
+export interface ProviderResult {
+  name: string
+  label: string
+  scored?: number
+  seconds?: number
+  precision?: number | null
+  auc?: number | null
+  mean_gap?: number | null
+  rank_agreement?: number | null
+  error?: string
+}
+
+export interface RankingInfo {
+  ranker: Ranker
+  labels: { good: number; maybe: number; no: number }
+  evaluation: { metrics: RankingMetric[]; random_precision: number | null; note?: string }
+  learned_ready: boolean
+  learned_note: string
+  model_trained_at: string | null
+  meaning: { state: 'ready' | 'missing' | 'downloading' | 'error' | 'no-packages'; detail: string; busy: boolean }
+  providers: { at: string; postings: number; providers: ProviderResult[]; note?: string } | null
+  compare: { state: 'running' | 'done' | 'error'; detail: string } | null
 }
 /** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */
 export interface Pay {
@@ -589,6 +635,7 @@ export interface CalendarInfo {
   enabled: boolean
   path: string | null // the feed's address on the server, /api/calendar/<secret>.ics
   public_origin: string | null // the public link while it's on
+  private_origin: string | null // the same address while only your Tailscale devices can reach it
   tz: string | null
 }
 
@@ -601,9 +648,49 @@ export interface PushDevice {
   last_error: string | null
 }
 
+export interface NotifySettings {
+  matches: boolean
+  alerts: boolean
+  digest: boolean
+  digest_hour: number
+  time_zone: string
+  ghost_after_days: number
+}
+
+export interface AlertInfo {
+  id: number
+  kind: string
+  title: string
+  detail: string
+  url: string
+  first_at: string
+  last_at: string
+  notified_at: string | null
+}
+
 export interface NotificationsInfo {
   public_key: string
   devices: PushDevice[]
+  settings: NotifySettings
+  alerts: AlertInfo[]
+}
+
+export interface BackupStatus {
+  enabled: boolean
+  newest: { name: string; at: string; bytes: number } | null
+  count: number
+  mirror: string | null
+  mirrored: boolean
+  problem: string | null
+}
+
+export interface QuietApplication {
+  id: number
+  company: string
+  role: string
+  status: Status
+  last_news: string
+  days: number
 }
 
 export class ApiError extends Error {
@@ -822,4 +909,24 @@ export const api = {
       method: 'POST',
       body: json({ endpoint }),
     }),
+  notifySettings: (s: NotifySettings) =>
+    request<NotificationsInfo>('/api/notifications/settings', { method: 'PUT', body: json(s) }),
+  alerts: () => request<AlertInfo[]>('/api/notifications/alerts'),
+
+  // Discover → Rate: your ratings and how each ranking does on them
+  ranking: () => request<RankingInfo>('/api/ranking'),
+  nextToRate: (skip: number[]) => request<Posting | null>(`/api/ranking/next?skip=${skip.join(',')}`),
+  ratePosting: (id: number, label: number | null) =>
+    request<Posting>(`/api/jobs/${id}/label`, { method: 'POST', body: json({ label }) }),
+  chooseRanker: (ranker: Ranker) => request<RankingInfo>('/api/ranking/ranker', { method: 'PUT', body: json({ ranker }) }),
+  prepareMeaning: () => request<RankingInfo>('/api/ranking/meaning', { method: 'POST' }),
+  compareProviders: () => request<RankingInfo>('/api/ranking/compare', { method: 'POST' }),
+  dismissAlert: (id: number) => request<NotificationsInfo>(`/api/notifications/alerts/${id}/dismiss`, { method: 'POST' }),
+  backups: () => request<BackupStatus>('/api/settings/backups'),
+
+  // applications with no reply for a while
+  quietApplications: () => request<QuietApplication[]>('/api/applications/quiet'),
+  markGhosted: (id: number) => request<ApplicationDetail>(`/api/applications/${id}/ghosted`, { method: 'POST' }),
+  snoozeQuiet: (id: number, days = 14) =>
+    request<ApplicationDetail>(`/api/applications/${id}/snooze`, { method: 'POST', body: json({ days }) }),
 }

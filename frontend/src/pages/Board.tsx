@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ROLE_TYPES, api, label } from '../api'
-import type { Application, ApplicationFields, Resume, Status } from '../api'
+import type { Application, ApplicationFields, QuietApplication, Resume, Status } from '../api'
 import ApplicationForm from '../components/ApplicationForm'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
@@ -32,6 +32,8 @@ export default function Board() {
   const [adding, setAdding] = useState(false)
   const [dragOver, setDragOver] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [quiet, setQuiet] = useState<QuietApplication[]>([])
+  const [reviewing, setReviewing] = useState(false)
 
   const load = useCallback(() => {
     api
@@ -44,6 +46,24 @@ export default function Board() {
     const t = setTimeout(load, 200)
     return () => clearTimeout(t)
   }, [load])
+
+  useEffect(() => {
+    api.quietApplications().then(setQuiet).catch(() => {})
+  }, [apps])
+
+  // "Looks ghosted?": mark it, or "Not yet" (asked again in two weeks).
+  const settleQuiet = async (id: number, ghosted: boolean) => {
+    try {
+      if (ghosted) await api.markGhosted(id)
+      else await api.snoozeQuiet(id)
+      const left = quiet.filter((q) => q.id !== id)
+      setQuiet(left)
+      if (left.length === 0) setReviewing(false)
+      if (ghosted) load()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
 
   useEffect(() => {
     api.listResumes().then(setResumes).catch(() => {})
@@ -171,6 +191,44 @@ export default function Board() {
           <span className="muted small-text">{summary.next?.when ?? 'Rounds with a date show here'}</span>
         </Link>
       </div>
+      {quiet.length > 0 && (
+        <div className="quiet-strip">
+          <span>
+            {quiet.length === 1 ? '1 application has' : `${quiet.length} applications have`} had no reply for{' '}
+            {Math.min(...quiet.map((q) => q.days))}+ days.
+          </span>
+          <button className="small" onClick={() => setReviewing(true)}>
+            Review
+          </button>
+        </div>
+      )}
+      {reviewing && (
+        <Modal title="No reply for a while" onClose={() => setReviewing(false)}>
+          <p className="muted small-text" style={{ marginTop: 0 }}>
+            Still waiting on these. Mark one ghosted to move it to Closed, or press Not yet to be asked again in two weeks.
+          </p>
+          {quiet.map((q) => (
+            <div className="setting-row" key={q.id}>
+              <div className="grow">
+                <div className="row-title">
+                  <Link to={`/applications/${q.id}`}>{q.company}</Link> · {q.role}
+                </div>
+                <div className="muted small-text">
+                  {label(q.status)} · last news {q.days} days ago
+                </div>
+              </div>
+              <div className="head-actions">
+                <button className="small" onClick={() => settleQuiet(q.id, true)}>
+                  Mark ghosted
+                </button>
+                <button className="ghost small" onClick={() => settleQuiet(q.id, false)}>
+                  Not yet
+                </button>
+              </div>
+            </div>
+          ))}
+        </Modal>
+      )}
       <div className="toolbar">
         <div className="input-icon">
           <Icon name="search" />

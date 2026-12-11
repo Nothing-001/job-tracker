@@ -3,7 +3,7 @@
 import base64
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from email.utils import parseaddr
 from urllib.parse import urlsplit
 
@@ -118,7 +118,7 @@ def parse_gmail_message(msg: dict) -> ParsedEmail:
         from_email=(addr or "").lower(),
         to=headers.get("to", ""),
         subject=(headers.get("subject") or "").strip(),
-        date=date or datetime.utcnow(),
+        date=date or datetime.now(UTC).replace(tzinfo=None),
         message_id=headers.get("message-id"),
         snippet=msg.get("snippet") or "",
         text=text[:20000],
@@ -336,7 +336,7 @@ def alert_postings_rules(e: ParsedEmail) -> list[dict]:
         seen.add(key)
         if re.search(r"(?:^|\.)linkedin\.com$", parts.netloc, re.I) and re.search(r"/jobs/view/\d+", parts.path):
             href = f"https://www.linkedin.com{parts.path}"  # the job itself, without the tracking that ties it to you
-        lines = [l.strip(" -|·•") for l in tail.splitlines() if l.strip(" -|·•")]
+        lines = [ln.strip(" -|·•") for ln in tail.splitlines() if ln.strip(" -|·•")]
         company, location = "", ""
         if lines:
             first = re.split(r"\s+[·•|]\s+", lines[0], maxsplit=1)
@@ -344,6 +344,6 @@ def alert_postings_rules(e: ParsedEmail) -> list[dict]:
             if len(first) > 1:
                 location = first[1]
         if not location:
-            location = next((l for l in lines[1:3] if is_indian(l) or "remote" in l.lower()), "")
+            location = next((ln for ln in lines[1:3] if is_indian(ln) or "remote" in ln.lower()), "")
         out.append({"title": title, "company": company, "location": location[:200], "url": href})
     return out[:30]

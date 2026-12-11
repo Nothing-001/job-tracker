@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import ai_models as M
 from .. import prompts as P
 from ..config import get_settings
+from ..db import must_get
 from ..llm import LLM, LLMError, complete_checked
 from ..models import (
     Application,
@@ -248,7 +249,7 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
 
 # ------------------------------------------------------------------ sync
 def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gmail | None = None, limit: int = 100) -> SyncResult:
-    user = db.get(User, account.user_id)
+    user = must_get(db, User, account.user_id)
     result = SyncResult(account=account.email)
     gmail = gmail or Gmail(account)
     since = account.sync_cursor or (utcnow() - timedelta(days=get_settings().gmail_initial_days))
@@ -358,10 +359,10 @@ def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gma
     for p in parsed:
         if p.gmail_id in from_ai or categories[p.gmail_id] != "job_alert":
             continue
-        for a in rule_alerts.get(p.gmail_id) or alert_postings_rules(p):
+        for item in rule_alerts.get(p.gmail_id) or alert_postings_rules(p):
             raws.append(RawPosting(
-                source=f"alert:{alert_platform(p.domain)}", title=a["title"], company=a["company"],
-                location=a["location"] or None, url=a["url"],
+                source=f"alert:{alert_platform(p.domain)}", title=item["title"], company=item["company"],
+                location=item["location"] or None, url=item["url"],
             ))
     if raws:
         result.postings = len(add_postings(db, user, raws))

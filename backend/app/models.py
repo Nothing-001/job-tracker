@@ -1,14 +1,27 @@
 import enum
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Status(str, enum.Enum):
@@ -112,6 +125,8 @@ class Application(Base):
     follow_up_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     jd_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "Not yet" on the no-reply prompt: don't suggest marking it ghosted again before this day.
+    ghost_snooze_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -184,6 +199,10 @@ class UserSettings(Base):
     discovery_ran_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # The last check: per-source counts and errors, plus which job board each auto-detected company uses.
     discovery_report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # The day (your time) the morning summary was last sent, so it goes out once a day.
+    digest_sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Matching state (services/ranking.py): the learned model, the meaning-score scale, the last provider comparison.
+    ranking: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
@@ -267,6 +286,14 @@ class JobPosting(Base):
     application_id: Mapped[int | None] = mapped_column(
         ForeignKey("applications.id", ondelete="SET NULL"), nullable=True
     )
+    # Your own rating on Discover's Rate tab: 2 good, 1 maybe, 0 no. Used to measure and train the ranking.
+    label: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    labeled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # How close the posting's meaning is to your resume's (cosine similarity of their embeddings, -1..1).
+    semantic_sim: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The 0-100 score from the ranking you chose (keywords, keywords + meaning, or learned from you), used when
+    # there's no AI review. None: the keyword score.
+    rank_score: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 # ---------------------------------------------------------------- outreach
@@ -331,3 +358,22 @@ class PushSubscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+# ---------------------------------------------------------------- alerts
+class Alert(Base):
+    """Something that stopped working (Gmail needs reconnecting, a backup failed, every AI provider failed, a job
+    check read nothing). Open until resolved_at; a notification goes out when it starts and at most daily after."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(80))  # "backup", "ai", "ai-main", "discovery", "gmail:<address>"
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    url: Mapped[str] = mapped_column(String(200), default="/settings")
+    first_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

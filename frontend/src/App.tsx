@@ -45,14 +45,14 @@ const NAV = [
   { to: '/upcoming', icon: 'calendar', label: 'Upcoming' },
   { to: '/analytics', icon: 'chart', label: 'Analytics' },
   { to: '/resumes', icon: 'file', label: 'Resumes' },
-  { to: '/settings', icon: 'settings', label: 'Settings' },
+  { to: '/settings', icon: 'settings', label: 'Settings', count: 'alerts' as const },
 ]
 
 export default function App() {
   const { user, loading, logout } = useAuth()
   const [ai, setAi] = useState<AIStatus | null>(null)
   const [gmail, setGmail] = useState<GmailStatus | null>(null)
-  const [counts, setCounts] = useState<{ jobs: number; outreach: number }>({ jobs: 0, outreach: 0 })
+  const [counts, setCounts] = useState<{ jobs: number; outreach: number; alerts: number }>({ jobs: 0, outreach: 0, alerts: 0 })
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
   const location = useLocation()
 
@@ -75,13 +75,14 @@ export default function App() {
     }
   }, [user, location.pathname])
 
-  // Badge counts in the sidebar: strong new matches and outreach suggestions. Refreshed on navigation.
+  // Badge counts in the sidebar: strong new matches, outreach suggestions, and problems that need attention
+  // (on Settings). Refreshed on navigation.
   useEffect(() => {
     if (!user) return
     let alive = true
-    Promise.all([api.jobCount(), api.suggestions()])
-      .then(([jobs, sugg]) => {
-        if (alive) setCounts({ jobs: jobs.strong, outreach: sugg.length })
+    Promise.all([api.jobCount(), api.suggestions(), api.alerts().catch(() => [])])
+      .then(([jobs, sugg, alerts]) => {
+        if (alive) setCounts({ jobs: jobs.strong, outreach: sugg.length, alerts: alerts.length })
       })
       .catch(() => {})
     return () => {
@@ -116,7 +117,7 @@ export default function App() {
             <NavLink key={n.to} to={n.to} end={n.end} title={n.label}>
               <Icon name={n.icon} />
               <span className="label">{n.label}</span>
-              {n.count && counts[n.count] > 0 && <span className="count">{counts[n.count] > 99 ? '99+' : counts[n.count]}</span>}
+              {n.count && counts[n.count] > 0 && <span className={n.count === 'alerts' ? 'count warn' : 'count'} title={n.count === 'alerts' ? 'Needs attention' : undefined}>{counts[n.count] > 99 ? '99+' : counts[n.count]}</span>}
             </NavLink>
           ))}
         </nav>

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..crypto import decrypt, encrypt
-from ..db import get_db
+from ..db import get_db, must_get
 from ..llm import LLM, get_llm
 from ..models import Application, EmailMessage, GmailAccount, User
 from ..ratelimit import limiter
@@ -37,7 +37,7 @@ class GmailStatus(BaseModel):
 
 
 def _accounts(db: Session, user: User) -> list[GmailAccount]:
-    return db.scalars(select(GmailAccount).where(GmailAccount.user_id == user.id).order_by(GmailAccount.id)).all()
+    return list(db.scalars(select(GmailAccount).where(GmailAccount.user_id == user.id).order_by(GmailAccount.id)))
 
 
 def _owned_account(db: Session, user: User, account_id: int) -> GmailAccount:
@@ -231,7 +231,7 @@ def update_email(email_id: int, body: EmailUpdate, db: Session = Depends(get_db)
     if changes.get("ignored") is not None:
         em.ignored = changes["ignored"]
     db.commit()
-    acct = db.get(GmailAccount, em.account_id)
+    acct = must_get(db, GmailAccount, em.account_id)
     app = db.get(Application, em.application_id) if em.application_id else None
     return EmailOut.model_validate(
         {**{c: getattr(em, c) for c in EmailOut.model_fields if hasattr(em, c)}, "account_email": acct.email,

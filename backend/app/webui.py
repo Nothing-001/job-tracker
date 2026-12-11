@@ -5,10 +5,14 @@ the start scripts run first. For working on the website itself, `npm run dev` in
 port 5173 with live reload, talking to this API.
 """
 
+import base64
+import hashlib
 import mimetypes
+import re
 import shutil
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -20,6 +24,14 @@ _SOURCES = ("src", "public", "index.html", "package.json", "package-lock.json", 
             "tsconfig.app.json", "tsconfig.node.json")
 _NOT_PAGES = ("api", "docs", "redoc", "openapi.json")  # never answered with the website
 _ALWAYS_FRESH = {"sw.js", "manifest.webmanifest", "offline.html"}
+
+# The pages' Content-Security-Policy. Scripts, styles, API calls, the service worker and the manifest may come only
+# from this server; images also from data: (the tab icon) and blob: (files you download); nothing may put the app
+# in a frame. A script injected into a page (say, through a job description) can't run, so it can't read your
+# sign-in token. Inline <script>/<style> blocks are allowed only by the hash of their exact text (offline.html).
+PAGE_POLICY = ("default-src 'self'; script-src 'self'{scripts}; style-src 'self'{styles}; img-src 'self' data: blob:; "
+               "font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; "
+               "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")  # Windows can map .js to text/plain, which browsers refuse to run
 
@@ -36,10 +48,31 @@ def mount(app: FastAPI, dist: Path) -> None:
         if path.split("/", 1)[0] in _NOT_PAGES:
             raise HTTPException(404, "Not found")
         f = (root / path).resolve()
-        if path and f.is_file() and root in f.parents:
+        if not (path and f.is_file() and root in f.parents):
+            f = index  # every page address gets the app; a new build shows on the next load
+        headers = {}
+        if f == index or f.name in _ALWAYS_FRESH:
             # The service worker, app manifest and offline page keep their names across builds: always revalidated.
-            return FileResponse(f, headers={"Cache-Control": "no-cache"} if path in _ALWAYS_FRESH else None)
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})  # a new build shows on the next load
+            headers["Cache-Control"] = "no-cache"
+        if f.suffix == ".html":
+            headers["Content-Security-Policy"] = page_policy(f, f.stat().st_mtime)
+        return FileResponse(f, headers=headers or None)
+
+
+def inline_hashes(html: str) -> tuple[list[str], list[str]]:
+    """CSP hash sources for a page's inline <script> and <style> blocks, as the browser computes them."""
+    def digest(text: str) -> str:
+        return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
+
+    scripts = re.findall(r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S | re.I)
+    styles = re.findall(r"<style\b[^>]*>(.*?)</style>", html, re.S | re.I)
+    return [digest(s) for s in scripts if s.strip()], [digest(s) for s in styles if s.strip()]
+
+
+@lru_cache(maxsize=16)
+def page_policy(page: Path, mtime: float) -> str:  # mtime: a rebuilt page gets its new hashes
+    scripts, styles = inline_hashes(page.read_text(encoding="utf-8"))
+    return PAGE_POLICY.format(scripts="".join(" " + s for s in scripts), styles="".join(" " + s for s in styles))
 
 
 def _newest(frontend: Path) -> float:
@@ -67,7 +100,7 @@ def build(frontend: Path = FRONTEND) -> bool:
         [npm, "run", "build"]
     ]
     for step in steps:
-        if subprocess.run(step, cwd=frontend).returncode != 0:
+        if subprocess.run(step, cwd=frontend, check=False).returncode != 0:
             print(f"'{' '.join(step[1:])}' failed (see above). The last working version of the website is still served.")
             return False
     return True

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Application, Outcome, Round, RoundType, Status, User, utcnow
-from ..public_link import public_origin
+from ..public_link import link, public_origin
 from ..security import get_current_user
 from ..services import ical
 
@@ -47,6 +47,7 @@ class CalendarOut(BaseModel):
     enabled: bool
     path: str | None = None  # the feed's address on this server
     public_origin: str | None = None  # the public link (https://….ts.net) while it's on
+    private_origin: str | None = None  # the same address while only your Tailscale devices can reach it
     tz: str | None = None
 
 
@@ -55,10 +56,11 @@ class CalendarIn(BaseModel):
 
 
 def _out(user: User) -> CalendarOut:
+    origin, mode = link()
+    links = {"public_origin": origin if mode == "public" else None, "private_origin": origin if mode == "private" else None}
     if not user.calendar_token:
-        return CalendarOut(enabled=False, public_origin=public_origin())
-    return CalendarOut(enabled=True, path=f"/api/calendar/{user.calendar_token}.ics", public_origin=public_origin(),
-                       tz=user.calendar_tz)
+        return CalendarOut(enabled=False, **links)
+    return CalendarOut(enabled=True, path=f"/api/calendar/{user.calendar_token}.ics", tz=user.calendar_tz, **links)
 
 
 @router.get("", response_model=CalendarOut)
@@ -114,8 +116,10 @@ def events_for(db: Session, user: User, origin: str, now: datetime | None = None
         .order_by(Round.scheduled_at, Round.id)
     ).all()
     for r, a in rounds:
+        if r.scheduled_at is None:  # the query asks for dated rounds only
+            continue
         # Rounds are entered as clock times where you are; with your time zone they're placed exactly.
-        start = r.scheduled_at.replace(tzinfo=zone).astimezone(timezone.utc) if zone else r.scheduled_at
+        start = r.scheduled_at.replace(tzinfo=zone).astimezone(UTC) if zone else r.scheduled_at
         name = r.title or ROUND_NAMES.get(r.round_type, "Interview")
         done = "" if r.outcome == Outcome.pending else f" ({r.outcome.value})"
         events.append(ical.Event(

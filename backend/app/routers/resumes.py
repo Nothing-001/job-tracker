@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..models import Application, ResumeVersion, User
-from ..schemas import ResumeIn, ResumeOut
 from ..owner import require_owner
 from ..ratelimit import limiter
+from ..schemas import ResumeIn, ResumeOut
 from ..security import get_current_user
 from ..services.latex import LatexError, compile_pdf, find_compiler, is_latex
 
@@ -112,9 +112,9 @@ def compile_resume(resume_id: int, db: Session = Depends(get_db), user: User = D
     if not is_latex(r.content):
         raise HTTPException(422, "This version isn't LaTeX. Upload its PDF instead.")
     try:
-        _save_pdf(r, compile_pdf(r.content))
+        _save_pdf(r, compile_pdf(r.content or ""))
     except LatexError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     db.commit()
     return r
 

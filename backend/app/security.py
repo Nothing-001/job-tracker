@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -67,7 +67,7 @@ def verify_password(pw: str, hashed: str | None) -> bool:
 
 def create_access_token(user: User) -> str:
     s = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": str(user.id),
         "tv": user.token_version or 0,
@@ -81,7 +81,7 @@ def create_signed_state(user_id: int, purpose: str, minutes: int = 10, extra: di
     """Short-lived signed value for OAuth `state`: proves which user started the flow and that it's fresh.
     `extra` claims ride along (e.g. which address to return the browser to)."""
     s = get_settings()
-    exp = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    exp = datetime.now(UTC) + timedelta(minutes=minutes)
     claims = {**(extra or {}), "sub": str(user_id), "purpose": purpose, "exp": exp}
     return jwt.encode(claims, s.jwt_secret, algorithm=s.jwt_algorithm)
 
@@ -116,7 +116,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         user_id = int(payload["sub"])
         token_version = int(payload.get("tv", 0))
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
-        raise unauthorized
+        raise unauthorized from None
     user = db.get(User, user_id)
     if user is None or (user.token_version or 0) != token_version:
         raise unauthorized

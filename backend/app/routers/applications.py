@@ -1,9 +1,13 @@
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
-from ..models import Application, ResumeVersion, Round, RoleType, RoundType, Status, User
+from ..models import Application, ResumeVersion, RoleType, Round, RoundType, Status, User
+from ..pipeline import EARLY, log_event, set_status
 from ..schemas import (
     ApplicationDetail,
     ApplicationIn,
@@ -14,8 +18,9 @@ from ..schemas import (
     RoundUpdate,
     RoundWithApp,
 )
-from ..pipeline import EARLY, log_event, set_status
 from ..security import get_current_user
+from ..services import reminders
+from ..user_settings import preferences_of
 
 router = APIRouter(prefix="/api", tags=["applications"])
 
@@ -86,6 +91,44 @@ def create_application(body: ApplicationIn, db: Session = Depends(get_db), user:
     db.commit()
     db.refresh(app)
     return _to_out(app)
+
+
+class QuietOut(BaseModel):
+    id: int
+    company: str
+    role: str
+    status: Status
+    last_news: date
+    days: int
+
+
+class SnoozeIn(BaseModel):
+    days: int = Field(default=reminders.SNOOZE_DAYS, ge=1, le=120)
+
+
+@router.get("/applications/quiet", response_model=list[QuietOut])
+def quiet_applications(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Applications waiting on the employer with no news for a while: candidates for "ghosted"."""
+    return [QuietOut(id=q.app.id, company=q.app.company, role=q.app.role, status=q.app.status, last_news=q.last_news,
+                     days=q.days)
+            for q in reminders.quiet_applications(db, user, preferences_of(db, user))]
+
+
+@router.post("/applications/{app_id}/ghosted", response_model=ApplicationDetail)
+def mark_ghosted(app_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    app = _owned_app(db, user, app_id)
+    set_status(app, Status.ghosted, note=" (no reply)")
+    db.commit()
+    return get_application(app_id, db, user)
+
+
+@router.post("/applications/{app_id}/snooze", response_model=ApplicationDetail)
+def snooze_quiet(app_id: int, body: SnoozeIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Not yet: don't suggest marking it ghosted for `days`."""
+    app = _owned_app(db, user, app_id)
+    app.ghost_snooze_until = date.today() + timedelta(days=body.days)
+    db.commit()
+    return get_application(app_id, db, user)
 
 
 @router.get("/applications/{app_id}", response_model=ApplicationDetail)

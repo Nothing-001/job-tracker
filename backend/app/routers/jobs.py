@@ -23,10 +23,10 @@ from ..services.discovery import (
     DROP_REASONS,
     DiscoveryBusy,
     DiscoveryError,
+    capped_ai,
     discovery_status,
     display_score,
     estimate_pay,
-    capped_ai,
     import_posting,
     plan_sources,
     posting_visible,
@@ -70,6 +70,8 @@ class PostingOut(BaseModel):
     description_full: bool = True
     # It asks for more experience than your level: the AI doesn't review it (its score would be capped anyway).
     over_level: bool = False
+    label: int | None = None  # your rating on the Rate tab: 2 good, 1 maybe, 0 no
+    semantic_sim: float | None = None  # how close its meaning is to your resume (-1..1), when measured
 
 
 _COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_level", "description_full"}
@@ -95,7 +97,7 @@ def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> Post
         source_label=label,
         source_link=link,
         experience_years=years,
-        over_level=bool(level) and over_level(years, level),
+        over_level=level is not None and over_level(years, level),
         description_full=full,
     )
 
@@ -162,7 +164,7 @@ def refresh(
         try:
             return run_discovery(db, user, use_llm).as_dict()
         except DiscoveryBusy as e:
-            raise HTTPException(409, str(e))
+            raise HTTPException(409, str(e)) from e
     factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
     status, _ = start_discovery(factory, user.id, use_llm)
     return JSONResponse(status, status_code=202)
@@ -288,18 +290,18 @@ def check_source(body: CheckIn, db: Session = Depends(get_db), user: User = Depe
     try:
         token = S.parse_source(body.source)
     except ValueError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     try:
         found = S.detect(token.split(":", 1)[1]) if token.startswith("auto:") else token
         if found:
             comp = catalog.BY_TOKEN.get(found)
             raws = S.fetch_token(found, comp.name if comp else None, search_terms(preferences_of(db, user)))
     except DiscoveryError as e:  # includes "the site's robots.txt says no"
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     except httpx.HTTPError:
-        raise HTTPException(502, "Couldn't reach that careers site right now.")
+        raise HTTPException(502, "Couldn't reach that careers site right now.") from None
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise HTTPException(502, "That careers site answered with data in an unexpected format.")
+        raise HTTPException(502, "That careers site answered with data in an unexpected format.") from None
     if not found:
         raise HTTPException(
             404, "Couldn't find that company on Greenhouse, Lever, Ashby, Workable or SmartRecruiters. Paste a link to "
@@ -338,7 +340,7 @@ def import_job(body: ImportIn, db: Session = Depends(get_db), user: User = Depen
     try:
         p = import_posting(db, user, use_ai(db, user, llm), body.url, body.text, body.company)
     except DiscoveryError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     return _out(p)
 
 
@@ -419,7 +421,7 @@ def estimate_posting_pay(
     try:
         found = estimate_pay(db, user, llm, p)
     except (LLMError, ValidationError):
-        raise HTTPException(502, "The AI couldn't estimate pay right now. Try again in a minute.")
+        raise HTTPException(502, "The AI couldn't estimate pay right now. Try again in a minute.") from None
     if not found:
         raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
     db.commit()

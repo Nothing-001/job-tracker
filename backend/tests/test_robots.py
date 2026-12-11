@@ -27,7 +27,7 @@ def _transport(monkeypatch, handler, robots: dict[str, str | int]):
             return httpx.Response(200, text=rule) if rule is not None else httpx.Response(404)
         return handler(request)
 
-    monkeypatch.setattr(S, "transport", httpx.MockTransport(wrapped))
+    monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(wrapped))
     return hits
 
 
@@ -92,12 +92,12 @@ def test_sites_that_opt_out_are_left_alone(monkeypatch):
 
 def test_robots_server_errors_and_crawl_delay(monkeypatch):
     waits: list[float] = []
-    monkeypatch.setattr(S, "MAX_CRAWL_DELAY", 10.0)
-    monkeypatch.setattr(S.time, "sleep", lambda s: waits.append(s))
+    monkeypatch.setattr(S.polite, "MAX_CRAWL_DELAY", 10.0)
+    monkeypatch.setattr(S.polite.time, "sleep", lambda s: waits.append(s))
     robots: dict[str, str | int] = {"dell.wd1.myworkdayjobs.com": 503, "feeds.example.org": "User-agent: *\nCrawl-delay: 3\n"}
     feed = b'<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>'
     hits = _transport(monkeypatch, lambda r: httpx.Response(200, content=feed, headers={"content-type": "application/rss+xml"}), robots)
-    monkeypatch.setattr(S, "_resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
     res, _ = _fetch_one(PlannedSource("workday:dell.wd1/External", "Dell", "dell", "Dell"), TERMS, {})
     assert "server error" in res.error and not res.skipped  # a temporary failure, retried next time
@@ -124,7 +124,7 @@ def test_import_respects_robots(client, monkeypatch):
     h = register(client)
     page = "<html><body><h1>ML Engineer</h1><p>" + "Train models. " * 40 + "</p></body></html>"
     _transport(monkeypatch, lambda r: httpx.Response(200, html=page), {"jobs.example.com": "User-agent: *\nDisallow: /jobs/\n"})
-    monkeypatch.setattr(S, "_resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
     r = client.post("/api/jobs/import", json={"url": "https://jobs.example.com/jobs/ml"}, headers=h)
     assert r.status_code == 422 and "paste it as text" in r.json()["detail"]
     ok = client.post("/api/jobs/import", json={"url": "https://jobs.example.com/careers/ml", "company": "Example"}, headers=h)
@@ -172,9 +172,9 @@ def test_workday_data_centres_share_a_pace_and_a_cool_down(monkeypatch):
     rate-limits the app is left alone; once a second one on wd5 does too, the rest of wd5 is left alone, while
     other data centres carry on."""
     waits: list[float] = []
-    monkeypatch.setattr(S.time, "sleep", lambda s: waits.append(s))
-    monkeypatch.setattr(S, "WORKDAY_INTERVAL", 0.5)
-    monkeypatch.setattr(S, "WORKDAY_PAUSE", 30.0)
+    monkeypatch.setattr(S.polite.time, "sleep", lambda s: waits.append(s))
+    monkeypatch.setattr(S.polite, "WORKDAY_INTERVAL", 0.5)
+    monkeypatch.setattr(S.polite, "WORKDAY_PAUSE", 30.0)
     robots: dict[str, str | int] = {
         "adobe.wd5.myworkdayjobs.com": 429,
         "dell.wd1.myworkdayjobs.com": 503,
@@ -218,7 +218,7 @@ def test_workday_data_centres_share_a_pace_and_a_cool_down(monkeypatch):
 
 def test_workday_api_429s_pause_the_company_then_the_data_centre(monkeypatch):
     waits: list[float] = []
-    monkeypatch.setattr(S.time, "sleep", lambda s: waits.append(s))
+    monkeypatch.setattr(S.polite.time, "sleep", lambda s: waits.append(s))
     seen: list[str] = []
 
     def handler(request):

@@ -6,6 +6,7 @@ rem rebuilds the website, which takes about a minute.
 cd /d "%~dp0backend"
 curl.exe -s -o nul -m 3 http://127.0.0.1:8000/api/health
 if not errorlevel 1 goto open
+.venv\Scripts\python.exe -m app.deps --if-stale
 .venv\Scripts\python.exe -m app.webui --if-stale
 start "Job Tracker" /D "%~dp0backend" cmd /k .venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 echo Starting Job Tracker... it opens in your browser in a few seconds.

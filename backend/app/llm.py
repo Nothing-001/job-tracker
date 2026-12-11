@@ -26,7 +26,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -35,6 +35,31 @@ import httpx
 from .config import get_settings
 
 log = logging.getLogger("uvicorn.error")
+
+
+# ------------------------------------------------------------------ how AI calls went (for alerts)
+class Outcome:
+    __slots__ = ("at", "provider", "ok", "limit", "why")
+
+    def __init__(self, provider: str, ok: bool, limit: bool = False, why: str = ""):
+        self.at, self.provider, self.ok, self.limit, self.why = time.monotonic(), provider, ok, limit, why
+
+
+ALL_FAILED = "*"  # the provider name recorded when every provider failed
+_outcomes: list[Outcome] = []
+_outcomes_guard = threading.Lock()
+
+
+def record_outcome(provider: str, ok: bool, limit: bool = False, why: str = "") -> None:
+    with _outcomes_guard:
+        _outcomes.append(Outcome(provider, ok, limit, why[:300]))
+        del _outcomes[:-200]  # the recent ones are all anyone looks at
+
+
+def outcomes_since(since: float) -> list[Outcome]:
+    """AI call results since time.monotonic() was `since`, oldest first."""
+    with _outcomes_guard:
+        return [o for o in _outcomes if o.at >= since]
 
 
 class LLMError(RuntimeError):
@@ -54,7 +79,8 @@ class LLMTooLargeError(LLMError):
 
 
 class LLM(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def status(self) -> tuple[bool, str]: ...
 
@@ -123,7 +149,8 @@ class ClaudeCodeLLM:
             return hit[1]
         try:
             out = subprocess.run(
-                [path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
+                [path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             return False, f"Could not run Claude Code: {e}"
@@ -196,11 +223,12 @@ class ClaudeCodeLLM:
                 errors="replace",
                 timeout=self.timeout_s,
                 cwd=cwd,
+                check=False,
             )
         except subprocess.TimeoutExpired:
-            raise LLMError(f"Claude Code took longer than {self.timeout_s}s (LLM_TIMEOUT_S).")
+            raise LLMError(f"Claude Code took longer than {self.timeout_s}s (LLM_TIMEOUT_S).") from None
         except OSError as e:
-            raise LLMError(f"Could not start Claude Code: {e}")
+            raise LLMError(f"Could not start Claude Code: {e}") from e
 
     @staticmethod
     def _drop_unknown_optional_flag(stderr: str) -> bool:
@@ -217,10 +245,10 @@ class ClaudeCodeLLM:
         except json.JSONDecodeError:
             err = (proc.stderr or proc.stdout or "no output").strip()[:500]
             if is_limit_message(err):
-                raise LLMLimitError(f"Claude Code: {err[:300]}", claude_limit_until(err))
+                raise LLMLimitError(f"Claude Code: {err[:300]}", claude_limit_until(err)) from None
             if "unknown option" in err:
-                raise LLMError(f"Your Claude Code is too old for this feature ({err}). Run `claude update`.")
-            raise LLMError(f"Claude Code failed (exit {proc.returncode}): {err}")
+                raise LLMError(f"Your Claude Code is too old for this feature ({err}). Run `claude update`.") from None
+            raise LLMError(f"Claude Code failed (exit {proc.returncode}): {err}") from None
         # A failed run can still exit 0, so check is_error explicitly.
         if data.get("is_error"):
             result = str(data.get("result"))
@@ -237,7 +265,8 @@ class ClaudeCodeLLM:
 
 def _claude_code_usage(data: dict) -> dict:
     """Tokens and model from Claude Code's JSON result (fields it doesn't send count as 0)."""
-    u = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    raw_usage = data.get("usage")
+    u: dict = raw_usage if isinstance(raw_usage, dict) else {}
 
     def n(key: str) -> int:
         try:
@@ -245,7 +274,8 @@ def _claude_code_usage(data: dict) -> dict:
         except (TypeError, ValueError):
             return 0
 
-    models = data.get("modelUsage") if isinstance(data.get("modelUsage"), dict) else {}
+    raw_models = data.get("modelUsage")
+    models: dict = raw_models if isinstance(raw_models, dict) else {}
     tokens_in = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens")
     return {"in": tokens_in, "out": n("output_tokens"), "model": ", ".join(models) or None}
 
@@ -285,7 +315,7 @@ class AnthropicAPILLM:
         try:
             r = httpx.post(self.URL, json=body, headers=headers, timeout=self.timeout_s)
         except httpx.HTTPError as e:
-            raise LLMError(f"Anthropic API request failed: {e}")
+            raise LLMError(f"Anthropic API request failed: {e}") from e
         if r.status_code != 200:
             raise LLMError(f"Anthropic API error {r.status_code}: {r.text[:300]}")
         data = r.json()
@@ -304,7 +334,7 @@ class AnthropicAPILLM:
 
 _LIMIT_WORDS = ("usage limit", "weekly limit", "hit your limit", "limit reached", "session limit", "5-hour limit",
                 "rate limit", "out of extra usage")
-_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 _RESETS_AT = re.compile(
     r"resets?\s+(?:at\s+)?(?:(?P<mon>[A-Za-z]{3})[a-z]*\s+(?P<day>\d{1,2}),?\s+(?:at\s+)?)?"
     r"(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>am|pm)\b(?:\s*\((?P<tz>[A-Za-z_]+(?:/[A-Za-z_]+)+)\))?",
@@ -329,7 +359,7 @@ def claude_limit_until(text: str, now: datetime | None = None) -> float:
         zone = ZoneInfo(m["tz"]) if m["tz"] else None
     except Exception:  # noqa: BLE001 - an unknown zone name: use this computer's
         zone = None
-    now = (now or datetime.now(timezone.utc)).astimezone(zone)
+    now = (now or datetime.now(UTC)).astimezone(zone)
     hour, minute = int(m["h"]) % 12 + (12 if m["ap"].lower() == "pm" else 0), int(m["m"] or 0)
     at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if m["mon"] and m["mon"].lower()[:3] in _MONTHS:
@@ -417,7 +447,7 @@ def _error_text(r: httpx.Response) -> str:
 
 
 def _next_utc_midnight() -> float:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp() + 60
 
 
@@ -466,7 +496,7 @@ class OpenAICompatLLM:
             try:
                 r = httpx.post(self.url, json=body, headers=headers, timeout=self.timeout_s)
             except httpx.HTTPError as e:
-                raise LLMError(f"{self.label} request failed: {e}")
+                raise LLMError(f"{self.label} request failed: {e}") from e
             text = (r.text or "").lower()
             if r.status_code == 429:
                 wait = _retry_after(r)
@@ -499,7 +529,7 @@ class OpenAICompatLLM:
             data = r.json()
             content = data["choices"][0]["message"].get("content") or ""
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            raise LLMError(f"{self.label} sent an answer in an unexpected shape.")
+            raise LLMError(f"{self.label} sent an answer in an unexpected shape.") from None
         out = _json_object(content)
         if out is None:
             raise LLMError(f"{self.label} didn't answer with valid JSON.")
@@ -539,7 +569,8 @@ class LLMChain:
         return not ready or ready[0].name not in MAIN_PROVIDERS
 
     def status(self) -> tuple[bool, str]:
-        ready, notes = [], []
+        ready: list[str] = []
+        notes: list[str] = []
         for m in self.members:
             ok, detail = m.status()
             r = resting(m.name)
@@ -562,11 +593,13 @@ class LLMChain:
                 out = m.complete_json(system, prompt, schema, task=task, tier=tier)
             except LLMLimitError as e:
                 rest(m.name, e.until, str(e))
+                record_outcome(m.name, False, limit=True, why=str(e))
                 log.warning("AI: %s hit a limit, so it rests until %s and the next provider answers. %s",
                             m.label, clock(e.until), e)
                 errors.append(str(e))
                 continue
             except LLMError as e:
+                record_outcome(m.name, False, why=str(e))
                 log.warning("AI: %s failed (%s); trying the next provider.", m.label, e)
                 errors.append(str(e))
                 continue
@@ -574,12 +607,15 @@ class LLMChain:
                 try:
                     check(out)
                 except Exception:  # noqa: BLE001 - a malformed answer: let the next provider try
+                    record_outcome(m.name, False, why="an incomplete answer")
                     log.warning("AI: %s gave an incomplete answer; trying the next provider.", m.label)
                     errors.append(f"{m.label} gave an incomplete answer")
                     continue
+            record_outcome(m.name, True)
             return out
         if not errors:
             raise LLMError("No AI provider is available right now: " + (self.status()[1] or "none is set up."))
+        record_outcome(ALL_FAILED, False, why="; ".join(errors))
         raise LLMError("; ".join(errors)[:700])
 
 
@@ -588,7 +624,16 @@ def complete_checked(llm: LLM, system: str, prompt: str, schema: dict, check: Ca
     """complete_json, where with backups an answer that `check` rejects goes to the next provider instead of failing."""
     if isinstance(llm, LLMChain):
         return llm.complete_json(system, prompt, schema, check=check, **kw)
-    return llm.complete_json(system, prompt, schema, **kw)
+    try:
+        out = llm.complete_json(system, prompt, schema, **kw)
+    except LLMError as e:
+        limit = isinstance(e, LLMLimitError)
+        record_outcome(llm.name, False, limit=limit, why=str(e))
+        if not limit:
+            record_outcome(ALL_FAILED, False, why=str(e))
+        raise
+    record_outcome(llm.name, True)
+    return out
 
 
 def backups(s) -> list[OpenAICompatLLM]:
@@ -611,7 +656,7 @@ def backups(s) -> list[OpenAICompatLLM]:
             extra={"reasoning_effort": "low"},
         ) if s.cloudflare_api_token and s.cloudflare_account_id else None,
     }
-    out = []
+    out: list[OpenAICompatLLM] = []
     for name in (n.strip().lower() for n in (s.ai_backups or "").split(",")):
         llm = made.get(name, lambda: None)()
         if llm is not None and all(o.name != llm.name for o in out):
@@ -621,6 +666,7 @@ def backups(s) -> list[OpenAICompatLLM]:
 
 def get_llm() -> LLM:
     s = get_settings()
+    main: AnthropicAPILLM | ClaudeCodeLLM
     if s.llm_provider == "anthropic_api":
         main = AnthropicAPILLM(s.anthropic_api_key, s.anthropic_model, s.llm_timeout_s, s.anthropic_light_model or None)
     else:

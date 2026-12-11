@@ -2,7 +2,7 @@
 
 import html as htmllib
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 
 _BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "ul", "ol", "table"}
@@ -102,8 +102,8 @@ def html_anchors(html: str | None, limit: int = 120) -> list[tuple[str, str, str
         return []
     out = []
     for href, text, tail in p.anchors[:limit]:
-        lines = [" ".join(l.split()) for l in tail.splitlines()]
-        out.append((href, " ".join(text.split()), "\n".join(l for l in lines if l)))
+        lines = [" ".join(ln.split()) for ln in tail.splitlines()]
+        out.append((href, " ".join(text.split()), "\n".join(ln for ln in lines if ln)))
     return out
 
 
@@ -113,15 +113,7 @@ def strip_tags(s: str | None) -> str:
 
 _TOKEN = re.compile(r"[a-z][a-z0-9+#]*(?:\.[a-z0-9]+)*[+#]*")
 STOPWORDS = set(
-    """a about above after again all also am an and any are as at be because been before being below between both
-    but by can could did do does doing down during each few for from further had has have having he her here hers
-    him his how i if in into is it its itself just me more most my no nor not now of off on once only or other our
-    out over own same she should so some such than that the their them then there these they this those through to
-    too under until up very was we were what when where which while who whom why will with would you your yours
-    able ability across work working works team teams strong good great excellent skills skill knowledge experience
-    experienced years year role roles job jobs candidate candidates company opportunity responsibilities
-    requirements required preferred plus etc including within well new using use used help ensure across must
-    like looking join apply people based world best one two three day days time full part""".split()
+    ["a", "about", "above", "after", "again", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "just", "me", "more", "most", "my", "no", "nor", "not", "now", "of", "off", "on", "once", "only", "or", "other", "our", "out", "over", "own", "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "able", "ability", "across", "work", "working", "works", "team", "teams", "strong", "good", "great", "excellent", "skills", "skill", "knowledge", "experience", "experienced", "years", "year", "role", "roles", "job", "jobs", "candidate", "candidates", "company", "opportunity", "responsibilities", "requirements", "required", "preferred", "plus", "etc", "including", "within", "well", "new", "using", "use", "used", "help", "ensure", "across", "must", "like", "looking", "join", "apply", "people", "based", "world", "best", "one", "two", "three", "day", "days", "time", "full", "part"]
 )
 
 
@@ -152,9 +144,9 @@ def parse_iso(value: str | int | float | None) -> datetime | None:
         return None
     try:
         if isinstance(value, (int, float)):
-            return datetime.fromtimestamp(value / 1000, tz=timezone.utc).replace(tzinfo=None)
+            return datetime.fromtimestamp(value / 1000, tz=UTC).replace(tzinfo=None)
         v = str(value).strip().replace("Z", "+00:00")
         dt = datetime.fromisoformat(v)
-        return dt.replace(tzinfo=None) if dt.tzinfo is None else dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt.replace(tzinfo=None) if dt.tzinfo is None else dt.astimezone(UTC).replace(tzinfo=None)
     except (ValueError, OverflowError, OSError):
         return None

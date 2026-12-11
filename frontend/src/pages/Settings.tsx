@@ -8,6 +8,7 @@ import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import JobSearchSettings from '../components/JobSearchSettings'
 import PhoneSettings from '../components/PhoneSettings'
+import { Backups, Problems } from '../components/SystemStatus'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
 import { setTheme, storedTheme } from '../theme'
 import type { ThemeChoice } from '../theme'
@@ -267,6 +268,7 @@ function Connections({ data }: { data: SettingsData }) {
 
   return (
     <div className="settings-grid">
+      <Problems />
       <div className="card">
         <div className="section-head">
           <h2>Gmail</h2>
@@ -344,6 +346,7 @@ function Connections({ data }: { data: SettingsData }) {
       </div>
 
       <PhoneSettings />
+      <Backups />
 
       <div className="card">
         <h2>Other services</h2>

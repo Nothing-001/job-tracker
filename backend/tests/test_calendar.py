@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from app.routers import calendar as C
 from app.services import ical
@@ -74,7 +74,8 @@ def test_resetting_or_turning_off_stops_the_old_address(client):
     old = _feed_path(client, h)
     new = _feed_path(client, h)
     assert new != old and client.get(old).status_code == 404 and client.get(new).status_code == 200
-    assert client.delete("/api/calendar", headers=h).json() == {"enabled": False, "path": None, "public_origin": None, "tz": None}
+    assert client.delete("/api/calendar", headers=h).json() == {"enabled": False, "path": None, "public_origin": None,
+                                                                "private_origin": None, "tz": None}
     assert client.get(new).status_code == 404
     assert client.get("/api/calendar/short.ics").status_code == 404
     assert client.get("/api/calendar", headers={}).status_code == 401
@@ -103,27 +104,30 @@ def test_lines_fold_at_75_bytes_without_splitting_characters():
     assert ical.escape("a,b;c\\d\ne") == "a\\,b\\;c\\\\d\\ne"
 
 
-def test_public_origin_comes_from_tailscale_funnel(monkeypatch):
+def test_the_link_and_whether_it_is_public_come_from_tailscale(monkeypatch):
     import subprocess
 
     from app import public_link as PL
 
     class Done:
-        stdout = '{"AllowFunnel": {"laptop.tail1.ts.net:443": true}}'
+        stdout = '{"Web": {"laptop.tail1.ts.net:443": {}}, "AllowFunnel": {"laptop.tail1.ts.net:443": true}}'
 
-    monkeypatch.setattr(PL, "_cache", (float("-inf"), None))
+    monkeypatch.setattr(PL, "_cache", (float("-inf"), (None, None)))
     monkeypatch.setattr(PL, "tailscale_exe", lambda: "tailscale")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done())
-    assert PL.public_origin() == "https://laptop.tail1.ts.net"
+    assert PL.link() == ("https://laptop.tail1.ts.net", "public") and PL.public_origin() == "https://laptop.tail1.ts.net"
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
     assert PL.public_origin() == "https://laptop.tail1.ts.net"  # asked once per 10 minutes
-    monkeypatch.setattr(PL, "_cache", (float("-inf"), None))
-    assert PL.public_origin() is None
+    monkeypatch.setattr(PL, "_cache", (float("-inf"), (None, None)))
+    assert PL.link() == (None, None) and PL.public_origin() is None
+    # Serve without Funnel: the same address, for your Tailscale devices only
+    assert PL.mode_from({"Web": {"laptop.tail1.ts.net:443": {}}}) == ("https://laptop.tail1.ts.net", "private")
+    assert PL.mode_from({}) == (None, None)
 
 
 def test_round_times_convert_with_real_time_zone_data_when_present():
     zone = C._zone("Asia/Kolkata")
     if zone is None:  # this computer has no time zone data (Windows gets it with psycopg's tzdata)
         return
-    start = datetime(2026, 12, 12, 10, 0).replace(tzinfo=zone).astimezone(timezone.utc)
-    assert start == datetime(2026, 12, 12, 4, 30, tzinfo=timezone.utc)
+    start = datetime(2026, 12, 12, 10, 0).replace(tzinfo=zone).astimezone(UTC)
+    assert start == datetime(2026, 12, 12, 4, 30, tzinfo=UTC)

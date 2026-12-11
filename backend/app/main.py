@@ -8,13 +8,28 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
-from . import models  # noqa: F401  (registers tables on Base.metadata)
-from . import webui
+from . import (
+    models,  # noqa: F401  (registers tables on Base.metadata)
+    webui,
+)
 from .config import DEV_SECRET, get_settings
-from .db import Base, engine
-from .migrate import upgrade_schema
-from .routers import (ai, analytics, applications, apply, auth, calendar, gmail, jobs, notifications, outreach,
-                      resumes, settings)
+from .db import engine
+from .migrate import run_migrations
+from .routers import (
+    ai,
+    analytics,
+    applications,
+    apply,
+    auth,
+    calendar,
+    gmail,
+    jobs,
+    notifications,
+    outreach,
+    ranking,
+    resumes,
+    settings,
+)
 from .scheduler import scheduler_loop
 from .security import is_local
 
@@ -26,8 +41,7 @@ async def lifespan(_: FastAPI):
     s = get_settings()
     if s.jwt_secret == DEV_SECRET:
         log.warning("JWT_SECRET is the built-in development value. Set your own in backend/.env before sharing this app.")
-    Base.metadata.create_all(engine)
-    upgrade_schema(engine)  # add columns introduced since your database was created
+    run_migrations(engine)  # bring the database up to date (a copy is made first when there's anything to apply)
     stop = asyncio.Event()
     task = asyncio.create_task(scheduler_loop(stop)) if s.scheduler_enabled else None
     yield
@@ -35,7 +49,7 @@ async def lifespan(_: FastAPI):
     if task:
         try:
             await asyncio.wait_for(task, timeout=5)
-        except (asyncio.TimeoutError, asyncio.CancelledError):
+        except (TimeoutError, asyncio.CancelledError):
             task.cancel()
 
 
@@ -99,7 +113,8 @@ async def guard(request: Request, call_next):
 
 
 
-for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, notifications):
+for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, notifications,
+          ranking):
     app.include_router(r.router)
 
 

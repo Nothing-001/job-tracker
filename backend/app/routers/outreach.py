@@ -300,7 +300,7 @@ def send_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get
         select(func.count(OutboundEmail.id)).where(OutboundEmail.user_id == user.id, OutboundEmail.status == "sent", OutboundEmail.sent_at >= day_ago)
     )
     limit = get_settings().outreach_daily_limit
-    if sent_today >= limit:
+    if (sent_today or 0) >= limit:
         raise HTTPException(429, f"Daily limit reached ({limit} emails in 24 hours). This protects your inbox's reputation.")
     original = db.get(EmailMessage, d.reply_to_email_id) if d.reply_to_email_id else None
     in_reply_to = (original.details or {}).get("message_id") if original else None
@@ -310,7 +310,7 @@ def send_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get
     except (GmailAuthError, GmailError) as e:
         d.status, d.error = "failed", str(e)[:500]
         db.commit()
-        raise HTTPException(502, f"Gmail didn't send it: {e}")
+        raise HTTPException(502, f"Gmail didn't send it: {e}") from e
     d.status, d.sent_at, d.error = "sent", utcnow(), None
     d.gmail_message_id, d.gmail_thread_id = res.get("id"), res.get("threadId")
     d.account_id = account.id

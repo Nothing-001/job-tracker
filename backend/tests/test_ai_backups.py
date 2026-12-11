@@ -3,7 +3,7 @@
 import json
 import subprocess
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -192,7 +192,7 @@ def test_batches_shrink_when_a_free_backup_answers():
 
 
 def test_batches_shrink_mid_run_when_claude_hits_its_limit():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from app.services.email_sync import EMAIL_BATCH, EMAIL_BATCH_SMALL, ai_classify
     from app.services.mail import ParsedEmail
@@ -216,7 +216,7 @@ def test_batches_shrink_mid_run_when_claude_hits_its_limit():
             self.calls += 1
             return answer(prompt)
 
-    emails = [ParsedEmail(f"m{i}", None, "HR", "hr@acme.com", "me", f"Update {i}", datetime(2026, 12, 10, tzinfo=timezone.utc), None, "", "Hi")
+    emails = [ParsedEmail(f"m{i}", None, "HR", "hr@acme.com", "me", f"Update {i}", datetime(2026, 12, 10, tzinfo=UTC), None, "", "Hi")
               for i in range(20)]
     claude, groq = Claude("claude_code", []), Groq("groq", [])
     items, _ = ai_classify(LLMChain([claude, groq]), emails)

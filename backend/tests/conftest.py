@@ -1,7 +1,7 @@
 """Shared test setup.
 
 Tests never touch your real database: DATABASE_URL is pointed at a throwaway database before the app is
-imported (an in-memory SQLite by default). To run the same suite against Postgres:
+imported, and each test gets its own database file in a temporary folder. To run the same suite against Postgres:
 
     TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/jobtracker_test pytest
 
@@ -27,7 +27,6 @@ PASSWORD = "Tr4cker-test-pass"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.db import Base, get_db, make_engine  # noqa: E402
 from app.llm import get_llm  # noqa: E402
@@ -40,19 +39,22 @@ def _polite_fetching_without_waits(monkeypatch):
     """Discovery spaces out requests to each site; tests talk to mocks, so no waiting and no cached robots.txt."""
     from app.services import sources as S
 
-    monkeypatch.setattr(S, "MIN_INTERVAL", 0.0)
-    monkeypatch.setattr(S, "HOST_INTERVALS", {})
-    monkeypatch.setattr(S, "WORKDAY_INTERVAL", 0.0)
-    monkeypatch.setattr(S, "WORKDAY_PAUSE", 0.0)
-    monkeypatch.setattr(S, "MAX_CRAWL_DELAY", 0.0)
+    monkeypatch.setattr(S.polite, "MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(S.polite, "HOST_INTERVALS", {})
+    monkeypatch.setattr(S.polite, "WORKDAY_INTERVAL", 0.0)
+    monkeypatch.setattr(S.polite, "WORKDAY_PAUSE", 0.0)
+    monkeypatch.setattr(S.polite, "MAX_CRAWL_DELAY", 0.0)
     S.reset_politeness()
     yield
     S.reset_politeness()
 
 
 @pytest.fixture()
-def session_factory():
-    engine = make_engine(TEST_DB) if TEST_DB else make_engine("sqlite://", poolclass=StaticPool)
+def session_factory(tmp_path):
+    # A database file per test, so a request and a background job (a check, a review) each get their own
+    # connection, as in the app. (One shared in-memory connection let a finishing request roll back a background
+    # job's unfinished transaction, which made the tests that start one flaky.)
+    engine = make_engine(TEST_DB) if TEST_DB else make_engine(f"sqlite:///{tmp_path / 'test.db'}")
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

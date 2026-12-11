@@ -1,7 +1,7 @@
 // Settings → Connections: Job Tracker as an app on your phone, notifications, and your schedule in a calendar app.
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { CalendarInfo, NotificationsInfo } from '../api'
+import type { CalendarInfo, NotificationsInfo, NotifySettings } from '../api'
 import {
   canPromptInstall,
   currentSubscription,
@@ -141,8 +141,8 @@ function AppAndNotifications() {
             Notifications {mine && <span className="tag st-ok">On here</span>}
           </div>
           <div className="muted small-text">
-            After each automatic check (every 12 hours while your laptop runs Job Tracker), one notification names the
-            new postings that reach your minimum score. Nothing is sent when there are none.
+            Your phone hears about new strong matches, problems that need you, and the day ahead, as you choose below.
+            Each device you turn on gets every notification.
             {!supported &&
               (isIOS() && !installed
                 ? ' On iPhone, install the app first (Share → Add to Home Screen), then turn notifications on from the app.'
@@ -184,6 +184,82 @@ function AppAndNotifications() {
           </button>
         </div>
       ))}
+      {info && (
+        <NotifyChoices
+          key={JSON.stringify(info.settings)}
+          value={info.settings}
+          onSave={async (s) => {
+            setInfo(await api.notifySettings(s))
+            toast.success('Saved.')
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
+const GHOST_DAYS = [0, 14, 21, 28, 42, 56, 90]
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+
+// Which notifications to get, when the morning summary comes, and when to suggest "ghosted".
+function NotifyChoices({ value, onSave }: { value: NotifySettings; onSave: (s: NotifySettings) => Promise<void> }) {
+  const [s, setS] = useState(value) // a new `value` remounts this (key below), so no syncing effect is needed
+  const [busy, setBusy] = useState(false)
+  const zone = s.time_zone || browserZone()
+  const changed = JSON.stringify(s) !== JSON.stringify(value) || (!value.time_zone && !!zone)
+  const set = (patch: Partial<NotifySettings>) => setS({ ...s, ...patch })
+  const save = async () => {
+    setBusy(true)
+    try {
+      await onSave({ ...s, time_zone: zone })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="notify-choices">
+      <div className="row-title">What you're told</div>
+      <label className="check">
+        <input type="checkbox" checked={s.matches} onChange={(e) => set({ matches: e.target.checked })} /> New strong
+        matches, after each automatic check (every 12 hours while the laptop runs Job Tracker)
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={s.alerts} onChange={(e) => set({ alerts: e.target.checked })} /> When something
+        stops working: Gmail needs reconnecting, a backup fails, the AI or a job check fails (at most once a day each)
+      </label>
+      <div className="inline">
+        <label className="check">
+          <input type="checkbox" checked={s.digest} onChange={(e) => set({ digest: e.target.checked })} /> A morning
+          summary of the day's interviews, deadlines and follow-ups, at
+        </label>
+        <select aria-label="Summary time" value={s.digest_hour} onChange={(e) => set({ digest_hour: Number(e.target.value) })} disabled={!s.digest}>
+          {HOURS.map((h) => (
+            <option key={h} value={h}>
+              {String(h).padStart(2, '0')}:00
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="inline">
+        <span>Suggest marking an application ghosted after</span>
+        <select aria-label="Ghosted after" value={s.ghost_after_days} onChange={(e) => set({ ghost_after_days: Number(e.target.value) })}>
+          {GHOST_DAYS.map((d) => (
+            <option key={d} value={d}>
+              {d === 0 ? 'never' : d % 7 === 0 ? `${d / 7} weeks` : `${d} days`}
+            </option>
+          ))}
+        </select>
+        <span>with no reply</span>
+      </div>
+      <div className="muted small-text">Times are in {zone || "this laptop's time zone"}.</div>
+      {changed && (
+        <div>
+          <button className="primary small" onClick={save} disabled={busy}>
+            {busy ? <Spinner /> : null} Save
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -229,9 +305,11 @@ function CalendarFeed() {
     if (ok) act(() => api.calendarOff())
   }
 
-  const base = onLaptop() ? (info?.public_origin ?? window.location.origin) : window.location.origin
+  const base = onLaptop() ? (info?.public_origin ?? info?.private_origin ?? window.location.origin) : window.location.origin
   const url = info?.path ? base + info.path : ''
+  // Other devices can open an https address that isn't this laptop's own; Google's servers only a public one.
   const reachable = url.startsWith('https://') && !LOCAL_HOSTS.includes(new URL(url).hostname)
+  const forGoogle = reachable && !info?.private_origin
   const webcal = url.replace(/^https?:/, 'webcal:')
 
   return (
@@ -262,10 +340,16 @@ function CalendarFeed() {
               again, so Google Calendar and your phone can reach it.
             </p>
           )}
+          {reachable && !forGoogle && (
+            <p className="hint-text">
+              Your link is private (Tailscale only), so Google Calendar's servers can't fetch it. iPhone / Mac works on a
+              device signed in to your Tailscale; for Google Calendar, turn the public link on.
+            </p>
+          )}
           <div className="head-actions" style={{ marginTop: 10 }}>
             <button
               className="primary small"
-              disabled={!reachable}
+              disabled={!forGoogle}
               onClick={() => window.open(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, '_blank', 'noopener')}
             >
               <Icon name="plus" size={14} /> Add to Google Calendar

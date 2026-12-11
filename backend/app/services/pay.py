@@ -126,6 +126,14 @@ def _num(s: str | None) -> float | None:
     return float(s.replace(",", ""))
 
 
+def _amount(s: str) -> float:
+    """A figure a pattern requires (so it's always there)."""
+    n = _num(s)
+    if n is None:
+        raise ValueError(f"no amount in {s!r}")
+    return n
+
+
 def _upto(text: str, start: int) -> bool:
     return bool(_UPTO.search(text[max(0, start - 40): start]))
 
@@ -156,9 +164,8 @@ def _benefit(text: str, start: int) -> bool:
     if _KEYWORDS.search(after):
         return False
     # an aside about what the pay leaves out: "salary range (excluding equity and bonus): €67.000"
-    if (re.search(r"\([^()]*$", before) and ")" in after) or re.search(r"(?:exclud\w*|not\s+includ\w*)[^.]*$", before, re.I):
-        return False
-    return True
+    return not ((re.search(r"\([^()]*$", before) and ")" in after)
+                or re.search(r"(?:exclud\w*|not\s+includ\w*)[^.]*$", before, re.I))
 
 
 def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
@@ -195,7 +202,7 @@ def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
         if not (assume_pay or _near_keyword(text, m.start()) or m.group(6)):
             continue
         currency = _CURRENCY.get(m.group(1).lower(), "INR")
-        lo = _num(m.group(2)) * (1000 if m.group(3) else 1)
+        lo = _amount(m.group(2)) * (1000 if m.group(3) else 1)
         hi = _num(m.group(4))
         if hi is not None:
             hi *= 1000 if (m.group(5) or m.group(3)) else 1
@@ -223,7 +230,7 @@ def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
             continue
         unit = m.group(5).lower()
         currency = "USD" if unit in ("usd", "dollars") else "INR"
-        lo = _num(m.group(1)) * (1000 if m.group(2) else 1)
+        lo = _amount(m.group(1)) * (1000 if m.group(2) else 1)
         hi = _num(m.group(3))
         if hi is not None:
             hi *= 1000 if (m.group(4) or m.group(2)) else 1
@@ -234,11 +241,11 @@ def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
     for m in _BARE.finditer(text):
         if _benefit(text, m.start()):
             continue
-        lo, hi = _num(m.group(2)), _num(m.group(3))
+        low, high = _num(m.group(2)), _num(m.group(3))
         period = _per(m.group(4))
         if period is None:
-            period = "month" if m.group(1).lower() == "stipend" or (hi or lo) < 200_000 else "year"
-        pay = make_pay(lo, hi, "INR", period, note=m.group(0).strip())
+            period = "month" if m.group(1).lower() == "stipend" or (high or low or 0) < 200_000 else "year"
+        pay = make_pay(low, high, "INR", period, note=m.group(0).strip())
         if pay:
             found.append((m.start(), m.end(), pay))
     for m in _CRORE.finditer(text):

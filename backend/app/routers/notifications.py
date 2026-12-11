@@ -1,4 +1,4 @@
-"""Turning notifications on or off for a device, and sending it a test."""
+"""Notifications: turning them on or off per device, a test, which kinds you get, and the open alerts."""
 
 from __future__ import annotations
 
@@ -11,11 +11,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import PushSubscription, User
+from ..models import Alert, PushSubscription, User, utcnow
 from ..ratelimit import limiter
 from ..security import get_current_user
-from ..services import webpush
+from ..services import alerts, webpush
 from ..services.notify import send_to_user
+from ..user_settings import get_user_settings, preferences_of, valid_zone
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -44,15 +45,47 @@ class DeviceOut(BaseModel):
     last_error: str | None
 
 
+class NotifySettings(BaseModel):
+    matches: bool = True  # new strong matches after a scheduled check
+    alerts: bool = True  # something stopped working
+    digest: bool = True  # the morning summary
+    digest_hour: int = Field(default=8, ge=0, le=23)
+    time_zone: str = Field(default="", max_length=64)
+    ghost_after_days: int = Field(default=28, ge=0, le=180)
+
+
+class AlertOut(BaseModel):
+    id: int
+    kind: str
+    title: str
+    detail: str
+    url: str
+    first_at: datetime
+    last_at: datetime
+    notified_at: datetime | None
+
+
 class NotificationsOut(BaseModel):
     public_key: str  # the browser subscribes with this
     devices: list[DeviceOut]
+    settings: NotifySettings
+    alerts: list[AlertOut]
+
+
+def _settings(db: Session, user: User) -> NotifySettings:
+    p = preferences_of(db, user)
+    return NotifySettings(matches=p.notify_matches, alerts=p.notify_alerts, digest=p.notify_digest,
+                          digest_hour=p.digest_hour, time_zone=p.time_zone, ghost_after_days=p.ghost_after_days)
 
 
 def _status(db: Session, user: User) -> NotificationsOut:
     subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.id))
-    return NotificationsOut(public_key=webpush.public_key(), devices=[DeviceOut.model_validate(s, from_attributes=True)
-                                                                     for s in subs])
+    return NotificationsOut(
+        public_key=webpush.public_key(),
+        devices=[DeviceOut.model_validate(s, from_attributes=True) for s in subs],
+        settings=_settings(db, user),
+        alerts=[AlertOut.model_validate(a, from_attributes=True) for a in alerts.active(db, user)],
+    )
 
 
 def _valid_keys(keys: KeysIn) -> bool:
@@ -117,3 +150,35 @@ def send_test(body: EndpointIn, db: Session = Depends(get_db), user: User = Depe
     message = {"title": "Job Tracker", "body": "Notifications work. New strong matches will show up like this.",
                "url": "/discover", "tag": "test"}
     return send_to_user(db, user, message, only_id=only)
+
+
+@router.put("/settings", response_model=NotificationsOut)
+def save_settings(body: NotifySettings, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Which notifications you get, when the morning summary comes, and when to suggest "ghosted"."""
+    if body.time_zone and not valid_zone(body.time_zone):
+        raise HTTPException(422, f"Unknown time zone: {body.time_zone}")
+    prefs = preferences_of(db, user).model_copy(update={
+        "notify_matches": body.matches, "notify_alerts": body.alerts, "notify_digest": body.digest,
+        "digest_hour": body.digest_hour, "time_zone": body.time_zone.strip(), "ghost_after_days": body.ghost_after_days,
+    })
+    get_user_settings(db, user).preferences = prefs.model_dump()
+    db.commit()
+    return _status(db, user)
+
+
+@router.post("/alerts/{alert_id}/dismiss", response_model=NotificationsOut)
+def dismiss_alert(alert_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Close an alert by hand (it reopens if the problem is still there at the next check)."""
+    a = db.get(Alert, alert_id)
+    if a is None or a.user_id != user.id:
+        raise HTTPException(404, "Alert not found")
+    if a.resolved_at is None:
+        a.resolved_at = utcnow()
+        db.commit()
+    return _status(db, user)
+
+
+@router.get("/alerts", response_model=list[AlertOut])
+def open_alerts(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """The open alerts, for the sidebar's Settings badge."""
+    return [AlertOut.model_validate(a, from_attributes=True) for a in alerts.active(db, user)]

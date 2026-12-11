@@ -12,8 +12,8 @@ MAX_PASSWORD_BYTES = 72
 def normalise_topics(v: list[str]) -> list[str]:
     """Lower-case, trim and de-duplicate topic tags so analytics group them correctly."""
     seen, out = set(), []
-    for t in v:
-        t = t.strip().lower()
+    for raw in v:
+        t = raw.strip().lower()
         if t and t not in seen:
             seen.add(t)
             out.append(t)
@@ -212,6 +212,7 @@ class ApplicationOut(ORM, ApplicationBase):
     updated_at: datetime
     resume_name: str | None = None
     round_count: int = 0
+    ghost_snooze_until: date | None = None  # "Not yet" on the no-reply prompt, until this day
 
 
 class ApplicationDetail(ApplicationOut):

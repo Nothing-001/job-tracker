@@ -1,0 +1,12 @@
+{
+  "name": "job-tracker-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests of the website in a real browser, against a throwaway server (backend/e2e_server.py).",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

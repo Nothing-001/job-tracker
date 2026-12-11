@@ -97,7 +97,7 @@ def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, 
     monkeypatch.setattr(scheduler, "sync_account", lambda db, acct, llm: synced.append(acct.email))
     monkeypatch.setattr(scheduler, "run_discovery",
                         lambda db, user, llm: discovered.append(user.id) or DiscoveryResult(0, 0, 0, []))
-    assert scheduler.run_due_jobs() == {"synced": 1, "discovered": 1, "backed_up": 0}
+    assert scheduler.run_due_jobs() == {"synced": 1, "discovered": 1, "backed_up": 0, "summaries": 0}
     assert synced == ["due@gmail.com"] and discovered == [uid]
     us = db.get(UserSettings, uid)
     db.refresh(us)

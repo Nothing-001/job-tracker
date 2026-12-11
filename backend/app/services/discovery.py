@@ -20,7 +20,7 @@ from functools import lru_cache
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .. import ai_models as M
@@ -73,7 +73,7 @@ def _canon(s: str) -> str:
 def location_ok(location: str | None, prefs: Preferences, india_checked: bool = False) -> bool:
     if not location or not location.strip():
         return True  # unknown: keep it (the source either filtered by country or gave no location)
-    wanted = [_canon(l) for l in prefs.locations if l.strip()]
+    wanted = [_canon(x) for x in prefs.locations if x.strip()]
     if not wanted:
         return True
     loc = _canon(location)
@@ -144,6 +144,12 @@ def posting_visible(p: JobPosting, prefs: Preferences) -> bool:
     return filter_reason(p, prefs, company_source(p.source), check_location=kind not in ("alert", "email")) is None
 
 
+def city_match(location: str | None, places: list[str]) -> bool:
+    """The posting is in one of your cities (places: your locations, canonicalised); "India" alone doesn't count."""
+    loc = _canon(location or "")
+    return bool(loc) and any((pl in loc) or (pl in NCR and any(x in loc for x in NCR)) for pl in places if pl != "india")
+
+
 def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosting]) -> None:
     """A quick 0-100 pre-ranking: how much of each posting's vocabulary your resume covers, plus fit signals."""
     if not postings:
@@ -153,8 +159,8 @@ def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosti
     n = len(docs) + 1
     have = set(tokens(resume_text + " " + " ".join(prefs.roles)))
     role_sets = [set(tokens(r)) for r in prefs.roles]
-    places = [_canon(l) for l in prefs.locations]
-    for p, d in zip(postings, docs):
+    places = [_canon(x) for x in prefs.locations]
+    for p, d in zip(postings, docs, strict=True):
         if not d:
             p.keyword_score = 0.0
             continue
@@ -164,8 +170,7 @@ def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosti
         title_tokens = set(tokens(p.title))
         if any(rs and rs <= title_tokens for rs in role_sets):
             score += 15
-        loc = _canon(p.location or "")
-        if loc and any((pl in loc) or (pl in NCR and any(x in loc for x in NCR)) for pl in places if pl != "india"):
+        if city_match(p.location, places):
             score += 5
         if over_level(stated_years(p.description), prefs.level):
             score -= 25
@@ -285,6 +290,7 @@ def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Prefere
         existing.add(key)
         new.append(_store(db, user, raw, key))
     keyword_scores(resume_text_for(db, user), prefs, new)
+    _rank_new(db, user, prefs, new)
     db.flush()
     return new
 
@@ -320,13 +326,20 @@ def capped_ai(p: JobPosting, level: str | None) -> tuple[int | None, list]:
 
 def display_score(p: JobPosting, level: str | None = None) -> float:
     """The score the Discover page shows, sorts by and counts as a strong match: the AI's (capped for a job above
-    your level), else the keyword score with the same cap."""
+    your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap."""
     ai, _ = capped_ai(p, level)
     if ai is not None:
         return float(ai)
+    base = p.rank_score if p.rank_score is not None else p.keyword_score
     if level and over_level(stated_years(p.description), level):
-        return min(p.keyword_score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
-    return p.keyword_score
+        return min(base, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
+    return base
+
+
+def _rank_new(db: Session, user: User, prefs: Preferences, postings: list[JobPosting]) -> None:
+    from .ranking import score_new  # ranking builds on this module
+
+    score_new(db, user, prefs, postings)
 
 
 def _apply_ai(p: JobPosting, item: M.MatchItem, level: str) -> None:
@@ -352,7 +365,7 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -
     rows = db.scalars(
         select(JobPosting)
         .where(JobPosting.user_id == user.id, JobPosting.status.in_(["new", "saved"]), JobPosting.ai_score.is_(None))
-        .order_by(JobPosting.keyword_score.desc(), JobPosting.id.desc())
+        .order_by(func.coalesce(JobPosting.rank_score, JobPosting.keyword_score).desc(), JobPosting.id.desc())
         .limit(max(limit * 10, 200))
     ).all()
     return [
@@ -423,9 +436,9 @@ class SourceResult:
 
 
 def search_terms(prefs: Preferences) -> S.SearchTerms:
-    places = [l for l in prefs.locations if l.strip() and l.strip().lower() not in ("india", "remote")]
-    non_remote = [l for l in prefs.locations if l.strip().lower() != "remote"]
-    india = all(l.strip().lower() == "india" or is_indian(l) for l in non_remote) if non_remote else True
+    places = [x for x in prefs.locations if x.strip() and x.strip().lower() not in ("india", "remote")]
+    non_remote = [x for x in prefs.locations if x.strip().lower() != "remote"]
+    india = all(x.strip().lower() == "india" or is_indian(x) for x in non_remote) if non_remote else True
     queries = list(dict.fromkeys(r.strip() for r in prefs.roles if r.strip()))[:4] or ["software engineer"]
     if prefs.level == "intern" and not any("intern" in q.lower() for q in queries):
         queries = (queries[:3] + ["intern"])[:4]
@@ -437,7 +450,9 @@ def plan_sources(prefs: Preferences) -> list[PlannedSource]:
     plan: list[PlannedSource] = []
     for cid in prefs.companies:
         comp = catalog.BY_ID.get(cid)
-        for tok in comp.sources if comp else ():
+        if comp is None:
+            continue
+        for tok in comp.sources:
             plan.append(PlannedSource(tok, comp.name, comp.id, comp.name))
     for tok in prefs.career_sites:
         comp = catalog.BY_TOKEN.get(tok)
@@ -468,7 +483,7 @@ def has_sources(prefs: Preferences) -> bool:
 
 def _recent(iso: str | None, days: int) -> bool:
     try:
-        return bool(iso) and utcnow() - datetime.fromisoformat(iso) < timedelta(days=days)
+        return bool(iso) and utcnow() - datetime.fromisoformat(iso or "") < timedelta(days=days)
     except ValueError:
         return False
 
@@ -667,7 +682,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
 
     # 3. full descriptions (and exact locations) for the postings that survived, a capped number per source
     per_source: Counter = Counter()
-    todo = []
+    todo: list = []
     for res, raw in candidates:
         if raw.details and not raw.description and per_source[res.token] < DETAILS_PER_SOURCE and len(todo) < DETAILS_TOTAL:
             per_source[res.token] += 1
@@ -696,6 +711,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
         new.append(_store(db, user, raw, key))
         res.kept += 1
     keyword_scores(resume_text_for(db, user), prefs, new)
+    _rank_new(db, user, prefs, new)
     db.flush()
 
     # 5. AI ranking of the most promising
@@ -919,7 +935,7 @@ def import_posting(
         except (LLMError, ValidationError) as e:
             log.warning("AI job extraction failed: %s", e)
     if not title:
-        title = next((l.strip() for l in text.splitlines() if 3 < len(l.strip()) < 120), "Imported job")
+        title = next((line.strip() for line in text.splitlines() if 3 < len(line.strip()) < 120), "Imported job")
     company = company or (company_hint or "").strip() or "Unknown company"
     raw = RawPosting(source="manual", title=title, company=company, location=location or None, url=page_url, description=description)
     key = dedupe_key(raw.company, raw.title, raw.location, raw.url)
@@ -935,6 +951,7 @@ def import_posting(
     )
     db.add(jp)
     keyword_scores(resume_text_for(db, user), preferences_of(db, user), [jp])
+    _rank_new(db, user, preferences_of(db, user), [jp])
     db.flush()
     if llm:
         ai_rerank_one(db, user, llm, jp)

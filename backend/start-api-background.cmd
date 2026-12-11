@@ -7,5 +7,6 @@ curl.exe -s -o nul -m 3 http://127.0.0.1:8000/api/health && exit /b 0
 if not exist data\logs mkdir data\logs
 set PYTHONUTF8=1
 echo [%date% %time%] Starting in the background >> data\logs\api.log
+.venv\Scripts\python.exe -m app.deps --if-stale >> data\logs\api.log 2>&1
 .venv\Scripts\python.exe -m app.webui --if-stale >> data\logs\api.log 2>&1
 .venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --no-access-log >> data\logs\api.log 2>&1

@@ -36,7 +36,7 @@ def _obj(props: dict, required: list[str] | None = None) -> dict:
 
 
 S = {"type": "string"}
-I = {"type": "integer"}  # 0-100; range is enforced when the output is validated (ai_models.py), not in the schema
+I = {"type": "integer"}  # noqa: E741 - I for integer, beside S for string; 0-100; range is enforced when the output is validated (ai_models.py), not in the schema
 
 REVIEW_SCHEMA = _obj(
     {

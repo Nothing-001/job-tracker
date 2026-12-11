@@ -1,0 +1,277 @@
+"""Job-search APIs and feeds: Adzuna, Jooble, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
+
+import re
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from ...config import get_settings
+from ...textutil import html_to_text, parse_iso, strip_tags
+from ..pay import make_pay, parse_pay
+from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, is_indian
+from .polite import client
+from .safe import safe_get
+
+
+# ------------------------------------------------------------------ Adzuna
+def fetch_adzuna(terms: SearchTerms) -> list[RawPosting]:
+    s = get_settings()
+    if not (s.adzuna_app_id and s.adzuna_app_key):
+        return []
+    out: list[RawPosting] = []
+    with client() as c:
+        for role in terms.queries[:3]:
+            for place in (terms.places or [""])[:2]:  # at most 6 calls per run: well inside the free quota
+                params: dict[str, str | int] = {
+                    "app_id": s.adzuna_app_id,
+                    "app_key": s.adzuna_app_key,
+                    "what": role,
+                    "results_per_page": 30,
+                    "max_days_old": 7,
+                    "sort_by": "date",
+                    "content-type": "application/json",
+                }
+                if place:
+                    params["where"] = place
+                r = c.get("https://api.adzuna.com/v1/api/jobs/in/search/1", params=params)
+                if r.status_code in (401, 403):
+                    raise DiscoveryError("Adzuna rejected the API key (check ADZUNA_APP_ID / ADZUNA_APP_KEY).")
+                for j in _json(r, "Adzuna").get("results", []):
+                    predicted = str(j.get("salary_is_predicted") or "0") == "1"
+                    pay = make_pay(j.get("salary_min"), j.get("salary_max"), "INR", "year",
+                                   source="adzuna" if predicted else "posting", confidence="low" if predicted else "high",
+                                   note="Adzuna's estimate (the ad states no salary)" if predicted else "Stated in the ad")
+                    out.append(
+                        RawPosting(
+                            source="adzuna",
+                            external_id=str(j.get("id") or ""),
+                            url=j.get("redirect_url"),
+                            title=strip_tags(j.get("title")),
+                            company=strip_tags((j.get("company") or {}).get("display_name")),
+                            location=strip_tags((j.get("location") or {}).get("display_name")) or None,
+                            description=strip_tags(j.get("description")),
+                            posted_at=parse_iso(j.get("created")),
+                            india_checked=True,
+                            pay=pay,
+                        )
+                    )
+    return out
+
+
+# ------------------------------------------------------------------ Jooble
+_jooble_host: str | None = None  # the host that accepted the key, remembered between checks
+
+
+def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
+    global _jooble_host
+    s = get_settings()
+    if not s.jooble_api_key:
+        return []
+    out: list[RawPosting] = []
+    with client() as c:
+
+        def call(host: str, body: dict) -> httpx.Response:
+            return c.post(f"https://{host}/api/{s.jooble_api_key}", json=body, headers={"Content-Type": "application/json"})
+
+        for role in terms.queries[:3]:
+            for place in (terms.places or ["India"])[:2]:  # ≤6 calls per run; the free key allows 100 a day
+                body = {"keywords": role, "location": place, "page": 1}
+                if _jooble_host:
+                    r = call(_jooble_host, body)
+                else:
+                    # Keys are issued per country site; try the configured host, then the India one.
+                    for host in dict.fromkeys([s.jooble_host, "in.jooble.org", "jooble.org"]):
+                        r = call(host, body)
+                        if r.status_code not in (401, 403, 404):
+                            _jooble_host = host
+                            break
+                if r.status_code in (401, 403):
+                    raise DiscoveryError(
+                        "Jooble rejected the API key (JOOBLE_API_KEY). Keys are per country: get an India key at "
+                        "in.jooble.org/api/about."
+                    )
+                if r.status_code == 429:
+                    raise DiscoveryError("Jooble's daily limit is used up; it resets at midnight UTC.")
+                for j in _json(r, "Jooble").get("jobs") or []:
+                    out.append(
+                        RawPosting(
+                            source="jooble",
+                            external_id=str(j.get("id") or ""),
+                            url=j.get("link"),
+                            title=strip_tags(j.get("title")),
+                            company=strip_tags(j.get("company")),
+                            location=strip_tags(j.get("location")) or None,
+                            description=strip_tags(j.get("snippet")),
+                            posted_at=parse_iso(j.get("updated")),
+                            india_checked=True,
+                            pay=parse_pay(strip_tags(j.get("salary")), assume_pay=True),
+                        )
+                    )
+    return out
+
+
+# ------------------------------------------------------------------ Himalayas (remote jobs)
+def fetch_himalayas(terms: SearchTerms) -> list[RawPosting]:
+    """Remote jobs open to candidates in India. Himalayas' terms: link to its listing and credit it."""
+    found: dict[str, dict] = {}
+    with client() as c:
+        for q in terms.queries[:3]:
+            params: dict[str, Any] = {"q": q, "sort": "recent"}
+            if terms.india:
+                params["country"] = "IN"
+            r = c.get("https://himalayas.app/jobs/api/search", params=params)
+            if r.status_code == 400 and "country" in params:
+                params.pop("country")
+                r = c.get("https://himalayas.app/jobs/api/search", params=params)
+            for j in _json(r, "Himalayas").get("jobs") or []:
+                found.setdefault(str(j.get("guid") or j.get("applicationLink") or j.get("title")), j)
+    out = []
+    for gid, j in found.items():
+        restr = j.get("locationRestrictions") or []
+        names = [(x.get("name") if isinstance(x, dict) else str(x)) or "" for x in restr]
+        codes = [(x.get("alpha2") or "").upper() for x in restr if isinstance(x, dict)]
+        if restr and "IN" not in codes and not any(n.lower() == "india" for n in names):
+            continue  # not open to people in India
+        out.append(
+            RawPosting(
+                source="himalayas",
+                external_id=gid[:120],
+                url=j.get("applicationLink") or j.get("guid"),
+                title=j.get("title") or "",
+                company=j.get("companyName") or "",
+                location="Remote (" + (", ".join(n for n in names[:3] if n) or "worldwide") + ")",
+                description=_text(j.get("description")) or j.get("excerpt") or "",
+                posted_at=_epoch(j.get("pubDate")),
+                india_checked=True,
+                pay=make_pay(j.get("minSalary"), j.get("maxSalary"), j.get("currency") or "USD",
+                             {"annual": "year", "monthly": "month", "weekly": "week", "hourly": "hour"}.get(
+                                 (j.get("salaryPeriod") or "annual").lower()),
+                             note="Stated in the posting (Himalayas)"),
+            )
+        )
+    return out
+
+
+# ------------------------------------------------------------------ Hacker News "Who is hiring?"
+_ROLE_WORDS = re.compile(
+    r"engineer|developer|scien|\bml\b|machine learning|\bai\b|data|software|backend|frontend|full.?stack|devops|"
+    r"\bsre\b|intern|research|firmware|embedded|mobile|android|ios",
+    re.I,
+)
+_URLISH = re.compile(r"^(?:https?://|www\.)|^[\w.-]+\.(?:com|io|ai|co|dev|org|net|app|in|so|xyz|tech)(?:/\S*)?$", re.I)
+_REMOTE_ELSEWHERE = re.compile(
+    r"remote\s*\((?:us|usa|u\.s\.|eu|europe|uk|canada|americas|emea)[^)]*\)|\b(?:us|usa|eu|uk)[- ]only\b|"
+    r"must (?:be|live) (?:in|based in) (?:the )?(?:us|usa|u\.s\.|europe|eu|uk|canada)",
+    re.I,
+)
+
+
+def fetch_hn(terms: SearchTerms) -> list[RawPosting]:
+    with client() as c:
+        stories = _json(
+            c.get("https://hn.algolia.com/api/v1/search_by_date", params={"tags": "story,author_whoishiring", "hitsPerPage": 10}),
+            "Hacker News",
+        )
+        story = next((h for h in stories.get("hits") or [] if "who is hiring" in (h.get("title") or "").lower()), None)
+        if not story:
+            return []
+        sid = str(story.get("objectID"))
+        data = _json(
+            c.get("https://hn.algolia.com/api/v1/search", params={"tags": f"comment,story_{sid}", "hitsPerPage": 1000}),
+            "Hacker News",
+        )
+    out = []
+    for h in data.get("hits") or []:
+        if str(h.get("parent_id")) != sid:
+            continue  # replies, not job posts
+        text, _ = html_to_text(h.get("comment_text") or "")
+        parts = [p.strip() for p in re.split(r"\s+\|\s+", text.split("\n", 1)[0]) if p.strip()]
+        if len(parts) < 2:
+            continue
+        india = is_indian(text)
+        remote = bool(re.search(r"\bremote\b", text, re.I)) and not _REMOTE_ELSEWHERE.search(text)
+        if not (india or (terms.remote_ok and remote)):
+            continue
+        role = next((p for p in parts[1:] if _ROLE_WORDS.search(p) and not _URLISH.search(p)), None)
+        if not role:
+            continue
+        loc = next((p for p in parts[1:] if is_indian(p) or "remote" in p.lower()), None)
+        out.append(
+            RawPosting(
+                source="hn",
+                external_id=str(h.get("objectID")),
+                url=f"https://news.ycombinator.com/item?id={h.get('objectID')}",
+                title=role[:200],
+                company=parts[0][:120],
+                location=loc or ("India" if india else "Remote"),
+                description=text[:8000],
+                posted_at=_epoch(h.get("created_at_i")),
+                india_checked=india,
+            )
+        )
+    return out
+
+
+# ------------------------------------------------------------------ RSS / Atom feeds
+_ATOM = "{http://www.w3.org/2005/Atom}"
+_TITLE_AT = re.compile(r"^(?P<role>.+?)\s+(?:at|@)\s+(?P<company>[^|–-]+)$", re.I)
+_TITLE_COLON = re.compile(r"^(?P<company>[^:]{2,60}):\s+(?P<role>.+)$")
+
+
+def _feed_date(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = parsedate_to_datetime(value)
+        return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo else dt
+    except (TypeError, ValueError, IndexError):
+        return parse_iso(value)
+
+
+def fetch_rss(url: str) -> list[RawPosting]:
+    final, body, _ = safe_get(url, ("xml", "rss", "atom", "text/plain"))
+    if re.search(rb"<!DOCTYPE|<!ENTITY", body[:8192], re.I):
+        raise DiscoveryError("That feed uses a document type declaration, which isn't supported.")
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        raise DiscoveryError("That link isn't a valid RSS or Atom feed.") from None
+    host = (urlsplit(final).hostname or "feed").removeprefix("www.")
+    items = root.findall(".//item") or root.findall(f".//{_ATOM}entry")
+    out = []
+    for it in items[:200]:
+        def t(tag: str, it: ET.Element = it) -> str:
+            el = it.find(tag)
+            return (el.text or "").strip() if el is not None and el.text else ""
+
+        title = t("title") or t(f"{_ATOM}title")
+        link = t("link")
+        if not link:
+            el = it.find(f"{_ATOM}link")
+            link = el.get("href", "") if el is not None else ""
+        desc = t("description") or t(f"{_ATOM}summary") or t(f"{_ATOM}content")
+        company = t("{http://purl.org/dc/elements/1.1/}creator") or t("author") or t(f"{_ATOM}author/{_ATOM}name")
+        role = title
+        m = _TITLE_AT.match(title) or _TITLE_COLON.match(title)
+        if m:
+            role, company = m.group("role").strip(), company or m.group("company").strip()
+        if not role:
+            continue
+        out.append(
+            RawPosting(
+                source=f"rss:{host}"[:60],
+                external_id=(t("guid") or t(f"{_ATOM}id") or link)[:120] or None,
+                url=link or None,
+                title=role[:300],
+                company=company[:200],
+                description=_text(desc),
+                posted_at=_feed_date(t("pubDate") or t(f"{_ATOM}updated") or t(f"{_ATOM}published")),
+            )
+        )
+    return out
+
+

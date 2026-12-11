@@ -64,6 +64,8 @@ def notify_new_matches(db: Session, user: User, ids: list[int]) -> int:
     """After a scheduled check: one notification naming the new strong matches, if any and if a device wants them."""
     if not db.scalar(select(PushSubscription.id).where(PushSubscription.user_id == user.id).limit(1)):
         return 0
+    if not preferences_of(db, user).notify_matches:
+        return 0
     matches = strong_new_matches(db, user, ids)
     if not matches:
         return 0

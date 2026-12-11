@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -8,7 +8,7 @@ from app.services import sources as S
 
 from .conftest import FakeLLM, register
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 RECENT = (NOW - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
 RECENT_MS = int((NOW - timedelta(days=3)).timestamp() * 1000)
 
@@ -43,7 +43,7 @@ def board_handler(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture()
 def boards(monkeypatch, settings):
-    monkeypatch.setattr(S, "transport", httpx.MockTransport(board_handler))
+    monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(board_handler))
     settings(adzuna_app_id="aid", adzuna_app_key="akey", jooble_api_key=None)
 
 
@@ -161,9 +161,9 @@ def test_import_url_guards(client, monkeypatch):
             return httpx.Response(302, headers={"location": "http://internal.example/admin"})
         return httpx.Response(404)
 
-    monkeypatch.setattr(S, "transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(handler))
     ips = {"jobs.example.com": "93.184.216.34", "short.example.com": "93.184.216.35", "internal.example": "10.0.0.5", "localtest.me": "127.0.0.1"}
-    monkeypatch.setattr(S, "_resolve", lambda host: [ips[host]])
+    monkeypatch.setattr(S.polite, "_resolve", lambda host: [ips[host]])
 
     ok = client.post("/api/jobs/import", json={"url": "https://jobs.example.com/ml", "company": "Example"}, headers=h)
     assert ok.status_code == 200 and ok.json()["title"] == "ML Engineer" and ok.json()["company"] == "Example"
@@ -248,7 +248,7 @@ def _mock(monkeypatch, handler, robots: dict[str, str | int] | None = None):
         calls.append(request)
         return handler(request)
 
-    monkeypatch.setattr(S, "transport", httpx.MockTransport(wrapped))
+    monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(wrapped))
     return calls
 
 
@@ -354,7 +354,7 @@ def test_ashby_workable_eightfold_and_amazon(monkeypatch):
 
 def test_jooble_himalayas_hn_and_rss(monkeypatch, settings):
     settings(jooble_api_key="secret-key", jooble_host="jooble.org")
-    monkeypatch.setattr(S, "_jooble_host", None)
+    monkeypatch.setattr(S.boards, "_jooble_host", None)
     feed = f"""<?xml version="1.0"?><rss version="2.0"><channel>
       <item><title>Backend Engineer at Zerodha</title><link>https://example.org/jobs/1</link>
         <description>&lt;p&gt;Go&lt;/p&gt;</description><pubDate>{NOW.strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate></item>
@@ -390,7 +390,7 @@ def test_jooble_himalayas_hn_and_rss(monkeypatch, settings):
         return httpx.Response(404)
 
     _mock(monkeypatch, handler)
-    monkeypatch.setattr(S, "_resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
     [j] = S.fetch_jooble(TERMS)
     assert (j.title, j.company, j.location, j.description) == ("Data Scientist", "Fractal", "Noida", "Python ML")
     [h] = S.fetch_himalayas(TERMS)
@@ -405,7 +405,7 @@ def test_jooble_himalayas_hn_and_rss(monkeypatch, settings):
 
 def test_jooble_errors_never_leak_the_key(monkeypatch, settings):
     settings(jooble_api_key="secret-key")
-    monkeypatch.setattr(S, "_jooble_host", None)
+    monkeypatch.setattr(S.boards, "_jooble_host", None)
     _mock(monkeypatch, lambda request: httpx.Response(403))
     with pytest.raises(S.DiscoveryError) as e:
         S.fetch_jooble(TERMS)
@@ -414,7 +414,7 @@ def test_jooble_errors_never_leak_the_key(monkeypatch, settings):
 
 def test_jooble_finds_the_country_host_for_the_key(monkeypatch, settings):
     settings(jooble_api_key="k", jooble_host="jooble.org")
-    monkeypatch.setattr(S, "_jooble_host", None)
+    monkeypatch.setattr(S.boards, "_jooble_host", None)
     hosts = []
 
     def handler(request):
@@ -424,7 +424,7 @@ def test_jooble_finds_the_country_host_for_the_key(monkeypatch, settings):
         return httpx.Response(200, json={"jobs": [{"id": 1, "title": "SDE", "company": "X", "location": "Noida", "link": "https://j/1"}]})
 
     _mock(monkeypatch, handler)
-    assert len(S.fetch_jooble(TERMS)) == 1 and S._jooble_host == "in.jooble.org"
+    assert len(S.fetch_jooble(TERMS)) == 1 and S.boards._jooble_host == "in.jooble.org"
     assert hosts == ["jooble.org", "in.jooble.org"]  # one search term × one place; the working host is remembered
 
 

@@ -1,0 +1,51 @@
+"""A throwaway Job Tracker for the website's end-to-end tests (frontend/e2e): its own database and data folder in a
+temporary directory, no scheduler and no AI, one account and a few job postings. Serves the built website
+(frontend/dist), so build it first.
+
+    python e2e_server.py --port 8765
+"""
+
+import os
+import sys
+import tempfile
+from datetime import timedelta
+from pathlib import Path
+
+PORT = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
+EMAIL, PASSWORD = "e2e@example.com", "E2e-test-password-1"
+
+tmp = tempfile.mkdtemp(prefix="jobtracker-e2e-")
+os.environ.update(
+    DATABASE_URL=f"sqlite:///{tmp}/e2e.db", DATA_DIR=f"{tmp}/data", SCHEDULER_ENABLED="false", BACKUP_MIRROR_DIR="",
+    LLM_PROVIDER="anthropic_api", ANTHROPIC_API_KEY="", AI_BACKUPS="", ALLOW_REGISTRATION="false",
+    JWT_SECRET="e2e-only-" + "s" * 48,
+)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import uvicorn  # noqa: E402
+
+from app.db import SessionLocal, engine  # noqa: E402
+from app.migrate import run_migrations  # noqa: E402
+from app.models import Application, JobPosting, ResumeVersion, Status, User, utcnow  # noqa: E402
+from app.security import hash_password  # noqa: E402
+
+run_migrations(engine)
+with SessionLocal() as db:
+    user = User(email=EMAIL, name="E2E", password_hash=hash_password(PASSWORD))
+    db.add(user)
+    db.flush()
+    db.add(ResumeVersion(user_id=user.id, name="Main", content="Python PyTorch machine learning backend APIs"))
+    db.add(Application(user_id=user.id, company="Acme Robotics", role="ML Engineer", status=Status.applied,
+                       applied_on=(utcnow() - timedelta(days=40)).date(), created_at=utcnow() - timedelta(days=40)))
+    for i in range(12):
+        good = i % 2 == 0
+        db.add(JobPosting(
+            user_id=user.id, source="lever:acme" if good else "adzuna", dedupe_key=f"e2e-{i}",
+            title=f"Machine Learning Engineer {i}" if good else f"Sales Associate {i}", company=f"Company {i}",
+            location="Noida, India", fetched_at=utcnow() - timedelta(days=i % 4),
+            description=("Build ML systems in Python and PyTorch. " * 40) if good else "Cold calling and quotas. " * 5,
+            keyword_score=70 - i if good else 30 - i,
+        ))
+    db.commit()
+
+uvicorn.run("app.main:app", host="127.0.0.1", port=PORT, log_level="warning")

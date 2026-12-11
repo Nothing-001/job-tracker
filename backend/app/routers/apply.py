@@ -114,7 +114,7 @@ def start_autofill(
         "executable_path": os.environ.get("JT_BROWSER_EXECUTABLE") or None,
     }
     payload_path.write_text(json.dumps(payload), encoding="utf-8")
-    log = open(d / "autofill.log", "a", encoding="utf-8")
+    log = open(d / "autofill.log", "a", encoding="utf-8")  # noqa: SIM115 - handed to the child process, closed below
     kwargs: dict = {"cwd": str(BACKEND_ROOT), "stdout": log, "stderr": log, "stdin": subprocess.DEVNULL}
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -124,7 +124,7 @@ def start_autofill(
         subprocess.Popen([sys.executable, "-m", "app.autofill", str(payload_path)], **kwargs)
     except OSError as e:
         payload_path.unlink(missing_ok=True)
-        raise HTTPException(500, f"Couldn't start the browser helper: {e}")
+        raise HTTPException(500, f"Couldn't start the browser helper: {e}") from e
     finally:
         log.close()
     log_event(app, "autofill", "Opened the application form in a browser and filled it in")

@@ -6,10 +6,11 @@ import type { CatalogCompany, Pay, Posting, RefreshStatus, SkipReason, SourcesDa
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
+import RateJobs from '../components/RateJobs'
 import { EmptyState, PageHeader, ScorePill, Skeleton, Spinner, Tabs } from '../components/ui'
 import { ago, annualInr, fmtDate, fmtDateTime, formatPay, safeHref } from '../util'
 
-type View = 'new' | 'saved' | 'added' | 'dismissed' | 'sources'
+type View = 'new' | 'saved' | 'added' | 'dismissed' | 'sources' | 'rate'
 type From = 'all' | 'company' | 'alerts' | 'boards'
 
 const COMPANY = /^(greenhouse|lever|ashby|smartrecruiters|workable|workday|eightfold|oracle|jibe|amazon)(:|$)/
@@ -35,7 +36,7 @@ export default function Discover() {
   const poll = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const load = useCallback(() => {
-    if (view === 'sources') return
+    if (view === 'sources' || view === 'rate') return
     api.postings(view, q).then(setItems).catch((e) => toast.error(e.message))
   }, [view, q, toast])
   const [stale, setStale] = useState(false)  // last check over a day ago: the app wasn't running
@@ -232,9 +233,12 @@ export default function Discover() {
           { k: 'added', label: 'In pipeline' },
           { k: 'dismissed', label: 'Dismissed' },
           { k: 'sources', label: 'Sources' },
+          { k: 'rate', label: 'Rate' },
         ]}
       />
-      {view === 'sources' ? (
+      {view === 'rate' ? (
+        <RateJobs />
+      ) : view === 'sources' ? (
         <SourcesView data={sources} onManage={() => nav('/settings?tab=search')} />
       ) : (
         <>

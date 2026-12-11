@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 CRLF = "\r\n"
 
@@ -28,7 +28,9 @@ def escape(text: str) -> str:
 
 def fold(line: str) -> str:
     """Lines over 75 bytes continue on the next line after a space, never splitting a character."""
-    parts, cur, size = [], [], 0
+    parts: list[str] = []
+    cur: list[str] = []
+    size = 0
     for ch in line:
         n = len(ch.encode())
         if size + n > 75:
@@ -45,12 +47,12 @@ def _stamp(name: str, value: date | datetime) -> str:
         return f"{name};VALUE=DATE:{value:%Y%m%d}"
     if value.tzinfo is None:
         return f"{name}:{value:%Y%m%dT%H%M%S}"
-    return f"{name}:{value.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+    return f"{name}:{value.astimezone(UTC):%Y%m%dT%H%M%SZ}"
 
 
 def calendar(events: list[Event], name: str, description: str = "", tz_name: str | None = None,
              now: datetime | None = None) -> str:
-    stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",

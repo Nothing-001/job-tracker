@@ -73,14 +73,14 @@ def call_llm(llm: LLM, system: str, prompt: str, schema: dict, model: type[BaseM
         raw = complete_checked(llm, system, prompt, schema, model.model_validate,
                                task=model.__name__.removesuffix("Out").lower())
     except LLMError as e:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
     try:
         return model.model_validate(raw).model_dump()
     except ValidationError as e:
         where = ", ".join(".".join(str(p) for p in err["loc"]) for err in e.errors()[:3])
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, f"The AI returned an incomplete response ({where}). Please try again."
-        )
+        ) from e
 
 
 def _resume_text(db: Session, user: User, app: Application | None, resume_id: int | None) -> ResumeVersion:
@@ -137,7 +137,7 @@ def review_resume(
 ):
     r = _resume_text(db, user, None, resume_id)
     target = body.target_role_type.value if body.target_role_type else None
-    out = call_llm(llm, P.BASE_SYSTEM, P.review_prompt(r.content, target, body.jd_text), P.REVIEW_SCHEMA, M.ReviewOut)
+    out = call_llm(llm, P.BASE_SYSTEM, P.review_prompt(r.content or "", target, body.jd_text), P.REVIEW_SCHEMA, M.ReviewOut)
     r.review = out
     db.commit()
     db.refresh(r)
@@ -156,7 +156,7 @@ def tailor_resume(
     if not (app.jd_text or "").strip():
         raise HTTPException(422, "Paste the job description into this application first.")
     base = _resume_text(db, user, app, body.resume_id)
-    out = call_llm(llm, P.BASE_SYSTEM, P.tailor_prompt(base.content, app.jd_text, app.company, app.role), P.TAILOR_SCHEMA, M.TailorOut)
+    out = call_llm(llm, P.BASE_SYSTEM, P.tailor_prompt(base.content or "", app.jd_text or "", app.company, app.role), P.TAILOR_SCHEMA, M.TailorOut)
 
     root = base.parent or base  # tailor-of-a-tailor still groups under the original base version
     tailored = ResumeVersion(
@@ -186,7 +186,7 @@ def cover_letter(
 ):
     app = _owned_app(db, user, app_id)
     r = _resume_text(db, user, app, body.resume_id)
-    prompt = P.cover_prompt(r.content, app.jd_text, app.company, app.role, body.tone, body.max_words, user.name)
+    prompt = P.cover_prompt(r.content or "", app.jd_text, app.company, app.role, body.tone, body.max_words, user.name)
     out = call_llm(llm, P.BASE_SYSTEM, prompt, P.COVER_SCHEMA, M.CoverOut)
     return _save(db, app, "cover_letter", body.model_dump() | {"resume_id": r.id}, out)
 
@@ -201,7 +201,7 @@ def screening_answer(
 ):
     app = _owned_app(db, user, app_id)
     r = _resume_text(db, user, app, body.resume_id)
-    prompt = P.answer_prompt(r.content, app.jd_text, app.company, app.role, body.question, body.max_words)
+    prompt = P.answer_prompt(r.content or "", app.jd_text, app.company, app.role, body.question, body.max_words)
     out = call_llm(llm, P.BASE_SYSTEM, prompt, P.ANSWER_SCHEMA, M.AnswerOut)
     return _save(db, app, "screening_answer", body.model_dump() | {"resume_id": r.id}, out)
 
@@ -225,7 +225,7 @@ def interview_prep(
             weak[t] = weak.get(t, 0) + 1
     weak_sorted = [t for t, _ in sorted(weak.items(), key=lambda kv: -kv[1])][:20]
     past_q = "\n".join(f"- [{x.round_type.value}] {x.questions}" for x in app.rounds if x.questions)
-    prompt = P.prep_prompt(r.content, app.jd_text, app.company, app.role, app.role_type.value, weak_sorted, past_q)
+    prompt = P.prep_prompt(r.content or "", app.jd_text, app.company, app.role, app.role_type.value, weak_sorted, past_q)
     out = call_llm(llm, P.BASE_SYSTEM, prompt, P.PREP_SCHEMA, M.PrepOut)
     return _save(db, app, "prep", {"resume_id": r.id, "weak_topics": weak_sorted}, out)
 

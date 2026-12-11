@@ -1,5 +1,6 @@
-"""Background jobs: sync connected inboxes every GMAIL_SYNC_MINUTES, run discovery every DISCOVERY_HOURS and
-copy the database to data/backups every BACKUP_HOURS.
+"""Background jobs, checked every minute: sync connected inboxes every GMAIL_SYNC_MINUTES, run job checks every
+DISCOVERY_HOURS, copy the database every BACKUP_HOURS, send the morning summary once a day, and open or close
+alerts (services/alerts.py) for whatever stopped or started working again.
 
 Runs inside the API process (one loop per server). Each job uses its own DB session; a failure is logged and
 retried on the next tick rather than stopping the loop.
@@ -7,20 +8,25 @@ retried on the next tick rather than stopping the loop.
 
 import asyncio
 import logging
-from datetime import timedelta
+import time
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from . import backup
+from . import llm as llm_module
 from .config import get_settings
-from .db import SessionLocal
+from .db import SessionLocal, must_get
 from .llm import get_llm
-from .models import GmailAccount, User, UserSettings, utcnow
+from .models import Alert, GmailAccount, PushSubscription, User, UserSettings, utcnow
+from .owner import get_owner
 from .routers.ai import use_ai
+from .services import alerts, reminders
 from .services.discovery import DiscoveryBusy, has_sources, run_discovery
 from .services.email_sync import sync_account
-from .services.notify import notify_new_matches
-from .user_settings import preferences_of
+from .services.notify import notify_new_matches, send_to_user
+from .user_settings import get_user_settings, preferences_of, zone_of
 
 log = logging.getLogger("uvicorn.error")
 
@@ -28,31 +34,29 @@ log = logging.getLogger("uvicorn.error")
 def run_due_jobs() -> dict:
     s = get_settings()
     llm = get_llm()
-    done = {"synced": 0, "discovered": 0, "backed_up": 0}
-    try:
-        done["backed_up"] = int(backup.backup_if_due() is not None)
-        backup.mirror_latest()
-    except Exception:
-        log.exception("Database backup failed")
+    started = time.monotonic()
+    done = {"synced": 0, "discovered": 0, "backed_up": 0, "summaries": 0}
     with SessionLocal() as db:
+        owner = get_owner(db)
+        _backup(db, owner, done)
         now = utcnow()
-        accounts = db.scalars(select(GmailAccount).where(GmailAccount.status != "reauth")).all()
-        for acct in accounts:
+        for acct in db.scalars(select(GmailAccount).where(GmailAccount.status != "reauth")).all():
             if acct.last_synced_at and now - acct.last_synced_at < timedelta(minutes=s.gmail_sync_minutes):
                 continue
-            user = db.get(User, acct.user_id)
+            user = must_get(db, User, acct.user_id)
             try:
                 sync_account(db, acct, use_ai(db, user, llm))
                 done["synced"] += 1
             except Exception:
                 log.exception("Scheduled Gmail sync failed for %s", acct.email)
                 db.rollback()
+        _gmail_alerts(db)
         for us in db.scalars(select(UserSettings)).all():
             if us.discovery_ran_at and now - us.discovery_ran_at < timedelta(hours=s.discovery_hours):
                 continue
             if not us.preferences and us.discovery_ran_at is None:
                 continue  # never opened job search: don't fetch on behalf of an idle account
-            user = db.get(User, us.user_id)
+            user = must_get(db, User, us.user_id)
             prefs = preferences_of(db, user)
             if not prefs.auto_discover or not has_sources(prefs):
                 continue
@@ -61,23 +65,105 @@ def run_due_jobs() -> dict:
                 done["discovered"] += 1
             except DiscoveryBusy:
                 continue  # a check you started is already running
-            except Exception:
+            except Exception as e:
                 log.exception("Scheduled discovery failed for user %s", user.id)
                 db.rollback()
+                alerts.open_alert(db, user, "discovery", "The job check failed", str(e)[:300], "/discover")
                 continue
+            if result.fetched == 0 and result.errors:
+                alerts.open_alert(db, user, "discovery", "The job check read nothing",
+                                  f"{len(result.errors)} sources failed, for example: {result.errors[0]}"[:500],
+                                  "/discover?view=sources")
+            elif result.fetched:
+                alerts.resolve(db, user, "discovery")
             try:
                 notify_new_matches(db, user, result.new_ids)  # your phone hears about strong matches right away
             except Exception:
                 log.exception("Notifying about new matches failed for user %s", user.id)
                 db.rollback()
+        done["summaries"] = _summaries(db)
+        if owner is not None:
+            _ai_alerts(db, owner, llm, started)
     return done
+
+
+def _backup(db: Session, owner: User | None, done: dict) -> None:
+    try:
+        made = backup.backup_if_due()
+        backup.mirror_latest()
+    except Exception as e:  # noqa: BLE001 - any failure here is worth an alert, not a crash
+        log.exception("Database backup failed")
+        if owner is not None:
+            alerts.open_alert(db, owner, "backup", "A database backup failed", str(e)[:300],
+                              "/settings?tab=connections")
+        return
+    done["backed_up"] = int(made is not None)
+    if made is not None and owner is not None:
+        alerts.resolve(db, owner, "backup")
+
+
+def _gmail_alerts(db: Session) -> None:
+    """An alert per inbox that needs reconnecting; closed once it's reconnected or removed."""
+    accounts = db.scalars(select(GmailAccount)).all()
+    needing = {(a.user_id, f"gmail:{a.email}"): a for a in accounts if a.status == "reauth"}
+    for (uid, kind), a in needing.items():
+        alerts.open_alert(db, must_get(db, User, uid), kind, f"Reconnect {a.email}",
+                          a.last_error or "Google stopped the connection, so this inbox isn't syncing.",
+                          "/settings?tab=connections")
+    for al in db.scalars(select(Alert).where(Alert.kind.startswith("gmail:"), Alert.resolved_at.is_(None))).all():
+        if (al.user_id, al.kind) not in needing:
+            alerts.resolve(db, must_get(db, User, al.user_id), al.kind)
+
+
+def _summaries(db: Session) -> int:
+    """The morning summary, for each account with a device that takes notifications."""
+    sent = 0
+    users = db.scalars(select(User).where(User.id.in_(select(PushSubscription.user_id)))).all()
+    for user in users:
+        prefs = preferences_of(db, user)
+        us = get_user_settings(db, user)
+        now_local = datetime.now(zone_of(prefs, user.calendar_tz)).replace(tzinfo=None)
+        if not reminders.summary_due(us, prefs, now_local):
+            continue
+        try:
+            message = reminders.summary(db, user, prefs, now_local.date())
+            if message is not None:
+                sent += send_to_user(db, user, message, topic="digest")["sent"] > 0
+            us.digest_sent_on = now_local.date()  # also on a quiet day: there's nothing to send until tomorrow
+            db.commit()
+        except Exception:
+            log.exception("The morning summary failed for user %s", user.id)
+            db.rollback()
+    return sent
+
+
+def _ai_alerts(db: Session, owner: User, llm, since: float) -> None:
+    """From how this tick's AI calls went: every provider failing, or Claude Code failing for a reason other than
+    its usage limit (so the backups answered)."""
+    outcomes = llm_module.outcomes_since(since)
+    if not outcomes:
+        return
+    if any(o.ok for o in outcomes):
+        alerts.resolve(db, owner, "ai")
+    elif any(o.provider == llm_module.ALL_FAILED for o in outcomes):
+        why = next(o.why for o in reversed(outcomes) if o.provider == llm_module.ALL_FAILED)
+        alerts.open_alert(db, owner, "ai", "The AI isn't answering", f"Every AI provider failed: {why}"[:500],
+                          "/settings?tab=connections")
+    main = llm.members[0] if isinstance(llm, llm_module.LLMChain) else llm
+    mine = [o for o in outcomes if o.provider == main.name]
+    if any(o.ok for o in mine):
+        alerts.resolve(db, owner, "ai-main")
+    elif fails := [o for o in mine if not o.ok and not o.limit]:
+        alerts.open_alert(db, owner, "ai-main", f"{main.label} isn't working",
+                          f"{fails[-1].why} The other AI providers answered meanwhile."[:500],
+                          "/settings?tab=connections")
 
 
 async def scheduler_loop(stop: asyncio.Event) -> None:
     try:
         await asyncio.wait_for(stop.wait(), timeout=20)  # let the server finish starting
         return
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
     while not stop.is_set():
         try:
@@ -86,5 +172,5 @@ async def scheduler_loop(stop: asyncio.Event) -> None:
             log.exception("Scheduler tick failed")
         try:
             await asyncio.wait_for(stop.wait(), timeout=60)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass

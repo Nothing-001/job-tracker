@@ -30,7 +30,7 @@ def find_compiler() -> list[str] | None:
 
 
 def is_latex(text: str | None) -> bool:
-    return bool(text) and ("\\documentclass" in text or "\\begin{document}" in text)
+    return bool(text) and ("\\documentclass" in (text or "") or "\\begin{document}" in (text or ""))
 
 
 def compile_pdf(source: str, timeout: int = 180) -> bytes:
@@ -49,10 +49,10 @@ def compile_pdf(source: str, timeout: int = 180) -> bytes:
             try:
                 proc = subprocess.run(
                     [exe, *cmd[1:], tex.name], cwd=tmp, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", timeout=timeout,
+                    errors="replace", timeout=timeout, check=False,
                 )
             except subprocess.TimeoutExpired:
-                raise LatexError(f"LaTeX took longer than {timeout}s.")
+                raise LatexError(f"LaTeX took longer than {timeout}s.") from None
             if proc.returncode != 0:
                 tail = "\n".join((proc.stdout + "\n" + proc.stderr).strip().splitlines()[-15:])
                 raise LatexError(f"LaTeX failed:\n{tail}")

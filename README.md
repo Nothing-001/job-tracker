@@ -8,8 +8,8 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 
 | Area | Features |
 |---|---|
-| **Pipeline** | Kanban board (Wishlist → Applied → OA → Interviewing → Offer, plus Closed) with drag and drop, search and role-type filters. A strip on top shows applications in progress, new matches, inbox updates in the last week and your next interview. |
-| **Discover** | Checks every source you've chosen (see [Where jobs come from](#where-jobs-come-from)), drops what doesn't fit (wrong city, senior titles, non-tech roles, too old), scores the rest against your resume and asks the AI to rank the best few with reasons and gaps. Save, dismiss, or add a posting to your pipeline in one click. Checks run in the background with live progress, and automatically every 12 hours. A **Sources** tab shows how each source did on the last check. |
+| **Pipeline** | Kanban board (Wishlist → Applied → OA → Interviewing → Offer, plus Closed) with drag and drop, search and role-type filters. A strip on top shows applications in progress, new matches, inbox updates in the last week and your next interview. Applications with no reply for 4 weeks (you choose) are offered as **ghosted**: mark them, or press **Not yet** to be asked again in two weeks. |
+| **Discover** | Checks every source you've chosen (see [Where jobs come from](#where-jobs-come-from)), drops what doesn't fit (wrong city, senior titles, non-tech roles, too old), scores the rest against your resume and asks the AI to rank the best few with reasons and gaps. Save, dismiss, or add a posting to your pipeline in one click. Checks run in the background with live progress, and automatically every 12 hours. A **Sources** tab shows how each source did on the last check. A **Rate** tab lets you rate jobs Good / Maybe / No, shows how well each way of ranking matches your ratings, and lets you choose the ranking (see [Ranking](#ranking)). |
 | **Inbox** | Connect Gmail (personal and college accounts). Only job-related emails are read. Each one is classified: application received, assessment, interview, offer, rejection, recruiter or job alert. Your pipeline updates on its own: a new application, a status moved forward, a round added with its date. Job-alert emails feed Discover. Fix any wrong link in one click. |
 | **Outreach** | Suggestions for follow-ups (10+ quiet days) and thank-you notes (after an interview). The AI writes a first draft from your application and resume. You edit it and press Send (from your own Gmail, in the original thread for replies). Contacts are recruiters who emailed you plus people you add. |
 | **Form filling** | On an application, **Fill application** opens the posting in a browser window, goes to the form, and fills in your profile, saved answers, resume PDF and cover letter. Fields it can't answer from what you've saved are outlined in orange. **You review it and click Submit yourself.** |
@@ -18,7 +18,7 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 | **Resumes** | Every version's LaTeX or text, AI review (score, issues by severity, bullet rewrites, ATS notes), and an attached PDF per version: upload one, or compile the LaTeX if a TeX engine is installed. |
 | **Upcoming / Analytics** | Overdue items and the next 14 days, each one a tap away from Google Calendar. Funnel, clear rate per round type, most-struggled topics, and shortlist rate by resume version, role type and source. |
 | **Settings** | Profile used for forms, saved answers, job search (companies, careers sites, boards, feeds, alerts, scoring), connections, and account security. Light and dark themes. |
-| **On your phone** | Install it like an app (home-screen icon, full screen, a clear page when the laptop can't be reached), get a notification when a scheduled check finds new strong matches, and subscribe your calendar to your rounds, deadlines and follow-ups. See [On your phone](#on-your-phone). |
+| **On your phone** | Install it like an app (home-screen icon, full screen, a clear page when the laptop can't be reached). Notifications for new strong matches, a morning summary of the day's interviews, deadlines and follow-ups, and an alert when something stops working (Gmail needs reconnecting, a backup fails, the AI or a job check fails). Subscribe your calendar to your rounds, deadlines and follow-ups. See [On your phone](#on-your-phone). |
 
 ### Ground rules the app enforces
 
@@ -39,7 +39,17 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 | **Job-alert emails** | LinkedIn, Naukri, Indeed and Glassdoor don't allow automated reading, but their alert emails do the same job. So do Internshala, Unstop, Instahyre, Cutshort, Wellfound, foundit, hirist, iimjobs, Peerlist, apna, Shine, TimesJobs, Amazon, Google and Microsoft Careers, and any Workday company. Turn alerts on for your roles and cities; with Gmail connected, every job in them lands in Discover, read by the AI or, without it, straight from the email's links. |
 | **Import** | Paste a link or a job description on Discover. |
 
-**Matching:** postings are filtered by your cities (Delhi, Noida and Gurugram count as one NCR area), level (intern/fresher skips senior, lead, manager and "II/2" titles), title keywords and age. They're scored by how much of the JD your resume covers, then the AI ranks the top few per check (`AI reviews per check` in settings).
+**Matching:** postings are filtered by your cities (Delhi, Noida and Gurugram count as one NCR area), level (intern/fresher skips senior, lead, manager and "II/2" titles), title keywords and age. They're scored by how much of the JD your resume covers (or by the ranking you choose, see [Ranking](#ranking)), then the AI ranks the top few per check (`AI reviews per check` in settings).
+
+### Ranking
+
+Discover → **Rate** shows one job at a time; rate it **Good**, **Maybe** or **No** (keys 1, 2, 3; S skips). Jobs come from high, middle and low scores in turn, so your ratings cover the whole range. With 10 or more ratings the tab shows, for each way of ranking, the share of Good jobs among its top 10, NDCG@10 and AUC, beside what picking at random would get. You choose how jobs without an AI review are ranked:
+
+- **Keywords** (the default): how much of the posting's vocabulary your resume covers, plus role, city and level.
+- **Keywords + meaning**: adds how close the posting's meaning is to your resume, from a small embedding model (potion-base-8M, about 30 MB, downloaded once from Hugging Face into `backend\data\models` when you press **Get the meaning model**). It runs on the laptop; no text leaves it.
+- **Learned from you**: a logistic regression trained on your ratings and on what you save, add and dismiss (at half weight), once it has 8 good and 8 not-good examples. It's measured by cross-validation, so it's never graded on the ratings it learned from.
+
+**Compare providers** scores six of your rated jobs with Claude Code and each free backup, and shows how far apart they land (average gap, rank agreement) and how each matches your ratings.
 
 **Pay:** each posting shows a pay range with where it came from. In order of trust:
 
@@ -90,13 +100,19 @@ npm install
 
 **Day to day:** double-click **Start Job Tracker** in the project folder. One window opens (keep it open while you use the app, close it to stop), and the app opens at http://localhost:8000: the API serves the website too. After an update, the first start rebuilds the website, which takes about a minute (`python -m app.webui` does the same by hand). To work on the website itself with live reload, run `npm run dev` in `frontend` and open http://localhost:5173 instead.
 
-On first start, create an account. Forgot its email or password? Double-click **Reset password** in the project folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on). The first account is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). With no `DATABASE_URL`, data is in `backend\jobtracker.db`; uploaded PDFs and the form-filling browser profile are in `backend\data`. Upgrading keeps your data: new tables and columns are added on startup.
+On first start, create an account. Forgot its email or password? Double-click **Reset password** in the project folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on). The first account is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). With no `DATABASE_URL`, data is in `backend\jobtracker.db`; uploaded PDFs and the form-filling browser profile are in `backend\data`. Upgrading keeps your data: on start, any new database migrations are applied (`backend\app\migrations`, with Alembic), after a checked copy of the database is saved in `backend\data\backups\jobtracker-before-upgrade-<date>.db`. New Python packages an update needs are installed on the first start after it. After an update, double-click **Restart Job Tracker.cmd**.
 
-**Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Copies you make yourself are never deleted. To restore one: stop the app, copy it over `backend\jobtracker.db`, start the app.
+**Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). Each copy is opened and checked as soon as it's made (SQLite's integrity check, every table present, no fewer applications than the database), and a copy that fails is deleted and reported as an alert. The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Settings → Connections shows the newest copy. `.venv\Scripts\python -m app.backup --verify` checks every copy. Copies you make yourself are never deleted. To restore one: stop the app, delete `jobtracker.db-wal` and `jobtracker.db-shm` next to `backend\jobtracker.db` if they're there, copy the backup over `backend\jobtracker.db`, start the app.
+
+**The database** runs in SQLite's write-ahead-log mode, so pages keep loading while a check or sync writes. That's why `jobtracker.db-wal` and `jobtracker.db-shm` appear beside it while the app runs; to copy the database, use a backup rather than the live file.
 
 **Code backup.** The code (without `.env`, the database, backups or uploaded files) is in a private GitHub repository, `Nothing-001/job-tracker`. To rebuild the app from it on another computer, clone it, follow the steps above, and copy over `backend\.env` and a database backup.
 
-**Tests:** `.venv\Scripts\python -m pytest` from `backend` (in-memory database; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database to run them on Postgres, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests.
+**Tests:** `.venv\Scripts\python -m pytest` from `backend` (a throwaway database per test; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database to run them on Postgres, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests. Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy` (settings in `backend\pyproject.toml`). The website: `npm run lint` and `npm run build` in `frontend` (the build type-checks first).
+
+**End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test`. They sign in and out, add an application, use Discover and the Rate tab, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
+
+**Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests, the website's lint and build, and the end-to-end tests. A red cross next to a commit on GitHub means one failed; its log says which.
 
 ## Connect Gmail
 
@@ -123,7 +139,7 @@ Notes:
 - A college Google Workspace account works only if the college's admin allows third-party apps. If Google says the app is blocked, set up forwarding from the college address to your personal Gmail instead.
 - Tokens are stored encrypted. **Disconnect** revokes the app's access at Google and deletes that inbox's synced emails here.
 
-## Open it from your phone (public link)
+## Open it from your phone (public or private link)
 
 Job Tracker keeps running on your laptop; a free [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) address lets any browser reach it while the laptop is on and the app is running.
 
@@ -132,6 +148,8 @@ Job Tracker keeps running on your laptop; a free [Tailscale Funnel](https://tail
 3. Open the address on your phone and sign in with your usual email and password.
 
 Through the link, sign-ups are closed (only the first account, yours, exists; `ALLOW_REGISTRATION=true` opens them), the API docs are hidden, and the app refuses to answer at all if `JWT_SECRET` is still the built-in development value. Connect or reconnect Gmail on the laptop at http://localhost:8000: Google only sends you back to that address. Form filling opens its browser window on the laptop, so it starts only from there. Everything else, AI included, works the same from the phone. Anyone who finds the address sees the sign-in page, so keep a strong password.
+
+**Private link instead.** **Private link (on or off).cmd** serves the same address only to devices signed in to your Tailscale account (install Tailscale on the phone and sign in with the same account): nobody on the internet even reaches the sign-in page. It turns the public link off, and Public link (on or off).cmd turns it back on. The catch: Google Calendar's servers can't fetch the calendar feed through a private link, so a Google Calendar subscription only updates while the public link is on (Apple Calendar on a device with Tailscale works either way).
 
 If you use Cloudflare WARP, double-click **WARP fix for public link (on or off).cmd** once and approve the administrator prompt. With WARP on, Tailscale reaches its public relays directly through WARP's tunnel, which drops larger packets, so pages stall; the fix makes Tailscale always go through its own relay servers (it sets `TS_DEBUG_ALWAYS_USE_DERP=true` in `%ProgramData%\Tailscale\tailscaled-env.txt` and restarts Tailscale), which works with WARP on or off. Double-click it again to undo.
 
@@ -142,7 +160,7 @@ If the address doesn't open from your phone, double-click **Check public link.cm
 Open **Settings → Connections** on the phone, through the public link:
 
 - **Install the app**: adds Job Tracker to the home screen; it opens full screen. On iPhone: Safari → Share → Add to Home Screen. When the laptop can't be reached, pages show a short explanation and reopen by themselves once it's back, instead of the browser timing out.
-- **Notifications**: **Turn on here** on each device that should get them (a test arrives right away). After each automatic check, one notification names the new postings that reach your minimum score; nothing is sent when there are none. Messages are encrypted for your browser, so the push service that carries them (Google's for Chrome, Apple's for Safari) can't read them. The server's signing key is made once and kept in `backend/data/push-key.pem`. On iPhone, notifications work from the installed app only.
+- **Notifications**: **Turn on here** on each device that should get them (a test arrives right away). Under **What you're told** choose any of: new strong matches after each automatic check (nothing is sent when there are none); a morning summary at the hour you pick of the day's interviews and assessments, deadlines today or tomorrow, follow-ups that are due and applications gone quiet (sent only when there's something to say); and alerts when something stops working: Gmail needs reconnecting, a backup fails, every AI provider fails, Claude Code fails while the backups answer, or a job check reads nothing (once when it starts, then at most daily until fixed). Open alerts also show at the top of Settings → Connections and as a red count on Settings; they close by themselves once things work again. Messages are encrypted for your browser, so the push service that carries them (Google's for Chrome, Apple's for Safari) can't read them. The server's signing key is made once and kept in `backend/data/push-key.pem`. On iPhone, notifications work from the installed app only.
 - **Calendar**: **Turn on** gives a private link to an `.ics` calendar of your rounds (with a reminder an hour before), deadlines and follow-ups. **Add to Google Calendar** subscribes your Google account; press it on a computer, since Google's phone app can't add a calendar by link (it then shows on your phone too). **iPhone / Mac** subscribes Apple Calendar. Google refreshes subscribed calendars every few hours and only while the laptop is on, so for a round tomorrow use the calendar button next to it on **Upcoming**, which adds it at once. Anyone with the link sees your schedule: **New link** retires the old one.
 
 ## Job-search keys (optional, free)
@@ -212,7 +230,8 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 - Sessions: JWTs that can be revoked. **Change password** and **Log out everywhere** invalidate every other session.
 - Rate limits on registration, login, AI, discovery, imports, form filling, LaTeX and sending email.
 - Fetching a link you paste: http(s) only, private and local addresses blocked, every redirect re-checked, 2 MB cap. Careers-site hosts are validated before anything is fetched.
-- Security headers and a strict Content-Security-Policy on the API; request-size limits (5 MB for PDF uploads).
+- Security headers and a strict Content-Security-Policy on the API and on every page (scripts, styles, connections and workers only from the app itself; inline code only by hash), so an injected script can't run and read your sign-in token; request-size limits (5 MB for PDF uploads).
+- Secrets can be replaced at any time: **Rotate secrets.cmd** makes a new `JWT_SECRET` (everyone signs in again) and `TOKEN_ENCRYPTION_KEY` (the Gmail tokens are re-encrypted, so Gmail stays connected), and takes a new Google client secret you paste, without showing any of them. The database is copied first.
 - Gmail tokens encrypted at rest; OAuth `state` is signed and expires in 10 minutes.
 - **Delete account** removes everything, including uploaded files.
 
@@ -225,33 +244,43 @@ backend/app/
   main.py              app setup, security headers, size limits, scheduler
   config.py            settings (see .env.example)
   models.py            users, applications, rounds, resumes, AI outputs, settings, Gmail, emails, postings, contacts
-  migrate.py           adds new columns to an existing database on startup
+  migrate.py           applies database migrations on start (Alembic), after a copy; completes pre-migration databases
+  migrations/          Alembic environment and versions/0001_baseline.py, 0002…, one file per schema change
   security.py / ratelimit.py / crypto.py / owner.py
   llm.py / prompts.py / ai_models.py
   pipeline.py          status rules shared by the API and email sync
-  scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup
-  backup.py            daily database copies (newest 7 kept), newest mirrored to OneDrive
+  scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup, morning summary, alerts
+  backup.py            daily database copies, each checked (newest 7 kept), newest mirrored to OneDrive
+  deps.py              installs new Python packages on the first start after an update
+  rotate_secrets.py    Rotate secrets.cmd: new JWT secret and token key, Gmail tokens re-encrypted
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources
   check_public_link.py python -m app.check_public_link (Check public link.cmd)
-  public_link.py       the public link's address, for links meant for other devices
+  public_link.py       the link's address and whether it's public (Funnel) or private (Serve)
   services/
-    sources.py         every job source: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday,
-                       Eightfold, Oracle, Jibe, Amazon, Adzuna, Jooble, Himalayas, Hacker News, RSS;
-                       link parsing
+    sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,
+                       workday, eightfold, oracle, jibe, amazon; boards (Adzuna, Jooble, Himalayas, Hacker News,
+                       RSS); polite (robots.txt, pacing, the HTTP client); safe (pasted links); tokens (naming a
+                       source, detecting a company's board); base (shared types)
     catalog.py         the built-in employer list
     discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
+    ranking.py         your ratings, the three rankers, the learned model, the measures, comparing AI providers
+    semantic.py        the meaning model: download, read, encode
+    alerts.py          alerts when something stops working · reminders.py  morning summary, no-reply prompt
     gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
     latex.py           LaTeX → PDF
     ical.py            calendar files (.ics) · webpush.py / notify.py  encrypted notifications to your devices
   autofill/            planner (pure logic) and the Playwright runner
   routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar,
-                       notifications
-backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations
+                       notifications, ranking
+backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations, ranking, alerts
+backend/e2e_server.py  a throwaway server for the end-to-end tests
+frontend/e2e/          Playwright end-to-end tests of the built website
+.github/workflows/     ci.yml: lint, types, tests, build and end-to-end tests on every push
 frontend/src/
   api.ts               typed API client
   pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
-  components/          JobSearchSettings, PhoneSettings, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon…
+  components/          JobSearchSettings, PhoneSettings, SystemStatus, RateJobs, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon…
   pwa.ts               install prompt, service worker and notification subscriptions
 frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/
 ```

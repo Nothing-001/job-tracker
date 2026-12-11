@@ -1,0 +1,148 @@
+"""What every source shares: the posting and search-term types, the errors, and small parsing helpers."""
+
+import re
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+
+from ...textutil import html_to_text, strip_tags
+from ..pay import Pay
+
+UA = "JobTracker/1.0 (personal job-search tool)"
+
+NO_FETCH = ("linkedin.com", "naukri.com", "indeed.com", "glassdoor.com", "glassdoor.co.in")
+
+INDIAN_PLACES = (
+    "india", "bangalore", "bengaluru", "hyderabad", "secunderabad", "pune", "mumbai", "navi mumbai", "thane",
+    "chennai", "delhi", "new delhi", "noida", "greater noida", "gurgaon", "gurugram", "ghaziabad", "faridabad",
+    "ncr", "kolkata", "ahmedabad", "gandhinagar", "jaipur", "chandigarh", "mohali", "panchkula", "kochi", "cochin",
+    "indore", "coimbatore", "trivandrum", "thiruvananthapuram", "nagpur", "mysore", "mysuru", "vadodara",
+    "bhubaneswar", "lucknow", "visakhapatnam", "vizag", "goa", "surat", "karnataka", "maharashtra", "telangana",
+    "tamil nadu", "haryana", "uttar pradesh", "kerala", "gujarat", "west bengal", "rajasthan", "odisha",
+    "andhra pradesh",
+)
+_INDIAN_RX = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in INDIAN_PLACES) + r")\b", re.I)
+_IN_CODE = re.compile(r"(?:^|[\s,/(|-])(?:IN|IND)(?=$|[\s,/)|-])")  # "Bengaluru, KA, IN", "IN, KA, Bengaluru"
+_US = re.compile(r"\b(?:USA?|United States|Indiana|Indianapolis)\b")  # "IN" is also Indiana's state code
+
+
+def is_indian(location: str | None) -> bool:
+    if not location:
+        return False
+    return bool(_INDIAN_RX.search(location) or (_IN_CODE.search(location) and not _US.search(location)))
+
+
+class DiscoveryError(RuntimeError):
+    """A source couldn't be read. The message is shown to the user, so it never contains keys or URLs."""
+
+
+class BoardNotFound(DiscoveryError):
+    """The platform has no board under that name (it was renamed, or the company moved elsewhere)."""
+
+
+class RobotsDisallowed(DiscoveryError):
+    """The site's robots.txt asks automated tools not to read this page, so it was left alone."""
+
+    def __init__(self, host: str, label: str | None = None, message: str | None = None):
+        self.host = host
+        super().__init__(
+            message
+            or f"{label or host} asks automated tools not to read it (robots.txt), so the app leaves it alone. Create "
+            "a job alert on its careers site instead: the alert emails reach the app through Gmail."
+        )
+
+
+class RobotsUnavailable(DiscoveryError):
+    """robots.txt answered with a server error or 429: RFC 9309 says to treat the whole site as off-limits for now."""
+
+    def __init__(self, host: str, status: int = 0):
+        self.host, self.status = host, status
+        why = "asked the app to slow down (HTTP 429)" if status == 429 else (
+            f"had a server error (HTTP {status})" if status else "had a server error")
+        super().__init__(f"{host} {why}, so it was skipped this time. It's retried on the next check.")
+
+
+class SlowDown(DiscoveryError):
+    """The site (for Workday: the data centre the company's site runs on) rate-limited the app a moment ago, so
+    no more requests go there for a while."""
+
+    def __init__(self, host: str, centre: str | None = None):
+        self.host = host
+        who = f"{host}: Workday's {centre} servers, which also run this site," if centre else host
+        super().__init__(f"{who} rate-limited the app a moment ago, so it was skipped this time. "
+                         "It's retried on the next check.")
+
+
+@dataclass
+class RawPosting:
+    source: str
+    title: str
+    company: str
+    location: str | None = None
+    url: str | None = None
+    description: str | None = None
+    external_id: str | None = None
+    posted_at: datetime | None = None
+    # True when the source itself restricted results to India (e.g. a Workday country filter), so a
+    # vague location like "3 Locations" doesn't get the posting filtered out.
+    india_checked: bool = False
+    # Pay from the platform's own salary fields; otherwise it's read from the description when stored.
+    pay: Pay | None = None
+    # Fetches the full description (and exact location) later, only for postings that survive filters.
+    details: Callable[[], dict] | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass
+class SearchTerms:
+    """What a search-style source should look for, derived from your preferences."""
+
+    queries: list[str]  # role phrases, e.g. ["software engineer", "machine learning engineer"]
+    places: list[str]  # city names for sources that search by place; [] means all of India
+    india: bool  # every location you listed is in India: ask sources to filter to India
+    remote_ok: bool
+
+class PartialResults(DiscoveryError):
+    """A source stopped part-way (e.g. rate-limited on a later page): keep what it listed before that."""
+
+    def __init__(self, message: str, raws: list["RawPosting"]):
+        super().__init__(message)
+        self.raws = raws
+
+
+def _title(slug: str) -> str:
+    return re.sub(r"[-_]+", " ", slug).strip().title()
+
+
+def _json(r: httpx.Response, what: str) -> Any:
+    if r.status_code == 404:
+        raise BoardNotFound(f"{what}: not found (the link or name may have changed).")
+    if r.status_code == 429:
+        raise DiscoveryError(f"{what}: rate-limited; it will be retried on the next check.")
+    if r.status_code in (401, 403):
+        raise DiscoveryError(f"{what}: access refused ({r.status_code}).")
+    if r.status_code >= 300:
+        raise DiscoveryError(f"{what}: returned {r.status_code}.")
+    try:
+        return r.json()
+    except ValueError:
+        raise DiscoveryError(f"{what}: didn't return job data.") from None
+
+
+def _text(html: str | None) -> str:
+    return html_to_text(html or "")[0] if html and "<" in html else (strip_tags(html) if html else "")
+
+
+def _epoch(value: Any) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(float(value), tz=UTC).replace(tzinfo=None) if value else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _join(parts: Iterable[str | None], sep: str = ", ") -> str:
+    return sep.join(dict.fromkeys(p.strip() for p in parts if p and p.strip()))
+
+
