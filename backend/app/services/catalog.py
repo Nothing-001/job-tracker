@@ -88,8 +88,8 @@ CATALOG: list[Company] = [
     C("cadence", "Cadence", "semis", "Noida, Bengaluru",
       [WD + "cadence.wd1/External_Careers", WD + "cadence.wd1/Univ_Careers", WD + "cadence.wd1/University_Talent_Intern",
        WD + "cadence.wd1/University_Talent_NCG"]),
-    C("nxp", "NXP Semiconductors", "semis", "Noida, Bengaluru, Hyderabad", [WD + "nxp.wd3/careers"],
-      portal="https://www.nxp.com/company/about-nxp/careers:CAREERS"),
+    C("nxp", "NXP Semiconductors", "semis", "Noida, Bengaluru, Hyderabad",  # its Workday site sits behind a bot check
+      portal="https://nxp.myworkdayjobs.com/careers", note=NO_READER),
     C("analogdevices", "Analog Devices", "semis", "Bengaluru, Hyderabad", [WD + "analogdevices.wd1/External"]),
     C("marvell", "Marvell", "semis", "Bengaluru, Pune, Hyderabad", [WD + "marvell.wd1/MarvellCareers"]),
     C("broadcom", "Broadcom", "semis", "Bengaluru, Chennai, Pune", [WD + "broadcom.wd1/External_Career"]),
