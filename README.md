@@ -114,7 +114,7 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test`. They sign in and out, add an application, use Discover and the Rate tab, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
 
-**Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests, the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
+**Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests (with Chromium installed, so the form-filling browser tests run too), the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
 
 **Upgrading a Python package** on purpose: `.venv\Scripts\python -m pip install -U <package>`, run the tests, then `.venv\Scripts\python -m app.deps --freeze`, which writes the versions installed now into `constraints.txt`. Commit it, and the checks on GitHub test the same versions. A red cross next to a commit on GitHub means one failed; its log says which.
 

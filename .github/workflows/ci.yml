@@ -1,5 +1,5 @@
-# Runs on every push: the backend's lint, type check and tests (on SQLite, and again on Postgres), the website's
-# lint and build, and the end-to-end tests of the built website in Chromium. Python packages are installed at the
+# Runs on every push: the backend's lint, type check and tests (on SQLite with the form-filling browser tests, and
+# again on Postgres), the website's lint and build, and the end-to-end tests of the built website in Chromium. Python packages are installed at the
 # versions pinned in backend/constraints.txt, the ones the laptop runs. A red cross on a commit means one of these
 # failed; the step's log says which. Nothing here touches your laptop or your data: each run starts from the code.
 name: CI
@@ -32,8 +32,12 @@ jobs:
         run: python -m ruff check .
       - name: Type check (mypy)
         run: python -m mypy
+      - name: Chromium for the form-filling tests
+        run: |
+          python -m playwright install --with-deps chromium
+          echo "JT_TEST_BROWSER=$(python -c 'from playwright.sync_api import sync_playwright as s; p = s().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
       - name: Tests (pytest)
-        run: python -m pytest -q
+        run: python -m pytest -q -rs
 
   backend-postgres:
     runs-on: ubuntu-latest

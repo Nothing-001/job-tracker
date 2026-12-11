@@ -2,8 +2,9 @@ import asyncio
 import logging
 import re
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -36,8 +37,20 @@ from .security import is_local
 log = logging.getLogger("uvicorn.error")
 
 
+def quiet_connection_resets(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+    """Windows' event loop reports a browser that hung up abruptly (a closed tab, a phone losing signal) as an
+    "Exception in callback _ProactorBasePipeTransport._call_connection_lost()" traceback, WinError 10054. Nothing
+    is wrong when that happens, so it isn't logged; every other problem goes to the usual handler."""
+    exc = context.get("exception")
+    if isinstance(exc, (ConnectionResetError, ConnectionAbortedError)) and "_call_connection_lost" in str(
+            context.get("message", "")):
+        return
+    loop.default_exception_handler(context)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    asyncio.get_running_loop().set_exception_handler(quiet_connection_resets)
     s = get_settings()
     if s.jwt_secret == DEV_SECRET:
         log.warning("JWT_SECRET is the built-in development value. Set your own in backend/.env before sharing this app.")
@@ -96,7 +109,15 @@ async def guard(request: Request, call_next):
     length = request.headers.get("content-length")
     if length and length.isdigit() and int(length) > limit:
         return JSONResponse({"detail": f"Request too large (limit {limit // 1_000_000} MB)."}, status_code=413)
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except RuntimeError as e:
+        if str(e) != "No response returned.":
+            raise
+        # Starlette's middleware says this when the browser hung up before the answer was ready (a closed tab, a
+        # cancelled load). Nobody is left to answer, so it's a one-line note rather than an error with a traceback.
+        log.info("The browser left before %s %s was answered", request.method, request.url.path)
+        return Response(status_code=499)  # "client closed request", as nginx calls it
     h = response.headers
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
