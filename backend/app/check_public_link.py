@@ -1,6 +1,6 @@
 """Checks Job Tracker's public link (Tailscale Funnel) step by step and says which step fails.
 
-Run it on the computer that runs Job Tracker: double-click "Check public link.cmd", or from backend:
+Run it on the computer that runs Job Tracker, from the backend folder:
     .venv\\Scripts\\python -m app.check_public_link
 The report is printed and also saved to data/logs/public-link-check.txt.
 """
@@ -182,8 +182,8 @@ def verdict(r: dict) -> str:
             return ("The link doesn't answer even through Tailscale's relay servers (the WARP fix is on). Send this "
                     "report to Claude.")
         if r.get("public_ok_without_warp") or warp_on(r.get("warp")):
-            return ("Cloudflare WARP is in the way: the link works only with WARP off. Double-click WARP fix for "
-                    "public link (on or off).cmd once (it asks for administrator approval) so it works either way.")
+            return ("Cloudflare WARP is in the way: the link works only with WARP off. Apply the WARP fix "
+                    "in the README once (one line in a Tailscale file, as administrator) so it works either way.")
         return ("Tailscale's relays can't reach this computer, so the link works only inside your Tailscale network. "
                 "Send this report to Claude.")
     return "Everything works: the link answers from the internet."

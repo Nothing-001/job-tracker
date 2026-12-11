@@ -104,7 +104,7 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). Each copy is opened and checked as soon as it's made (SQLite's integrity check, every table present, no fewer applications than the database), and a copy that fails is deleted and reported as an alert. The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Settings → Connections shows the newest copy. `.venv\Scripts\python -m app.backup --verify` checks every copy. Copies you make yourself are never deleted. To restore one: stop the app, delete `jobtracker.db-wal` and `jobtracker.db-shm` next to `backend\jobtracker.db` if they're there, copy the backup over `backend\jobtracker.db`, start the app.
 
-**Restore check.** Once a week the app rehearses a restore: it copies the newest daily backup into a temporary folder, brings it up to date with any newer migrations, opens it with the app's own code, loads every page's data as you, and checks that its Gmail sign-ins decrypt with the current key and that OneDrive holds the same copy. It never touches your database or the backups, and it runs in a separate process, so the app's own connections aren't involved. The result is on the Backups card in Settings, and a failure opens an alert (the check is then repeated daily). Double-click **Check restore.cmd** to run one now (`.venv\Scripts\python -m app.check_restore [copy.db]`).
+**Restore check.** Once a week the app rehearses a restore: it copies the newest daily backup into a temporary folder, brings it up to date with any newer migrations, opens it with the app's own code, loads every page's data as you, and checks that its Gmail sign-ins decrypt with the current key and that OneDrive holds the same copy. It never touches your database or the backups, and it runs in a separate process, so the app's own connections aren't involved. The result is on the Backups card in Settings, and a failure opens an alert (the check is then repeated daily). To run one now, from `backend`: `.venv\Scripts\python -m app.check_restore` (add a backup's file name to check that copy instead).
 
 **The database** runs in SQLite's write-ahead-log mode, so pages keep loading while a check or sync writes. That's why `jobtracker.db-wal` and `jobtracker.db-shm` appear beside it while the app runs; to copy the database, use a backup rather than the live file.
 
@@ -155,9 +155,9 @@ Through the link, sign-ups are closed (only the first account, yours, exists; `A
 
 **Private link instead.** **Private link (on or off).cmd** serves the same address only to devices signed in to your Tailscale account (install Tailscale on the phone and sign in with the same account): nobody on the internet even reaches the sign-in page. It turns the public link off, and Public link (on or off).cmd turns it back on. The catch: Google Calendar's servers can't fetch the calendar feed through a private link, so a Google Calendar subscription only updates while the public link is on (Apple Calendar on a device with Tailscale works either way).
 
-If you use Cloudflare WARP, double-click **WARP fix for public link (on or off).cmd** once and approve the administrator prompt. With WARP on, Tailscale reaches its public relays directly through WARP's tunnel, which drops larger packets, so pages stall; the fix makes Tailscale always go through its own relay servers (it sets `TS_DEBUG_ALWAYS_USE_DERP=true` in `%ProgramData%\Tailscale\tailscaled-env.txt` and restarts Tailscale), which works with WARP on or off. Double-click it again to undo.
+**The WARP fix.** With Cloudflare WARP on, Tailscale reaches its public relays directly through WARP's tunnel, which drops larger packets, so pages through the public link stall. The fix makes Tailscale always go through its own relay servers, which works with WARP on or off: open Notepad as administrator, add the line `TS_DEBUG_ALWAYS_USE_DERP=true` to `C:\ProgramData\Tailscale\tailscaled-env.txt` (create the file if it's missing), save, then restart the Tailscale service (`Restart-Service Tailscale` in PowerShell as administrator, or restart the computer). Delete the line and restart Tailscale to undo.
 
-If the address doesn't open from your phone, double-click **Check public link.cmd**: it tests each step (Tailscale, the app, the public address, a request from the internet) and says which one fails. The report is saved to `backend/data/logs/public-link-check.txt`.
+If the address doesn't open from your phone, run `.venv\Scripts\python -m app.check_public_link` from `backend`: it tests each step (Tailscale, the app, the public address, a request from the internet) and says which one fails. The report is saved to `backend/data/logs/public-link-check.txt`.
 
 ### On your phone
 
@@ -216,7 +216,7 @@ When Claude Code hits a usage limit (or the Anthropic API fails), the app moves 
 
 Neither Groq nor Cloudflare trains on what you send. Google's free Gemini tier and Mistral's free tier are left out because they may read or train on it, and this app sends emails and resumes. Free tiers cap how much one request can hold, so when a backup answers, emails go 3 per request and jobs 2. They do email sorting and job scoring well; tailoring and interview prep are weaker than Claude's.
 
-**Other accounts.** In `claude_code` mode other accounts never reach your Claude Code login; with a backup set up, they get AI from the backups, through your free accounts. After adding keys, restart the app and double-click **Check AI.cmd**: it sends one small request to each provider and says which answered.
+**Other accounts.** In `claude_code` mode other accounts never reach your Claude Code login; with a backup set up, they get AI from the backups, through your free accounts. After adding keys, restart the app and run `.venv\Scripts\python -m app.check_ai` from `backend`: it sends one small request to each provider and says which answered.
 
 ### Keeping AI use down
 
@@ -256,11 +256,11 @@ backend/app/
   scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup, morning summary, alerts
   backup.py            daily database copies, each checked (newest 7 kept), newest mirrored to OneDrive
   deps.py              installs new Python packages, at the pinned versions, on the first start after an update
-  check_restore.py     the restore check: a copy of the newest backup opened with the app (Check restore.cmd)
+  check_restore.py     the weekly restore check: a copy of the newest backup opened with the app
   rotate_secrets.py    Rotate secrets.cmd: new JWT secret and token key, Gmail tokens re-encrypted
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources
-  check_public_link.py python -m app.check_public_link (Check public link.cmd)
+  check_public_link.py python -m app.check_public_link: tests the public link step by step
   public_link.py       the link's address and whether it's public (Funnel) or private (Serve)
   services/
     sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,

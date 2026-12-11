@@ -148,7 +148,7 @@ def test_the_scheduler_runs_it_weekly_in_another_process_and_alerts_on_failure(l
 
 
 def test_the_real_commands_run(live):
-    """python -m app.check_restore and python -m app.backup --verify, as the .cmd files run them."""
+    """python -m app.check_restore and python -m app.backup --verify, run as real processes."""
     env = {**os.environ, "DATABASE_URL": get_settings().database_url, "DATA_DIR": get_settings().data_dir,
            "BACKUP_MIRROR_DIR": get_settings().backup_mirror_dir}
     run = subprocess.run([sys.executable, "-m", "app.check_restore"], cwd=BACKEND, env=env, capture_output=True,

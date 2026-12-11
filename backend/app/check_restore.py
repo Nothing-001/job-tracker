@@ -7,7 +7,7 @@ it, loads every page's data through the API as the owner, and checks that the Gm
 with the current key. (After Rotate secrets, copies made earlier hold tokens under the old key: restoring one
 means reconnecting Gmail. That's a warning, not a failure.)
 
-    python -m app.check_restore           check the newest daily copy (Check restore.cmd does this)
+    python -m app.check_restore           check the newest daily copy
     python -m app.check_restore FILE.db   check that copy instead
     python -m app.check_restore --json    the same, as one line of JSON (the weekly background check reads it)
 

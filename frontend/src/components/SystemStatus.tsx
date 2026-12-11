@@ -107,7 +107,7 @@ function RestoreRow({ r }: { r: BackupStatus['restore'] }) {
         </div>
         <div className="muted small-text">
           {!r
-            ? 'Once a week the app opens a copy of the newest backup, as a restore would, and checks every page loads. The first check runs shortly after the app starts; Check restore.cmd runs one now.'
+            ? 'Once a week the app opens a copy of the newest backup, as a restore would, and checks every page loads. The first check runs shortly after the app starts.'
             : r.ok
               ? `${fmtDateTime(r.checked_at)}: a copy of ${r.copy} opened in the app with ${plural(r.rows?.applications ?? 0, 'application')} and ${plural(r.rows?.job_postings ?? 0, 'job')}, and ${r.pages_ok} of ${r.pages} pages loaded. Checked weekly.`
               : `${fmtDateTime(r.checked_at)}: ${r.problems[0] ?? 'it failed'}`}
