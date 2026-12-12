@@ -44,6 +44,8 @@ from ..models import JobPosting, User, utcnow
 from ..textutil import norm_company
 from .discovery import SourceResult, _url_key, dedupe_key
 from .sources import CHECKS, NO_FETCH, SEARCHABLE, DiscoveryError, RawPosting, find_by_title, parse_source, still_open
+from .sources.oracle import oracle_site
+from .sources.workday import workday_site
 
 log = logging.getLogger("uvicorn.error")
 
@@ -126,6 +128,18 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
         near = [r for r in same if city and city in norm_title(r.location)]
         same = near or same
     return same[0] if len(same) == 1 else None
+
+
+def _full_source(raw: RawPosting) -> str:
+    """The source as a whole token: stored ones stop at 60 characters, and a Workday site name can run longer."""
+    try:
+        if _kind(raw.source) == "workday":
+            return f"workday:{workday_site(raw.url or '').key}"
+        if _kind(raw.source) == "oracle":
+            return f"oracle:{oracle_site(raw.url or '').key}"
+    except ValueError:
+        pass
+    return raw.source
 
 
 def _followed(p: JobPosting) -> tuple[str, str | None, str | None] | None:
@@ -247,7 +261,7 @@ def track(
             if raw.url and _kind(raw.source) in COMPANY_SITES:
                 by_company.setdefault(norm_company(raw.company), []).append(raw)
                 if res.ok and _kind(raw.source) in SEARCHABLE:
-                    searchable.setdefault(norm_company(raw.company), raw.source)
+                    searchable.setdefault(norm_company(raw.company), _full_source(raw))
     suspect = sorted(s for s, n in counts.items() if previous.get(s, 0) >= 10 and n < previous[s] * SHRINK)
     usable = {s: ok and s not in suspect for s, ok in whole.items()}
     for s in suspect:

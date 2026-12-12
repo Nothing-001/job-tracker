@@ -288,6 +288,17 @@ def test_an_alert_job_is_searched_for_on_its_companys_site(db, user):
     assert li.seen_at is not None and li.missed == 0  # the search just found it: that counts as seen
 
 
+def test_a_title_search_gets_the_whole_workday_site_name(db, user):
+    li = _posting(db, user, "alert:linkedin", "https://www.linkedin.com/comm/jobs/view/6/", title="Engineer In Training",
+                  company="Rockwell Automation")
+    url = "https://rockwellautomation.wd1.myworkdayjobs.com/External-Rockwell-Automation-Early-Careers/job/Noida/X_R2"
+    listed = _raw("workday:rockwellautomation.wd1/External-Rockwell-Automation-", url, title="Intern",
+                  company="Rockwell Automation")
+    asked = []
+    _run(db, user, _listing(listed.source, listed), finder=lambda *a: asked.append(a[0]) or [])
+    assert asked == ["workday:rockwellautomation.wd1/External-Rockwell-Automation-Early-Careers"] and li.twin_url is None
+
+
 def test_title_searches_are_spaced_out_and_need_a_site_that_answered(db, user):
     li = _posting(db, user, "alert:linkedin", "https://www.linkedin.com/comm/jobs/view/8/",
                   title="RF Systems Engineer", company="Qualcomm")
@@ -376,6 +387,10 @@ HIM = "https://himalayas.app/companies/acme/jobs/ml-engineer?utm_source=api"
     (WD, WD_URL.format(1), _site(500), None),
     (WD, "https://elsewhere.example/job/1", _site(404), None),  # not a link on that site: not looked up
     (WD, "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/X_R9", _site(404), False),  # copied from a browser
+    # a stored token stops at 60 characters; the link still names the whole site
+    ("workday:rockwellautomation.wd1/External-Rockwell-Automation-",
+     "https://rockwellautomation.wd1.myworkdayjobs.com/External-Rockwell-Automation-Early-Careers/job/Noida/E_R1",
+     _site(200, {"jobPostingInfo": {"title": "Engineer"}}), True),
     ("oracle:abc.fa.us2.oraclecloud.com/CX_1", ORACLE_URL, _site(200, {"items": []}), False),
     ("oracle:abc.fa.us2.oraclecloud.com/CX_1", ORACLE_URL, _site(200, {"items": [{"Id": 1}]}), True),
     ("smartrecruiters:acme", "https://jobs.smartrecruiters.com/acme/7444", _site(404), False),
