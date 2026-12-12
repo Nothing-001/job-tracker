@@ -352,6 +352,12 @@ export interface InboxEmail {
   processed_by: string
   ignored: boolean
 }
+export interface StillOpen {
+  answer: 'open' | 'gone' | 'unclear' | 'unsupported'
+  where: string | null // e.g. "Qualcomm's careers site"
+  posting: Posting
+}
+
 export interface Posting {
   id: number
   source: string
@@ -538,12 +544,16 @@ export interface SourcesData {
       twins: number
       held?: string[] // sources whose check would have closed too many jobs at once
       suspect?: string[] // sources that listed under half as many jobs as the time before
+      /** what each platform's lookups answered, e.g. { workday: { open: 3, gone: 1, unclear: 2 } } */
+      answers?: Record<string, { open?: number; gone?: number; unclear?: number }>
     } | null
     /** Sources read; companies with no public feed or that opted out aren't counted as read or failed. */
     read?: number
     no_feed?: number
     opted_out?: number
     failed?: number
+    /** of the failed: sources that answered with a bot check (Cloudflare's "Just a moment..." page) */
+    bot_checks?: number
   } | null
   planned: number
   /** What each reason an opening was left out means, e.g. location → "somewhere else". */
@@ -880,6 +890,9 @@ export const api = {
     request<Posting>(`/api/jobs/${id}`, { method: 'PATCH', body: json({ status }) }),
   setPostingClosed: (id: number, closed: boolean) =>
     request<Posting>(`/api/jobs/${id}/closed`, { method: 'PUT', body: json({ closed }) }),
+  /** Ask the job's own site (or its twin's) right now whether it's still up. */
+  checkStillOpen: (id: number) =>
+    request<StillOpen>(`/api/jobs/${id}/still-open`, { method: 'POST' }),
   addPosting: (id: number) => request<Application>(`/api/jobs/${id}/add`, { method: 'POST' }),
 
   // outreach

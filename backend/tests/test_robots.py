@@ -236,3 +236,54 @@ def test_workday_api_429s_pause_the_company_then_the_data_centre(monkeypatch):
     with pytest.raises(S.SlowDown, match="Workday's wd1 servers"):  # after a second company's 429, it is
         S.fetch_workday("amat.wd1/External", "AMAT", TERMS)
     assert seen.count("intel.wd1.myworkdayjobs.com") == 2 and seen.count("amat.wd1.myworkdayjobs.com") == 0
+
+
+CHALLENGE = ('<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>'
+             '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=1"></script>'
+             '<form action="/?__cf_chl_rt_tk=abc"></form></body></html>')
+
+
+def test_a_bot_check_is_told_apart_from_a_rate_limit():
+    html = {"content-type": "text/html; charset=UTF-8"}
+    assert S.polite.bot_check(httpx.Response(429, headers={"cf-mitigated": "challenge"}))
+    assert S.polite.bot_check(httpx.Response(403, html=CHALLENGE, headers=html))
+    assert not S.polite.bot_check(httpx.Response(429, json={"error": "Too many requests"}))  # a plain rate limit
+    assert not S.polite.bot_check(httpx.Response(403, html="<h1>Forbidden</h1>", headers=html))
+    assert not S.polite.bot_check(httpx.Response(200, html=CHALLENGE, headers=html))  # a page about challenges
+
+
+def test_a_bot_check_leaves_only_that_site_alone_for_hours(monkeypatch):
+    monkeypatch.setattr(S.polite.time, "sleep", lambda s: pytest.fail("a bot check isn't waited out"))
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        if request.url.host.startswith("intel."):
+            return httpx.Response(429, html=CHALLENGE, headers={"content-type": "text/html"})
+        return httpx.Response(200, json={"total": 0, "jobPostings": [], "facets": []})
+
+    _transport(monkeypatch, handler, {})
+    with pytest.raises(S.BotCheck, match="answered with a bot check"):
+        S.fetch_workday("intel.wd1/External", "Intel", TERMS)
+    with pytest.raises(S.BotCheck):  # Intel isn't asked again for hours
+        S.fetch_workday("intel.wd1/Intel_Professionals", "Intel", TERMS)
+    assert S.fetch_workday("micron.wd1/External", "Micron", TERMS) == []  # the rest of wd1 is read as usual
+    assert S.fetch_workday("amat.wd1/External", "AMAT", TERMS) == []
+    assert seen.count("intel.wd1.myworkdayjobs.com") == 1
+
+
+def test_a_bot_check_on_robots_txt_is_a_bot_check(monkeypatch):
+    def wrapped(request):
+        return httpx.Response(403, html=CHALLENGE, headers={"content-type": "text/html", "cf-mitigated": "challenge"})
+
+    monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(wrapped))
+    with pytest.raises(S.BotCheck):
+        S.robots_rules("jobs.example.com")
+
+
+def test_a_check_reports_bot_checks_among_its_failures(client, monkeypatch):
+    from app.routers.jobs import _last_run
+    run = _last_run({"ran_at": "x", "sources": [
+        {"ok": False, "error": "intel.wd1.myworkdayjobs.com answered with a bot check instead of its jobs."},
+        {"ok": False, "error": "timed out"}, {"ok": True}]})
+    assert run["failed"] == 2 and run["bot_checks"] == 1 and run["read"] == 1

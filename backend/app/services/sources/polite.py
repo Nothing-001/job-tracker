@@ -15,7 +15,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from .. import robots as R
-from .base import NO_FETCH, UA, DiscoveryError, RobotsDisallowed, RobotsUnavailable, SlowDown
+from .base import NO_FETCH, UA, BotCheck, DiscoveryError, RobotsDisallowed, RobotsUnavailable, SlowDown
 
 log = logging.getLogger("uvicorn.error")
 
@@ -65,6 +65,10 @@ WORKDAY_INTERVAL = 1.0
 WORKDAY_PAUSE = 30.0  # after one company's 429, every request to its data centre waits this long
 COOLDOWN = 600.0  # after a site rate-limits the app (and one polite retry didn't help), leave it alone this long
 COOLDOWN_MAX = 6 * 3600.0
+BOT_CHECK_WAIT = 6 * 3600.0  # a site that answered with a bot check is left alone this long
+# What challenge pages carry: Cloudflare's "Just a moment..." and its challenge scripts, Imperva, PerimeterX, DataDome
+_CHALLENGE = re.compile(r"<title>\s*just a moment|__cf_chl_|challenges\.cloudflare\.com/|cf-chl-widget"
+                        r"|_incapsula_resource|px-captcha|captcha-delivery\.com", re.I)
 _WD_CENTRE = re.compile(r"^(?:[a-z0-9-]+\.)?(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
 
 _robots: dict[str, tuple[float, R.Rules | None, int]] = {}  # rules None: robots.txt errored (with that status)
@@ -73,6 +77,7 @@ _robots_guard = threading.Lock()
 _next_slot: dict[str, float] = {}
 _cooldown: dict[str, float] = {}  # a site, or a Workday data centre -> until when it's left alone
 _limited: dict[str, dict[str, float]] = {}  # Workday data centre -> {site: when it rate-limited the app}
+_bot_checked: dict[str, float] = {}  # a site -> until when it's left alone after answering with a bot check
 _pace_guard = threading.Lock()
 
 
@@ -114,6 +119,7 @@ def reset_politeness() -> None:
         _next_slot.clear()
         _cooldown.clear()
         _limited.clear()
+        _bot_checked.clear()
 
 
 def _documented_api(host: str, path: str) -> bool:
@@ -170,11 +176,38 @@ def _cool_down(host: str, retry_after: str | None = None) -> None:
              f"all of Workday's {centre}" if whole else "it", wait / 60)
 
 
+def bot_check(r: httpx.Response) -> bool:
+    """A challenge page instead of an answer: a 403, 429 or 503 that Cloudflare marks as a challenge, or an HTML page
+    carrying a challenge's script. Not a rate limit: waiting a few seconds doesn't help, and it's about this one site,
+    not every company on the same Workday data centre."""
+    if r.status_code not in (403, 429, 503):
+        return False
+    if (r.headers.get("cf-mitigated") or "").lower() == "challenge":
+        return True
+    if "html" not in (r.headers.get("content-type") or "").lower():
+        return False
+    try:
+        head = r.content[:8000].decode("utf-8", "replace")
+    except httpx.ResponseNotRead:
+        return False
+    return bool(_CHALLENGE.search(head))
+
+
+def _bot_checked_by(host: str) -> None:
+    """Leave a site that answered with a bot check alone for a few hours (it doesn't count against its data centre)."""
+    host = host.lower()
+    with _pace_guard:
+        _bot_checked[host] = time.monotonic() + BOT_CHECK_WAIT
+    log.info("%s answered with a bot check; leaving it alone for %.0f hours", host, BOT_CHECK_WAIT / 3600)
+
+
 def _check_cooldown(host: str) -> None:
     host = host.lower()
     centre = _pace_key(host)[2]
     now = time.monotonic()
     with _pace_guard:
+        if _bot_checked.get(host, 0.0) > now:
+            raise BotCheck(host)
         whole = bool(centre) and _cooldown.get(centre or "", 0.0) > now
         site = _cooldown.get(host, 0.0) > now
     if whole:
@@ -207,6 +240,11 @@ def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:
                         if len(body) >= R.MAX_BYTES:
                             break
                     return R.parse(body[: R.MAX_BYTES].decode("utf-8", "replace"), UA), r.status_code
+                if r.status_code in (403, 429, 503):
+                    r.read()
+                    if bot_check(r):
+                        _bot_checked_by(at)
+                        raise BotCheck(at)
                 if r.status_code == 429:
                     _cool_down(at, r.headers.get("retry-after"))
                     return None, 429
@@ -279,9 +317,12 @@ def _send(c: httpx.Client, method: str, url: str, **kw: Any) -> httpx.Response:
     While waiting, every other request to that site waits too; if it's still refused, the site is left alone
     for a while (see _cool_down)."""
     r = c.request(method, url, **kw)
+    host = urlsplit(url).hostname or ""
+    if bot_check(r):
+        _bot_checked_by(host)
+        raise BotCheck(host)
     if r.status_code != 429:
         return r
-    host = urlsplit(url).hostname or ""
     wait = _retry_after(r.headers.get("retry-after"))
     wait = RETRY_429_DEFAULT if wait is None else wait
     if wait > RETRY_429_MAX:
@@ -291,6 +332,9 @@ def _send(c: httpx.Client, method: str, url: str, **kw: Any) -> httpx.Response:
     _hold(host, wait)
     time.sleep(wait)
     r = c.request(method, url, **kw)
+    if bot_check(r):
+        _bot_checked_by(host)
+        raise BotCheck(host)
     if r.status_code == 429:
         _cool_down(host, r.headers.get("retry-after"))
     return r

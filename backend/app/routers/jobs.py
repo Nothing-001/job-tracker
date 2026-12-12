@@ -17,7 +17,7 @@ from ..schemas import ApplicationOut, http_url
 from ..security import get_current_user
 from ..services import catalog
 from ..services import sources as S
-from ..services.closing import set_closed
+from ..services.closing import check_now, set_closed
 from ..services.discovery import (
     ALERT_PLATFORMS,
     DETECT_VERSION,
@@ -286,6 +286,7 @@ def _last_run(report: dict) -> dict | None:
         no_feed=sum(1 for r in runs if r.get("skipped") == "no_feed"),
         opted_out=sum(1 for r in runs if r.get("skipped") == "robots"),
         failed=sum(1 for r in runs if not r.get("ok") and not r.get("skipped")),
+        bot_checks=sum(1 for r in runs if not r.get("ok") and "answered with a bot check" in (r.get("error") or "")),
     )
     return out
 
@@ -394,6 +395,23 @@ def mark_closed(posting_id: int, body: ClosedIn, db: Session = Depends(get_db), 
     set_closed(p, body.closed)
     db.commit()
     return _out(p, preferences_of(db, user).level)
+
+
+class StillOpenOut(BaseModel):
+    answer: str  # open | gone | unclear | unsupported
+    where: str | None  # where it was asked, e.g. "Qualcomm's careers site"
+    posting: PostingOut
+
+
+@router.post("/{posting_id}/still-open", response_model=StillOpenOut)
+def still_open_now(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Ask the job's own site (or, for a job from an alert email, the same job on the company's site) whether it's
+    still up, right now. Through the same polite client as the checks, so robots.txt and pacing apply."""
+    limiter.check(f"still-open:{user.id}", 30, 3600)
+    p = _owned(db, user, posting_id)
+    answer, where = check_now(p)
+    db.commit()
+    return StillOpenOut(answer=answer, where=where, posting=_out(p, preferences_of(db, user).level))
 
 
 _APP_SOURCE = {

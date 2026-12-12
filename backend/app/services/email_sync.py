@@ -7,6 +7,7 @@ Status never moves backwards. Every change is written to the application's timel
 """
 
 import logging
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -248,7 +249,26 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
 
 
 # ------------------------------------------------------------------ sync
+_sync_locks: dict[int, threading.Lock] = {}
+_sync_locks_guard = threading.Lock()
+
+
 def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gmail | None = None, limit: int = 100) -> SyncResult:
+    """Read new job emails from one inbox. One sync per inbox at a time: the scheduled sync and Sync now would
+    otherwise read, and try to store, the same emails twice."""
+    with _sync_locks_guard:
+        lock = _sync_locks.setdefault(account.id, threading.Lock())
+    if not lock.acquire(blocking=False):
+        busy = SyncResult(account=account.email)
+        busy.errors.append("This inbox is already being synced; its new emails show up when that finishes.")
+        return busy
+    try:
+        return _sync_account(db, account, llm, gmail, limit)
+    finally:
+        lock.release()
+
+
+def _sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gmail | None, limit: int) -> SyncResult:
     user = must_get(db, User, account.user_id)
     result = SyncResult(account=account.email)
     gmail = gmail or Gmail(account)
@@ -265,7 +285,7 @@ def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gma
     seen = set(
         db.scalars(select(EmailMessage.gmail_id).where(EmailMessage.account_id == account.id, EmailMessage.gmail_id.in_(ids)))
     ) if ids else set()
-    fresh = [i for i in ids if i not in seen][:limit]
+    fresh = list(dict.fromkeys(i for i in ids if i not in seen))[:limit]  # Gmail's pages can repeat an id
     # Read the emails one by one, oldest first. If Gmail stops answering part-way, the ones already read are kept
     # and the rest are read on the next sync (the cursor only moves once a sync got everything).
     got: list[ParsedEmail] = []
@@ -316,6 +336,9 @@ def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gma
             "summary": ai.summary if ai else "",
             "message_id": p.message_id or "",
         }
+        if db.scalar(select(EmailMessage.id).where(EmailMessage.account_id == account.id,
+                                                   EmailMessage.gmail_id == p.gmail_id)):
+            continue  # stored since this sync began (another app window's sync, say)
         em = EmailMessage(
             user_id=user.id,
             account_id=account.id,

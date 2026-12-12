@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import type { CatalogCompany, Pay, Posting, RefreshStatus, SkipReason, SourcesData } from '../api'
+import type { CatalogCompany, Pay, Posting, RefreshStatus, SkipReason, SourcesData, StillOpen } from '../api'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
@@ -143,6 +143,13 @@ export default function Discover() {
       toast.error((e as Error).message)
       load()
     }
+  }
+
+  // a "Still open?" answer: the row shows the job as it stands now; one that turned out open leaves the Closed tab
+  const checked = (updated: Posting) => {
+    const leaves = view === 'closed' && !updated.closed_at
+    setItems((xs) => (leaves ? xs?.filter((x) => x.id !== updated.id) : xs?.map((x) => (x.id === updated.id ? updated : x))) ?? null)
+    if (leaves) toast.success('Still open, so it is back in your lists.')
   }
 
   const estimate = async (p: Posting) => {
@@ -305,7 +312,7 @@ export default function Discover() {
                 <div className="list">
                   {shown.map((p) => (
                     <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} estimating={estimating === p.id}
-                      onAct={act} onClosed={markClosed} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
+                      onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
                   ))}
                 </div>
               )}
@@ -340,7 +347,7 @@ export default function Discover() {
                     <div className="list" style={{ marginTop: 12 }}>
                       {[...waiting].sort((a, b) => order(a, b) || b.score - a.score).map((p) => (
                         <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} estimating={estimating === p.id}
-                          onAct={act} onClosed={markClosed} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
+                          onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
                       ))}
                     </div>
                   )}
@@ -372,6 +379,7 @@ interface RowProps {
   estimating: boolean
   onAct: (p: Posting, status: 'saved' | 'dismissed' | 'new') => void
   onClosed: (p: Posting, closed: boolean) => void
+  onChecked: (updated: Posting) => void
   onEstimate: (p: Posting) => void
   onAdd: (p: Posting) => void
   onOpenApp: (applicationId: number) => void
@@ -382,13 +390,42 @@ interface RowProps {
 // wraps on a phone, never at the start of the next one.
 const SEP = '\u00a0· '
 
-function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onEstimate, onAdd, onOpenApp }: RowProps) {
+/** What a "Still open?" answer says, in a sentence. */
+function stillOpenText(r: StillOpen, p: Posting): string {
+  const where = r.where ?? 'Its site'
+  if (r.answer === 'open') return `Yes: ${where} still has it (checked just now).`
+  if (r.answer === 'gone') {
+    return `${where} says it's gone. Press Closed if you agree; otherwise checks close it once its site says so again on another day.`
+  }
+  if (r.answer === 'unclear') return `${where} didn't answer clearly (busy, or refusing the app). Try again later.`
+  return p.source.startsWith('alert:') || p.source === 'email'
+    ? "Alert sites like LinkedIn aren't read. Checks look for this job on the company's own site and follow it once found."
+    : "Its site can't be asked about one job. Checks notice when it leaves the site's listing."
+}
+
+function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onChecked, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [answer, setAnswer] = useState<StillOpen | null>(null)
+  const askStillOpen = async () => {
+    setAsking(true)
+    try {
+      const r = await api.checkStillOpen(p.id)
+      setAnswer(r)
+      onChecked(r.posting)
+    } catch (e) {
+      setAnswer({ answer: 'unclear', where: null, posting: p })
+      console.warn('Still open check failed', e)
+    } finally {
+      setAsking(false)
+    }
+  }
   const [fullText, setFullText] = useState(false)
   // Lists carry only the description's opening; the rest loads the first time you ask for it.
   const [whole, setWhole] = useState<string | null>(null)
   const [loadingText, setLoadingText] = useState(false)
-  const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady
+  const checkable = view !== 'dismissed' && p.status !== 'expired'
+  const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady || checkable
   const toggleFullText = async () => {
     if (!fullText && p.description_full === false && whole === null) {
       setLoadingText(true)
@@ -480,6 +517,19 @@ function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onEstimate,
                 <span className="muted small-text">Pay not stated</span>
               )}
             </div>
+            {checkable && (
+              <div className="pay-row">
+                <button className="link small-text" onClick={askStillOpen} disabled={asking}
+                  title="Ask the job's own site right now whether it still has it">
+                  {asking ? <Spinner /> : <Icon name="refresh" size={13} />} Still open?
+                </button>
+                {answer && (
+                  <span className={`small-text ${answer.answer === 'open' ? 'ok-text' : answer.answer === 'gone' ? 'bad-text' : 'muted'}`}>
+                    {stillOpenText(answer, p)}
+                  </span>
+                )}
+              </div>
+            )}
             {p.description && (
               <div className="item-body">
                 <p className={fullText ? 'letter' : 'muted clamp'} style={{ margin: 0 }}>
@@ -598,6 +648,14 @@ function SourcesView({ data, onManage }: { data: SourcesData | null; onManage: (
   const unreachable = failing.filter((c) => c.sources.some((s) => /couldn't connect|timed out/.test(s.error ?? ''))).length
   const rows = showAll ? auto : [...failing, ...auto.filter((c) => !failing.includes(c))].slice(0, 25)
   const last = data.last_run
+  // "(20 open, 4 gone, 8 unclear)": what the job-by-job lookups answered, summed over platforms
+  const answered = (a?: Record<string, { open?: number; gone?: number; unclear?: number }>) => {
+    if (!a) return ''
+    const sum = (k: 'open' | 'gone' | 'unclear') => Object.values(a).reduce((n, x) => n + (x[k] ?? 0), 0)
+    const parts = [sum('open') && `${sum('open')} open`, sum('gone') && `${sum('gone')} gone`, sum('unclear') && `${sum('unclear')} unclear`]
+    const text = parts.filter(Boolean).join(', ')
+    return text ? ` (${text})` : ''
+  }
   const heldBack = (c: { held?: string[]; suspect?: string[] }) => {
     const n = new Set([...(c.held ?? []), ...(c.suspect ?? [])]).size
     return n ? `${n} ${n === 1 ? 'site' : 'sites'} held back after a sudden change` : ''
@@ -618,7 +676,7 @@ function SourcesView({ data, onManage }: { data: SourcesData | null; onManage: (
               <span className="summary-v">{last.read ?? data.planned}</span>
               {last.read !== undefined && (
                 <span className="muted small-text">
-                  {[last.failed ? `${last.failed} failed` : '', last.no_feed ? `${last.no_feed} to check yourself` : '', last.opted_out ? `${last.opted_out} opted out` : '']
+                  {[last.failed ? `${last.failed} failed${last.bot_checks ? ` (${last.bot_checks} at a bot check)` : ''}` : '', last.no_feed ? `${last.no_feed} to check yourself` : '', last.opted_out ? `${last.opted_out} opted out` : '']
                     .filter(Boolean)
                     .join(' · ') || 'all of them'}
                 </span>
@@ -639,7 +697,7 @@ function SourcesView({ data, onManage }: { data: SourcesData | null; onManage: (
                 <span className="muted small-text">
                   {[
                     last.closing.reopened ? `${last.closing.reopened} listed again` : '',
-                    last.closing.looked_up ? `${last.closing.looked_up} looked up` : '',
+                    last.closing.looked_up ? `${last.closing.looked_up} looked up${answered(last.closing.answers)}` : '',
                     last.closing.twins ? `${last.closing.twins} alert jobs matched to company sites` : '',
                     heldBack(last.closing),
                   ].filter(Boolean).join(' · ') || 'since the check before'}

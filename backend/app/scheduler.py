@@ -50,12 +50,13 @@ def run_due_jobs() -> dict:
             if acct.last_synced_at and now - acct.last_synced_at < timedelta(minutes=s.gmail_sync_minutes):
                 continue
             user = must_get(db, User, acct.user_id)
+            email = acct.email  # read now: after a failed write the session can't load it until rolled back
             try:
                 sync_account(db, acct, use_ai(db, user, llm))
                 done["synced"] += 1
             except Exception:
-                log.exception("Scheduled Gmail sync failed for %s", acct.email)
                 db.rollback()
+                log.exception("Scheduled Gmail sync failed for %s", email)
         _gmail_alerts(db)
         for us in db.scalars(select(UserSettings)).all():
             if us.discovery_ran_at and now - us.discovery_ran_at < timedelta(hours=s.discovery_hours):

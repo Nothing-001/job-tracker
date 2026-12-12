@@ -47,6 +47,7 @@ from .base import (  # noqa: F401
     NO_FETCH,
     UA,
     BoardNotFound,
+    BotCheck,
     DiscoveryError,
     PartialResults,
     RawPosting,
@@ -84,6 +85,7 @@ from .eightfold import (  # noqa: F401
     eightfold_host,
     fetch_eightfold,
 )
+from .find import SEARCHABLE, find_by_title  # noqa: F401
 from .greenhouse import fetch_greenhouse  # noqa: F401
 from .jibe import _JIBE_HOST, JIBE_JOBS_PATH, JIBE_PAGES, _jibe_date, _jibe_url, fetch_jibe, jibe_host  # noqa: F401
 from .lever import fetch_lever  # noqa: F401

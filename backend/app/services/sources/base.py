@@ -65,6 +65,17 @@ class RobotsUnavailable(DiscoveryError):
         super().__init__(f"{host} {why}, so it was skipped this time. It's retried on the next check.")
 
 
+class BotCheck(DiscoveryError):
+    """The site answered with a bot check (Cloudflare's "Just a moment..." page and the like) instead of its jobs. A
+    person's browser gets past these by running the page's script; the app doesn't try, and leaves the site alone for
+    a few hours."""
+
+    def __init__(self, host: str):
+        self.host = host
+        super().__init__(f"{host} answered with a bot check instead of its jobs. The app doesn't try to get past these, "
+                         "so it was skipped and is tried again in a few hours.")
+
+
 class SlowDown(DiscoveryError):
     """The site (for Workday: the data centre the company's site runs on) rate-limited the app a moment ago, so
     no more requests go there for a while."""

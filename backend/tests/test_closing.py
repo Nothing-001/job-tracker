@@ -7,6 +7,7 @@ import pytest
 
 from app.models import JobPosting, User, utcnow
 from app.services import closing
+from app.services import sources as S
 from app.services.discovery import SourceResult, dedupe_key
 from app.services.sources import DiscoveryError, RawPosting, fetch_radancy, still_open
 
@@ -61,8 +62,9 @@ class Answers:
 T0 = utcnow()
 
 
-def _run(db, user, *listings, hours=0, lookup=_never, previous=None):
-    return closing.track(db, user, list(listings), now=T0 + timedelta(hours=hours), lookup=lookup, previous=previous)
+def _run(db, user, *listings, hours=0, lookup=_never, previous=None, finder=_never):
+    return closing.track(db, user, list(listings), now=T0 + timedelta(hours=hours), lookup=lookup, previous=previous,
+                         finder=finder)
 
 
 def test_a_full_board_closes_a_job_only_when_its_own_page_agrees(db, user):
@@ -225,6 +227,109 @@ def test_an_imported_link_on_a_board_you_follow_closes_like_the_boards_own_jobs(
     assert p.closed_at is not None and ask.asked == [p.url]
 
 
+def test_a_site_that_keeps_failing_still_gets_its_jobs_looked_up(db, user):
+    p = _posting(db, user, WD, WD_URL.format(1))
+    gone_twice = Answers(False, False)
+    failed = _listing(WD, ok=False, error="rate-limited")
+    _run(db, user, failed, hours=24, lookup=gone_twice)  # unseen for a day: nothing yet
+    assert gone_twice.asked == [] and p.missed == 0
+    _run(db, user, failed, hours=80, lookup=gone_twice)  # unseen for over three days: looked up on its own
+    assert gone_twice.asked == [p.url] and p.gone == 1 and p.closed_at is None
+    _run(db, user, failed, hours=104, lookup=gone_twice)  # a second "not found" on another day closes it
+    assert p.closed_at is not None
+
+
+def test_jobs_from_a_source_you_dropped_are_left_alone(db, user):
+    _posting(db, user, WD, WD_URL.format(1))
+    _run(db, user, _listing("greenhouse:other", _raw("greenhouse:other", GH_URL.format(5))), hours=200)  # _never
+
+
+def test_a_job_a_check_closed_is_looked_up_once_more_two_days_later(db, user):
+    p = _posting(db, user, GH, GH_URL.format(1), missed=1)
+    q = _posting(db, user, GH, GH_URL.format(2), title="Data Engineer", missed=1)
+    _run(db, user, _listing(GH, OTHER), lookup=Answers(False, False))  # both missing twice and not found: closed
+    assert p.closed_at is not None and q.closed_at is not None
+    _run(db, user, _listing(GH, OTHER), hours=24)  # too soon to look again (_never)
+    asked = Answers(True, False)
+    r = _run(db, user, _listing(GH, OTHER), hours=50, lookup=asked)  # two days on: p's page is back, q's isn't
+    assert asked.asked == [p.url, q.url] and r["reopened"] == 1 and p.closed_at is None and q.closed_at is not None
+    assert r["answers"] == {"greenhouse": {"open": 1, "gone": 1}}
+    _run(db, user, _listing(GH, OTHER), hours=100)  # q was confirmed gone: not asked again (_never)
+    assert q.closed_at is not None
+
+
+def test_a_full_listing_without_lookups_closes_only_on_a_fresh_listing(db, user):
+    p = _posting(db, user, "ashby:acme", "https://jobs.ashbyhq.com/acme/1", missed=2)
+    _run(db, user, _listing("ashby:acme", ok=False, error="timed out"))
+    assert p.closed_at is None  # three misses need three listings that actually came back
+
+
+def test_the_report_keeps_a_failed_sources_last_count_and_counts_answers(db, user):
+    _posting(db, user, WD, WD_URL.format(1), missed=5)
+    r = _run(db, user, _listing(WD, _raw(WD, WD_URL.format(2), title="Other")), _listing(GH, ok=False, error="x"),
+             lookup=Answers(None), previous={GH: 40, "lever:gone": 9})
+    assert r["counts"] == {WD: 1, GH: 40} and r["answers"] == {"workday": {"unclear": 1}}
+
+
+def test_an_alert_job_is_searched_for_on_its_companys_site(db, user):
+    li = _posting(db, user, "alert:linkedin", "https://www.linkedin.com/comm/jobs/view/9/",
+                  title="Associate Engineer - RF SW", company="Qualcomm")
+    src = "eightfold:qualcomm.com"
+    other = _raw(src, "https://careers.qualcomm.com/careers/job/1", title="Staff Engineer", company="Qualcomm")
+    hit = _raw(src, "https://careers.qualcomm.com/careers/job/2", title="Associate Engineer, RF SW", company="Qualcomm")
+    asked = []
+
+    def finder(source, company, title):
+        asked.append((source, company, title))
+        return [other, hit]
+
+    r = _run(db, user, _listing(src, other), finder=finder)  # the usual listing doesn't have it; a title search does
+    assert asked == [(src, "Qualcomm", li.title)] and r["twins"] == 1 and li.twin_url == hit.url
+    assert li.seen_at is not None and li.missed == 0  # the search just found it: that counts as seen
+
+
+def test_title_searches_are_spaced_out_and_need_a_site_that_answered(db, user):
+    li = _posting(db, user, "alert:linkedin", "https://www.linkedin.com/comm/jobs/view/8/",
+                  title="RF Systems Engineer", company="Qualcomm")
+    src = "eightfold:qualcomm.com"
+    other = _raw(src, "https://careers.qualcomm.com/careers/job/1", title="Staff Engineer", company="Qualcomm")
+    searches = []
+
+    def nothing(source, company, title):
+        searches.append(title)
+        raise S.DiscoveryError("timed out")
+
+    _run(db, user, _listing(src, ok=False, error="timed out"), finder=_never)  # its site didn't answer: no search
+    _run(db, user, _listing(src, other), hours=1, finder=nothing)
+    _run(db, user, _listing(src, other), hours=30)  # searched a day ago: not again yet (_never)
+    _run(db, user, _listing(src, other), hours=80, finder=nothing)
+    assert searches == [li.title, li.title] and li.twin_url is None
+
+
+def test_still_open_now_asks_the_jobs_own_site(db, user):
+    gh = _posting(db, user, GH, GH_URL.format(1), missed=3, gone=1)
+    closing._close(gh, T0)
+    assert closing.check_now(gh, lookup=lambda *a: True) == ("open", "Acme's Greenhouse board")
+    assert gh.closed_at is None and gh.missed == 0 and gh.gone == 0  # open after all: reopened
+    wd = _posting(db, user, WD, WD_URL.format(2), title="Data Engineer")
+    assert closing.check_now(wd, lookup=lambda *a: False) == ("gone", "Acme's Workday site")
+    assert wd.closed_at is None and wd.gone == 0  # one answer only reports: closing takes answers on two days
+    li = _posting(db, user, "alert:linkedin", "https://www.linkedin.com/comm/jobs/view/7/", title="SDE")
+    assert closing.check_now(li, lookup=_never) == ("unsupported", None)
+
+
+def test_still_open_api(client, session_factory, monkeypatch):
+    from .conftest import register
+    h = register(client)
+    with session_factory() as db:
+        u = db.query(User).one()
+        pid = _posting(db, u, GH, GH_URL.format(1)).id
+    monkeypatch.setattr("app.services.closing.still_open", lambda *a: None)
+    r = client.post(f"/api/jobs/{pid}/still-open", headers=h)
+    assert r.status_code == 200 and r.json()["answer"] == "unclear" and r.json()["posting"]["id"] == pid
+    assert client.post("/api/jobs/999999/still-open", headers=h).status_code == 404
+
+
 def test_the_api_keeps_closed_jobs_out_of_new_and_lists_them_under_closed(client, session_factory):
     from .conftest import register
     h = register(client)
@@ -344,3 +449,37 @@ def test_radancy_with_an_empty_or_missing_sitemap_is_an_error_not_an_empty_board
     monkeypatch.setattr("app.services.sources.radancy.client", _radancy_site({}))
     with pytest.raises(DiscoveryError):
         fetch_radancy("careers.arm.com", "Arm", [])
+
+
+# ------------------------------------------------------------------ title searches on a company's own site
+def _search_site(seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, request.url.query.decode(), request.content.decode()))
+        path = request.url.path
+        if path.endswith("/jobs") and "wday" in path:
+            return httpx.Response(200, json={"jobPostings": [
+                {"title": "RF Engineer", "externalPath": "/job/Bengaluru/RF-Engineer_R1", "locationsText": "Bengaluru"}]})
+        if path.endswith("/api/pcsx/search"):
+            return httpx.Response(200, json={"data": {"positions": [
+                {"id": 446700000002, "name": "RF Engineer", "locations": ["Hyderabad, India"],
+                 "positionUrl": "/careers/job/446700000002"}]}})
+        if path.endswith("/recruitingCEJobRequisitions"):
+            return httpx.Response(200, json={"items": [{"requisitionList": [
+                {"Id": "77", "Title": "RF Engineer", "PrimaryLocation": "Hyderabad, India"}]}]})
+        return httpx.Response(404)
+    return lambda: httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_find_by_title_asks_each_sites_own_search(monkeypatch):
+    seen = []
+    monkeypatch.setattr("app.services.sources.find.client", _search_site(seen))
+    wd = S.find_by_title("workday:acme.wd5/External", "Acme", "RF Engineer")
+    assert [(r.title, r.location, r.url) for r in wd] == [
+        ("RF Engineer", "Bengaluru", "https://acme.wd5.myworkdayjobs.com/External/job/Bengaluru/RF-Engineer_R1")]
+    assert seen[-1][0] == "POST" and '"searchText":"RF Engineer"' in seen[-1][3]
+    ef = S.find_by_title("eightfold:qualcomm.com", "Qualcomm", "RF Engineer")
+    assert ef[0].url.endswith("/careers/job/446700000002") and ef[0].source == "eightfold:qualcomm.com"
+    assert "query=RF+Engineer" in seen[-1][2]
+    oc = S.find_by_title("oracle:abc.fa.us2.oraclecloud.com/CX_1", "Abc", "RF Engineer (5G)")
+    assert oc[0].url.endswith("/job/77") and "keyword=%22RF%20Engineer%205G%22" in seen[-1][2]
+    assert S.find_by_title("greenhouse:acme", "Acme", "RF Engineer") == []  # full boards list everything anyway

@@ -305,3 +305,52 @@ def test_an_employer_asking_for_more_information_is_an_application_email(client,
     apps = client.get("/api/applications", headers=h).json()
     assert len(apps) == 1 and apps[0]["company"].startswith("JPMorgan Chase") and apps[0]["status"] == "applied"
     assert apps[0]["role"] != "following"  # "for the following position:" isn't a job title
+
+
+def test_a_sync_stores_each_email_once_even_when_listed_twice(client, google, db, monkeypatch):
+    from app.models import EmailMessage
+    from app.services.gmail import Gmail
+
+    h = register(client)
+    acct = connect_gmail(client, h, google)
+    _seed_inbox(google)
+    real = Gmail.list_ids
+    monkeypatch.setattr(Gmail, "list_ids", lambda self, q, limit=200: (lambda ids: ids + ids[:3])(real(self, q, limit)))
+    r = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()
+    assert r["errors"] == [] and r["new"] == 7 and db.query(EmailMessage).count() == 7
+
+
+def test_one_sync_per_inbox_at_a_time(client, google):
+    import threading
+
+    from app.services import email_sync
+
+    h = register(client)
+    acct = connect_gmail(client, h, google)
+    _seed_inbox(google)
+    lock = email_sync._sync_locks.setdefault(acct["id"], threading.Lock())
+    with lock:  # the scheduled sync is reading this inbox right now
+        r = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()
+    assert r["new"] == 0 and "already being synced" in r["errors"][0]
+    assert client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()["new"] == 7  # and then it isn't
+
+
+def test_a_failed_scheduled_sync_doesnt_stop_the_rest(client, google, db, monkeypatch, session_factory):
+    from app import scheduler
+
+    h = register(client)
+    connect_gmail(client, h, google)
+    ran = []
+
+    def broken(db, acct, llm):
+        from app.models import GmailAccount
+        user_id, email = acct.user_id, acct.email
+        db.commit()  # like a sync that saved progress: the account's fields reload when next used
+        db.add(GmailAccount(user_id=user_id, email=email, refresh_token_enc="x"))
+        db.flush()  # a write that fails: the session can't load anything until it's rolled back
+
+    monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
+    monkeypatch.setattr(scheduler, "sync_account", broken)
+    monkeypatch.setattr(scheduler, "_gmail_alerts", lambda db: ran.append("alerts"))
+    done = scheduler.run_due_jobs()  # used to fail as a whole while logging the error
+    assert done["synced"] == 0 and ran == ["alerts"]
