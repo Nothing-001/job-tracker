@@ -92,20 +92,20 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
    page gave the laptop's address as 104.28.217.150, a Cloudflare address, which suggests Cloudflare WARP. Next
    step: Kush runs a check with WARP off. If Workday reads then, keep WARP off during checks. If not, use Workday's
    own job-alert emails: the Gmail sync already takes `myworkdayjobs.com` job links from alert emails.
-2. **Connecting Gmail from the Tailscale address** is built (branch `feat/gmail-connect-from-hosted-site`):
-   `services/gmail.py` `redirect_uris()` adds `https://<the .ts.net address>/api/gmail/callback` while the link is
-   on, the connect picks the callback for the site it started on, and the code is exchanged with the same one
-   (carried in the signed state). It works once Kush adds that address as a second authorised redirect URI in the
-   Google Cloud OAuth client. Form filling stays laptop-only on purpose: its browser window opens on the laptop.
-3. **The Claude Code login the app uses has expired** (`api.log`: "this login reached its time limit"). Running
-   `claude auth login` fixes both Claude Code and the app's AI; `claude auth status --text` shows when a login ends.
-   The AI falls back to Groq and Cloudflare meanwhile. The app's AI and Kush's own Claude Code use share his plan's
-   limits.
+2. **Connecting Gmail from the Tailscale address** works (merged, PR #2): `services/gmail.py` `redirect_uris()` adds
+   `https://<the .ts.net address>/api/gmail/callback` while the link is on, and the code is exchanged with the
+   callback the connect started on (carried in the signed state). Kush added that address to the Google Cloud OAuth
+   client on 19 Dec. Form filling stays laptop-only on purpose: its browser window opens on the laptop. It now
+   follows an Apply button, "Apply Manually", new tabs and Workday-style wizards (PR #3); it leaves sign-in to Kush
+   and never presses Next or Submit. Not yet tried on a live Workday job (Fiserv is the one to try).
+3. **The Claude Code login the app uses works again** (signed in 19 Dec; it ends between 13 and 16 Jan 2027, see
+   `claude auth status --text`). The app's AI and Kush's own Claude Code share his plan's limits.
 4. **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
    sources. NXP's site sits behind a bot check; Xylem's robots.txt opts out.
-5. **Not yet checked on live sites:** "Still open?" for each platform. On 12 Dec, Greenhouse's per-job endpoint
-   answered 404 for Elastic job 8462274, which the board was still listing. Confirm Greenhouse's 404 behaviour
-   before trusting a lone "not found" there.
+5. **"Still open?" on live sites:** Greenhouse checked on 19 Dec against Elastic's board. A listed job answers 200
+   and a job that is gone answers 404, so a "not found" there is trustworthy. The 12 Dec case (404 for job 8462274
+   while the board was still listing it) did not repeat; that job is now off the board and answers 404. The other
+   platforms are still unchecked on live sites.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
    https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both describe the app as of 12 Dec.
