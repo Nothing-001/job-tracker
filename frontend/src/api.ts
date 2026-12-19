@@ -322,7 +322,8 @@ export interface GmailAccount {
 }
 export interface GmailStatus {
   configured: boolean
-  redirect_uri: string
+  redirect_uri: string // the laptop's callback (GOOGLE_REDIRECT_URI)
+  redirect_uris: string[] // every callback a connection can use now: the laptop's, and the Tailscale link's while it's on
   accounts: GmailAccount[]
 }
 export interface SyncResult {

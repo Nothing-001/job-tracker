@@ -225,12 +225,16 @@ function Connections({ data }: { data: SettingsData }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Google sends you back to the site you started on: the laptop, or Job Tracker's Tailscale address while the link
+  // is on. Anywhere else (another proxy, the link just turned off) it couldn't come back to this page.
+  const onLaptop = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  const callbackHere = `${window.location.origin}/api/gmail/callback`
   const connect = async () => {
-    // Google sends you back only to the address registered for this app (localhost on the laptop), so connecting
-    // through the public link would end on a page your phone can't open.
-    const here = window.location.hostname
-    if (gmail && !['localhost', '127.0.0.1', '[::1]'].includes(here) && new URL(gmail.redirect_uri).hostname !== here) {
-      toast.error('Connect Gmail on the laptop that runs Job Tracker, at http://localhost:8000. Google only sends you back there.')
+    if (gmail && !onLaptop && !gmail.redirect_uris.includes(callbackHere)) {
+      toast.error(
+        "Google can't send you back to this address. Connect from the laptop (http://localhost:8000), or open Job " +
+          'Tracker through its Tailscale link (Public or Private link) and connect there.',
+      )
       return
     }
     setBusy('connect')
@@ -278,6 +282,12 @@ function Connections({ data }: { data: SettingsData }) {
             </button>
           )}
         </div>
+        {gmail?.configured && !onLaptop && gmail.redirect_uris.includes(callbackHere) && (
+          <p className="muted small-text">
+            Connecting from here needs <code>{callbackHere}</code> among the authorised redirect URIs of your Google Cloud
+            OAuth client (once). If Google says <i>redirect_uri_mismatch</i>, add it there.
+          </p>
+        )}
         {!gmail ? (
           <Spinner />
         ) : !gmail.configured ? (
@@ -287,7 +297,17 @@ function Connections({ data }: { data: SettingsData }) {
               <li>Create a Google Cloud project and enable the Gmail API.</li>
               <li>Under Google Auth Platform: set up Branding, choose Audience → External, and add the two Gmail scopes.</li>
               <li>
-                Create an OAuth client (Web application) with redirect URI <code>{gmail.redirect_uri}</code>.
+                Create an OAuth client (Web application) with these authorised redirect URIs:{' '}
+                {gmail.redirect_uris.map((u, i) => (
+                  <span key={u}>
+                    {i > 0 && ' and '}
+                    <code>{u}</code>
+                  </span>
+                ))}
+                .
+                {gmail.redirect_uris.length > 1
+                  ? ' The second one lets you connect from your phone through the Tailscale link.'
+                  : ' To connect from your phone too, turn on the Tailscale link and add the address this list shows then.'}
               </li>
               <li>
                 Audience → <b>Publish app</b>, so Google doesn't cut the connection every 7 days. An app only you use needs no

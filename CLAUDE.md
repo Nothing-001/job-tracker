@@ -92,13 +92,11 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
    page gave the laptop's address as 104.28.217.150, a Cloudflare address, which suggests Cloudflare WARP. Next
    step: Kush runs a check with WARP off. If Workday reads then, keep WARP off during checks. If not, use Workday's
    own job-alert emails: the Gmail sync already takes `myworkdayjobs.com` job links from alert emails.
-2. **Connecting a Gmail account works only at http://localhost:8000.** Google sends the browser back only to the
-   registered `GOOGLE_REDIRECT_URI` (`http://localhost:8000/api/gmail/callback`), so `Settings.tsx` refuses
-   elsewhere. Syncing inboxes that are already connected works from any address. To allow connecting over the
-   public link: register `https://<the .ts.net address>/api/gmail/callback` in Google Cloud, then pick the redirect
-   address from the origin the connect started on (`services/gmail.py` `auth_url` and `exchange_code`,
-   `routers/gmail.py`, the check in `Settings.tsx`). Form filling stays laptop-only on purpose: its browser window
-   opens on the laptop.
+2. **Connecting Gmail from the Tailscale address** is built (branch `feat/gmail-connect-from-hosted-site`):
+   `services/gmail.py` `redirect_uris()` adds `https://<the .ts.net address>/api/gmail/callback` while the link is
+   on, the connect picks the callback for the site it started on, and the code is exchanged with the same one
+   (carried in the signed state). It works once Kush adds that address as a second authorised redirect URI in the
+   Google Cloud OAuth client. Form filling stays laptop-only on purpose: its browser window opens on the laptop.
 3. **The Claude Code login the app uses has expired** (`api.log`: "this login reached its time limit"). Running
    `claude auth login` fixes both Claude Code and the app's AI; `claude auth status --text` shows when a login ends.
    The AI falls back to Groq and Cloudflare meanwhile. The app's AI and Kush's own Claude Code use share his plan's
