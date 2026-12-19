@@ -49,6 +49,16 @@ def _polite_fetching_without_waits(monkeypatch):
     S.reset_politeness()
 
 
+@pytest.fixture(autouse=True)
+def _no_tailscale(monkeypatch):
+    """Tests never ask this computer's Tailscale for its public link: with the link on, links in the calendar feed
+    and emails would carry the laptop's real address instead of the test server's. Tests that need a link fake it."""
+    from app import public_link as PL
+
+    monkeypatch.setattr(PL, "tailscale_exe", lambda: None)
+    monkeypatch.setattr(PL, "_cache", (float("-inf"), (None, None)))
+
+
 @pytest.fixture()
 def session_factory(tmp_path):
     # A database file per test, so a request and a background job (a check, a review) each get their own
