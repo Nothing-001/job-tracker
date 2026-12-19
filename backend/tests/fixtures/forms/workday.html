@@ -1,0 +1,105 @@
+<!doctype html><html><body>
+<!-- A careers site drawn by JavaScript, shaped like Workday: the Apply button appears late, a chooser asks how to
+     apply, a sign-in step comes first, then a form in steps with custom dropdowns. The test plays your part:
+     signing in and clicking "Save and Continue". -->
+<div id="app"><h1>Technology Analyst Trainee</h1><p>Noida, India</p></div>
+<script>
+window.__submitted = false;
+window.__steps = 0;
+const app = document.getElementById('app');
+
+// A Workday-style dropdown: a button that opens a list of options drawn elsewhere in the page.
+function listbox(id, label, options, onPick) {
+  setTimeout(() => {
+    const b = document.getElementById(id);
+    b.onclick = () => {
+      document.querySelectorAll('[role=listbox]').forEach(l => l.remove());
+      const ul = document.createElement('ul');
+      ul.setAttribute('role', 'listbox');
+      for (const o of options) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.textContent = o;
+        li.onclick = () => { b.textContent = o; ul.remove(); if (onPick) onPick(o); };
+        ul.appendChild(li);
+      }
+      document.body.appendChild(ul);
+    };
+  });
+  return `<div data-automation-id="formField-${id}"><label for="${id}">${label}</label>` +
+         `<button type="button" id="${id}" aria-haspopup="listbox">Select One</button></div>`;
+}
+
+// A type-to-search box (React Select style): matches show while you type; picking one fills a hidden value.
+function combobox(id, label, options) {
+  setTimeout(() => {
+    const input = document.getElementById(id);
+    input.oninput = () => {
+      document.querySelectorAll('[role=listbox]').forEach(l => l.remove());
+      const ul = document.createElement('ul');
+      ul.setAttribute('role', 'listbox');
+      for (const o of options.filter(o => o.toLowerCase().includes(input.value.toLowerCase()))) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.textContent = o;
+        li.onclick = () => { document.getElementById(id + '-value').value = o; input.value = o; ul.remove(); };
+        ul.appendChild(li);
+      }
+      document.body.appendChild(ul);
+    };
+  });
+  return `<div class="field"><label for="${id}">${label}</label><input id="${id}" role="combobox" aria-autocomplete="list">` +
+         `<input type="hidden" id="${id}-value"></div>`;
+}
+
+function chooser() {
+  app.innerHTML = '<a href="#" role="button" onclick="return false">Autofill with Resume</a> ' +
+                  '<a href="#" role="button" id="manual">Apply Manually</a>';
+  document.getElementById('manual').onclick = () => { signIn(); return false; };
+}
+
+function signIn() {
+  app.innerHTML = '<h2>Sign In</h2>' +
+    '<div class="field"><label for="user">Email Address</label><input id="user" type="email"></div>' +
+    '<div class="field"><label for="pass">Password</label><input id="pass" type="password"></div>' +
+    '<button type="button" id="signin">Sign In</button>';
+  document.getElementById('signin').onclick = myInformation;
+}
+
+function myInformation() {
+  app.innerHTML = '<h2>My Information</h2>' +
+    '<div class="field"><label for="first">First Name *</label><input id="first" required></div>' +
+    '<div class="field"><label for="last">Last Name *</label><input id="last" required></div>' +
+    listbox('country', 'Country *', ['Afghanistan', 'Canada', 'India', 'United States of America'], () => {
+      // Workday asks for the phone number only once a country is picked.
+      if (document.getElementById('phone')) return;
+      const d = document.createElement('div');
+      d.className = 'field';
+      d.innerHTML = '<label for="phone">Phone Number *</label><input id="phone" type="tel" required>';
+      document.getElementById('next').before(d);
+    }) +
+    '<button type="button" id="next">Save and Continue</button>';
+  document.getElementById('next').onclick = () => { window.__steps++; questions(); };
+}
+
+function questions() {
+  app.innerHTML = '<h2>Application Questions</h2><form id="application">' +
+    listbox('spon', 'Will you now or in the future require sponsorship? *', ['Yes', 'No']) +
+    combobox('heard', 'How did you hear about us?', ['Company Website', 'LinkedIn', 'Referral']) +
+    '<div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file" style="display:none"></div>' +
+    '<button type="submit" id="submit">Submit</button></form>';
+  document.getElementById('application').onsubmit = e => { window.__submitted = true; e.preventDefault(); };
+}
+
+// The Apply button shows up only after the page has loaded its data.
+setTimeout(() => {
+  const a = document.createElement('a');
+  a.href = '#';
+  a.setAttribute('role', 'button');
+  a.setAttribute('data-automation-id', 'adventureButton');
+  a.textContent = 'Apply';
+  a.onclick = () => { chooser(); return false; };
+  app.appendChild(a);
+}, 2000);
+</script>
+</body></html>

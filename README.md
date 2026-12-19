@@ -180,13 +180,17 @@ Each check searches at most 3 roles × 2 places on each (6 searches), well insid
 
 **Fill application** (on an application with a job link) starts a helper that opens the posting in **Edge** on Windows (`AUTOFILL_BROWSER_CHANNEL`, or Playwright's Chromium elsewhere: run `.venv\Scripts\python -m playwright install chromium`). It uses its own browser profile in `backend\data\autofill-browser`, so you sign in to each careers site once and stay signed in.
 
-It goes from the job page to the application form, then fills in:
+It goes from the job page to the application form. On sites that draw the page with JavaScript it waits up to 15 seconds for the **Apply** button, clicks it, and on Workday picks **Apply Manually**. If the form opens in a new tab, it follows. Then it fills in:
 
 - your profile (name, contact details, links, education, notice period, CTC, yes/no questions)
 - matching saved answers, plus screening answers generated for this application
 - the resume version's PDF and the latest cover letter
 
-A banner lists what's left, and those fields are outlined in orange. Close the window when you're done, then **Mark applied**.
+That includes custom dropdowns: Workday's buttons that open a list, and boxes where you type to pick an option.
+
+**Sign-in pages are yours.** When a site asks for a password, the helper waits. Once the form shows, it fills it. **Forms in steps** (Workday's My Information → My Experience → Application Questions, and others) are filled one step at a time: while the window is open, the helper fills each new step as you reach it, and fields that appear after a choice (a phone number after the country). It never clicks Next or Submit, and never refills a field you cleared.
+
+A banner lists what's left on each step, and those fields are outlined in orange. Close the window when you're done, then **Mark applied**.
 
 Form filling runs only for the owner account, on the computer running the backend (`AUTOFILL_ENABLED=false` turns it off).
 

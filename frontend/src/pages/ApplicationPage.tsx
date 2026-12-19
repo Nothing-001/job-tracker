@@ -213,8 +213,8 @@ export default function ApplicationPage() {
                 <div className="error">{fill.result.error}</div>
               ) : (
                 <div className="info-box">
-                  Filled {fill.result.filled ?? 0} field{fill.result.filled === 1 ? '' : 's'}. Review everything, then click Submit in
-                  the browser window yourself.
+                  Filled {fill.result.filled ?? 0} field{fill.result.filled === 1 ? '' : 's'} so far. While the browser window is open
+                  it fills each new step as it appears. Review everything, then click Next and Submit yourself.
                 </div>
               )}
               {!!fill.result.needs_input?.length && (
