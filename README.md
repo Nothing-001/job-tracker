@@ -298,9 +298,10 @@ backend/e2e_server.py  a throwaway server for the end-to-end tests
 frontend/e2e/          Playwright end-to-end tests of the built website
 .github/workflows/     ci.yml: lint, types, tests, build and end-to-end tests on every push
 frontend/src/
-  api.ts               typed API client
+  api/                 typed API client, one file per area (jobs, applications, gmail…); import it as `../api`
   pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
   components/          JobSearchSettings, PhoneSettings, SystemStatus, RateJobs, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon…
+  components/discover/ the posting row, the Sources tab and the import dialog that Discover is made of
   pwa.ts               install prompt, service worker and notification subscriptions
 frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/
 ```
