@@ -1,5 +1,8 @@
 """Gmail over OAuth 2.0: the connect flow, token refresh, and the few API calls the app needs.
 
+You can connect from the laptop (http://localhost:8000) or, while the Tailscale link is on, from its .ts.net address:
+each start remembers its own callback address (redirect_uris) in the signed state, and the code is exchanged with it.
+
 Scopes are read + send only (no delete, no settings). Tokens are stored encrypted (crypto.py). With the Google
 Cloud app in "Testing" status, Google expires the grant after 7 days (publishing the app removes that limit); the
 account then shows "Reconnect".
@@ -119,11 +122,36 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=30, transport=transport)
 
 
-def auth_url(state: str) -> str:
+CALLBACK_PATH = "/api/gmail/callback"
+
+
+def redirect_uris() -> list[str]:
+    """Where Google may send the browser back after you sign in: GOOGLE_REDIRECT_URI (the laptop, by default), and
+    the same callback on Job Tracker's Tailscale address while the public or private link is on, so you can connect
+    an inbox from your phone. Google accepts only the addresses registered in the Google Cloud OAuth client."""
+    from .. import public_link
+
+    uris = [get_settings().google_redirect_uri]
+    origin, _ = public_link.link()
+    if origin and (hosted := origin.rstrip("/") + CALLBACK_PATH) not in uris:
+        uris.append(hosted)
+    return uris
+
+
+def redirect_uri_for(origin: str | None) -> str:
+    """The callback on the site a connection starts from, when Job Tracker answers there; else GOOGLE_REDIRECT_URI."""
+    if origin:
+        here = origin.rstrip("/") + CALLBACK_PATH
+        if here in redirect_uris():
+            return here
+    return get_settings().google_redirect_uri
+
+
+def auth_url(state: str, redirect_uri: str | None = None) -> str:
     s = get_settings()
     params = {
         "client_id": s.google_client_id,
-        "redirect_uri": s.google_redirect_uri,
+        "redirect_uri": redirect_uri or s.google_redirect_uri,
         "response_type": "code",
         "scope": " ".join(SCOPES),
         "access_type": "offline",
@@ -154,9 +182,11 @@ def _token_request(data: dict) -> dict:
     return r.json()
 
 
-def exchange_code(code: str) -> dict:
+def exchange_code(code: str, redirect_uri: str | None = None) -> dict:
+    """Trade the sign-in code for tokens. Google requires the same redirect_uri the sign-in was started with."""
     return _token_request(
-        {"code": code, "redirect_uri": get_settings().google_redirect_uri, "grant_type": "authorization_code"}
+        {"code": code, "redirect_uri": redirect_uri or get_settings().google_redirect_uri,
+         "grant_type": "authorization_code"}
     )
 
 

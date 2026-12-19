@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import public_link
 from ..config import get_settings
 from ..crypto import decrypt, encrypt
 from ..db import get_db, must_get
@@ -32,7 +33,8 @@ class AccountOut(BaseModel):
 
 class GmailStatus(BaseModel):
     configured: bool
-    redirect_uri: str
+    redirect_uri: str  # GOOGLE_REDIRECT_URI: the laptop's callback
+    redirect_uris: list[str]  # every callback a connection can use now, the Tailscale address's included
     accounts: list[AccountOut]
 
 
@@ -53,12 +55,14 @@ def gmail_status(db: Session = Depends(get_db), user: User = Depends(get_current
     return GmailStatus(
         configured=s.gmail_configured,
         redirect_uri=s.google_redirect_uri,
+        redirect_uris=G.redirect_uris(),
         accounts=[AccountOut.model_validate(a, from_attributes=True) for a in _accounts(db, user)],
     )
 
 
 def _return_origin(value: str | None) -> str | None:
-    """The website address to send the browser back to: this computer (localhost) or a configured frontend only."""
+    """The website address to send the browser back to: this computer (localhost), a configured frontend, or Job
+    Tracker's own Tailscale address. Never anywhere else."""
     if not value:
         return None
     u = urlsplit(value.strip())
@@ -67,6 +71,9 @@ def _return_origin(value: str | None) -> str | None:
         return None
     s = get_settings()
     allowed = {o.rstrip("/") for o in s.cors_origin_list} | {s.frontend_url.rstrip("/")}
+    tailscale, _ = public_link.link()
+    if tailscale:
+        allowed.add(tailscale.rstrip("/"))
     return origin if u.hostname in ("localhost", "127.0.0.1", "::1") or origin in allowed else None
 
 
@@ -75,7 +82,11 @@ def gmail_connect(return_to: str | None = Query(None, max_length=200), user: Use
     if not get_settings().gmail_configured:
         raise HTTPException(422, "Gmail isn't set up yet: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to backend/.env.")
     ret = _return_origin(return_to)
-    return {"url": G.auth_url(create_signed_state(user.id, "gmail", extra={"ret": ret} if ret else None))}
+    # Google must send the browser back to the site you started on (the laptop or its Tailscale address); the code
+    # is later exchanged with that same address, so it travels in the signed state.
+    callback = G.redirect_uri_for(ret)
+    extra = {"ru": callback} | ({"ret": ret} if ret else {})
+    return {"url": G.auth_url(create_signed_state(user.id, "gmail", extra=extra), callback)}
 
 
 @router.get("/gmail/callback", include_in_schema=False)
@@ -99,8 +110,9 @@ def gmail_callback(
         return back("error", "The sign-in link expired. Try connecting again.")
     if error or not code:
         return back("error", "Google sign-in was cancelled." if error == "access_denied" else (error or "No code returned."))
+    callback = claims.get("ru")
     try:
-        tokens = G.exchange_code(code)
+        tokens = G.exchange_code(code, callback if callback in G.redirect_uris() else None)
         email = G.fetch_profile_email(tokens["access_token"])
     except G.GmailError as e:
         return back("error", str(e))

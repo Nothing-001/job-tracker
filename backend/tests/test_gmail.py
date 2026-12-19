@@ -41,6 +41,70 @@ def test_connect_requires_configuration(client, settings):
     assert r.status_code == 422 and "GOOGLE_CLIENT_ID" in r.json()["detail"]
 
 
+HOSTED = "https://laptop.tail1.ts.net"
+
+
+def _hosted_link(monkeypatch, origin: str | None = HOSTED):
+    from app import public_link
+
+    monkeypatch.setattr(public_link, "link", lambda: (origin, "public" if origin else None))
+
+
+def _token_redirects(monkeypatch, google) -> list[str]:
+    """The redirect_uri of every code exchange the fake Google receives."""
+    import httpx
+
+    from app.services import gmail as G
+
+    seen: list[str] = []
+
+    def handler(request):
+        if str(request.url).startswith(G.TOKEN_URL):
+            seen.extend(parse_qs(request.content.decode()).get("redirect_uri", []))
+        return google.handler(request)
+
+    monkeypatch.setattr(G, "transport", httpx.MockTransport(handler))
+    return seen
+
+
+def test_connect_from_the_tailscale_address_comes_back_there(client, google, monkeypatch):
+    _hosted_link(monkeypatch)
+    exchanged = _token_redirects(monkeypatch, google)
+    h = register(client)
+    status = client.get("/api/gmail/status", headers=h).json()
+    assert status["redirect_uris"] == ["http://localhost:8000/api/gmail/callback", f"{HOSTED}/api/gmail/callback"]
+
+    url = client.get("/api/gmail/connect", params={"return_to": HOSTED}, headers=h).json()["url"]
+    q = parse_qs(url.split("?", 1)[1])
+    assert q["redirect_uri"] == [f"{HOSTED}/api/gmail/callback"]  # Google sends the phone back to the phone's site
+    r = client.get(f"/api/gmail/callback?code=good-code&state={q['state'][0]}", follow_redirects=False)
+    assert r.headers["location"].startswith(f"{HOSTED}/settings?tab=connections&gmail=connected")
+    assert exchanged == [f"{HOSTED}/api/gmail/callback"]  # and the code is exchanged with that same address
+
+
+def test_connect_on_the_laptop_still_uses_the_configured_address(client, google, monkeypatch):
+    _hosted_link(monkeypatch)
+    exchanged = _token_redirects(monkeypatch, google)
+    h = register(client)
+    url = client.get("/api/gmail/connect", params={"return_to": "http://localhost:8000"}, headers=h).json()["url"]
+    q = parse_qs(url.split("?", 1)[1])
+    assert q["redirect_uri"] == ["http://localhost:8000/api/gmail/callback"]
+    client.get(f"/api/gmail/callback?code=good-code&state={q['state'][0]}", follow_redirects=False)
+    assert exchanged == ["http://localhost:8000/api/gmail/callback"]
+
+
+def test_other_sites_never_get_the_callback_or_the_browser(client, google, monkeypatch):
+    _hosted_link(monkeypatch, None)  # link off: the .ts.net address isn't Job Tracker's now
+    h = register(client)
+    assert client.get("/api/gmail/status", headers=h).json()["redirect_uris"] == ["http://localhost:8000/api/gmail/callback"]
+    for elsewhere in (HOSTED, "https://evil.example"):
+        url = client.get("/api/gmail/connect", params={"return_to": elsewhere}, headers=h).json()["url"]
+        q = parse_qs(url.split("?", 1)[1])
+        assert q["redirect_uri"] == ["http://localhost:8000/api/gmail/callback"]
+        r = client.get(f"/api/gmail/callback?error=access_denied&state={q['state'][0]}", follow_redirects=False)
+        assert not r.headers["location"].startswith(elsewhere)
+
+
 def _seed_inbox(google):
     m = google.messages
     m["m1"] = gmail_message("m1", "HackerRank <support@hackerrank.com>", "Adobe has invited you to take a test",
