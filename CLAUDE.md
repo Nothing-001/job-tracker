@@ -20,15 +20,18 @@ to know before changing anything, and where the work stood when it moved to Clau
   git remote add origin https://github.com/Nothing-001/job-tracker.git
   git fetch origin
   git reset origin/main     # GitHub's history; files on disk stay as they are
-  git status                # expected: icon PNGs (re-compressed copies) and the missing .github folder
+  git status                # expected: icon PNGs (re-compressed copies); .github and .claude missing
   git diff --stat           # if that's all, `git restore .` takes GitHub's versions
   ```
+
+  If `git` itself isn't found, ask Kush before installing Git for Windows (`winget install --id Git.Git -e`).
 
 ## Kush's ground rules
 
 - **Secrets:** never open, print or rewrite `backend\.env`. Never overwrite or delete `backend\.env`,
   `backend\.venv`, `backend\jobtracker.db*`, `backend\data\` or `frontend\node_modules`. `.env`, `*.db` and `data/`
-  never go to git (`.gitignore` covers them).
+  never go to git (`.gitignore` covers them). `.claude/settings.json` stops Claude Code's file tools from reading or
+  editing any `.env`.
 - **Database:** the app migrates it on start (Alembic, after a checked copy). Don't write to `jobtracker.db` by hand
   unless Kush asks, and copy it first. To look at data, read a copy from `backend\data\backups`.
 - **Job sites:** respect robots.txt and each site's terms. No LinkedIn, Naukri, Indeed or Glassdoor scraping or
@@ -43,7 +46,7 @@ to know before changing anything, and where the work stood when it moved to Clau
 
 ## Commands (PowerShell)
 
-From `backend`:
+In Git Bash, use forward slashes (`.venv/Scripts/python`). From `backend`:
 
 - Tests: `.venv\Scripts\python -m pytest -q` (each test gets a throwaway database; about a minute)
 - Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy`
@@ -85,10 +88,10 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
 
 1. **Most Workday sites, and Himalayas, refuse the app.** Since 8 Dec most checks have failed on most of the 66
    Workday sites (often 50 to 60 of them). Between 12 and 19 Dec `api.log` has 236 "answered with a bot check" lines
-   from 58 sites, and 11 real rate limits. That's a Cloudflare challenge, so the app rightly skips it. A challenge page gave the laptop's address
-   as 104.28.217.150, a Cloudflare address, which suggests Cloudflare WARP. Next step: Kush runs a check with WARP
-   off. If Workday reads then, keep WARP off during checks. If not, use Workday's own job-alert emails, which the
-   Gmail sync already reads.
+   from 58 sites, and 11 real rate limits. That's a Cloudflare challenge, so the app rightly skips it. A challenge
+   page gave the laptop's address as 104.28.217.150, a Cloudflare address, which suggests Cloudflare WARP. Next
+   step: Kush runs a check with WARP off. If Workday reads then, keep WARP off during checks. If not, use Workday's
+   own job-alert emails: the Gmail sync already takes `myworkdayjobs.com` job links from alert emails.
 2. **Connecting a Gmail account works only at http://localhost:8000.** Google sends the browser back only to the
    registered `GOOGLE_REDIRECT_URI` (`http://localhost:8000/api/gmail/callback`), so `Settings.tsx` refuses
    elsewhere. Syncing inboxes that are already connected works from any address. To allow connecting over the
@@ -97,8 +100,9 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
    `routers/gmail.py`, the check in `Settings.tsx`). Form filling stays laptop-only on purpose: its browser window
    opens on the laptop.
 3. **The Claude Code login the app uses has expired** (`api.log`: "this login reached its time limit"). Running
-   `claude auth login` fixes both Claude Code and the app's AI. The AI falls back to Groq and Cloudflare meanwhile.
-   The app's AI and Kush's own Claude Code use share his plan's limits.
+   `claude auth login` fixes both Claude Code and the app's AI; `claude auth status --text` shows when a login ends.
+   The AI falls back to Groq and Cloudflare meanwhile. The app's AI and Kush's own Claude Code use share his plan's
+   limits.
 4. **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
    sources. NXP's site sits behind a bot check; Xylem's robots.txt opts out.
 5. **Not yet checked on live sites:** "Still open?" for each platform. On 12 Dec, Greenhouse's per-job endpoint

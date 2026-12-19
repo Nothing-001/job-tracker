@@ -247,6 +247,7 @@ For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `ALLO
 
 ```
 CLAUDE.md              notes for Claude Code: ground rules, commands, where the work stands
+.claude/settings.json  stops Claude Code's file tools from reading or editing .env files
 backend/app/
   main.py              app setup, security headers, size limits, scheduler
   config.py            settings (see .env.example)
