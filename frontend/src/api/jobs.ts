@@ -1,0 +1,219 @@
+import type { Application } from './applications'
+import { json, request } from './client'
+
+export interface StillOpen {
+  answer: 'open' | 'gone' | 'unclear' | 'unsupported'
+  where: string | null // e.g. "Qualcomm's careers site"
+  posting: Posting
+}
+
+/** Where a posting came from: a company's own careers site, a job-alert email, or a job board or feed. */
+export type Origin = 'company' | 'alerts' | 'boards'
+
+export interface Posting {
+  id: number
+  source: string
+  source_label: string
+  source_link: string | null
+  origin: Origin
+  url: string | null
+  title: string
+  company: string
+  location: string | null
+  description: string | null
+  posted_at: string | null
+  fetched_at: string
+  keyword_score: number
+  ai_score: number | null
+  ai_summary: string | null
+  ai_reasons: string[]
+  ai_gaps: string[]
+  pay: Pay | null
+  status: 'new' | 'saved' | 'dismissed' | 'added' | 'expired'
+  application_id: number | null
+  score: number
+  /** Years of experience the description asks for, when it says. */
+  experience_years: number | null
+  over_level: boolean // asks for more experience than your level: the AI doesn't review it
+  /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
+  description_full?: boolean
+  /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */
+  label?: number | null
+  semantic_sim?: number | null
+  /** When the job was taken down. closed_by: 'check' (a check saw it go), 'you' (marked closed), or 'open' (you said
+   * it's still open, so checks don't close it again). */
+  closed_at?: string | null
+  closed_by?: 'check' | 'you' | 'open' | null
+  /** When a check last found it listed. */
+  seen_at?: string | null
+  /** A job from an alert email (LinkedIn...): the same job on the company's own site, which the checks follow. */
+  twin_url?: string | null
+}
+
+/** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */
+export interface Pay {
+  min: number | null
+  max: number | null
+  currency: string
+  period: 'year' | 'month' | 'week' | 'day' | 'hour'
+  source: 'posting' | 'adzuna' | 'ai'
+  confidence: 'low' | 'medium' | 'high'
+  note: string
+}
+export interface SourceReport {
+  token: string
+  label: string
+  company_id: string | null
+  ok: boolean
+  fetched: number
+  kept: number
+  error: string | null
+  seconds: number
+  resolved: string | null
+  /** Left out on purpose: 'robots' (the site asks automated tools not to read it) or 'no_feed' (no public job feed). */
+  skipped: SkipReason | null
+  /** Read only in part (e.g. rate-limited after the first pages): what happened. */
+  note: string | null
+  /** Openings left out, by reason (keys of SourcesData.drop_reasons). */
+  dropped: Record<string, number>
+}
+export type SkipReason = 'robots' | 'no_feed'
+export interface DiscoveryResult {
+  kind?: 'check'
+  fetched: number
+  added: number
+  ai_scored: number
+  errors: string[]
+  sources: SourceReport[]
+  seconds: number
+}
+export interface RefreshStatus {
+  state: 'idle' | 'running' | 'done' | 'error'
+  phase?: string
+  done?: number
+  total?: number
+  started_at?: string | null
+  finished_at?: string | null
+  result: DiscoveryResult | ReviewResult | null
+  error?: string | null
+}
+/** The result of "Review now": how many waiting postings the AI reviewed. */
+export interface ReviewResult {
+  kind: 'review'
+  ai_scored: number
+}
+export interface SourceStatus {
+  token: string
+  platform: string
+  /** Which of the company's boards this is (a Workday site name), for companies with several. */
+  board: string
+  careers_url: string | null
+  ok: boolean | null
+  fetched: number | null
+  kept: number | null
+  error: string | null
+  skipped: SkipReason | null
+  resolved: string | null
+  note: string | null
+  dropped: Record<string, number>
+}
+export interface CatalogCompany {
+  id: string
+  name: string
+  group: string
+  hubs: string[]
+  automatic: boolean
+  portal: string | null
+  note: string
+  default: boolean
+  selected: boolean
+  sources: SourceStatus[]
+}
+export interface BoardStatus {
+  id: 'adzuna' | 'jooble' | 'himalayas' | 'hn'
+  name: string
+  enabled: boolean
+  configured: boolean
+  setup: string
+  ok: boolean | null
+  fetched: number | null
+  kept: number | null
+  error: string | null
+  dropped: Record<string, number>
+}
+export interface SourcesData {
+  groups: { id: string; name: string }[]
+  companies: CatalogCompany[]
+  custom: (SourceStatus & { label: string })[]
+  boards: BoardStatus[]
+  feeds: { url: string; ok: boolean | null; fetched: number | null; kept: number | null; error: string | null; skipped: SkipReason | null }[]
+  alerts: { id: string; name: string; setup_url: string | null }[]
+  last_run: {
+    ran_at: string
+    seconds: number
+    fetched: number
+    added: number
+    ai_scored: number
+    /** Jobs taken down since the check before, ones listed again, ones looked up one by one, and alert jobs matched
+     * to the same job on the company's own site. */
+    closing?: {
+      closed: number
+      reopened: number
+      looked_up: number
+      twins: number
+      held?: string[] // sources whose check would have closed too many jobs at once
+      suspect?: string[] // sources that listed under half as many jobs as the time before
+      /** what each platform's lookups answered, e.g. { workday: { open: 3, gone: 1, unclear: 2 } } */
+      answers?: Record<string, { open?: number; gone?: number; unclear?: number }>
+    } | null
+    /** Sources read; companies with no public feed or that opted out aren't counted as read or failed. */
+    read?: number
+    no_feed?: number
+    opted_out?: number
+    failed?: number
+    /** of the failed: sources that answered with a bot check (Cloudflare's "Just a moment..." page) */
+    bot_checks?: number
+  } | null
+  planned: number
+  /** What each reason an opening was left out means, e.g. location → "somewhere else". */
+  drop_reasons: Record<string, string>
+}
+export interface SourceCheck {
+  token: string
+  resolved: string | null
+  platform: string
+  company: string | null
+  careers_url: string | null
+  fetched: number
+  in_india: number
+  sample: { title: string; location: string | null }[]
+}
+
+export const jobsApi = {
+  estimatePay: (postingId: number) => request<Posting>(`/api/jobs/${postingId}/pay`, { method: 'POST' }),
+
+  // discovery
+  postings: (status = 'new', q = '', source = '') => {
+    const qs = new URLSearchParams({ status })
+    if (q) qs.set('q', q)
+    if (source) qs.set('source', source)
+    return request<Posting[]>(`/api/jobs?${qs}`)
+  },
+  posting: (id: number) => request<Posting>(`/api/jobs/${id}`),
+  jobCount: () => request<{ new: number; strong: number }>('/api/jobs/count'),
+  refreshJobs: () => request<RefreshStatus>('/api/jobs/refresh', { method: 'POST' }),
+  refreshStatus: () => request<RefreshStatus>('/api/jobs/refresh'),
+  reviewJobs: (limit = 12) => request<RefreshStatus>(`/api/jobs/review?limit=${limit}`, { method: 'POST' }),
+  jobSources: () => request<SourcesData>('/api/jobs/sources'),
+  checkSource: (source: string) => request<SourceCheck>('/api/jobs/sources/check', { method: 'POST', body: json({ source }) }),
+  importJob: (body: { url?: string; text?: string; company?: string }) =>
+    request<Posting>('/api/jobs/import', { method: 'POST', body: json(body) }),
+  setPostingStatus: (id: number, status: 'new' | 'saved' | 'dismissed') =>
+    request<Posting>(`/api/jobs/${id}`, { method: 'PATCH', body: json({ status }) }),
+  setPostingClosed: (id: number, closed: boolean) =>
+    request<Posting>(`/api/jobs/${id}/closed`, { method: 'PUT', body: json({ closed }) }),
+  /** Ask the job's own site (or its twin's) right now whether it's still up. */
+  checkStillOpen: (id: number) =>
+    request<StillOpen>(`/api/jobs/${id}/still-open`, { method: 'POST' }),
+  addPosting: (id: number) => request<Application>(`/api/jobs/${id}/add`, { method: 'POST' }),
+}

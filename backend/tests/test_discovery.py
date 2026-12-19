@@ -199,6 +199,26 @@ def test_parse_source_links_and_names():
         S.workday_site("127.0.0.1/site")
 
 
+def test_origin_comes_from_the_platform_list_the_filters_use():
+    """Discover's "where from" filter follows COMPANY_KINDS, so a new platform needs adding in one place only."""
+    from app.services.filters import COMPANY_KINDS, origin_of
+
+    assert all(origin_of(f"{kind}:acme") == "company" for kind in COMPANY_KINDS)
+    assert origin_of("workday:acme.wd5/External") == "company" and origin_of("amazon") == "company"
+    assert origin_of("alert:linkedin") == "alerts" and origin_of("email") == "alerts"
+    assert {origin_of(s) for s in ("adzuna", "jooble", "himalayas", "hn", "rss:https://x.example/feed", "manual")} == {"boards"}
+
+
+def test_postings_carry_their_origin(client):
+    from .conftest import register
+
+    h = register(client)
+    # an imported job has no platform: it is listed with the boards
+    r = client.post("/api/jobs/import", json={"text": "Software Engineer\n" + "Build and ship Python services. " * 8,
+                                                "company": "Acme"}, headers=h)
+    assert r.status_code == 200 and r.json()["origin"] == "boards"
+
+
 def test_location_level_and_age_filters():
     from app.services.filters import location_ok, passes_filters
     from app.user_settings import Preferences

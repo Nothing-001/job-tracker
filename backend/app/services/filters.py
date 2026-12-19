@@ -77,6 +77,15 @@ def city_match(location: str | None, places: list[str]) -> bool:
     return bool(loc) and any((pl in loc) or (pl in NCR and any(x in loc for x in NCR)) for pl in places if pl != "india")
 
 
+def origin_of(source: str) -> str:
+    """Where a posting came from, for Discover's "where from" filter: a company's own careers site ("company"), a
+    job-alert email ("alerts"), or a job board or feed ("boards")."""
+    kind = source.split(":", 1)[0]
+    if kind in COMPANY_KINDS:
+        return "company"
+    return "alerts" if kind in ("alert", "email") else "boards"
+
+
 def company_source(source: str) -> bool:
     """Whether a source lists every department of one employer, so non-engineering titles need filtering out."""
     return source.split(":", 1)[0] in COMPANY_KINDS + ("hn", "rss", "himalayas")

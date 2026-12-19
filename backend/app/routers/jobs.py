@@ -20,7 +20,7 @@ from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
 from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
-from ..services.filters import DROP_REASONS, posting_visible
+from ..services.filters import DROP_REASONS, origin_of, posting_visible
 from ..services.fit import over_level, stated_years
 from ..services.matching import capped_ai, display_score, estimate_pay
 from ..services.postings import import_posting
@@ -37,6 +37,7 @@ class PostingOut(BaseModel):
     source: str
     source_label: str
     source_link: str | None
+    origin: str  # "company" (its own careers site), "alerts" (a job-alert email) or "boards" (a job board or feed)
     url: str | None
     title: str
     company: str
@@ -68,7 +69,7 @@ class PostingOut(BaseModel):
     twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
 
 
-_COMPUTED = {"score", "source_label", "source_link", "experience_years", "over_level", "description_full"}
+_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "over_level", "description_full"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
@@ -90,6 +91,7 @@ def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> Post
         score=display_score(p, level),
         source_label=label,
         source_link=link,
+        origin=origin_of(p.source),
         experience_years=years,
         over_level=level is not None and over_level(years, level),
         description_full=full,
