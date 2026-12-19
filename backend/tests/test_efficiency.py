@@ -311,10 +311,10 @@ def test_ai_status_reports_todays_usage(client, monkeypatch):
 
 def test_india_filters_outlast_a_restart():
     S.reset_politeness()
-    S._save_facet("workday:acme.wd5/External", {"locationCountry": ["in1"]})
+    S.polite._save_facet("workday:acme.wd5/External", {"locationCountry": ["in1"]})
     saved = S.facet_snapshot()
     S.reset_politeness()  # the app restarted
     S.load_facets(saved)
-    assert S._saved_facet("workday:acme.wd5/External") == {"locationCountry": ["in1"]}
+    assert S.polite._saved_facet("workday:acme.wd5/External") == {"locationCountry": ["in1"]}
     S.load_facets({"oracle:x/CX": [0, "stale"], "bad": "x"})  # expired or malformed entries are ignored
-    assert S._saved_facet("oracle:x/CX") is None
+    assert S.polite._saved_facet("oracle:x/CX") is None
