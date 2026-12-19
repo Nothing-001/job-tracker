@@ -276,7 +276,7 @@ main { padding: 32px 40px 56px; max-width: 1440px; width: 100%; }
 .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
 .detail-head h1 { margin: 0 0 4px; }
 .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.status-select { width: auto; font-weight: 600; color: #fff; border: none; }
+.status-select { width: auto; font-weight: 600; color: var(--on-accent); border: none; }
 .status-select option { color: var(--text); background: var(--surface); }
 .detail-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
 .stack-col { display: flex; flex-direction: column; gap: 14px; }
