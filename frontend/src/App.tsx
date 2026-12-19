@@ -107,9 +107,7 @@ export default function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="logo">
-            <Icon name="check" size={17} />
-          </span>
+          <span className="logo" aria-hidden="true">J</span>
           <span>Job Tracker</span>
         </div>
         <nav className="nav" aria-label="Main">
