@@ -46,9 +46,7 @@ export default function Login() {
     <div className="auth-wrap">
       <section className="auth-hero">
         <div className="brand" style={{ padding: 0 }}>
-          <span className="logo" style={{ background: 'rgba(255,255,255,.18)' }}>
-            <Icon name="check" size={17} />
-          </span>
+          <span className="logo" aria-hidden="true">J</span>
           <span>Job Tracker</span>
         </div>
         <h1>Your whole job search, in one place.</h1>

@@ -17,7 +17,7 @@ export function applyTheme(choice: ThemeChoice = storedTheme()) {
   const dark = choice === 'dark' || (choice === 'system' && !!media?.matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   // The phone's status bar matches the app's top bar (--surface).
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#161920' : '#ffffff')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#14130f' : '#f3f0e8')
 }
 
 export function setTheme(choice: ThemeChoice) {
