@@ -201,7 +201,7 @@ def _me(client):
 
 def test_reviews_skip_jobs_above_your_level_and_go_six_at_a_time(client, db):
     from app.models import User
-    from app.services.discovery import ai_rerank
+    from app.services.matching import ai_rerank
     from app.user_settings import preferences_of
 
     _, me = _me(client)
@@ -219,7 +219,7 @@ def test_reviews_skip_jobs_above_your_level_and_go_six_at_a_time(client, db):
 def test_a_garbled_review_goes_to_the_next_provider(client, db):
     from app.llm import LLMChain
     from app.models import User
-    from app.services.discovery import MATCH_BATCH_SMALL, ai_rerank
+    from app.services.matching import MATCH_BATCH_SMALL, ai_rerank
     from app.user_settings import preferences_of
 
     class Garbled(MatchAI):

@@ -200,7 +200,7 @@ def test_parse_source_links_and_names():
 
 
 def test_location_level_and_age_filters():
-    from app.services.discovery import location_ok, passes_filters
+    from app.services.filters import location_ok, passes_filters
     from app.user_settings import Preferences
 
     ncr = Preferences(locations=["Noida"], remote_ok=False)
@@ -478,7 +478,7 @@ def test_check_source_endpoint(client, boards):
 
 
 def test_auto_source_follows_a_company_that_moved(monkeypatch):
-    from app.services.discovery import DETECT_VERSION, PlannedSource, _fetch_one
+    from app.services.fetching import DETECT_VERSION, PlannedSource, fetch_one
 
     state = {"moved": False}
 
@@ -494,14 +494,14 @@ def test_auto_source_follows_a_company_that_moved(monkeypatch):
 
     calls = _mock(monkeypatch, handler)
     src = PlannedSource("auto:razorpay", "Razorpay", "razorpay", "Razorpay")
-    res, raws = _fetch_one(src, TERMS, {})
+    res, raws = fetch_one(src, TERMS, {})
     assert res.ok and res.resolved == "lever:razorpay" and len(raws) == 1
     resolved = {"auto:razorpay": {"to": res.resolved, "at": "2026-11-01T00:00:00", "v": DETECT_VERSION}}
     before = len(calls)
-    res, raws = _fetch_one(src, TERMS, resolved)
+    res, raws = fetch_one(src, TERMS, resolved)
     assert res.ok and res.resolved is None and len(calls) == before + 1  # the board found last time, no lookup
     state["moved"] = True
-    res, raws = _fetch_one(src, TERMS, resolved)
+    res, raws = fetch_one(src, TERMS, resolved)
     assert res.ok and res.resolved == "ashby:razorpay" and raws[0].url == "https://jobs.ashbyhq.com/razorpay/a1"
 
 
@@ -518,7 +518,7 @@ def test_detection_needs_a_board_that_lists_something(monkeypatch):
     from datetime import timedelta
 
     from app.models import utcnow
-    from app.services.discovery import DETECT_VERSION, PlannedSource, _fetch_one
+    from app.services.fetching import DETECT_VERSION, PlannedSource, fetch_one
 
     def handler(request):
         url = str(request.url)
@@ -537,10 +537,10 @@ def test_detection_needs_a_board_that_lists_something(monkeypatch):
 
     src = PlannedSource("auto:acme", "Acme", "acme", "Acme")
     stale = {"auto:acme": {"to": "workable:acme", "at": utcnow().isoformat()}}  # saved by the older lookup
-    res, raws = _fetch_one(src, TERMS, stale)
+    res, raws = fetch_one(src, TERMS, stale)
     assert res.skipped == "no_feed" and res.resolved == "" and raws == []
 
     week_old = (utcnow() - timedelta(days=8)).isoformat()
     empty = {"auto:acme": {"to": "lever:acme", "at": week_old, "v": DETECT_VERSION}}
-    res, raws = _fetch_one(src, TERMS, empty)  # listed nothing for a week: looked up again
+    res, raws = fetch_one(src, TERMS, empty)  # listed nothing for a week: looked up again
     assert res.skipped == "no_feed" and res.resolved == ""

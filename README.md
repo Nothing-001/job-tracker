@@ -273,7 +273,12 @@ backend/app/
                        (is one job still up); find (a job by its title, on a company's own site); safe (pasted
                        links); tokens (naming a source, detecting a company's board); base (shared types)
     catalog.py         the built-in employer list
-    discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
+    discovery.py       one check, step by step, and running checks and AI reviews in the background
+    fetching.py        which sources a check reads, reading each in parallel, fetching full descriptions
+    filters.py         whether a posting fits your search: title, level, department, age, place
+    matching.py        the keyword score, the AI's review, the score Discover shows
+    postings.py        storing postings: duplicates, pay refills, alert-email jobs, links you import
+    source_labels.py   names for where a posting came from (alert senders, sources)
     closing.py         which stored jobs were taken down: listings, lookups, brakes, alert jobs' twins
     ranking.py         your ratings, the three rankers, the learned model, the measures, comparing AI providers
     semantic.py        the meaning model: download, read, encode · wordpiece.py  its tokenizer, in plain Python

@@ -1,0 +1,118 @@
+"""Whether a posting fits your search: title, level, department, age and place.
+
+Used when a check stores postings (discovery.py), when alert emails add them (postings.add_postings), and when
+Discover lists stored ones (posting_visible), so all three follow the same rules.
+"""
+
+import re
+from datetime import timedelta
+from functools import lru_cache
+
+from ..models import JobPosting, utcnow
+from ..user_settings import Preferences
+from .fit import non_tech, remote_open_to_india, too_senior
+from .sources import RawPosting, is_indian
+
+TECH_TITLE = re.compile(
+    r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|data|software|\bsde\b|\bswe\b|embedded|"
+    r"firmware|research|intern|graduate|trainee|programmer|devops|\bsre\b|backend|frontend|full.?stack|quant|vlsi|"
+    r"hardware|asic|fpga|silicon|verification|validation|robotics|technical staff|\bmts\b|developer|architect",
+    re.I,
+)
+# Hiring platforms whose listings come straight from the company (their links go to the application itself).
+COMPANY_KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workday", "eightfold", "oracle", "jibe",
+                 "amazon", "radancy")
+NCR = ("delhi", "new delhi", "noida", "greater noida", "gurugram", "ghaziabad", "faridabad", "ncr")
+_SYNONYMS = {
+    "bangalore": "bengaluru", "gurgaon": "gurugram", "bombay": "mumbai", "madras": "chennai", "calcutta": "kolkata",
+    "trivandrum": "thiruvananthapuram", "mysore": "mysuru", "cochin": "kochi", "vizag": "visakhapatnam",
+}
+
+# Why a posting was left out; the Sources tab counts these per source.
+DROP_REASONS = {
+    "level": "above your level",
+    "department": "not an engineering role",
+    "location": "somewhere else",
+    "age": "too old",
+    "excluded": "a title you skip",
+    "title": "no title",
+}
+
+
+@lru_cache(maxsize=4096)  # place names repeat across postings and list loads
+def canon_place(s: str) -> str:
+    """A place name in lower case, with old city names replaced by current ones (Bangalore → bengaluru)."""
+    s = s.lower()
+    for a, b in _SYNONYMS.items():
+        s = re.sub(rf"\b{a}\b", b, s)
+    return s
+
+
+def location_ok(location: str | None, prefs: Preferences, india_checked: bool = False) -> bool:
+    if not location or not location.strip():
+        return True  # unknown: keep it (the source either filtered by country or gave no location)
+    wanted = [canon_place(x) for x in prefs.locations if x.strip()]
+    if not wanted:
+        return True
+    loc = canon_place(location)
+    if re.fullmatch(r"\s*(?:india|in|ind)\s*", loc):
+        return True  # country-level only: could be any city
+    if "remote" in loc:
+        if not prefs.remote_ok:
+            return any(w in loc for w in wanted if w != "india") or (india_checked and "india" in wanted)
+        return remote_open_to_india(location)
+    for w in wanted:
+        if w == "india" and (is_indian(location) or india_checked):
+            return True
+        if w in NCR and any(n in loc for n in NCR):
+            return True
+        if w != "india" and w in loc:
+            return True
+    return False
+
+
+def city_match(location: str | None, places: list[str]) -> bool:
+    """The posting is in one of your cities (places: your locations, canonicalised); "India" alone doesn't count."""
+    loc = canon_place(location or "")
+    return bool(loc) and any((pl in loc) or (pl in NCR and any(x in loc for x in NCR)) for pl in places if pl != "india")
+
+
+def company_source(source: str) -> bool:
+    """Whether a source lists every department of one employer, so non-engineering titles need filtering out."""
+    return source.split(":", 1)[0] in COMPANY_KINDS + ("hn", "rss", "himalayas")
+
+
+def filter_reason(
+    p: RawPosting | JobPosting, prefs: Preferences, company: bool, check_location: bool = True, india_checked: bool = False
+) -> str | None:
+    """None when the posting fits your search, else the first reason it doesn't (a DROP_REASONS key)."""
+    title = (p.title or "").lower().strip()
+    if not title:
+        return "title"
+    if any(k.strip() and k.strip().lower() in title for k in prefs.exclude_keywords):
+        return "excluded"
+    if too_senior(title, prefs.level):
+        return "level"
+    if p.posted_at and p.posted_at < utcnow() - timedelta(days=prefs.max_age_days):
+        return "age"
+    if company and not TECH_TITLE.search(title) and not any(r.lower() in title for r in prefs.roles):
+        return "department"  # company boards list every department
+    if non_tech(title, prefs.roles):
+        return "department"
+    india = india_checked or bool(getattr(p, "india_checked", False))
+    if check_location and not location_ok(p.location, prefs, india):
+        return "location"
+    return None
+
+
+def passes_filters(p: RawPosting, prefs: Preferences, company: bool, check_location: bool = True) -> bool:
+    return filter_reason(p, prefs, company, check_location) is None
+
+
+def posting_visible(p: JobPosting, prefs: Preferences) -> bool:
+    """Whether a stored posting still fits your current settings, so Discover's New list follows them when you
+    change them (and stale postings drop off). Jobs you imported yourself always show."""
+    kind = p.source.split(":", 1)[0]
+    if kind == "manual":
+        return True
+    return filter_reason(p, prefs, company_source(p.source), check_location=kind not in ("alert", "email")) is None

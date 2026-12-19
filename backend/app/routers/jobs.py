@@ -18,26 +18,14 @@ from ..security import get_current_user
 from ..services import catalog
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
-from ..services.discovery import (
-    ALERT_PLATFORMS,
-    DETECT_VERSION,
-    DROP_REASONS,
-    DiscoveryBusy,
-    DiscoveryError,
-    capped_ai,
-    discovery_status,
-    display_score,
-    estimate_pay,
-    import_posting,
-    plan_sources,
-    posting_visible,
-    run_discovery,
-    search_terms,
-    source_label,
-    start_discovery,
-    start_review,
-)
+from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
+from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
+from ..services.filters import DROP_REASONS, posting_visible
 from ..services.fit import over_level, stated_years
+from ..services.matching import capped_ai, display_score, estimate_pay
+from ..services.postings import import_posting
+from ..services.source_labels import ALERT_PLATFORMS, source_label
+from ..services.sources import DiscoveryError
 from ..user_settings import get_user_settings, preferences_of
 from .ai import require_ai_access, use_ai
 

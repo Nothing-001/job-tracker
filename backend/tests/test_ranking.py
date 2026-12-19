@@ -9,7 +9,7 @@ import pytest
 
 from app.models import JobPosting, ResumeVersion, User, utcnow
 from app.services import ranking, semantic
-from app.services.discovery import display_score
+from app.services.matching import display_score
 from app.user_settings import preferences_of
 
 from .conftest import register

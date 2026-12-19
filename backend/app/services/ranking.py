@@ -1,14 +1,14 @@
 """How discovered jobs are ranked before (or without) an AI review, and how well each way does on your own ratings.
 
 Three rankers (Preferences.ranker):
-  keywords  the keyword score (discovery.keyword_scores): how much of a posting's vocabulary your resume covers.
+  keywords  the keyword score (matching.keyword_scores): how much of a posting's vocabulary your resume covers.
   meaning   60% keyword score + 40% meaning score: how close the posting's meaning is to your resume's
             (services/semantic.py), scaled so your 10th-percentile posting scores 0 and your 90th scores 100.
   learned   a logistic regression trained on your ratings (Discover → Rate: Good / Maybe / No) and on what you did
             (saved or added = good, dismissed = not, counted at half weight), over the features below.
 
 The chosen ranker's score is stored on each posting as rank_score and used wherever a posting has no AI review
-(discovery.display_score): the order on Discover, what counts as a strong match, which postings the AI reviews.
+(matching.display_score): the order on Discover, what counts as a strong match, which postings the AI reviews.
 
 evaluate() measures each ranker, and the AI's scores, against your ratings:
   precision@10  of your 10 top-scored rated postings, the share you rated Good.
@@ -38,8 +38,9 @@ from ..models import JobPosting, User, utcnow
 from ..textutil import tokens
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import semantic
-from .discovery import AI_CAP_OVER_LEVEL, _canon, _job_for_ai, _pref_text, city_match, company_source, resume_text_for
+from .filters import canon_place, city_match, company_source
 from .fit import over_level, stated_years
+from .matching import AI_CAP_OVER_LEVEL, job_for_ai, pref_text, resume_text_for
 
 log = logging.getLogger("uvicorn.error")
 GOOD, MAYBE, NO = 2, 1, 0
@@ -107,7 +108,7 @@ class Context:
     def __init__(self, prefs: Preferences, state: dict | None):
         self.prefs = prefs
         self.roles = [set(tokens(r)) for r in prefs.roles]
-        self.places = [_canon(x) for x in prefs.locations]
+        self.places = [canon_place(x) for x in prefs.locations]
         self.scale = (state or {}).get("scale")
         self.now = utcnow()
 
@@ -391,7 +392,7 @@ def _score_with(provider, jobs: list[JobPosting], resume: str, prefs: Preference
     out = {}
     for i in range(0, len(jobs), batch):
         part = jobs[i:i + batch]
-        prompt = P.match_prompt(resume, _pref_text(prefs), [_job_for_ai(p) for p in part])
+        prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in part])
         for attempt in range(2):
             try:
                 raw = provider.complete_json(P.BASE_SYSTEM, prompt, P.MATCH_SCHEMA, task="compare")
