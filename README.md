@@ -246,6 +246,7 @@ For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `ALLO
 ## Project layout
 
 ```
+CLAUDE.md              notes for Claude Code: ground rules, commands, where the work stands
 backend/app/
   main.py              app setup, security headers, size limits, scheduler
   config.py            settings (see .env.example)
@@ -266,11 +267,13 @@ backend/app/
   public_link.py       the link's address and whether it's public (Funnel) or private (Serve)
   services/
     sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,
-                       workday, eightfold, oracle, jibe, amazon; boards (Adzuna, Jooble, Himalayas, Hacker News,
-                       RSS); polite (robots.txt, pacing, the HTTP client); safe (pasted links); tokens (naming a
-                       source, detecting a company's board); base (shared types)
+                       workday, eightfold, oracle, jibe, amazon, radancy; boards (Adzuna, Jooble, Himalayas, Hacker
+                       News, RSS); polite (robots.txt, pacing, rate limits and bot checks, the HTTP client); lookup
+                       (is one job still up); find (a job by its title, on a company's own site); safe (pasted
+                       links); tokens (naming a source, detecting a company's board); base (shared types)
     catalog.py         the built-in employer list
     discovery.py       checks, filtering, scoring, AI ranking, background runs, imports
+    closing.py         which stored jobs were taken down: listings, lookups, brakes, alert jobs' twins
     ranking.py         your ratings, the three rankers, the learned model, the measures, comparing AI providers
     semantic.py        the meaning model: download, read, encode · wordpiece.py  its tokenizer, in plain Python
     alerts.py          alerts when something stops working · reminders.py  morning summary, no-reply prompt
