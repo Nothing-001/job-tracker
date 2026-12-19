@@ -50,15 +50,17 @@ RULES: list[tuple[str, re.Pattern]] = [
     ("how_heard", re.compile(r"how did you (?:hear|find|learn)|where did you (?:hear|find)|source of (?:this )?application", re.I)),
 ]
 YES_NO_KEYS = {"work_authorized", "needs_sponsorship", "willing_to_relocate"}
-TEXT_TYPES = {"text", "email", "tel", "url", "number", "textarea", ""}
+# Fields a saved answer can go in: typed ones, and custom lists (the answer picks the option).
+TEXT_TYPES = {"text", "email", "tel", "url", "number", "textarea", "combobox", "listbox", ""}
+PLACEHOLDER_OPTION = re.compile(r"^\s*(select|choose|--|please)", re.I)
 
 
 @dataclass
 class FieldInfo:
     frame: int
     idx: int
-    tag: str
-    type: str
+    tag: str  # input | textarea | select | listbox (a button that opens a list of options, as on Workday)
+    type: str  # the input type; "combobox" for a box you type in to pick from a list (React Select and the like)
     name: str = ""
     id: str = ""
     label: str = ""
@@ -73,7 +75,7 @@ class FieldInfo:
 class Action:
     frame: int
     idx: int
-    op: str  # fill | select | check | upload
+    op: str  # fill | select | check | upload | choose (open a custom list, pick the matching option)
     value: str
     key: str
     label: str
@@ -133,7 +135,7 @@ def match_answer(label: str, answers: list[dict]) -> str | None:
 
 
 def pick_option(options: list[str], value: str, key: str) -> str | None:
-    opts = [o for o in options if o and not re.match(r"^\s*(select|choose|--|please)", o, re.I)]
+    opts = [o for o in options if o and not PLACEHOLDER_OPTION.match(o)]
     v = value.strip().lower()
     if key in YES_NO_KEYS:
         for o in opts:
@@ -220,6 +222,9 @@ def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resum
                 plan.actions.append(Action(f.frame, f.idx, "select", choice, key or "answer", label))
             elif f.required:
                 plan.needs_input.append(label)
+        elif f.tag == "listbox" or f.type == "combobox":
+            # The options show only once the list is open: the runner picks the one matching `value` (pick_option).
+            plan.actions.append(Action(f.frame, f.idx, "choose", value, key or "answer", label))
         else:
             plan.actions.append(Action(f.frame, f.idx, "fill", value, key or "answer", label))
     return plan

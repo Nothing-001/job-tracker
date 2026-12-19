@@ -131,8 +131,9 @@ def start_autofill(
     db.commit()
     return {
         "started": True,
-        "message": "A browser window is opening with the form filled in. Review it, complete anything outlined in "
-        "orange, and click Submit yourself. Then mark this application as Applied.",
+        "message": "A browser window is opening at the application form. If the site asks you to sign in, do that "
+        "there: the form is filled once it shows, and each later step as you reach it. Complete anything outlined "
+        "in orange, click Next and Submit yourself, then mark this application as Applied.",
         "warnings": warnings,
     }
 

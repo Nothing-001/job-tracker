@@ -157,6 +157,53 @@ def test_browser_fills_form_and_never_submits(form_server, tmp_path):
 
 
 @pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
+def test_multi_step_form_behind_apply_sign_in_and_custom_dropdowns(form_server, tmp_path):
+    """A Workday-shaped site: the Apply button appears late, then "Apply Manually", a sign-in step, and a form in
+    steps whose dropdowns are buttons and type-to-search boxes. The test signs in and moves to the next step itself,
+    as you would; the helper fills each step as it appears and never signs in, moves on or submits."""
+    from playwright.sync_api import sync_playwright
+
+    from app.autofill import runner
+
+    pdf = tmp_path / "cv.pdf"
+    pdf.write_bytes(b"%PDF-1.4 fake")
+    payload = {"profile": {**PROFILE, "how_heard": "LinkedIn"}, "answers": ANSWERS, "resume_pdf": str(pdf), "cover_letter": None}
+    result = {"ok": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [], "url": "", "error": None}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
+        page = runner._goto_form(browser.new_page(), f"{form_server}/workday.html")  # waits for Apply, then Apply Manually
+        assert runner.signing_in(page)
+        filler = runner.Filler(payload, result, lambda: None)
+        filler.settle(page)
+        assert page.input_value("#user") == "" and result["filled"] == 0  # sign-in pages are yours
+
+        page.click("#signin")  # you sign in
+        filler.settle(page)
+        step1 = page.evaluate("() => ({first: first.value, last: last.value, country: country.textContent, "
+                              "phone: document.getElementById('phone')?.value})")
+        assert step1 == {"first": "Kush", "last": "Sharma", "country": "India", "phone": "+91 98765 43210"}  # phone appeared after the country
+        page.fill("#phone", "")  # you clear a field: it stays cleared
+        filler.settle(page)
+        assert page.input_value("#phone") == ""
+
+        page.click("#next")  # you click Save and Continue
+        filler.settle(page)
+        step2 = page.evaluate("() => ({spon: spon.textContent, heard: document.getElementById('heard-value').value, "
+                              "files: cv.files.length, steps: window.__steps, submitted: window.__submitted})")
+        browser.close()
+    assert step2 == {"spon": "No", "heard": "LinkedIn", "files": 1, "steps": 1, "submitted": False}
+    assert result["filled"] == 7 and result["ok"]
+
+
+def test_planner_chooses_from_custom_dropdowns_and_skips_unpicked_placeholders():
+    fields = [F(0, 0, "listbox", "listbox", label="Country *"), F(0, 1, "input", "combobox", label="How did you hear about us?"),
+              F(0, 2, "listbox", "listbox", label="Gender")]
+    plan = plan_fill(fields, {**PROFILE, "how_heard": "Referral"}, [], None, None)
+    assert [(a.op, a.value) for a in plan.actions] == [("choose", "India"), ("choose", "Referral")]
+    assert plan.sensitive == ["Gender"]
+
+
+@pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
 def test_runner_end_to_end_writes_result(form_server, tmp_path):
     from app.autofill.runner import run
 
