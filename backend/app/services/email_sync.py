@@ -34,7 +34,6 @@ from ..models import (
 )
 from ..pipeline import CLOSED, advance_to, guess_role_type, log_event, set_status
 from ..textutil import norm_company, parse_iso, tokens
-from .discovery import RawPosting, add_postings, alert_platform
 from .gmail import Gmail, GmailAuthError, GmailError, GmailQuotaError
 from .mail import (
     JOB_QUERY,
@@ -48,6 +47,9 @@ from .mail import (
     is_person,
     parse_gmail_message,
 )
+from .postings import add_postings
+from .source_labels import alert_platform
+from .sources import RawPosting
 
 log = logging.getLogger("uvicorn.error")
 

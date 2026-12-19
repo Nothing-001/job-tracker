@@ -27,8 +27,9 @@ from .models import Alert, GmailAccount, PushSubscription, User, UserSettings, u
 from .owner import get_owner
 from .routers.ai import use_ai
 from .services import alerts, reminders
-from .services.discovery import DiscoveryBusy, has_sources, run_discovery
+from .services.discovery import DiscoveryBusy, run_discovery
 from .services.email_sync import sync_account
+from .services.fetching import has_sources
 from .services.notify import notify_new_matches, send_to_user
 from .user_settings import get_user_settings, preferences_of, zone_of
 

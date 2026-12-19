@@ -8,7 +8,7 @@ from app.models import User
 from app.services import discovery as D
 from app.services import robots as R
 from app.services import sources as S
-from app.services.discovery import PlannedSource, _fetch_one
+from app.services.fetching import PlannedSource, fetch_one
 
 from .conftest import register
 from .test_discovery import TERMS, _prefs, _refresh
@@ -86,7 +86,7 @@ def test_sites_that_opt_out_are_left_alone(monkeypatch):
     assert S.fetch_lever("cred", "CRED") == []
     assert hits == {"harman.wd3.myworkdayjobs.com": 1, "apply.careers.microsoft.com": 1, "www.amazon.jobs": 1}  # cached
 
-    res, raws = _fetch_one(PlannedSource("workday:harman.wd3/HARMAN", "HARMAN", "harman", "HARMAN"), TERMS, {})
+    res, raws = fetch_one(PlannedSource("workday:harman.wd3/HARMAN", "HARMAN", "harman", "HARMAN"), TERMS, {})
     assert res.skipped == "robots" and not res.ok and "robots.txt" in res.error and raws == []
 
 
@@ -99,7 +99,7 @@ def test_robots_server_errors_and_crawl_delay(monkeypatch):
     hits = _transport(monkeypatch, lambda r: httpx.Response(200, content=feed, headers={"content-type": "application/rss+xml"}), robots)
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
-    res, _ = _fetch_one(PlannedSource("workday:dell.wd1/External", "Dell", "dell", "Dell"), TERMS, {})
+    res, _ = fetch_one(PlannedSource("workday:dell.wd1/External", "Dell", "dell", "Dell"), TERMS, {})
     assert "server error" in res.error and not res.skipped  # a temporary failure, retried next time
     with pytest.raises(S.RobotsUnavailable):
         S.robots_rules("dell.wd1.myworkdayjobs.com")
@@ -192,7 +192,7 @@ def test_workday_data_centres_share_a_pace_and_a_cool_down(monkeypatch):
     hits = _transport(monkeypatch, handler, robots)
 
     def fetch(token, name):
-        res, _ = _fetch_one(PlannedSource(token, name, name.lower(), name), TERMS, {})
+        res, _ = fetch_one(PlannedSource(token, name, name.lower(), name), TERMS, {})
         return res
 
     res = fetch("workday:adobe.wd5/external_experienced", "Adobe")

@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .config import get_settings
 from .services import catalog
 from .services import sources as S
-from .services.discovery import PlannedSource, _fetch_one, search_terms
+from .services.fetching import PlannedSource, fetch_one, search_terms
 from .user_settings import Preferences
 
 
@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     rows = []
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        for res, raws in pool.map(lambda p: _fetch_one(p, terms, {}), plan):
+        for res, raws in pool.map(lambda p: fetch_one(p, terms, {}), plan):
             india = [r for r in raws if r.india_checked or S.is_indian(r.location)]
             sample = (india or raws)[0].title if raws else ""
             ok = "ok  " if res.ok else ("skip" if res.skipped else "FAIL")

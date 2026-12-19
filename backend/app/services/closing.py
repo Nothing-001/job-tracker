@@ -42,7 +42,8 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import JobPosting, User, utcnow
 from ..textutil import norm_company
-from .discovery import SourceResult, _url_key, dedupe_key
+from .fetching import SourceResult
+from .postings import dedupe_key, url_key
 from .sources import CHECKS, NO_FETCH, SEARCHABLE, DiscoveryError, RawPosting, find_by_title, parse_source, still_open
 from .sources.oracle import oracle_site
 from .sources.workday import workday_site
@@ -223,7 +224,7 @@ def _search_twins(db: Session, user: User, searchable: dict[str, str], listed: d
         p.checked_at = now  # searched: the next search for it waits TWIN_RETRY
         if raws and (twin := _twin(p, raws)):
             p.twin_source, p.twin_url = twin.source[:60], (twin.url or "")[:1000]
-            if uk := _url_key(twin.url):
+            if uk := url_key(twin.url):
                 listed.setdefault(twin.source, set()).add(uk)  # the company's site has it right now
             twins += 1
     return twins
@@ -253,7 +254,7 @@ def track(
         complete = res.ok and not res.note and bool(raws)
         for raw in raws:
             keys = listed.setdefault(raw.source, set())
-            if uk := _url_key(raw.url):
+            if uk := url_key(raw.url):
                 keys.add(uk)
             keys.add(dedupe_key(raw.company, raw.title, raw.location, raw.url))
             counts[raw.source] += 1
@@ -294,7 +295,7 @@ def track(
         if not p.closed_at:
             active[src] += 1
         have = listed.get(src)
-        if have is not None and (_url_key(url) in have or (src == p.source and p.dedupe_key in have)):
+        if have is not None and (url_key(url) in have or (src == p.source and p.dedupe_key in have)):
             reopened += _open(p, now)
             continue
         if p.closed_at:  # closed by a check and not listed again: looked up once more, in case its site erred

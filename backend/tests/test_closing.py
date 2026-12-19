@@ -8,7 +8,8 @@ import pytest
 from app.models import JobPosting, User, utcnow
 from app.services import closing
 from app.services import sources as S
-from app.services.discovery import SourceResult, dedupe_key
+from app.services.fetching import SourceResult
+from app.services.postings import dedupe_key
 from app.services.sources import DiscoveryError, RawPosting, fetch_radancy, still_open
 
 

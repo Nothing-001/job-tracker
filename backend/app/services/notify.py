@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from ..models import JobPosting, PushSubscription, User, utcnow
 from ..user_settings import preferences_of
 from . import webpush
-from .discovery import display_score, posting_visible
+from .filters import posting_visible
+from .matching import display_score
 
 log = logging.getLogger("uvicorn.error")
 LISTED = 3  # matches named in one notification
