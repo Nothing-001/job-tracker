@@ -71,7 +71,9 @@ Glassdoor, LinkedIn and AmbitionBox salary data isn't used: none of them offers 
 
 It prints, per source, whether it responded, how many openings it lists and how many are in India (`skip` means the site opted out through robots.txt, or the company has no public feed). Companies move platforms now and then: if one fails, open its careers site, copy a job link, and add it under **Other careers sites**.
 
-**Many Workday companies "rate-limited" at once?** Workday's servers sit behind Cloudflare, which is stricter with traffic that comes through a VPN such as Cloudflare WARP (1.1.1.1). The app already slows down, skips that company for 10 minutes and tries again on the next check; if it keeps happening, turn the VPN off while checks run.
+**Many Workday companies "answered with a bot check"?** Since early December Workday's servers, which sit behind Cloudflare, have been answering the app with a bot check on most checks. That happened with WARP off too, so it isn't your network. The app never tries to get past a check: it skips that company for 6 hours, and once 3 companies on one Workday data centre refuse in a row it skips the whole data centre for 6 hours. A normal answer resets the count. Jobs from earlier checks stay in Discover; they move to **Unverified** once nothing has confirmed them for 10 days.
+
+**Use job alerts for Workday companies.** Set up each company's own job alert on its careers page (search your roles and cities, then "Create job alert"), connect Gmail, and turn on alerts in Settings. The Gmail sync already reads Workday job links from those emails. In the app's own data these Workday sites have the most jobs, so start with them: Cisco, Adobe, NVIDIA, Barclays, LSEG, Fiserv, Gartner, Rockwell Automation, BlackRock, Fractal, HP, HPE, Mastercard, Philips, Hitachi.
 
 ## Run it locally (Windows / PowerShell)
 
