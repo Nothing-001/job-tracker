@@ -1,0 +1,128 @@
+# Source coverage report
+
+Where jobs can come from, how the app reads each source (or why it doesn't), and what a live test showed. The same
+list, with each source's current status, jobs found and error rate, is in the app: **Discover → Sources → Every
+source**. In code it's `backend/app/services/registry.py`.
+
+Checked on 20 December 2026. Every request went through the app's polite client: robots.txt, pacing, and a pause
+after any bot check. Terms of service were read on each site's own terms page.
+
+## How to read this
+
+- **Read**: the app reads it on every check.
+- **Alerts**: the app doesn't read the site. Its job-alert emails reach the app through Gmail.
+- **Not read**: no permitted way in. The reason is given.
+
+Nothing gets past a CAPTCHA, Cloudflare check, sign-in or other access control, and nothing ever submits an
+application.
+
+## Job boards
+
+| Source | Method | Status | Why |
+|---|---|---|---|
+| LinkedIn | Alerts | Not read directly | Its User Agreement forbids scraping and automation. Its job API is only for posting jobs, by approved partners. Alert jobs are matched to the company's own careers site where possible. JSearch (Google for Jobs) also returns many LinkedIn-listed jobs. |
+| Naukri | Alerts | Not read directly | Info Edge terms forbid robots and crawling. No public API. |
+| Indeed | Alerts | Not read directly | Terms forbid scraping. Its Publisher API is closed to new users. |
+| Glassdoor | Alerts | Not read directly | Terms forbid scraping. Its API is closed. |
+| Instahyre | Alerts | Not read directly | Jobs are shown to signed-in candidates. Its terms page refuses automated readers (HTTP 403), so it couldn't be confirmed that reading is allowed. |
+| Cutshort | Alerts | Not read directly | Terms §7 forbid "systematic or automated data collection". Its API is for approved customers. |
+| hirist, iimjobs | Alerts | Not read directly | Info Edge terms forbid robots and crawling. |
+| Wellfound | Alerts | Not read directly | Terms §III forbid automated harvesting. Many of its startups also post on Greenhouse, Lever or Ashby, which the app reads. |
+| Y Combinator: Work at a Startup | Company boards | Partly covered | Its terms forbid scraping, and it has no public jobs API. Instead, YC startups hiring in India are a catalog group read from their own boards (see below). |
+| foundit (Monster India) | Alerts | Not read directly | Its site refuses the app (HTTP 403). |
+| Internshala, Unstop, Peerlist, apna, Shine, TimesJobs | Alerts | Not read directly | No public API. |
+
+## Search APIs
+
+| Source | Method | Cost | Live test |
+|---|---|---|---|
+| Adzuna (India) | Official API, your key | Free key | Read (existing) |
+| Jooble (India) | Official API, your key | Free key, daily limit | Read (existing) |
+| JSearch: Google for Jobs | Licensed API, your key | Free: 200 searches a month (the app stops at 190) | Read (existing). Covers jobs listed on LinkedIn, Indeed, Glassdoor and company pages. |
+| Apify: Career Site Job Listing API (fantastic-jobs) | Paid data API, your token | $0.012 a job and $0.01 a run on Apify's free plan (Store listing, 20 Dec 2026). The app stops at 350 jobs a month (about $4.50, inside Apify's $5 monthly free credit). | **New, not tested live**: needs your `APIFY_TOKEN`. Covered by tests with a mocked Apify. |
+| Apify scrapers for LinkedIn, Indeed, Glassdoor | Not read | $0.04 to $5 per 1,000 jobs | They read those sites through rotating proxies, which the sites' terms forbid. No actor was found for Naukri, Wellfound, Instahyre, Cutshort or YC. |
+| The Muse | Not read | Free | Its public jobs API answers 404. |
+
+About Apify: the Store's job actors are mostly community scrapers of sites that forbid scraping. The one used here is
+different: it's a database of jobs its maker collects from companies' own hiring systems (Greenhouse, Lever, Workday,
+Ashby and dozens more). That reaches companies the app has no reader or catalog entry for. Its pricing is listed as
+per job. Apify doesn't publish the exact billed event, so watch your Apify usage after the first run.
+
+## Remote-job feeds (read when you allow remote roles)
+
+| Source | Method | Terms the app keeps | Live test (20 Dec) |
+|---|---|---|---|
+| Himalayas | Public API | Credit and link back | Existing |
+| Remote OK | Public JSON feed | Name Remote OK and link to its listing | **New**: 5 of the latest 100 were tech jobs open to Asia or anywhere. 2 were stored. |
+| Jobicy | Public API (`geo=india`) | Credit Jobicy, link to the listing | **New**: 11 listed, 4 stored |
+| We Work Remotely | RSS feed | Link to the listing | **New**: 10 listed, 3 stored |
+| Arbeitnow | Public API | Link back | **New**: 35 remote tech jobs, 5 stored (Berlin-only ones are filtered out) |
+| Remotive | Not read | | Its robots.txt asks automated tools not to read its API. |
+
+## Hiring platforms (company boards)
+
+Read through each platform's public job-board feed, the one it publishes for careers pages.
+
+| Platform | Method | Live test |
+|---|---|---|
+| Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday, Eightfold, Oracle, Jibe, Radancy, Amazon | Public job-board APIs | Existing. Most Workday data centres (wd1, wd5) answer with a Cloudflare bot check; the app leaves those companies alone. |
+| **Recruitee** | `<company>.recruitee.com/api/offers` | **New**: bunq, 20 jobs, with locations, dates and pay fields |
+| **Personio** | `<company>.jobs.personio.de/xml` | **New**: Personio, 74 jobs. Some companies' sites opt out in robots.txt (GoStudent does); the app skips those. |
+| **Breezy HR** | `<company>.breezy.hr/json` | **New**: read (demo board, 3 jobs) |
+| **Teamtailor** | `<company>.teamtailor.com/jobs.rss` | **New**: Teamtailor, 11 jobs with locations |
+| **Rippling** | `ats.rippling.com/api/v2/board/<company>/jobs` | **New**: Rippling, 755 jobs (88 in India) over 8 pages |
+| SAP SuccessFactors | Not read | Its RSS link answers 404 on the sites tried (SAP, Siemens, Nutanix). |
+| iCIMS, Taleo, Jobvite | Not read | No public jobs API, only web pages that differ by company. |
+| Darwinbox, Keka | Not read | No documented public jobs feed. |
+
+Paste any careers link from the new platforms in **Settings → Job search → Other careers sites**. A plain company name
+is now also looked up on Recruitee, Breezy and Rippling.
+
+## Startups and specialist sources
+
+- **Y Combinator startups hiring in India**: a new catalog group of 39 companies, none ticked. It comes from the open
+  yc-oss dataset of YC companies (hiring, with India among their locations). Four have a board the app reads, checked
+  by hand: Bolna AI, Cardboard, KODO and Leena AI. The rest had no board on any platform the app reads; they're looked
+  up weekly while ticked, and link to their websites meanwhile. Left out: three names that matched another company's
+  board (Apollo, Rivia, IMT), and three names too common to look up safely.
+- **Quant firms**: Tower Research, WorldQuant, IMC and Jump are read from Greenhouse; Graviton, Quadeye and AlphaGrep
+  are looked up. Jane Street's own jobs feed works, but none of its 214 openings is in India (NYC, London, Hong Kong,
+  Singapore), so no reader was added.
+- **AI/ML, software, data, semiconductor and embedded**: these are the catalog's groups (728 employers before this
+  change). The More employers group adds 532 boards with India engineering jobs.
+
+## The unified job store
+
+- **One job, many sources**: a job is stored once. It's matched by its link (job-id parameters such as Indeed's
+  `jk=` are kept) or by company, title and place. Each other source that lists it is added to `also_on`, including
+  sources that list it in the same check. The registry counts these as "also listed here".
+- **Reposts**: a job put up again after it closed, with the same company and title, links to the earlier posting
+  (`repost_of`).
+- **Expired jobs**: unchanged. Jobs close only when separate signals agree (see the README), and closed jobs stay in
+  the database under Discover → Closed.
+- **History**: postings are never deleted by a check. `source_stats` keeps each source's checks, failures, last
+  success and last error.
+
+## End-to-end check
+
+On a copy of the 20 December database (436 jobs), migrated to 0006, one real check of 13 new sources stored 15 new
+jobs and recorded stats for all 13 sources:
+
+- Bolna: 1
+- Remote OK: 2
+- Jobicy: 4
+- We Work Remotely: 3
+- Arbeitnow: 5
+
+The registry showed 12 sources as working. Leena AI's Workable board was rate-limited that minute and is retried on
+the next check. Rippling's 88 India jobs were all senior roles, non-engineering roles, or outside NCR, so your
+fresher, NCR settings filtered them out.
+
+## What doesn't work, and why
+
+- LinkedIn, Naukri, Indeed, Glassdoor, Instahyre, Cutshort, hirist, iimjobs, Wellfound, foundit and the other Indian
+  boards: not read directly. Their terms or their sites forbid it. Alert emails cover them.
+- Most Workday companies and Himalayas: Cloudflare bot checks. The app waits and never tries to get past one.
+- Apify: not tested live, because it needs your token and is paid per job.
+- SuccessFactors, iCIMS, Taleo, Jobvite, Darwinbox, Keka: no public feed.
+- Remotive: opted out in robots.txt. The Muse: API gone.

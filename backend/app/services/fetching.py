@@ -17,6 +17,7 @@ from ..user_settings import Preferences
 from . import catalog
 from . import sources as S
 from .matching import Progress
+from .registry import BOARDS, BOARDS_BY_ID
 from .sources import DiscoveryError, RawPosting, is_indian
 
 log = logging.getLogger("uvicorn.error")
@@ -86,16 +87,7 @@ def plan_sources(prefs: Preferences) -> list[PlannedSource]:
         comp = catalog.BY_TOKEN.get(tok)
         label = comp.name if comp else (tok.split(":", 1)[1] if ":" in tok else tok)
         plan.append(PlannedSource(tok, label, comp.id if comp else None, comp.name if comp else None))
-    if prefs.use_adzuna and s.adzuna_app_id and s.adzuna_app_key:
-        plan.append(PlannedSource("adzuna", "Adzuna"))
-    if prefs.use_jooble and s.jooble_api_key:
-        plan.append(PlannedSource("jooble", "Jooble"))
-    if prefs.use_jsearch and s.jsearch_api_key:
-        plan.append(PlannedSource("jsearch", "JSearch"))
-    if prefs.use_himalayas and prefs.remote_ok:
-        plan.append(PlannedSource("himalayas", "Himalayas (remote)"))
-    if prefs.use_hn:
-        plan.append(PlannedSource("hn", "Hacker News: Who is hiring?"))
+    plan += [PlannedSource(b.id, b.name) for b in BOARDS if b.planned(prefs, s)]
     for url in prefs.rss_feeds:
         plan.append(PlannedSource(f"rss:{url}", "Feed: " + re.sub(r"^https?://(www\.)?", "", url).split("/")[0]))
     seen: set[str] = set()
@@ -149,16 +141,8 @@ def _read(src: PlannedSource, terms: S.SearchTerms, resolved: dict, res: SourceR
     kind, _, key = src.token.partition(":")
     if kind == "auto":
         return _fetch_auto(src, key, terms, resolved, res)
-    if kind == "adzuna":
-        return S.fetch_adzuna(terms)
-    if kind == "jooble":
-        return S.fetch_jooble(terms)
-    if kind == "jsearch":
-        return S.fetch_jsearch(terms)
-    if kind == "himalayas":
-        return S.fetch_himalayas(terms)
-    if kind == "hn":
-        return S.fetch_hn(terms)
+    if board := BOARDS_BY_ID.get(kind):
+        return board.fetch(terms)
     if kind == "rss":
         return S.fetch_rss(key)
     return S.fetch_token(src.token, src.company, terms)

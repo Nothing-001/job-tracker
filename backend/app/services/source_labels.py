@@ -3,6 +3,7 @@
 from . import catalog
 from . import sources as S
 from .filters import COMPANY_KINDS
+from .registry import BOARDS_BY_ID
 
 ALERT_PLATFORMS = [
     # (id, name, sender domains, where to switch alerts on)
@@ -56,13 +57,15 @@ def source_label(source: str) -> tuple[str, str | None]:
     if kind == "alert":
         name = ALERT_NAMES.get(key) or {"google": "Google Careers", "microsoft": "Microsoft Careers"}.get(key)
         return (f"{name} alert" if name else "Job-alert email"), None
+    if board := BOARDS_BY_ID.get(kind):
+        return SHORT_NAMES.get(kind, board.name), board.credit
     return {
         "email": ("Job-alert email", None),
         "manual": ("Imported", None),
-        "adzuna": ("Adzuna", None),
-        "jooble": ("Jooble", None),
-        "jsearch": ("JSearch (Google for Jobs)", None),
-        "himalayas": ("Himalayas", "https://himalayas.app"),
-        "hn": ("HN: Who is hiring?", "https://news.ycombinator.com/submitted?id=whoishiring"),
         "rss": (f"Feed · {key}", None),
     }.get(kind, (kind.title() or "Unknown", None))
+
+
+# Shorter names for the job list than the Settings ones.
+SHORT_NAMES = {"himalayas": "Himalayas", "hn": "HN: Who is hiring?", "remoteok": "Remote OK", "jobicy": "Jobicy",
+               "arbeitnow": "Arbeitnow", "apify": "Apify (careers sites)"}

@@ -93,6 +93,11 @@ class Preferences(BaseModel):
     use_jsearch: bool = True
     use_himalayas: bool = True
     use_hn: bool = True
+    use_apify: bool = True  # still needs APIFY_TOKEN
+    use_remoteok: bool = True  # this and the next three only when remote roles are allowed
+    use_jobicy: bool = True
+    use_wwr: bool = True
+    use_arbeitnow: bool = True
     rss_feeds: list[str] = Field(default_factory=list)
     min_score: int = Field(default=50, ge=0, le=100)
     ai_per_run: int = Field(default=12, ge=0, le=40)

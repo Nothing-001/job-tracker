@@ -47,6 +47,7 @@ DOCUMENTED_APIS = (
     ("jooble.org", "/api/"),  # and its country sites, e.g. in.jooble.org
     ("himalayas.app", "/jobs/api/"),
     ("hn.algolia.com", "/api/"),
+    ("api.apify.com", "/v2/acts/"),  # Apify, with the user's own token
 )
 MIN_INTERVAL = 0.25  # seconds between two requests to the same host
 HOST_INTERVALS = {

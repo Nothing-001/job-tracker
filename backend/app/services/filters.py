@@ -12,6 +12,7 @@ from ..models import JobPosting, utcnow
 from ..user_settings import Preferences
 from .fit import non_tech, remote_open_to_india, too_senior
 from .sources import RawPosting, is_indian
+from .sources.tokens import PLATFORMS
 
 TECH_TITLE = re.compile(
     r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|data|software|\bsde\b|\bswe\b|embedded|"
@@ -20,8 +21,7 @@ TECH_TITLE = re.compile(
     re.I,
 )
 # Hiring platforms whose listings come straight from the company (their links go to the application itself).
-COMPANY_KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workday", "eightfold", "oracle", "jibe",
-                 "amazon", "radancy")
+COMPANY_KINDS = tuple(PLATFORMS)
 NCR = ("delhi", "new delhi", "noida", "greater noida", "gurugram", "ghaziabad", "faridabad", "ncr")
 _SYNONYMS = {
     "bangalore": "bengaluru", "gurgaon": "gurugram", "bombay": "mumbai", "madras": "chennai", "calcutta": "kolkata",

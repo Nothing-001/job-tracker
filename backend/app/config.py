@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     jooble_api_key: str | None = None  # free key, per country: in.jooble.org/api/about
     jooble_host: str = "jooble.org"
     jsearch_api_key: str | None = None  # openwebninja.com/api/jsearch; the free plan is 200 searches a month, kept track of in data/jsearch-usage.json
+    # Apify's "Career Site Job Listing API" actor (fantastic-jobs): jobs from companies' own hiring systems, paid per
+    # job. Off without a token; at most apify_monthly_jobs a month, kept track of in data/apify-usage.json.
+    apify_token: str | None = None
+    apify_monthly_jobs: int = 350  # $4.20 at $0.012 a job, plus about $0.30 in run fees: inside Apify's $5 free credit
     discovery_workers: int = 6  # sources fetched in parallel during a check
 
     # ---------- background jobs ----------

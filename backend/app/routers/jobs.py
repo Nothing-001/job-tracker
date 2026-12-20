@@ -25,6 +25,7 @@ from ..services.fit import over_level, stated_years
 from ..services.google_match import same_job_hits
 from ..services.matching import capped_ai, display_score, estimate_pay
 from ..services.postings import import_posting
+from ..services.registry import BOARDS, STATUSES, registry
 from ..services.source_labels import ALERT_PLATFORMS, source_label
 from ..services.sources import DiscoveryError
 from ..user_settings import get_user_settings, preferences_of
@@ -239,22 +240,14 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current
     for t in prefs.career_sites:
         comp = catalog.BY_TOKEN.get(t)
         custom.append({"label": comp.name if comp else t.split(":", 1)[-1], **status_of([t])[0]})
-    boards = [
-        {"id": "adzuna", "name": "Adzuna", "enabled": prefs.use_adzuna, "configured": bool(s.adzuna_app_id and s.adzuna_app_key),
-         "setup": "Free key from developer.adzuna.com → ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env"},
-        {"id": "jooble", "name": "Jooble", "enabled": prefs.use_jooble, "configured": bool(s.jooble_api_key),
-         "setup": "Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env"},
-        {"id": "jsearch", "name": "JSearch (Google for Jobs)", "enabled": prefs.use_jsearch, "configured": bool(s.jsearch_api_key),
-         "setup": "Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env. The free plan is 200 searches a month: checks use one each (up to 130 a month) and Check on Google the rest."},
-        {"id": "himalayas", "name": "Himalayas (remote jobs)", "enabled": prefs.use_himalayas, "configured": True,
-         "setup": "Only used when remote roles are allowed."},
-        {"id": "hn", "name": "Hacker News: Who is hiring?", "enabled": prefs.use_hn, "configured": True,
-         "setup": "The monthly thread, filtered to India and remote-friendly posts."},
-    ]
-    for b in boards:
-        r = by_token.get(b["id"]) or {}
-        b.update(ok=r.get("ok"), fetched=r.get("fetched"), kept=r.get("kept"), error=r.get("error"),
-                 dropped=r.get("dropped") or {})
+    boards = []
+    for b in BOARDS:
+        r = by_token.get(b.id) or {}
+        boards.append({
+            "id": b.id, "name": b.name, "enabled": b.enabled(prefs), "configured": b.configured(s), "setup": b.setup,
+            "remote_only": b.remote_only, "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"),
+            "error": r.get("error"), "dropped": r.get("dropped") or {},
+        })
     feeds = []
     for url in prefs.rss_feeds:
         r = by_token.get(f"rss:{url}") or {}
@@ -271,6 +264,13 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current
         "planned": len(plan_sources(prefs)),
         "drop_reasons": DROP_REASONS,
     }
+
+
+@router.get("/sources/registry")
+def source_registry(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Every source the app knows of, readable or not: how it's read, its status, cost, restrictions and numbers."""
+    prefs = preferences_of(db, user)
+    return {**registry(db, user, prefs, get_settings(), [p.token for p in plan_sources(prefs)]), "statuses": STATUSES}
 
 
 def _last_run(report: dict) -> dict | None:
@@ -441,13 +441,17 @@ def google_check(posting_id: int, db: Session = Depends(get_db), user: User = De
     return GoogleCheckOut(answer="listed" if hits else "not_listed", hits=hits)
 
 
-_APP_SOURCE = {
-    "greenhouse": "greenhouse", "lever": "lever", "workday": "workday", "ashby": "company_site",
-    "smartrecruiters": "company_site", "workable": "company_site", "eightfold": "company_site", "amazon": "company_site",
-    "radancy": "company_site",
-    "alert:linkedin": "linkedin", "alert:naukri": "naukri", "alert:wellfound": "wellfound",
-    "alert:instahyre": "instahyre", "alert:unstop": "unstop", "email": "email",
-}
+_APP_SOURCES = ("greenhouse", "lever", "workday", "linkedin", "naukri", "wellfound", "instahyre", "unstop", "email")
+
+
+def _app_source(source: str) -> str:
+    """The Board's "where from" for a posting: the platform when the Board names it, else "company_site" for any
+    company careers site and "discover" for the rest."""
+    kind, _, key = source.partition(":")
+    name = key if kind == "alert" else kind
+    if name in _APP_SOURCES:
+        return name
+    return "company_site" if kind in S.PLATFORMS else "discover"
 
 
 @router.post("/{posting_id}/add", response_model=ApplicationOut)
@@ -457,14 +461,13 @@ def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User =
         app = db.get(Application, p.application_id)
         if app:
             return ApplicationOut.model_validate(app)
-    kind = p.source.split(":")[0]
     app = Application(
         user_id=user.id,
         company=p.company or "Unknown company",
         role=p.title,
         role_type=guess_role_type(p.title),
         location=p.location,
-        source=_APP_SOURCE.get(p.source) or _APP_SOURCE.get(kind) or "discover",
+        source=_app_source(p.source),
         job_url=p.url,
         jd_text=p.description,
         status=Status.wishlist,

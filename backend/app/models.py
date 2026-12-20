@@ -308,6 +308,32 @@ class JobPosting(Base):
     # follow instead. The app never reads LinkedIn itself.
     twin_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
     twin_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # The other sources that list this same job (by link, or company + title + place), e.g. ["jsearch",
+    # "alert:linkedin"]. `source` stays the first one that found it.
+    also_on: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # A job put up again: the id of the earlier, closed posting with the same company and title.
+    repost_of: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class SourceStat(Base):
+    """How one source has fared across checks, for the source registry: when it last worked, how often it fails."""
+
+    __tablename__ = "source_stats"
+    __table_args__ = (UniqueConstraint("user_id", "source", name="uq_source_stat_user_source"),)
+
+    RECENT = 20  # error rate is over this many most recent checks
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(400))  # a source token: 'greenhouse:stripe', 'jsearch', 'rss:<url>'
+    checks: Mapped[int] = mapped_column(Integer, default=0)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    recent: Mapped[list] = mapped_column(JSON, default=list)  # 1 worked, 0 failed; newest last
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_fetched: Mapped[int] = mapped_column(Integer, default=0)
+    last_kept: Mapped[int] = mapped_column(Integer, default=0)
 
 
 # ---------------------------------------------------------------- outreach

@@ -146,17 +146,51 @@ export interface CatalogCompany {
   selected: boolean
   sources: SourceStatus[]
 }
+export type BoardId = 'adzuna' | 'jooble' | 'jsearch' | 'apify' | 'himalayas' | 'remoteok' | 'jobicy' | 'wwr' | 'arbeitnow' | 'hn'
 export interface BoardStatus {
-  id: 'adzuna' | 'jooble' | 'jsearch' | 'himalayas' | 'hn'
+  id: BoardId
   name: string
   enabled: boolean
   configured: boolean
   setup: string
+  /** only read when remote roles are allowed */
+  remote_only: boolean
   ok: boolean | null
   fetched: number | null
   kept: number | null
   error: string | null
   dropped: Record<string, number>
+}
+export type RegistryStatus =
+  | 'working' | 'partial' | 'failing' | 'blocked' | 'waiting' | 'off' | 'needs_key' | 'remote_off' | 'alerts' | 'unsupported'
+/** One source in the registry: read or not, with why, and how it has done. */
+export interface RegistryEntry {
+  id: string
+  name: string
+  group: string
+  method: string
+  cost: string
+  restrictions: string
+  reason: string
+  url: string | null
+  status: RegistryStatus
+  detail: string
+  /** how many of your selected sources use it (companies on a platform, for hiring platforms) */
+  sources: number
+  /** jobs it found first */
+  jobs: number
+  /** jobs found first elsewhere that it also listed */
+  also_listed: number
+  last_ok_at: string | null
+  last_error: string | null
+  /** failed share of the recent checks, 0..1; null before any check */
+  error_rate: number | null
+  checks: number
+}
+export interface SourceRegistry {
+  groups: Record<string, string>
+  statuses: Record<RegistryStatus, string>
+  entries: RegistryEntry[]
 }
 export interface SourcesData {
   groups: { id: string; name: string }[]
@@ -222,6 +256,7 @@ export const jobsApi = {
   refreshStatus: () => request<RefreshStatus>('/api/jobs/refresh'),
   reviewJobs: (limit = 12) => request<RefreshStatus>(`/api/jobs/review?limit=${limit}`, { method: 'POST' }),
   jobSources: () => request<SourcesData>('/api/jobs/sources'),
+  sourceRegistry: () => request<SourceRegistry>('/api/jobs/sources/registry'),
   checkSource: (source: string) => request<SourceCheck>('/api/jobs/sources/check', { method: 'POST', body: json({ source }) }),
   importJob: (body: { url?: string; text?: string; company?: string }) =>
     request<Posting>('/api/jobs/import', { method: 'POST', body: json(body) }),

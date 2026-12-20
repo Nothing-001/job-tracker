@@ -3,12 +3,15 @@ preferences, scores them against your resume, and records how each source did.
 
 A check, step by step (_run):
   1. read every source in parallel                         fetching.fetch_all
-  2. drop postings that don't fit, and ones already stored  filters.filter_reason, postings.dedupe_key
+  2. drop postings that don't fit, and ones already stored  filters.filter_reason, postings.PostingIndex
+     (a stored job found again notes the source in also_on)
   3. fetch full descriptions for the ones that survive      fetching.read_descriptions
   4. store the new ones and score them                      postings.store, postings.score
+     (a job put up again after it closed is linked to the earlier posting: repost_of)
   5. mark jobs that were taken down (or are back)           closing.track
   6. have the AI review the most promising                  matching.ai_rerank
   7. expire old unseen postings and save the report the Sources tab shows
+  8. add each source's outcome to its counts for the source registry  registry.record_checks
 
 This module also runs checks and AI reviews in the background (the "Check now" and "Review now" buttons) and
 reports their progress. The curated employer list is in catalog.py; the readers for each site in sources/.
@@ -33,6 +36,7 @@ from . import sources as S
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
 from .filters import COMPANY_KINDS, company_source, filter_reason, location_ok
 from .matching import Progress, ai_rerank
+from .registry import record_checks
 from .sources import DiscoveryError, RawPosting
 
 log = logging.getLogger("uvicorn.error")
@@ -66,11 +70,9 @@ def _company_first(item: tuple[SourceResult, list[RawPosting]]) -> int:
     return 0 if item[0].token.split(":", 1)[0] in COMPANY_KINDS + ("auto",) else 1
 
 
-def _candidates(db: Session, user: User, prefs: Preferences, results: Fetched, missing_pay: dict[str, int]) -> Candidates:
+def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex, db: Session) -> Candidates:
     """Step 2: postings that fit your search and aren't stored yet (by link or by company, title and place). A job
-    seen again only gets the pay its listing now states."""
-    existing_keys = set(db.scalars(select(JobPosting.dedupe_key).where(JobPosting.user_id == user.id)))
-    existing_urls = {postings.url_key(u) for u in db.scalars(select(JobPosting.url).where(JobPosting.user_id == user.id))}
+    seen again only notes the source and takes the pay its listing now states."""
     out: Candidates = []
     for res, raws in results:
         for raw in raws:
@@ -78,24 +80,21 @@ def _candidates(db: Session, user: User, prefs: Preferences, results: Fetched, m
             if why:
                 res.drop(why)
                 continue
-            uk = postings.url_key(raw.url)
             key = postings.dedupe_key(raw.company, raw.title, raw.location, raw.url)
-            if (uk and uk in existing_urls) or key in existing_keys:
-                postings.refill_pay(db, missing_pay, raw, key, uk)
+            if ix.known(raw, key):
+                ix.seen_again(db, raw, key)
                 continue
-            if uk:
-                existing_urls.add(uk)
-            existing_keys.add(key)
+            ix.claim(raw, key)
             out.append((res, raw))
     return out
 
 
 def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidates,
-               missing_pay: dict[str, int]) -> list[JobPosting]:
+               ix: postings.PostingIndex) -> list[JobPosting]:
     """Step 4: store the candidates, now with full details. A description can reveal a job is elsewhere, or the
     same as one stored under a slightly different listing."""
-    stored_keys = set(db.scalars(select(JobPosting.dedupe_key).where(JobPosting.user_id == user.id)))
     new: list[JobPosting] = []
+    stored: set[str] = set()
     for res, raw in candidates:
         if not raw.location and raw.india_checked:
             raw.location = "India"  # the site filtered to India but names no city ("3 Locations")
@@ -103,12 +102,15 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
             res.drop("location")  # the details call showed it's somewhere else
             continue
         key = postings.dedupe_key(raw.company, raw.title, raw.location, raw.url)
-        if key in stored_keys:
-            postings.refill_pay(db, missing_pay, raw, key)
+        if ix.find(raw, key) is not None:  # its full location made it match a stored job
+            ix.seen_again(db, raw, key)
             continue
-        stored_keys.add(key)
-        new.append(postings.store(db, user, raw, key))
+        if key in stored:  # two listings that turned out to be the same job
+            continue
+        stored.add(key)
+        new.append(postings.store(db, user, raw, key, ix))
         res.kept += 1
+    postings.save_sightings(db, ix)
     postings.score(db, user, prefs, new)
     db.flush()
     return new
@@ -138,10 +140,10 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     now_iso = utcnow().isoformat()
     remember_boards(results, resolved, now_iso)
     results.sort(key=_company_first)
-    missing_pay = postings.payless(db, user)
-    candidates = _candidates(db, user, prefs, results, missing_pay)  # 2
+    ix = postings.PostingIndex.load(db, user)
+    candidates = _candidates(prefs, results, ix, db)  # 2
     read_descriptions(candidates, workers, progress)  # 3
-    new = _store_new(db, user, prefs, candidates, missing_pay)  # 4
+    new = _store_new(db, user, prefs, candidates, ix)  # 4
     closing_report = closing.track(db, user, results, progress,  # 5, before the AI spends anything on closed jobs
                                    previous=(before.get("closing") or {}).get("counts"))
     scored = 0
@@ -149,6 +151,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
         progress("Ranking the best matches with AI", 0, 1)
         scored = ai_rerank(db, user, llm, prefs, prefs.ai_per_run, progress)
     _expire_stale(db, user)  # 7
+    record_checks(db, user, [r for r, _ in results], resolved)  # 8: for the source registry
 
     report = [asdict(r) for r, _ in results]
     fetched = sum(r.fetched for r, _ in results)

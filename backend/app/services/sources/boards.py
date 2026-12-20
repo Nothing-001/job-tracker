@@ -4,7 +4,6 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -14,7 +13,7 @@ import httpx
 from ...config import get_settings
 from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay
-from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, is_indian
+from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, feed_date, is_indian, parse_xml
 from .polite import client
 from .safe import safe_get
 
@@ -344,24 +343,9 @@ _TITLE_AT = re.compile(r"^(?P<role>.+?)\s+(?:at|@)\s+(?P<company>[^|–-]+)$", r
 _TITLE_COLON = re.compile(r"^(?P<company>[^:]{2,60}):\s+(?P<role>.+)$")
 
 
-def _feed_date(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        dt = parsedate_to_datetime(value)
-        return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo else dt
-    except (TypeError, ValueError, IndexError):
-        return parse_iso(value)
-
-
 def fetch_rss(url: str) -> list[RawPosting]:
     final, body, _ = safe_get(url, ("xml", "rss", "atom", "text/plain"))
-    if re.search(rb"<!DOCTYPE|<!ENTITY", body[:8192], re.I):
-        raise DiscoveryError("That feed uses a document type declaration, which isn't supported.")
-    try:
-        root = ET.fromstring(body)
-    except ET.ParseError:
-        raise DiscoveryError("That link isn't a valid RSS or Atom feed.") from None
+    root = parse_xml(body, "That feed")
     host = (urlsplit(final).hostname or "feed").removeprefix("www.")
     items = root.findall(".//item") or root.findall(f".//{_ATOM}entry")
     out = []
@@ -391,7 +375,7 @@ def fetch_rss(url: str) -> list[RawPosting]:
                 title=role[:300],
                 company=company[:200],
                 description=_text(desc),
-                posted_at=_feed_date(t("pubDate") or t(f"{_ATOM}updated") or t(f"{_ATOM}published")),
+                posted_at=feed_date(t("pubDate") or t(f"{_ATOM}updated") or t(f"{_ATOM}published")),
             )
         )
     return out

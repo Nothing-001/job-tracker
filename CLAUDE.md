@@ -74,8 +74,8 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
 
 ## Conventions
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0006`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0006 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0007`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0007 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
@@ -83,6 +83,16 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
 - **Words on screen and in docs:** plain, specific, second person, short sentences.
 
 ## How job checks work (the parts that change most)
+
+- **Sources** (`services/registry.py`): `REGISTRY` lists every source, read or not, with how it's read, cost,
+  restrictions and the reason for any that isn't (Discover → Sources → Every source; `docs/source-coverage.md` is the
+  report). `BOARDS` are the search APIs and feeds a check reads, each switched by `use_<id>` in Preferences. Company
+  boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page and
+  listing kind ("full" or "search"), which also sets the closing rules. A new platform is one row there plus its
+  reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
+- **One job, many sources** (`postings.PostingIndex`): a job is stored once, by link (job-id query parameters kept)
+  or company + title + place. Other sources that list it go in `also_on`; a closed job's same company + title coming
+  back sets `repost_of`.
 
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Ashby and Workable: missing 3 times.

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CatalogCompany, SkipReason, SourcesData } from '../../api'
 import Icon from '../Icon'
 import { Skeleton } from '../ui'
+import { SourceRegistry } from './SourceRegistry'
 
 function SourceBadge({ ok, error, skipped }: { ok: boolean | null; error?: string | null; skipped?: SkipReason | null }) {
   if (skipped === 'robots') return <span className="tag" title={error ?? ''}>Opted out</span>
@@ -246,6 +247,8 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
           </div>
         </div>
       )}
+
+      <SourceRegistry />
 
       <div className="card">
         <h2>Job-alert emails</h2>

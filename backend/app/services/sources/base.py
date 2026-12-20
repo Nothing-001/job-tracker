@@ -1,14 +1,16 @@
 """What every source shares: the posting and search-term types, the errors, and small parsing helpers."""
 
 import re
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
 
-from ...textutil import html_to_text, strip_tags
+from ...textutil import html_to_text, parse_iso, strip_tags
 from ..pay import Pay
 
 UA = "JobTracker/1.0 (personal job-search tool)"
@@ -158,3 +160,28 @@ def _join(parts: Iterable[str | None], sep: str = ", ") -> str:
     return sep.join(dict.fromkeys(p.strip() for p in parts if p and p.strip()))
 
 
+def parse_xml(body: bytes, what: str) -> ET.Element:
+    """Parse an XML feed. Documents that declare a DTD or entities are refused (no entity-expansion tricks)."""
+    if re.search(rb"<!DOCTYPE|<!ENTITY", body[:8192], re.I):
+        raise DiscoveryError(f"{what} uses a document type declaration, which isn't supported.")
+    try:
+        return ET.fromstring(body)
+    except ET.ParseError:
+        raise DiscoveryError(f"{what} didn't return a valid XML feed.") from None
+
+
+def xml_text(el: ET.Element | None, path: str) -> str:
+    """The stripped text at `path` under `el`, or ''."""
+    found = el.find(path) if el is not None else None
+    return (found.text or "").strip() if found is not None and found.text else ""
+
+
+def feed_date(value: str | None) -> datetime | None:
+    """A feed's date (RFC 822 as in RSS, or ISO 8601 as in Atom) as naive UTC."""
+    if not value:
+        return None
+    try:
+        dt = parsedate_to_datetime(value)
+        return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo else dt
+    except (TypeError, ValueError, IndexError):
+        return parse_iso(value)

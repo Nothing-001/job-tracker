@@ -44,15 +44,26 @@ from ..models import JobPosting, User, utcnow
 from ..textutil import norm_company
 from .fetching import SourceResult
 from .postings import dedupe_key, url_key
-from .sources import CHECKS, NO_FETCH, SEARCHABLE, DiscoveryError, RawPosting, find_by_title, parse_source, still_open
+from .sources import (
+    CHECKS,
+    NO_FETCH,
+    PLATFORMS,
+    SEARCHABLE,
+    DiscoveryError,
+    RawPosting,
+    find_by_title,
+    parse_source,
+    still_open,
+)
 from .sources.oracle import oracle_site
 from .sources.workday import workday_site
 
 log = logging.getLogger("uvicorn.error")
 
-LISTED_AND_LOOKUP = ("greenhouse", "lever", "radancy")  # full listings whose jobs can also be looked up one by one
-LISTED_ONLY = ("ashby", "workable")  # full listings, no lookup
-SEARCHED = ("workday", "oracle", "eightfold", "smartrecruiters")  # only a lookup can say a job is gone
+# From each platform's listing kind (sources.PLATFORMS) and whether its jobs can be looked up one by one (CHECKS).
+LISTED_AND_LOOKUP = tuple(k for k, p in PLATFORMS.items() if p.listing == "full" and k in CHECKS)
+LISTED_ONLY = tuple(k for k, p in PLATFORMS.items() if p.listing == "full" and k not in CHECKS)
+SEARCHED = tuple(k for k, p in PLATFORMS.items() if p.listing == "search" and k in CHECKS)  # only a lookup can say a job is gone
 COMPANY_SITES = LISTED_AND_LOOKUP + LISTED_ONLY + SEARCHED  # where an alert job's twin can be found
 LOOKUP_ONLY = ("himalayas", "page")  # looked up on a timer: their listings say nothing about what's gone
 MISSES = 2  # listings in a row that didn't have a job before it's looked up
