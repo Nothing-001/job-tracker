@@ -272,10 +272,11 @@ class Gmail:
             return r.json()
 
     def list_ids(self, query: str, limit: int = 200) -> list[str]:
+        """Ids of the emails matching `query`, newest first, up to `limit`."""
         ids: list[str] = []
         page: str | None = None
         while len(ids) < limit:
-            params = {"q": query, "maxResults": min(100, limit - len(ids))}
+            params = {"q": query, "maxResults": min(500, limit - len(ids))}
             if page:
                 params["pageToken"] = page
             data = self._request("GET", "/messages", params=params)

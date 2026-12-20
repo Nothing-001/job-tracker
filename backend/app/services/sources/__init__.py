@@ -76,7 +76,7 @@ from .find import SEARCHABLE, find_by_title
 from .greenhouse import fetch_greenhouse
 from .jibe import fetch_jibe
 from .lever import fetch_lever
-from .lookup import CHECKS, still_open
+from .lookup import CHECKS, lookup_resting, still_open
 from .oracle import fetch_oracle
 from .personio import fetch_personio
 from .polite import RETRY_429_DEFAULT, facet_snapshot, load_facets, reset_politeness, robots_rules
@@ -111,5 +111,5 @@ __all__ = [
     # politeness: robots.txt, pacing, India filters
     "RETRY_429_DEFAULT", "facet_snapshot", "load_facets", "reset_politeness", "robots_rules",
     # fetching links you paste; is this job still open; title searches
-    "safe_get", "CHECKS", "still_open", "SEARCHABLE", "find_by_title",
+    "safe_get", "CHECKS", "lookup_resting", "still_open", "SEARCHABLE", "find_by_title",
 ]

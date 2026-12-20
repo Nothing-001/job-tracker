@@ -52,6 +52,7 @@ from .sources import (
     DiscoveryError,
     RawPosting,
     find_by_title,
+    lookup_resting,
     parse_source,
     still_open,
 )
@@ -85,6 +86,7 @@ ACTIVE = ("new", "saved", "added")
 _WD_CENTRE = re.compile(r"\.(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
 
 Lookup = Callable[[str, str | None, str | None], bool | None]
+Resting = Callable[[str, str | None], bool]
 Finder = Callable[[str, str, str], list[RawPosting]]
 ANSWER = {True: "open", False: "gone", None: "unclear"}
 
@@ -250,6 +252,7 @@ def track(
     lookup: Lookup = still_open,
     previous: dict[str, int] | None = None,
     finder: Finder = find_by_title,
+    resting: Resting = lookup_resting,
 ) -> dict:
     """After a check has read its sources: mark what's still listed, close what's gone, reopen what's back.
     previous: how many jobs each source listed at its last good read (the report's counts), for the shrink brake."""
@@ -337,8 +340,12 @@ def track(
 
     picked: list[_Ask] = []
     per_site: Counter = Counter()
+    waiting = 0  # lookups not made: their site is in a bot-check wait or a cool-down, and would refuse them unasked
     # open jobs before closed ones being confirmed; a second "not found" still to come first; then the oldest checked
     for a in sorted(asks, key=lambda a: (a.confirm, not a.p.gone, a.p.checked_at or datetime.min)):
+        if resting(a.src, a.url):
+            waiting += 1  # stays due: asked once its site is back, and its slot goes to a site that can answer
+            continue
         site = _site(a.url, a.src)
         if len(picked) < TOTAL and per_site[site] < SITE_LIMITS.get(site, PER_SITE):
             per_site[site] += 1
@@ -379,6 +386,6 @@ def track(
         closed += len(jobs)
     # a source that couldn't be read keeps its last good count, so the shrink brake still has something to go on
     kept = {s: n for s, n in previous.items() if s in attempted and s not in counts}
-    return {"closed": closed, "reopened": reopened, "looked_up": len(picked), "twins": twins,
+    return {"closed": closed, "reopened": reopened, "looked_up": len(picked), "waiting": waiting, "twins": twins,
             "held": sorted(held), "suspect": suspect, "counts": {**kept, **counts},
             "answers": {k: dict(t) for k, t in sorted(tally.items())}}

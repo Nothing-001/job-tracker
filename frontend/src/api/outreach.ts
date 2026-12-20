@@ -17,7 +17,7 @@ export type ContactInput = Omit<Contact, 'id' | 'source' | 'last_contacted_at' |
 export interface Draft {
   id: number
   kind: string
-  status: 'draft' | 'sent' | 'failed'
+  status: 'draft' | 'sending' | 'sent' | 'failed'
   to_email: string
   to_name: string | null
   subject: string

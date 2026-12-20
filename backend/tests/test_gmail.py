@@ -418,3 +418,34 @@ def test_a_failed_scheduled_sync_doesnt_stop_the_rest(client, google, db, monkey
     monkeypatch.setattr(scheduler, "_gmail_alerts", lambda db: ran.append("alerts"))
     done = scheduler.run_due_jobs()  # used to fail as a whole while logging the error
     assert done["synced"] == 0 and ran == ["alerts"]
+
+
+def test_a_backlog_is_read_oldest_first_over_several_syncs(client, google, db, monkeypatch):
+    """More new emails than one sync reads: none is skipped. Each sync reads the oldest still unread and says how
+    many wait, and the cursor never passes an unread one."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import EmailMessage, GmailAccount
+    from app.ratelimit import limiter
+    from app.services import gmail as G
+
+    monkeypatch.setattr(G, "time", _Clock())  # Gmail's per-minute pacing, without waiting for real
+
+    h = register(client)
+    acct = connect_gmail(client, h, google)
+    start = int(datetime(2026, 11, 20, tzinfo=UTC).timestamp() * 1000)
+    for i in range(150):  # one an hour, m0 the oldest
+        google.messages[f"m{i}"] = gmail_message(f"m{i}", "Jobs <jobs@acme-corp.com>", f"Your application to Acme #{i}",
+                                                 "We received your application.", when_ms=start + i * 3_600_000)
+    waiting = []
+    for _ in range(3):  # Sync now reads 60 at a time
+        limiter.reset()
+        r = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()
+        assert r["errors"] == []
+        waiting.append(r["waiting"])
+    assert waiting == [90, 30, 0]
+    stored = {e.gmail_id for e in db.query(EmailMessage)}
+    assert stored == {f"m{i}" for i in range(150)}
+    assert google.reads[:60] == [f"m{i}" for i in range(60)]  # the oldest first
+    a = db.get(GmailAccount, acct["id"])
+    assert a.sync_cursor == datetime(2026, 11, 20) + timedelta(hours=149)  # the newest, once all were read

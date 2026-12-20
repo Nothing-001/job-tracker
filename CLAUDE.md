@@ -102,8 +102,9 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
   of a source's jobs, closes nothing. A closed job is looked up again 2 days later. A job page that says "no longer
   accepting applications", "position filled" or "page not found" in its title, headings or opening lines counts as a
   "not found" answer (`closed_by_text` in `sources/lookup.py`). A job no check has confirmed for 10 days
-  (`seen_at`, else `fetched_at`) leaves New for Discover's Unverified tab, and is tagged from 4 days; a check that
-  finds it again brings it back (`unverified_days` and friends in `services/filters.py`). Per-job lookups live in
+  (`seen_at`, else `fetched_at`: `last_confirmed` in `services/filters.py`) leaves New for Discover's Unverified tab,
+  is tagged from 4 days, and expires at 30; a check that finds it again brings it back. Lookups skip a site that is
+  in a bot-check wait or cool-down (`polite.resting`, each lookup's host in `sources/lookup.py` `CHECKS`). Per-job lookups live in
   `sources/lookup.py`; title searches for LinkedIn alert jobs (to find the same job on the company's own site) in
   `sources/find.py`.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers

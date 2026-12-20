@@ -8,7 +8,7 @@ from email.utils import formataddr
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
@@ -174,6 +174,47 @@ def _owned_draft(db: Session, user: User, did: int) -> OutboundEmail:
     return d
 
 
+# ------------------------------------------------------------------ a draft's states
+# draft → sending → sent, or failed (which can be edited and sent again). "sending" is a claim taken in one database
+# step before Gmail is asked, so a second Send of the same draft (a double tap, another tab, a retried request)
+# finds it taken and sends nothing. Sent and sending drafts can't be edited or deleted.
+SENDABLE = ("draft", "failed")
+LOCKED = {"sent": "This email was already sent.", "sending": "This email is being sent right now."}
+INTERRUPTED = "The app stopped while sending this. Check your Gmail Sent folder before sending it again."
+
+
+def _rows(result: object) -> int:
+    """How many rows an UPDATE changed (Session.execute returns a CursorResult for one)."""
+    assert isinstance(result, CursorResult)
+    return result.rowcount
+
+
+def _editable(d: OutboundEmail) -> None:
+    if d.status in LOCKED:
+        raise HTTPException(409, LOCKED[d.status])
+
+
+def _claim(db: Session, d: OutboundEmail) -> str:
+    """Take the draft for sending, or refuse if it's already sent or being sent. Returns the state it had."""
+    before = d.status
+    claim = update(OutboundEmail).where(OutboundEmail.id == d.id, OutboundEmail.status.in_(SENDABLE))
+    taken = _rows(db.execute(claim.values(status="sending").execution_options(synchronize_session=False)))
+    db.commit()
+    db.refresh(d)
+    if not taken:
+        raise HTTPException(409, LOCKED.get(d.status, "This email can't be sent right now."))
+    return before
+
+
+def recover_interrupted_sends(db: Session) -> int:
+    """At start: a send the app was in the middle of when it stopped is shown as failed, with a note to check Gmail
+    first (it may or may not have gone out). Only one Job Tracker runs, so any "sending" left is such a one."""
+    n = _rows(db.execute(update(OutboundEmail).where(OutboundEmail.status == "sending")
+                         .values(status="failed", error=INTERRUPTED)))
+    db.commit()
+    return n
+
+
 def _check_account(db: Session, user: User, account_id: int | None) -> GmailAccount | None:
     if account_id is None:
         return db.scalar(
@@ -251,8 +292,7 @@ def create_draft(
 @router.patch("/outreach/drafts/{did}", response_model=DraftOut)
 def update_draft(did: int, body: DraftUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = _owned_draft(db, user, did)
-    if d.status == "sent":
-        raise HTTPException(422, "This email was already sent")
+    _editable(d)
     changes = body.model_dump(exclude_unset=True)
     if "account_id" in changes:
         _check_account(db, user, changes["account_id"])
@@ -267,8 +307,7 @@ def update_draft(did: int, body: DraftUpdate, db: Session = Depends(get_db), use
 @router.delete("/outreach/drafts/{did}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = _owned_draft(db, user, did)
-    if d.status == "sent":
-        raise HTTPException(422, "Sent emails stay in the log")
+    _editable(d)
     db.delete(d)
     db.commit()
 
@@ -288,29 +327,39 @@ def build_raw(from_email: str, from_name: str, d: OutboundEmail, in_reply_to: st
 @router.post("/outreach/drafts/{did}/send", response_model=DraftOut)
 def send_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = _owned_draft(db, user, did)
-    if d.status == "sent":
-        raise HTTPException(422, "Already sent")
+    _editable(d)
     account = _check_account(db, user, d.account_id)
     if account is None:
         raise HTTPException(422, "Connect a Gmail account first (Settings → Connections).")
     if account.status == "reauth":
         raise HTTPException(422, f"{account.email} needs to be reconnected before it can send.")
-    day_ago = utcnow() - timedelta(days=1)
-    sent_today = db.scalar(
-        select(func.count(OutboundEmail.id)).where(OutboundEmail.user_id == user.id, OutboundEmail.status == "sent", OutboundEmail.sent_at >= day_ago)
-    )
+    before = _claim(db, d)
+    # Counted with the claim held: emails sent in the last day plus others being sent now, so two Sends at once
+    # can't both slip under the limit.
+    others = db.scalar(select(func.count(OutboundEmail.id)).where(
+        OutboundEmail.user_id == user.id, OutboundEmail.id != d.id,
+        ((OutboundEmail.status == "sent") & (OutboundEmail.sent_at >= utcnow() - timedelta(days=1)))
+        | (OutboundEmail.status == "sending"),
+    )) or 0
     limit = get_settings().outreach_daily_limit
-    if (sent_today or 0) >= limit:
+    if others >= limit:
+        d.status = before
+        db.commit()
         raise HTTPException(429, f"Daily limit reached ({limit} emails in 24 hours). This protects your inbox's reputation.")
-    original = db.get(EmailMessage, d.reply_to_email_id) if d.reply_to_email_id else None
-    in_reply_to = (original.details or {}).get("message_id") if original else None
-    raw = build_raw(account.email, user.name, d, in_reply_to)
     try:
+        original = db.get(EmailMessage, d.reply_to_email_id) if d.reply_to_email_id else None
+        in_reply_to = (original.details or {}).get("message_id") if original else None
+        raw = build_raw(account.email, user.name, d, in_reply_to)
         res = Gmail(account).send(raw, thread_id=original.thread_id if original else None)
     except (GmailAuthError, GmailError) as e:
         d.status, d.error = "failed", str(e)[:500]
         db.commit()
         raise HTTPException(502, f"Gmail didn't send it: {e}") from e
+    except Exception:
+        db.rollback()
+        d.status, d.error = "failed", "Sending failed unexpectedly. Check your Gmail Sent folder before trying again."
+        db.commit()
+        raise
     d.status, d.sent_at, d.error = "sent", utcnow(), None
     d.gmail_message_id, d.gmail_thread_id = res.get("id"), res.get("threadId")
     d.account_id = account.id

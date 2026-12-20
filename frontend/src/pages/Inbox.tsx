@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, label } from '../api'
+import { api, label, syncSummary } from '../api'
 import type { Application, GmailStatus, InboxEmail } from '../api'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
@@ -34,7 +34,7 @@ export default function Inbox() {
     try {
       for (const a of gmail.accounts.filter((x) => x.status !== 'reauth')) {
         const r = await api.gmailSync(a.id)
-        toast.success(`${a.email}: ${r.new} new email${r.new === 1 ? '' : 's'}${r.updated ? ` · ${r.updated} updates` : ''}${r.created ? ` · ${r.created} new applications` : ''}`)
+        toast.success(syncSummary(r))
         r.errors.forEach((e) => toast.error(e))
       }
       load()

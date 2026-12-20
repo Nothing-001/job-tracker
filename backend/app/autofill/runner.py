@@ -8,8 +8,10 @@ never filled again.
 
 Never clicks Next, Continue or Submit, and never touches a sign-in page: when a page asks for a password it waits for
 you to sign in or create the account. The only clicks it makes are on Apply / Apply Manually (never a form's submit
-button) and on the options of a dropdown it fills. The browser stays open for you to review and submit; closing it
-ends the run.
+button) and on the dropdowns it fills, and every click goes through _click_safely, which refuses anything that would
+submit a form (a plain <button> inside a form is a submit button). It never presses a real Enter either (see
+_press): in a text box a browser takes Enter as "submit this form". The browser stays open for you to review and
+submit; closing it ends the run.
 """
 
 import json
@@ -158,6 +160,23 @@ def _form_ready(page) -> bool:
     return signing_in(page) or len([f for f in collect(page) if f.type != "file"]) >= 3
 
 
+# ------------------------------------------------------------------ clicking
+# Whether clicking an element would submit (or reset) the form it belongs to: a submit or image input, or a <button>
+# with no type (a button's type is "submit" unless it says otherwise).
+WOULD_SUBMIT_JS = "el => !!el.form && ['submit', 'image', 'reset'].includes(el.type)"
+
+
+class WouldSubmit(LookupError):
+    """The element would submit its form, so it isn't clicked."""
+
+
+def _click_safely(loc, timeout: float = 5000) -> None:
+    """The one way this helper clicks: never on something that would submit a form."""
+    if loc.evaluate(WOULD_SUBMIT_JS):
+        raise WouldSubmit("it would submit the form")
+    loc.click(timeout=timeout)
+
+
 def _click(page, pattern: re.Pattern):
     """Click the first visible link or button whose name matches, unless it would submit a form. Returns the page
     the click leads to (a new tab, if it opened one), or None when nothing matched."""
@@ -165,13 +184,10 @@ def _click(page, pattern: re.Pattern):
     before = list(ctx.pages)
     for cand in page.get_by_role("link", name=pattern).all() + page.get_by_role("button", name=pattern).all():
         try:
-            is_submit = cand.evaluate(
-                "el => (el.type === 'submit' && !!el.form) || el.closest('form') !== null && el.tagName === 'BUTTON' && el.type !== 'button'"
-            )
-            if is_submit or not cand.is_visible():
+            if not cand.is_visible():
                 continue
-            cand.click(timeout=5000)
-        except Exception:
+            _click_safely(cand)
+        except Exception:  # WouldSubmit, or it went away: try the next one
             continue
         page.wait_for_timeout(1500)
         opened = [p for p in ctx.pages if p not in before]
@@ -210,6 +226,28 @@ def _goto_form(page, url: str, wait: float = FIND_FORM_SECS):
     return page
 
 
+# ------------------------------------------------------------------ the keyboard
+# Every key this helper sends goes through _press and _type. A real Enter in a text box submits the form the box is
+# in (the browser does it by itself), so Enter is only ever sent as a script event: the page's own handlers see it
+# (a search box that lists matches on Enter), but the browser takes no action of its own: it doesn't submit the form
+# (a page whose own script submits on Enter still could, which no helper can prevent).
+# Typed text loses its line breaks for the same reason.
+_SCRIPT_ENTER = """el => { for (const type of ['keydown', 'keypress', 'keyup'])
+  el.dispatchEvent(new KeyboardEvent(type, {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
+                                            cancelable: true})); }"""
+
+
+def _press(loc, key: str) -> None:
+    if key == "Enter":
+        loc.evaluate(_SCRIPT_ENTER)
+    else:
+        loc.press(key)
+
+
+def _type(page, text: str) -> None:
+    page.keyboard.type(re.sub(r"[\r\n]+", " ", text), delay=40)
+
+
 # ------------------------------------------------------------------ filling
 def _option_texts(options) -> list[str]:
     try:
@@ -222,25 +260,25 @@ def _option_texts(options) -> list[str]:
 def _choose(frame, loc, value: str, key: str) -> None:
     """Open a custom dropdown and click the option that matches `value`; close it untouched when none does."""
     is_input = bool(loc.evaluate("el => el.tagName === 'INPUT'"))
-    loc.click(timeout=5000)
+    _click_safely(loc)  # a dropdown drawn as a plain <button> inside a form would submit it: left for you
     if is_input:
         loc.fill(value, timeout=5000)
     options = frame.locator(OPTION)
     texts = _option_texts(options)
     if not texts and is_input:
-        loc.press("Enter")  # search boxes that list matches only after Enter (Workday's "How did you hear")
+        _press(loc, "Enter")  # search boxes that list matches only after Enter (Workday's "How did you hear")
         texts = _option_texts(options)
     choice = pick_option(texts, value, key)
     if choice is None and texts and not is_input:
-        frame.page.keyboard.type(value[:30], delay=40)  # long lists draw only some options: typing jumps to it
+        _type(frame.page, value[:30])  # long lists draw only some options: typing jumps to it
         texts = _option_texts(options)
         choice = pick_option(texts, value, key)
     if choice is None:
-        loc.press("Escape")
+        _press(loc, "Escape")
         if is_input:
             loc.fill("")
         raise LookupError(f"no option matching {value!r}")
-    options.nth(texts.index(choice)).click(timeout=5000)
+    _click_safely(options.nth(texts.index(choice)))
 
 
 def apply_plan(page, plan: Plan) -> tuple[int, list[str]]:

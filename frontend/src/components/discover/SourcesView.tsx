@@ -94,6 +94,7 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
                   {[
                     last.closing.reopened ? `${last.closing.reopened} listed again` : '',
                     last.closing.looked_up ? `${last.closing.looked_up} looked up${answered(last.closing.answers)}` : '',
+                    last.closing.waiting ? `${last.closing.waiting} waiting for their site to accept the app again` : '',
                     last.closing.twins ? `${last.closing.twins} alert jobs matched to company sites` : '',
                     heldBack(last.closing),
                   ].filter(Boolean).join(' · ') || 'since the check before'}

@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- A type-to-search box inside a real form with a submit button, which lists its matches only after Enter. A real
+     Enter in this box would submit the form: the helper must still get the list without that happening. -->
+<html><head><title>Application</title></head><body>
+<script>window.__submitted = false;</script>
+<form id="application" onsubmit="window.__submitted = true; event.preventDefault();">
+  <label for="heard">How did you hear about us?</label>
+  <input id="heard" role="combobox" aria-autocomplete="list">
+  <input type="hidden" id="heard-value">
+  <!-- A dropdown drawn as a <button> with no type: inside a form that is a submit button, so a click submits. -->
+  <label for="country">Country</label>
+  <button id="country" aria-haspopup="listbox">Select One</button>
+  <button type="submit" id="submit">Submit application</button>
+</form>
+<script>
+const options = ['Company Website', 'LinkedIn', 'Referral'];
+const input = document.getElementById('heard');
+input.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  document.querySelectorAll('[role=listbox]').forEach(l => l.remove());
+  const ul = document.createElement('ul');
+  ul.setAttribute('role', 'listbox');
+  for (const o of options.filter(o => o.toLowerCase().includes(input.value.toLowerCase()))) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.textContent = o;
+    li.onclick = () => { document.getElementById('heard-value').value = o; input.value = o; ul.remove(); };
+    ul.appendChild(li);
+  }
+  document.body.appendChild(ul);
+});
+</script>
+</body></html>

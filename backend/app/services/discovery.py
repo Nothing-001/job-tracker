@@ -34,14 +34,12 @@ from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import closing, postings
 from . import sources as S
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
-from .filters import COMPANY_KINDS, company_source, filter_reason, location_ok
+from .filters import COMPANY_KINDS, EXPIRE_DAYS, LAST_CONFIRMED, company_source, filter_reason, location_ok
 from .matching import Progress, ai_rerank
 from .registry import record_checks
 from .sources import DiscoveryError, RawPosting
 
 log = logging.getLogger("uvicorn.error")
-
-EXPIRE_DAYS = 30  # a new posting unseen for this long is marked expired
 
 Candidates = list[tuple[SourceResult, RawPosting]]
 
@@ -117,11 +115,12 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
 
 
 def _expire_stale(db: Session, user: User) -> None:
-    """Step 7: new postings unseen for EXPIRE_DAYS drop off the New list."""
+    """Step 7: new postings no check has confirmed for EXPIRE_DAYS drop off the New list (filters.last_confirmed:
+    a job its site still lists stays, however long ago it was first found)."""
     for old in db.scalars(
         select(JobPosting).where(
             JobPosting.user_id == user.id, JobPosting.status == "new",
-            JobPosting.fetched_at < utcnow() - timedelta(days=EXPIRE_DAYS),
+            utcnow() - timedelta(days=EXPIRE_DAYS) > LAST_CONFIRMED,
         )
     ):
         old.status = "expired"

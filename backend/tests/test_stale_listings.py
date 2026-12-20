@@ -95,6 +95,29 @@ def test_unverified_jobs_have_their_own_list(client, session_factory):
     assert client.get("/api/jobs/count", headers=h).json()["new"] == 1
 
 
+def test_a_new_job_expires_once_no_check_has_confirmed_it_for_a_month(client, session_factory):
+    """Expiry counts from the last check that found the job, like Unverified: a job its site still lists stays,
+    however long ago it was first found."""
+    from app.services.discovery import _expire_stale
+    from app.services.filters import EXPIRE_DAYS
+
+    register(client)
+    with session_factory() as db:
+        user = db.query(User).one()
+        still_listed = _posting(user_id=user.id, age_days=EXPIRE_DAYS + 15, source="greenhouse:acme")
+        still_listed.seen_at = utcnow() - timedelta(days=1)  # found again yesterday
+        unconfirmed = _posting(user_id=user.id, age_days=EXPIRE_DAYS + 1, source="lever:acme")
+        never_seen = _posting(user_id=user.id, age_days=EXPIRE_DAYS + 1, source="adzuna")
+        never_seen.seen_at = None  # counts from when it was found
+        recent = _posting(user_id=user.id, age_days=EXPIRE_DAYS - 1, source="ashby:acme")
+        db.add_all([still_listed, unconfirmed, never_seen, recent])
+        db.commit()
+        _expire_stale(db, user)
+        db.commit()
+        got = {p.source: p.status for p in db.query(JobPosting)}
+    assert got == {"greenhouse:acme": "new", "lever:acme": "expired", "adzuna": "expired", "ashby:acme": "new"}
+
+
 # ------------------------------------------------------------------ pages that say the job is closed
 @pytest.mark.parametrize("html", [
     "<html><title>Careers</title><body><h1>This job is no longer accepting applications</h1></body></html>",
