@@ -20,7 +20,7 @@ from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
 from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
-from ..services.filters import DROP_REASONS, origin_of, posting_visible
+from ..services.filters import DROP_REASONS, fits_settings, is_unverified, origin_of, posting_visible, unverified_days
 from ..services.fit import over_level, stated_years
 from ..services.matching import capped_ai, display_score, estimate_pay
 from ..services.postings import import_posting
@@ -66,10 +66,12 @@ class PostingOut(BaseModel):
     closed_at: datetime | None = None
     closed_by: str | None = None
     seen_at: datetime | None = None  # when a check last found it listed
+    unverified_days: int = 0  # days since a check last confirmed it was open (0 to a few when its site is being read)
     twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
 
 
-_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "over_level", "description_full"}
+_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "over_level", "description_full",
+             "unverified_days"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
@@ -95,6 +97,7 @@ def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> Post
         experience_years=years,
         over_level=level is not None and over_level(years, level),
         description_full=full,
+        unverified_days=unverified_days(p),
     )
 
 
@@ -119,8 +122,8 @@ def list_postings(
     if status == "closed":  # taken down, wherever you'd put them, except ones you dismissed
         stmt = stmt.where(JobPosting.closed_at.is_not(None), JobPosting.status.not_in(("dismissed", "expired")))
     elif status != "all":
-        stmt = stmt.where(JobPosting.status == status)
-        if status == "new":
+        stmt = stmt.where(JobPosting.status == ("new" if status == "unverified" else status))
+        if status in ("new", "unverified"):
             stmt = stmt.where(JobPosting.closed_at.is_(None))
     if q:
         like = f"%{q.strip()}%"
@@ -131,6 +134,8 @@ def list_postings(
     prefs = preferences_of(db, user)
     if status == "new":  # follow your current settings: postings that no longer fit them (or went stale) drop off
         rows = [p for p in rows if posting_visible(p, prefs)]
+    elif status == "unverified":  # fit your settings, but no check has confirmed them lately (their site isn't read)
+        rows = [p for p in rows if fits_settings(p, prefs) and is_unverified(p)]
     scored = [(p, display_score(p, prefs.level)) for p in rows]
     scored = [(p, sc) for p, sc in scored if sc >= min_score]
     scored.sort(key=lambda x: (-x[1], x[0].id))

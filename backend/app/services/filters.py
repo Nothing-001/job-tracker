@@ -5,7 +5,7 @@ Discover lists stored ones (posting_visible), so all three follow the same rules
 """
 
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
 
 from ..models import JobPosting, utcnow
@@ -118,10 +118,30 @@ def passes_filters(p: RawPosting, prefs: Preferences, company: bool, check_locat
     return filter_reason(p, prefs, company, check_location) is None
 
 
-def posting_visible(p: JobPosting, prefs: Preferences) -> bool:
-    """Whether a stored posting still fits your current settings, so Discover's New list follows them when you
-    change them (and stale postings drop off). Jobs you imported yourself always show."""
+UNVERIFIED_TAG_DAYS = 4  # a job nobody has confirmed this long is tagged "not checked in N days"
+UNVERIFIED_HIDE_DAYS = 10  # and this long, it moves from New to Unverified: its site isn't being read, so it may be gone
+
+
+def unverified_days(p: JobPosting, now: datetime | None = None) -> int:
+    """Days since a check last confirmed the job: found it listed or looked it up and found it open. A site the app
+    can't read (a bot check, an outage) stops confirming its jobs, and they'd otherwise stay in New for good."""
+    last = p.seen_at or p.fetched_at
+    return max(0, ((now or utcnow()) - last).days) if last else 0
+
+
+def fits_settings(p: JobPosting, prefs: Preferences) -> bool:
+    """Whether a stored posting still fits your current settings. Jobs you imported yourself always do."""
     kind = p.source.split(":", 1)[0]
     if kind == "manual":
         return True
     return filter_reason(p, prefs, company_source(p.source), check_location=kind not in ("alert", "email")) is None
+
+
+def is_unverified(p: JobPosting, now: datetime | None = None) -> bool:
+    return not p.source.startswith("manual") and unverified_days(p, now) >= UNVERIFIED_HIDE_DAYS
+
+
+def posting_visible(p: JobPosting, prefs: Preferences) -> bool:
+    """Whether a stored posting belongs in Discover's New list: it fits your current settings (the list follows them
+    when you change them), and a check has confirmed it lately. Jobs you imported yourself always show."""
+    return fits_settings(p, prefs) and not is_unverified(p)

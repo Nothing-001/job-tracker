@@ -46,6 +46,8 @@ export interface Posting {
   closed_by?: 'check' | 'you' | 'open' | null
   /** When a check last found it listed. */
   seen_at?: string | null
+  /** Days since a check last confirmed the job was open; a few when its site is being read. */
+  unverified_days?: number
   /** A job from an alert email (LinkedIn...): the same job on the company's own site, which the checks follow. */
   twin_url?: string | null
 }
