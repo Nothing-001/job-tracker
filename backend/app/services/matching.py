@@ -40,6 +40,34 @@ def resume_text_for(db: Session, user: User) -> str:
 
 
 # ------------------------------------------------------------------ keyword score
+# Job titles say the same job in other words ("SDE 1", "Software Development Engineer"): a role you list also
+# matches these, so a posting isn't passed over for not copying your wording.
+ROLE_ALIASES: dict[str, tuple[str, ...]] = {
+    "software engineer": ("software development engineer", "software developer", "sde", "swe", "associate software engineer"),
+    "software developer": ("software engineer", "software development engineer", "sde", "swe"),
+    "backend engineer": ("backend developer", "back end engineer", "server side engineer"),
+    "frontend engineer": ("frontend developer", "front end engineer", "ui engineer"),
+    "full stack engineer": ("full stack developer", "fullstack engineer", "fullstack developer"),
+    "machine learning engineer": ("ml engineer", "mle", "applied ml engineer", "machine learning developer"),
+    "ai engineer": ("artificial intelligence engineer", "genai engineer", "llm engineer", "applied ai engineer"),
+    "data scientist": ("applied scientist", "data science engineer"),
+    "data engineer": ("big data engineer", "etl developer"),
+    "embedded software engineer": (
+        "firmware engineer", "embedded engineer", "embedded developer", "embedded systems engineer",
+        "embedded software developer"),
+}
+
+
+def role_token_sets(roles: list[str]) -> list[set[str]]:
+    """The word sets that make a title match one of your roles: each role as written, plus its usual other names."""
+    out: list[set[str]] = []
+    for role in roles:
+        out.append(set(tokens(role)))
+        for alias in ROLE_ALIASES.get(" ".join(role.lower().split()), ()):
+            out.append(set(tokens(alias)))
+    return out
+
+
 def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosting]) -> None:
     """A quick 0-100 pre-ranking: how much of each posting's vocabulary your resume covers, plus fit signals."""
     if not postings:
@@ -48,7 +76,7 @@ def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosti
     df = Counter(t for d in docs for t in d)
     n = len(docs) + 1
     have = set(tokens(resume_text + " " + " ".join(prefs.roles)))
-    role_sets = [set(tokens(r)) for r in prefs.roles]
+    role_sets = role_token_sets(prefs.roles)
     places = [canon_place(x) for x in prefs.locations]
     for p, d in zip(postings, docs, strict=True):
         if not d:
