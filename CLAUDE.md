@@ -123,7 +123,7 @@ downloading Chromium).
    - **Since 19 Dec, merged:** Unverified tab and closed-page text (PR #9); screen sizes (#10); JSearch, Google for
      Jobs, optional with `JSEARCH_API_KEY`, capped at 130 automatic and 190 total searches a month in
      `backend/data/jsearch-usage.json` (#11, #15); SerpApi Google Jobs, the free stand-in for Apify, optional with
-     `SERPAPI_API_KEY`, 4 checks a day and 240 searches a month in `backend/data/serpapi-usage.json` (this PR); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
+     `SERPAPI_API_KEY`, 4 checks a day and 240 searches a month in `backend/data/serpapi-usage.json` (#24, live-tested 21 Dec: 10 India jobs from one search, counted as 1); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
      "No public feed" group, searched on Google in turn (#16); the "More employers" group, 532 Greenhouse, Lever and
      Ashby boards from the CC BY-NC lists of Feashliaa/job-board-aggregator, none ticked by default, in
      `services/catalog_boards.py` (#17, #18); the source registry, Recruitee/Personio/Breezy/Teamtailor/Rippling,
@@ -131,7 +131,11 @@ downloading Chromium).
      and one-job-many-sources (#21, migration 0006); five fixes from a code review: form filling can't submit through
      Enter or a button, Gmail reads a backlog oldest first, Send can't send twice, expiry uses the last-confirmed
      date, lookups skip resting sites (#22); one blocked-sites list refused by the HTTP client, connections only to
-     the checked public address, every website link through `ExternalLink` (the hardening PR after #22). Sitemaps of
+     the checked public address, every website link through `ExternalLink` (#23); SerpApi apply links to LinkedIn and the
+     other `NO_FETCH` sites ranked last, and tests blanking every source key so a key in `.env` never reaches one (#25);
+     bot-check waits and rate-limit cool-downs saved with each check (`wait_snapshot`, `load_waits` in `polite.py`) so a
+     restart keeps them (#26); a 10 second connect limit, `unreachable` on a source's result and clearer messages (#27).
+     Sitemaps of
      the no-feed companies were checked on 20 Dec: none gives a usable India location, so no reader was built.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
@@ -145,7 +149,10 @@ downloading Chromium).
    and never presses Next or Submit. Not yet tried on a live Workday job (Fiserv is the one to try).
 3. **The Claude Code login the app uses works again** (signed in 19 Dec; it ends between 13 and 16 Jan 2027, see
    `claude auth status --text`). The app's AI and Kush's own Claude Code share his plan's limits.
-4. **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
+4. **AMD and Schneider Electric** (Jibe, `careers.amd.com` and `careers.se.com`) were unreachable on 21 Dec, from the
+   laptop and from Kush's phone too: AMD never accepts a connection, Schneider answers 503 after 60 seconds. They're
+   retried on every check; nothing in the app is at fault.
+   **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
    sources. NXP's site sits behind a bot check; Xylem's robots.txt opts out.
 5. **"Still open?" on live sites:** Greenhouse checked on 19 Dec against Elastic's board. A listed job answers 200
    and a job that is gone answers 404, so a "not found" there is trustworthy. The 12 Dec case (404 for job 8462274
