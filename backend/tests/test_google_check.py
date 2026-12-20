@@ -27,8 +27,8 @@ def test_the_same_job_is_matched_by_company_and_title_not_by_a_loose_word():
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch):
-    monkeypatch.setattr(S.boards, "_jsearch_day", ("", 0))
+def fresh_budget(monkeypatch, tmp_path):
+    monkeypatch.setattr(S.boards, "_usage_path", lambda: tmp_path / "jsearch-usage.json")
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 
@@ -75,9 +75,11 @@ def test_a_miss_is_reported_as_weak_evidence_and_closes_nothing(client, session_
     assert posting["status"] == "new" and not posting.get("closed_at")
 
 
-def test_it_shares_the_daily_budget_with_checks(client, session_factory, monkeypatch, settings):
+def test_it_counts_against_the_months_200_and_stops_at_190(client, session_factory, monkeypatch, settings, tmp_path):
+    import json
+
     settings(jsearch_api_key="k")
-    monkeypatch.setattr(S.boards, "_jsearch_day", (datetime.now(UTC).strftime("%Y-%m-%d"), 9))
+    (tmp_path / "jsearch-usage.json").write_text(json.dumps({"month": datetime.now(UTC).strftime("%Y-%m"), "used": 190}))
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"data": {"jobs": []}}))
     h, pid = _ask(client, session_factory)
     r = client.post(f"/api/jobs/{pid}/google-check", headers=h)

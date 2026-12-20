@@ -19,8 +19,8 @@ JOB = {
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch):
-    monkeypatch.setattr(S.boards, "_jsearch_day", ("", 0))
+def fresh_budget(monkeypatch, tmp_path):
+    monkeypatch.setattr(S.boards, "_usage_path", lambda: tmp_path / "jsearch-usage.json")
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 
@@ -30,7 +30,7 @@ def test_no_key_means_no_requests(monkeypatch, settings):
     assert S.fetch_jsearch(TERMS) == [] and calls == []
 
 
-def test_reads_jobs_sends_the_key_as_a_header_and_makes_three_calls(monkeypatch, settings):
+def test_reads_jobs_sends_the_key_as_a_header_and_makes_one_search(monkeypatch, settings):
     settings(jsearch_api_key="secret-key")
     seen = []
 
@@ -40,9 +40,9 @@ def test_reads_jobs_sends_the_key_as_a_header_and_makes_three_calls(monkeypatch,
 
     _mock(monkeypatch, handler)
     out = S.fetch_jsearch(TERMS)
-    assert len(seen) == 3  # one per role, at most three
+    assert len(seen) == 1  # one search a check; the role changes from one check to the next
     assert all(r.headers["x-api-key"] == "secret-key" and "secret-key" not in str(r.url) for r in seen)
-    assert seen[0].url.path == "/jsearch/search-v2" and seen[0].url.params["query"] == "ml engineer in Noida"
+    assert seen[0].url.path == "/jsearch/search-v2" and seen[0].url.params["query"] == "data engineer in Noida"
     assert seen[0].url.params["country"] == "in" and seen[0].url.params["date_posted"] == "week"
     j, other = out[0], out[1]
     assert (j.source, j.title, j.company, j.url, j.description, j.location) == (
@@ -51,12 +51,30 @@ def test_reads_jobs_sends_the_key_as_a_header_and_makes_three_calls(monkeypatch,
     assert not other.india_checked and other.pay is None  # no currency in the feed: only India's figures are read as rupees
 
 
-def test_a_daily_cap_protects_the_small_free_plan(monkeypatch, settings):
+def test_checks_rotate_through_the_roles_and_make_at_most_three_searches_a_day(monkeypatch, settings):
     settings(jsearch_api_key="k")
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"status": "OK", "data": {"jobs": []}}))
     for _ in range(5):
         S.fetch_jsearch(TERMS)
-    assert len(calls) == 9
+    assert [c.url.params["query"] for c in calls] == ["data engineer in Noida", "backend engineer in Noida", "ml engineer in Noida"]
+
+
+def test_the_plan_is_counted_by_the_month_and_kept_over_a_restart(monkeypatch, settings, tmp_path):
+    import json
+    from datetime import UTC, datetime
+
+    settings(jsearch_api_key="k")
+    month = datetime.now(UTC).strftime("%Y-%m")
+    usage = tmp_path / "jsearch-usage.json"
+    usage.write_text(json.dumps({"month": month, "used": 130}))
+    calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"data": {"jobs": []}}))
+    S.fetch_jsearch(TERMS)  # automatic checks stop at 130 so the button keeps its searches
+    assert calls == []
+    usage.write_text(json.dumps({"month": month, "used": 190}))
+    assert S.boards._spend_jsearch(automatic=False) is None  # all 190 used
+    usage.write_text(json.dumps({"month": "2020-01", "used": 190}))  # an old month starts again
+    assert S.boards._spend_jsearch(automatic=False) == 1
+    assert json.loads(usage.read_text())["used"] == 1
 
 
 @pytest.mark.parametrize("status", [401, 403])

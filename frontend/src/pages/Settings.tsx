@@ -381,7 +381,7 @@ function Connections({ data }: { data: SettingsData }) {
           {data.features.jooble ? 'Searching Jooble India.' : 'Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env.'}
         </StatusRow>
         <StatusRow title="JSearch job search (optional)" ok={data.features.jsearch}>
-          {data.features.jsearch ? 'Searching Google for Jobs, at most 9 searches a day.' : 'Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env.'}
+          {data.features.jsearch ? 'Searching Google for Jobs, within the free 200 searches a month.' : 'Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env.'}
         </StatusRow>
         <StatusRow title="Form autofill" ok={autofill ? autofill.enabled && autofill.playwright_installed && autofill.is_owner : null}>
           {!autofill
