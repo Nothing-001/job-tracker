@@ -44,6 +44,11 @@ export interface Preferences {
   use_jsearch: boolean
   use_himalayas: boolean
   use_hn: boolean
+  use_apify: boolean
+  use_remoteok: boolean
+  use_jobicy: boolean
+  use_wwr: boolean
+  use_arbeitnow: boolean
   rss_feeds: string[]
   min_score: number
   ai_per_run: number

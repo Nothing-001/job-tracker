@@ -2,6 +2,8 @@
 finding which board system a company uses (detect)."""
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -9,20 +11,62 @@ import httpx
 from .amazon import fetch_amazon
 from .ashby import fetch_ashby
 from .base import NO_FETCH, DiscoveryError, RawPosting, SearchTerms, _title
+from .breezy import fetch_breezy
 from .eightfold import EIGHTFOLD_HOSTS, eightfold_host, fetch_eightfold
 from .greenhouse import fetch_greenhouse
 from .jibe import JIBE_JOBS_PATH, fetch_jibe, jibe_host
 from .lever import fetch_lever
 from .oracle import _ORACLE_HOST, fetch_oracle, oracle_site
+from .personio import fetch_personio
 from .polite import client
 from .radancy import RADANCY_HOSTS, fetch_radancy, radancy_host
+from .recruitee import fetch_recruitee
+from .rippling import fetch_rippling
 from .smartrecruiters import fetch_smartrecruiters
+from .teamtailor import fetch_teamtailor
 from .workable import fetch_workable
 from .workday import fetch_workday, workday_site
 
-# ------------------------------------------------------------------ source tokens
-KINDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workday", "eightfold", "oracle", "jibe", "amazon",
-         "radancy", "auto")
+# ------------------------------------------------------------------ hiring platforms
+Fetch = Callable[[str, str | None, SearchTerms], list[RawPosting]]
+
+
+@dataclass(frozen=True)
+class Platform:
+    """A hiring platform the app reads company boards from. `listing` says what a check sees: "full" (every
+    opening on the board, so a job missing from it may be gone) or "search" (what a search returned, so only a
+    lookup of the job itself can say it's gone)."""
+
+    name: str
+    fetch: Fetch
+    careers: Callable[[str], str] | None = None
+    listing: str = "full"
+
+
+PLATFORMS: dict[str, Platform] = {
+    "greenhouse": Platform("Greenhouse", lambda k, co, t: fetch_greenhouse(k, co), lambda k: f"https://boards.greenhouse.io/{k}"),
+    "lever": Platform("Lever", lambda k, co, t: fetch_lever(k, co), lambda k: f"https://jobs.lever.co/{k}"),
+    "ashby": Platform("Ashby", lambda k, co, t: fetch_ashby(k, co), lambda k: f"https://jobs.ashbyhq.com/{k}"),
+    "smartrecruiters": Platform("SmartRecruiters", fetch_smartrecruiters, lambda k: f"https://jobs.smartrecruiters.com/{k}",
+                                listing="search"),
+    "workable": Platform("Workable", lambda k, co, t: fetch_workable(k, co), lambda k: f"https://apply.workable.com/{k}/"),
+    "recruitee": Platform("Recruitee", lambda k, co, t: fetch_recruitee(k, co), lambda k: f"https://{k}.recruitee.com/"),
+    "personio": Platform("Personio", lambda k, co, t: fetch_personio(k, co), lambda k: f"https://{k}.jobs.personio.de/"),
+    "breezy": Platform("Breezy HR", lambda k, co, t: fetch_breezy(k, co), lambda k: f"https://{k}.breezy.hr/"),
+    "teamtailor": Platform("Teamtailor", lambda k, co, t: fetch_teamtailor(k, co), lambda k: f"https://{k}.teamtailor.com/jobs"),
+    "rippling": Platform("Rippling", lambda k, co, t: fetch_rippling(k, co), lambda k: f"https://ats.rippling.com/{k}/jobs"),
+    "workday": Platform("Workday", fetch_workday, lambda k: workday_site(k).careers_url, listing="search"),
+    "eightfold": Platform("Careers site", fetch_eightfold, lambda k: f"https://{eightfold_host(k)}/careers?domain={k}",
+                          listing="search"),
+    "oracle": Platform("Oracle careers site", fetch_oracle, lambda k: oracle_site(k).careers_url, listing="search"),
+    "jibe": Platform("Careers site", fetch_jibe,
+                     lambda k: f"https://{jibe_host(k)}{JIBE_JOBS_PATH.get(jibe_host(k), '/careers-home/jobs')}?location=India",
+                     listing="search"),
+    "amazon": Platform("Amazon careers", lambda k, co, t: fetch_amazon(t),
+                       lambda k: "https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=IND", listing="search"),
+    "radancy": Platform("Careers site", fetch_radancy, lambda k: f"https://{radancy_host(k)}/"),
+}
+KINDS = (*PLATFORMS, "auto")
 _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 
@@ -30,7 +74,7 @@ def parse_source(text: str) -> str:
     """Turn a pasted careers link (or 'platform:name') into a source token like 'lever:cred'.
 
     A bare name ('razorpay') becomes 'auto:razorpay': the app looks for that company on Greenhouse, Lever,
-    Ashby, Workable and SmartRecruiters the first time it checks.
+    Ashby, Workable, SmartRecruiters, Recruitee, Breezy and Rippling the first time it checks.
     """
     s = text.strip()
     if not s:
@@ -99,12 +143,20 @@ def parse_source(text: str) -> str:
         domain = (parse_qs(parts.query).get("domain") or [""])[0] or f"{host.split('.')[0]}.com"
         eightfold_host(domain.lower())
         return f"eightfold:{domain.lower()}"
+    sub = host.split(".")[0]
+    for suffix, kind in ((".recruitee.com", "recruitee"), (".jobs.personio.de", "personio"),
+                         (".jobs.personio.com", "personio"), (".breezy.hr", "breezy"), (".teamtailor.com", "teamtailor")):
+        if host.endswith(suffix) and host.count(".") == suffix.count(".") and _SLUG.match(sub) and sub != "www":
+            return f"{kind}:{sub}"
+    if host == "ats.rippling.com" and _SLUG.match(first) and first != "api":
+        return f"rippling:{first.lower()}"
     if any(host == d or host.endswith("." + d) for d in NO_FETCH):
         raise ValueError(f"{host} can't be read automatically; turn on its job-alert emails instead.")
     raise ValueError(
         f"Couldn't tell which hiring platform {host} uses. Open a job on that site and paste the link of the "
         "application page (it often lives on greenhouse.io, lever.co, ashbyhq.com, myworkdayjobs.com, "
-        "smartrecruiters.com, workable.com or oraclecloud.com)."
+        "smartrecruiters.com, workable.com, recruitee.com, personio.de, breezy.hr, teamtailor.com, rippling.com or "
+        "oraclecloud.com)."
     )
 
 
@@ -121,60 +173,27 @@ def board_label(token: str) -> str:
 
 def platform_name(token: str) -> str:
     kind = token.split(":", 1)[0]
-    return {
-        "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "smartrecruiters": "SmartRecruiters",
-        "workable": "Workable", "workday": "Workday", "eightfold": "Careers site", "oracle": "Oracle careers site",
-        "jibe": "Careers site", "amazon": "Amazon careers", "radancy": "Careers site",
-        "auto": "auto-detect",
-    }.get(kind, kind)
+    if kind == "auto":
+        return "auto-detect"
+    p = PLATFORMS.get(kind)
+    return p.name if p else kind
 
 
 def careers_page(token: str) -> str | None:
     kind, _, key = token.partition(":")
+    p = PLATFORMS.get(kind)
     try:
-        return {
-            "greenhouse": lambda: f"https://boards.greenhouse.io/{key}",
-            "lever": lambda: f"https://jobs.lever.co/{key}",
-            "ashby": lambda: f"https://jobs.ashbyhq.com/{key}",
-            "smartrecruiters": lambda: f"https://jobs.smartrecruiters.com/{key}",
-            "workable": lambda: f"https://apply.workable.com/{key}/",
-            "workday": lambda: workday_site(key).careers_url,
-            "eightfold": lambda: f"https://{eightfold_host(key)}/careers?domain={key}",
-            "oracle": lambda: oracle_site(key).careers_url,
-            "jibe": lambda: f"https://{jibe_host(key)}{JIBE_JOBS_PATH.get(jibe_host(key), '/careers-home/jobs')}"
-                            "?location=India",
-            "amazon": lambda: "https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=IND",
-            "radancy": lambda: f"https://{radancy_host(key)}/",
-        }[kind]()
-    except (KeyError, ValueError):
+        return p.careers(key) if p and p.careers else None
+    except ValueError:
         return None
 
 
 def fetch_token(token: str, company: str | None, terms: SearchTerms) -> list[RawPosting]:
     kind, _, key = token.partition(":")
-    if kind == "greenhouse":
-        return fetch_greenhouse(key, company)
-    if kind == "lever":
-        return fetch_lever(key, company)
-    if kind == "ashby":
-        return fetch_ashby(key, company)
-    if kind == "smartrecruiters":
-        return fetch_smartrecruiters(key, company, terms)
-    if kind == "workable":
-        return fetch_workable(key, company)
-    if kind == "workday":
-        return fetch_workday(key, company, terms)
-    if kind == "eightfold":
-        return fetch_eightfold(key, company, terms)
-    if kind == "oracle":
-        return fetch_oracle(key, company, terms)
-    if kind == "jibe":
-        return fetch_jibe(key, company, terms)
-    if kind == "amazon":
-        return fetch_amazon(terms)
-    if kind == "radancy":
-        return fetch_radancy(key, company, terms)
-    raise DiscoveryError(f"Unknown source '{token}'.")
+    p = PLATFORMS.get(kind)
+    if p is None:
+        raise DiscoveryError(f"Unknown source '{token}'.")
+    return p.fetch(key, company, terms)
 
 
 def detect(slug: str) -> str | None:
@@ -213,11 +232,21 @@ def detect(slug: str) -> str | None:
                 return f"smartrecruiters:{cid}"
         return None
 
+    def recruitee(c: httpx.Client, v: str) -> str | None:
+        return f"recruitee:{v}" if listed(c.get(f"https://{v}.recruitee.com/api/offers/"), "offers") else None
+
+    def breezy(c: httpx.Client, v: str) -> str | None:
+        return f"breezy:{v}" if listed(c.get(f"https://{v}.breezy.hr/json"), None) else None
+
+    def rippling(c: httpx.Client, v: str) -> str | None:
+        r = c.get(f"https://ats.rippling.com/api/v2/board/{v}/jobs", params={"page": 0, "pageSize": 1})
+        return f"rippling:{v}" if listed(r, "items") else None
+
     # Network errors propagate (so a flaky connection isn't remembered as "no board found"). An odd response,
     # or a platform whose robots.txt says no, only rules out that one platform.
     with client() as c:
         for v in variants:
-            for probe in (greenhouse, lever, ashby, workable, smartrecruiters):
+            for probe in (greenhouse, lever, ashby, workable, smartrecruiters, recruitee, breezy, rippling):
                 try:
                     found = probe(c, v)
                 except (ValueError, TypeError, AttributeError, DiscoveryError):

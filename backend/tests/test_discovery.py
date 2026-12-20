@@ -59,9 +59,12 @@ class MatchAI(FakeLLM):
         return super().complete_json(system, prompt, schema)
 
 
+FEEDS_OFF = {f"use_{b}": False for b in ("hn", "himalayas", "remoteok", "jobicy", "wwr", "arbeitnow")}
+
+
 def _prefs(client, h, **kw):
     body = {"roles": ["software engineer"], "locations": ["Noida", "India"], "greenhouse_boards": ["acme"],
-            "lever_sites": ["beta"], "use_adzuna": True, "companies": [], "use_hn": False, "use_himalayas": False, **kw}
+            "lever_sites": ["beta"], "use_adzuna": True, "companies": [], **FEEDS_OFF, **kw}
     r = client.put("/api/settings/preferences", json=body, headers=h)
     assert r.status_code == 200, r.text
     return r.json()

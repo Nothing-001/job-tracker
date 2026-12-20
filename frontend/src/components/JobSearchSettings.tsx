@@ -257,7 +257,7 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
           <label className="setting-row check" key={b.id} style={{ alignItems: 'flex-start' }}>
             <input
               type="checkbox"
-              checked={b.id === 'adzuna' ? p.use_adzuna : b.id === 'jooble' ? p.use_jooble : b.id === 'jsearch' ? p.use_jsearch : b.id === 'himalayas' ? p.use_himalayas : p.use_hn}
+              checked={p[`use_${b.id}`]}
               disabled={!b.configured}
               onChange={(e) => setP({ ...p, [`use_${b.id}`]: e.target.checked })}
             />
