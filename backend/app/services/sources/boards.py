@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ...blocked_sites import blocked_host
 from ...config import get_settings
 from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay
@@ -260,6 +261,16 @@ def _posted_ago(text: Any) -> datetime | None:
     return datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=int(m.group(1)) * _AGO_UNIT[m.group(2).lower()])
 
 
+def _best_apply_link(options: list[dict[str, Any]], fallback: str | None) -> str | None:
+    """Google lists several places to apply for one job. A link to the employer's own page or a plain job board comes
+    first; the sites the app never reads (LinkedIn and the rest) come last, so a later still-open lookup can run."""
+    links = [str(o["link"]) for o in options if o.get("link")]
+    open_links = [x for x in links if not blocked_host(urlsplit(x).hostname)]
+    if open_links or links:
+        return (open_links or links)[0]
+    return fallback
+
+
 def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
     """What Google Jobs lists in India for one role (the next one each check): one search a check, within the free plan.
     Google Jobs gathers company careers pages, including the ones that turn this app away, so this reads them the way
@@ -299,7 +310,7 @@ def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
         if not isinstance(j, dict):
             continue
         options = [o for o in j.get("apply_options") or [] if isinstance(o, dict) and o.get("link")]
-        link = (options[0]["link"] if options else None) or j.get("share_link")
+        link = _best_apply_link(options, j.get("share_link"))
         extras: dict[str, Any] = j["detected_extensions"] if isinstance(j.get("detected_extensions"), dict) else {}
         location = strip_tags(j.get("location")) or None
         out.append(
