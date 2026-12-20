@@ -132,7 +132,7 @@ export interface CatalogCompany {
   sources: SourceStatus[]
 }
 export interface BoardStatus {
-  id: 'adzuna' | 'jooble' | 'himalayas' | 'hn'
+  id: 'adzuna' | 'jooble' | 'jsearch' | 'himalayas' | 'hn'
   name: string
   enabled: boolean
   configured: boolean

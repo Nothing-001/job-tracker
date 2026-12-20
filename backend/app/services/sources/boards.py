@@ -114,6 +114,70 @@ def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
     return out
 
 
+# ------------------------------------------------------------------ JSearch (Google for Jobs, via OpenWeb Ninja)
+_JSEARCH_DAILY_CALLS = 9  # the free plan is small: 3 checks a day x 3 searches
+_jsearch_day: tuple[str, int] = ("", 0)  # (UTC date, calls made that day); starts again when the app restarts
+
+
+def _jsearch_budget(want: int) -> int:
+    """How many of `want` calls may still be made today; counts them as spent."""
+    global _jsearch_day
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    day, used = _jsearch_day
+    if day != today:
+        used = 0
+    allowed = max(0, min(want, _JSEARCH_DAILY_CALLS - used))
+    _jsearch_day = (today, used + allowed)
+    return allowed
+
+
+def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
+    s = get_settings()
+    if not s.jsearch_api_key:
+        return []
+    place = (terms.places or [""])[0]
+    queries = [f"{role} in {place}" if place else f"{role} in India" for role in terms.queries[:3]]
+    out: list[RawPosting] = []
+    with client() as c:
+        for query in queries[: _jsearch_budget(len(queries))]:
+            r = c.get(
+                "https://api.openwebninja.com/jsearch/search-v2",
+                params={"query": query, "country": "in", "date_posted": "week", "num_pages": 1},
+                headers={"x-api-key": s.jsearch_api_key},
+            )
+            if r.status_code in (401, 403):
+                raise DiscoveryError("JSearch rejected the API key (JSEARCH_API_KEY), or its plan has run out.")
+            if r.status_code in (402, 429):
+                raise DiscoveryError("JSearch's plan limit is used up; it will be retried on the next check.")
+            data = _json(r, "JSearch").get("data") or {}
+            for j in data.get("jobs") or []:
+                in_india = (j.get("job_country") or "").upper() == "IN"
+                period = {"HOUR": "hour", "DAY": "day", "WEEK": "week", "MONTH": "month", "YEAR": "year"}.get(
+                    str(j.get("job_salary_period") or "").upper()
+                )
+                # The feed gives no currency: figures count only for jobs in India, where they are rupees.
+                pay = (
+                    make_pay(j.get("job_min_salary"), j.get("job_max_salary"), "INR", period, note="Stated in the ad")
+                    if in_india and period
+                    else None
+                )
+                out.append(
+                    RawPosting(
+                        source="jsearch",
+                        external_id=str(j.get("job_id") or ""),
+                        url=j.get("job_apply_link"),
+                        title=strip_tags(j.get("job_title")),
+                        company=strip_tags(j.get("employer_name")),
+                        location=strip_tags(j.get("job_location")) or None,
+                        description=strip_tags(j.get("job_description")),
+                        posted_at=parse_iso(j.get("job_posted_at_datetime_utc")),
+                        india_checked=in_india,
+                        pay=pay,
+                    )
+                )
+    return out
+
+
 # ------------------------------------------------------------------ Himalayas (remote jobs)
 def fetch_himalayas(terms: SearchTerms) -> list[RawPosting]:
     """Remote jobs open to candidates in India. Himalayas' terms: link to its listing and credit it."""

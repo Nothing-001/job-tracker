@@ -243,6 +243,8 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current
          "setup": "Free key from developer.adzuna.com → ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env"},
         {"id": "jooble", "name": "Jooble", "enabled": prefs.use_jooble, "configured": bool(s.jooble_api_key),
          "setup": "Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env"},
+        {"id": "jsearch", "name": "JSearch (Google for Jobs)", "enabled": prefs.use_jsearch, "configured": bool(s.jsearch_api_key),
+         "setup": "Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env. The free plan is small, so at most 9 searches a day."},
         {"id": "himalayas", "name": "Himalayas (remote jobs)", "enabled": prefs.use_himalayas, "configured": True,
          "setup": "Only used when remote roles are allowed."},
         {"id": "hn", "name": "Hacker News: Who is hiring?", "enabled": prefs.use_hn, "configured": True,

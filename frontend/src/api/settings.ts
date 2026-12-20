@@ -41,6 +41,7 @@ export interface Preferences {
   career_sites: string[]
   use_adzuna: boolean
   use_jooble: boolean
+  use_jsearch: boolean
   use_himalayas: boolean
   use_hn: boolean
   rss_feeds: string[]
@@ -61,7 +62,7 @@ export interface SettingsData {
   preferences: Preferences
   discovery_ran_at: string | null
   is_owner: boolean
-  features: { gmail: boolean; adzuna: boolean; jooble: boolean; autofill: boolean; scheduler: boolean }
+  features: { gmail: boolean; adzuna: boolean; jooble: boolean; jsearch: boolean; autofill: boolean; scheduler: boolean }
 }
 
 export const settingsApi = {

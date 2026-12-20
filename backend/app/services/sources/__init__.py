@@ -59,7 +59,7 @@ from .base import (
     SlowDown,
     is_indian,
 )
-from .boards import fetch_adzuna, fetch_himalayas, fetch_hn, fetch_jooble, fetch_rss
+from .boards import fetch_adzuna, fetch_himalayas, fetch_hn, fetch_jooble, fetch_jsearch, fetch_rss
 from .eightfold import eightfold_host, fetch_eightfold
 from .find import SEARCHABLE, find_by_title
 from .greenhouse import fetch_greenhouse
@@ -84,7 +84,7 @@ __all__ = [
     "RobotsDisallowed", "RobotsUnavailable", "SearchTerms", "SlowDown", "is_indian",
     # one fetcher per platform or board
     "fetch_adzuna", "fetch_amazon", "fetch_ashby", "fetch_eightfold", "fetch_greenhouse", "fetch_himalayas",
-    "fetch_hn", "fetch_jibe", "fetch_jooble", "fetch_lever", "fetch_oracle", "fetch_radancy", "fetch_rss",
+    "fetch_hn", "fetch_jibe", "fetch_jooble", "fetch_jsearch", "fetch_lever", "fetch_oracle", "fetch_radancy", "fetch_rss",
     "fetch_smartrecruiters", "fetch_workable", "fetch_workday",
     # naming and reading a source
     "board_label", "careers_page", "detect", "eightfold_host", "fetch_token", "parse_source", "platform_name",

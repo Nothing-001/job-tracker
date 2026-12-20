@@ -173,6 +173,7 @@ Open **Settings → Connections** on the phone, through the public link:
 
 - **Adzuna:** sign up at [developer.adzuna.com](https://developer.adzuna.com), then set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
 - **Jooble:** request a key at [in.jooble.org/api/about](https://in.jooble.org/api/about) (keys are per country, so use the India page), then set `JOOBLE_API_KEY`.
+- **JSearch** (Google for Jobs, which lists many Indian company pages): get a key at [openwebninja.com/api/jsearch](https://www.openwebninja.com/api/jsearch), then set `JSEARCH_API_KEY`. Its free plan is small, so the app makes at most 3 searches a check and 9 a day (counted from when the app starts). Check your plan limit on their pricing page.
 
 Each check searches at most 3 roles × 2 places on each (6 searches), well inside their free limits. The first Jooble check may also try up to two other Jooble country sites to find the one your key belongs to; the app then remembers it.
 
