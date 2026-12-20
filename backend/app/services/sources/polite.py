@@ -43,6 +43,7 @@ DOCUMENTED_APIS = (
     ("api.ashbyhq.com", "/posting-api/"),
     ("api.smartrecruiters.com", "/v1/companies/"),
     ("api.adzuna.com", "/v1/api/"),
+    ("api.openwebninja.com", "/jsearch/"),  # JSearch, with the user's own key
     ("jooble.org", "/api/"),  # and its country sites, e.g. in.jooble.org
     ("himalayas.app", "/jobs/api/"),
     ("hn.algolia.com", "/api/"),

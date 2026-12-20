@@ -90,6 +90,7 @@ class Preferences(BaseModel):
     lever_sites: list[str] = Field(default_factory=list, exclude=True)
     use_adzuna: bool = True
     use_jooble: bool = True
+    use_jsearch: bool = True
     use_himalayas: bool = True
     use_hn: bool = True
     rss_feeds: list[str] = Field(default_factory=list)

@@ -88,6 +88,8 @@ def plan_sources(prefs: Preferences) -> list[PlannedSource]:
         plan.append(PlannedSource("adzuna", "Adzuna"))
     if prefs.use_jooble and s.jooble_api_key:
         plan.append(PlannedSource("jooble", "Jooble"))
+    if prefs.use_jsearch and s.jsearch_api_key:
+        plan.append(PlannedSource("jsearch", "JSearch"))
     if prefs.use_himalayas and prefs.remote_ok:
         plan.append(PlannedSource("himalayas", "Himalayas (remote)"))
     if prefs.use_hn:
@@ -149,6 +151,8 @@ def _read(src: PlannedSource, terms: S.SearchTerms, resolved: dict, res: SourceR
         return S.fetch_adzuna(terms)
     if kind == "jooble":
         return S.fetch_jooble(terms)
+    if kind == "jsearch":
+        return S.fetch_jsearch(terms)
     if kind == "himalayas":
         return S.fetch_himalayas(terms)
     if kind == "hn":

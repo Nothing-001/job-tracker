@@ -61,6 +61,7 @@ def source_label(source: str) -> tuple[str, str | None]:
         "manual": ("Imported", None),
         "adzuna": ("Adzuna", None),
         "jooble": ("Jooble", None),
+        "jsearch": ("JSearch (Google for Jobs)", None),
         "himalayas": ("Himalayas", "https://himalayas.app"),
         "hn": ("HN: Who is hiring?", "https://news.ycombinator.com/submitted?id=whoishiring"),
         "rss": (f"Feed · {key}", None),

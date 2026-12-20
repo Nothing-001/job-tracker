@@ -98,6 +98,7 @@ class Settings(BaseSettings):
     adzuna_app_key: str | None = None
     jooble_api_key: str | None = None  # free key, per country: in.jooble.org/api/about
     jooble_host: str = "jooble.org"
+    jsearch_api_key: str | None = None  # openwebninja.com/api/jsearch; the free plan is small, so checks use at most 9 calls a day
     discovery_workers: int = 6  # sources fetched in parallel during a check
 
     # ---------- background jobs ----------
