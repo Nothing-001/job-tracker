@@ -91,7 +91,15 @@ from .lever import fetch_lever
 from .lookup import CHECKS, lookup_resting, still_open
 from .oracle import fetch_oracle
 from .personio import fetch_personio
-from .polite import RETRY_429_DEFAULT, facet_snapshot, load_facets, reset_politeness, robots_rules
+from .polite import (
+    RETRY_429_DEFAULT,
+    facet_snapshot,
+    load_facets,
+    load_waits,
+    reset_politeness,
+    robots_rules,
+    wait_snapshot,
+)
 from .radancy import fetch_radancy
 from .recruitee import fetch_recruitee
 from .remote_boards import fetch_arbeitnow, fetch_jobicy, fetch_remoteok, fetch_wwr
@@ -121,7 +129,8 @@ __all__ = [
     "platform_name",
     "workday_site",
     # politeness: robots.txt, pacing, India filters
-    "RETRY_429_DEFAULT", "facet_snapshot", "load_facets", "reset_politeness", "robots_rules",
+    "RETRY_429_DEFAULT", "facet_snapshot", "load_facets", "load_waits", "reset_politeness", "robots_rules",
+    "wait_snapshot",
     # fetching links you paste; is this job still open; title searches
     "safe_get", "CHECKS", "lookup_resting", "still_open", "SEARCHABLE", "find_by_title",
 ]

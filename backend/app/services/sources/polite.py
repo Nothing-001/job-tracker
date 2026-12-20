@@ -133,6 +133,42 @@ def load_facets(saved: dict | None) -> None:
             _india_facets.setdefault(key, (float(item[0]), item[1]))
 
 
+# Waits after a bot check or a rate limit are kept on the monotonic clock, which starts again when the app does, so
+# they're saved as wall-clock times (in the check report, like the India filters) and put back by the next check:
+# a restart doesn't make the app ask a site again that has just said no. What isn't saved: the short pauses between
+# requests, and the count of Workday companies that gave a bot check (it starts again, so a data centre needs
+# BOT_CENTRE_LIMIT fresh bot checks to be left alone as a whole; each company's own wait is kept).
+_SAVED_WAITS = {"cooldown": _cooldown, "bot_checked": _bot_checked, "bot_centre_until": _bot_centre_until}
+_MAX_SAVED_WAITS = 2000
+
+
+def wait_snapshot() -> dict[str, dict[str, float]]:
+    """The waits still running, as wall-clock times, for the check report."""
+    mono, wall = time.monotonic(), time.time()
+    with _pace_guard:
+        return {name: {k: round(wall + (until - mono), 1) for k, until in list(waits.items()) if until > mono}
+                for name, waits in _SAVED_WAITS.items()}
+
+
+def load_waits(saved: dict | None) -> None:
+    """Put back the waits an earlier run of the app saved. A wait already running here is never shortened, and
+    expired or malformed entries are ignored."""
+    if not isinstance(saved, dict):
+        return
+    mono, wall = time.monotonic(), time.time()
+    with _pace_guard:
+        for name, waits in _SAVED_WAITS.items():
+            items = saved.get(name)
+            if not isinstance(items, dict):
+                continue
+            for host, until in list(items.items())[:_MAX_SAVED_WAITS]:
+                if not isinstance(host, str) or not isinstance(until, (int, float)) or isinstance(until, bool):
+                    continue
+                left = min(until - wall, COOLDOWN_MAX if name == "cooldown" else BOT_CHECK_WAIT)  # never trust more
+                if left > 0:
+                    waits[host.lower()] = max(waits.get(host.lower(), 0.0), mono + left)
+
+
 def reset_politeness() -> None:
     """Forget cached robots.txt files, pacing, cool-downs and India filters (tests)."""
     _india_facets.clear()
