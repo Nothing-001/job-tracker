@@ -147,3 +147,10 @@ def test_a_timeout_on_one_address_moves_on_to_the_next(monkeypatch):
     monkeypatch.setattr(polite, "_public_addresses", lambda host: ["2001:db8::1", "93.184.216.34"])
     assert backend.connect_tcp("jobs.example.com", 443) is stream
     assert asked == ["2001:db8::1", "93.184.216.34"]
+
+
+def test_connecting_gives_up_after_the_connect_limit_not_the_full_wait():
+    """A dead site costs a few seconds, not a minute: the connect limit is short and the answer limit stays long."""
+    with polite.client() as c:
+        assert c.timeout.connect == polite.CONNECT_TIMEOUT < 15
+        assert c.timeout.read == polite.READ_TIMEOUT >= 25

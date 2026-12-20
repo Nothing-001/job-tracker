@@ -42,7 +42,7 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
   // Companies to check yourself: their own portals, plus ones whose platform turned out to have no public feed.
   const portals = chosen.filter((c) => !c.automatic || noFeed(c))
   const failing = auto.filter((c) => c.sources.some((s) => s.ok === false && !s.skipped))
-  const unreachable = failing.filter((c) => c.sources.some((s) => /couldn't connect|timed out/.test(s.error ?? ''))).length
+  const unreachable = failing.filter((c) => c.sources.some((s) => s.unreachable || /couldn't connect|timed out/.test(s.error ?? ''))).length
   const rows = showAll ? auto : [...failing, ...auto.filter((c) => !failing.includes(c))].slice(0, 25)
   const last = data.last_run
   // "(20 open, 4 gone, 8 unclear)": what the job-by-job lookups answered, summed over platforms

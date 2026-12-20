@@ -91,6 +91,8 @@ export interface SourceReport {
   skipped: SkipReason | null
   /** Read only in part (e.g. rate-limited after the first pages): what happened. */
   note: string | null
+  /** No connection, or connected and no answer. Reports from before this field was added don't have it. */
+  unreachable?: boolean
   /** Openings left out, by reason (keys of SourcesData.drop_reasons). */
   dropped: Record<string, number>
 }
@@ -132,6 +134,8 @@ export interface SourceStatus {
   skipped: SkipReason | null
   resolved: string | null
   note: string | null
+  /** No connection, or connected and no answer. Reports from before this field was added don't have it. */
+  unreachable?: boolean
   dropped: Record<string, number>
 }
 export interface CatalogCompany {
