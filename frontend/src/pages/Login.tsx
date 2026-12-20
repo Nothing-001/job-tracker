@@ -60,6 +60,10 @@ export default function Login() {
         </ul>
       </section>
       <section className="auth-panel">
+        <div className="brand auth-brand">
+          <span className="logo" aria-hidden="true">J</span>
+          <span>Job Tracker</span>
+        </div>
         <form className="card auth" onSubmit={submit}>
           <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
           <p className="muted" style={{ margin: 0 }}>
