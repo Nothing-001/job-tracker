@@ -38,9 +38,17 @@ def _transport() -> httpx.BaseTransport:
     return transport or _public_transport()
 
 
+# A connection that hasn't opened after 10 seconds almost never does (the site is down, or this network can't reach
+# it), and every address the site has gets its own try: waiting 25 seconds each made one dead site cost a check
+# nearly a minute. Once connected, a slow answer still gets the full wait.
+CONNECT_TIMEOUT = 10.0
+READ_TIMEOUT = 25.0
+ROBOTS_TIMEOUT = 15.0
+
+
 def client() -> httpx.Client:
     return httpx.Client(
-        timeout=25,
+        timeout=httpx.Timeout(READ_TIMEOUT, connect=CONNECT_TIMEOUT),
         transport=_transport(),
         trust_env=False,  # a proxy from the environment would connect for us, around the public-address check
         follow_redirects=False,
@@ -323,7 +331,8 @@ def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:
     """The site's rules; or None and the status when robots.txt said "not now" (a server error or 429)."""
     url = base + "/robots.txt"
     headers = {"User-Agent": UA, "Accept": "text/plain, */*"}
-    with httpx.Client(timeout=15, transport=_transport(), trust_env=False, follow_redirects=False, headers=headers) as c:
+    with httpx.Client(timeout=httpx.Timeout(ROBOTS_TIMEOUT, connect=CONNECT_TIMEOUT), transport=_transport(),
+                      trust_env=False, follow_redirects=False, headers=headers) as c:
         for _ in range(6):  # RFC 9309: follow at least five redirects
             at = urlsplit(url).hostname or host
             _pace(*_pace_key(at)[:2])

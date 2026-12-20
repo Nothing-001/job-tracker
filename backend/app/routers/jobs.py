@@ -225,6 +225,7 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current
                 "careers_url": S.careers_page(found or t) or portal,
                 "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"), "error": r.get("error"),
                 "skipped": r.get("skipped"), "resolved": found, "note": r.get("note"), "dropped": r.get("dropped") or {},
+                "unreachable": bool(r.get("unreachable")),
             })
         return out
 
