@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from app.autofill import host_blocked
 from app.autofill.planner import FieldInfo as F
 from app.autofill.planner import classify, match_answer, plan_fill
+from app.blocked_sites import blocked_host
 
 from .conftest import FakeLLM, register
 
@@ -50,7 +50,7 @@ def test_answer_bank_matching():
 
 
 def test_blocked_hosts():
-    assert host_blocked("www.linkedin.com") and host_blocked("naukri.com") and not host_blocked("boards.greenhouse.io")
+    assert blocked_host("www.linkedin.com") and blocked_host("naukri.com") and not blocked_host("boards.greenhouse.io")
 
 
 # ------------------------------------------------------------------ endpoint

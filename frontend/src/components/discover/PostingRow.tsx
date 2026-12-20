@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { api } from '../../api'
 import type { GoogleCheck, Pay, Posting, StillOpen } from '../../api'
-import { fmtDate, fmtDateTime, formatPay, safeHref } from '../../util'
+import { fmtDate, fmtDateTime, formatPay, openExternal, safeHref } from '../../util'
 import Icon from '../Icon'
 import { ScorePill, Spinner } from '../ui'
 import type { View } from './types'
+import { ExternalLink } from '../ExternalLink'
 
 interface RowProps {
   p: Posting
@@ -94,9 +95,9 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
         <div className="item-title">
           <span className="item-name">{p.title}</span>
           {p.source_link ? (
-            <a className="tag" href={p.source_link} target="_blank" rel="noreferrer noopener" title="Listing source">
+            <ExternalLink className="tag" href={p.source_link} title="Listing source">
               via {p.source_label}
-            </a>
+            </ExternalLink>
           ) : (
             <span className="tag">{p.source_label}</span>
           )}
@@ -122,10 +123,10 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
             {safeHref(p.twin_url) && (
               <>
                 {SEP}
-                <a href={safeHref(p.twin_url)} target="_blank" rel="noreferrer noopener"
+                <ExternalLink href={p.twin_url}
                   title="The same job on the company's own careers site. Checks follow this one to see whether the job is still open.">
                   {`on ${p.company || 'the company'}'s site`.replace(/ /g, '\u00a0')}
-                </a>
+                </ExternalLink>
               </>
             )}
             {p.posted_at && `${SEP}${`posted ${fmtDate(p.posted_at)}`.replace(/ /g, '\u00a0')}`}
@@ -200,7 +201,7 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
                       <span key={i}>
                         {i > 0 && SEP}
                         {h.link ? (
-                          <a href={safeHref(h.link)} target="_blank" rel="noreferrer">{h.publisher ?? 'link'}{h.direct ? ' (employer)' : ''}</a>
+                          <ExternalLink href={h.link}>{h.publisher ?? 'link'}{h.direct ? ' (employer)' : ''}</ExternalLink>
                         ) : (
                           h.publisher
                         )}
@@ -234,7 +235,7 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
       </div>
       <div className="item-actions">
         {safeHref(p.url) && (
-          <button className="ghost small" onClick={() => window.open(safeHref(p.url), '_blank', 'noopener,noreferrer')}>
+          <button className="ghost small" onClick={() => openExternal(p.url)}>
             <Icon name="external" size={14} /> Open
           </button>
         )}

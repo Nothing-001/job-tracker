@@ -119,9 +119,9 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **Code backup.** The code (without `.env`, the database, backups or uploaded files) is in a private GitHub repository, `Nothing-001/job-tracker`. To rebuild the app from it on another computer, clone it, follow the steps above, and copy over `backend\.env` and a database backup.
 
-**Tests:** `.venv\Scripts\python -m pytest` from `backend` (a throwaway database per test; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database (`postgresql+psycopg://user:pass@localhost:5432/jobtracker_test`) to run them on Postgres, including the migrations, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests. Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy` (settings in `backend\pyproject.toml`). The website: `npm run lint` and `npm run build` in `frontend` (the build type-checks first).
+**Tests:** `.venv\Scripts\python -m pytest` from `backend` (a throwaway database per test; never touches `jobtracker.db`). Set `TEST_DATABASE_URL` to an empty Postgres database (`postgresql+psycopg://user:pass@localhost:5432/jobtracker_test`) to run them on Postgres, including the migrations, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests. Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy` (settings in `backend\pyproject.toml`). The website: `npm run lint` (oxlint, then `scripts/check-links.mjs`, which checks every link to another site goes through `ExternalLink`) and `npm run build` in `frontend` (the build type-checks first).
 
-**End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test`. They sign in and out, add an application, use Discover and the Rate tab, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
+**End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test` (in PowerShell; from Git Bash give the full Windows path). To skip downloading Chromium, set `PW_CHROME` to an installed Chrome or Edge, such as `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`. They sign in and out, add an application, use Discover and the Rate tab, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
 
 **Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests (with Chromium installed, so the form-filling browser tests run too), the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
 
@@ -252,6 +252,9 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 - Sessions: JWTs that can be revoked. **Change password** and **Log out everywhere** invalidate every other session.
 - Rate limits on registration, login, AI, discovery, imports, form filling, LaTeX and sending email.
 - Fetching a link you paste: http(s) only, private and local addresses blocked, every redirect re-checked, 2 MB cap. Careers-site hosts are validated before anything is fetched.
+- Every request the job sources make connects only to a public internet address, and to the very address that was checked. A site name can't answer a public address to the check and this laptop's address to the connection (DNS rebinding). Proxy and certificate settings from the environment (`HTTP_PROXY`, `SSL_CERT_FILE`) aren't used for these requests: a proxy would connect around the check, and certificates are checked against the bundled list.
+- LinkedIn, Naukri, Indeed and Glassdoor are listed once, in `backend/app/blocked_sites.py`. The HTTP client every source uses refuses them, and so do imported links, platform detection, still-open lookups and form filling, so a new reader can't forget the check.
+- Links to other sites on the website go through one `ExternalLink` component (and new tabs through `openExternal`), so only http(s) addresses become clickable. `npm run lint` fails on a raw `<a>` or `window.open` anywhere else.
 - Security headers and a strict Content-Security-Policy on the API and on every page (scripts, styles, connections and workers only from the app itself; inline code only by hash), so an injected script can't run and read your sign-in token; request-size limits (5 MB for PDF uploads).
 - Secrets can be replaced at any time: **Rotate secrets.cmd** makes a new `JWT_SECRET` (everyone signs in again) and `TOKEN_ENCRYPTION_KEY` (the Gmail tokens are re-encrypted, so Gmail stays connected), and takes a new Google client secret you paste, without showing any of them. The database is copied first.
 - Gmail tokens encrypted at rest; OAuth `state` is signed and expires in 10 minutes.
@@ -282,12 +285,13 @@ backend/app/
   check_sources.py     python -m app.check_sources
   check_public_link.py python -m app.check_public_link: tests the public link step by step
   public_link.py       the link's address and whether it's public (Funnel) or private (Serve)
+  blocked_sites.py     the sites the app never reads or automates (LinkedIn, Naukri, Indeed, Glassdoor)
   services/
     sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,
                        recruitee, personio, breezy, teamtailor, rippling, workday, eightfold, oracle, jibe, amazon,
                        radancy; boards (Adzuna, Jooble, JSearch, Himalayas, Hacker News, RSS); remote_boards (Remote
-                       OK, Jobicy, We Work Remotely, Arbeitnow); apify; polite (robots.txt, pacing, rate limits
-                       and bot checks, the HTTP client); lookup (is one job still up); find (a job by its title, on
+                       OK, Jobicy, We Work Remotely, Arbeitnow); apify; polite (robots.txt, pacing, rate limits,
+                       bot checks, blocked sites, public addresses only: the HTTP client); lookup (is one job still up); find (a job by its title, on
                        a company's own site); safe (pasted links); tokens (the platform table, naming a source,
                        detecting a company's board); base (shared types)
     catalog.py         the built-in employer list · catalog_boards.py  the "More employers" boards, from public lists
@@ -317,7 +321,8 @@ frontend/e2e/          Playwright end-to-end tests of the built website
 frontend/src/
   api/                 typed API client, one file per area (jobs, applications, gmail…); import it as `../api`
   pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
-  components/          JobSearchSettings, PhoneSettings, SystemStatus, RateJobs, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon…
+  components/          JobSearchSettings, PhoneSettings, SystemStatus, RateJobs, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon,
+                       ExternalLink (every link to another site)…
   components/discover/ the posting row, the Sources tab and the import dialog that Discover is made of
   pwa.ts               install prompt, service worker and notification subscriptions
 frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/

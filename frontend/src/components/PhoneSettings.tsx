@@ -14,7 +14,7 @@ import {
   pushSupported,
   subscribe,
 } from '../pwa'
-import { fmtDateTime } from '../util'
+import { fmtDateTime, openExternal } from '../util'
 import { CopyButton } from './CopyButton'
 import { useConfirm, useToast } from './Feedback'
 import Icon from './Icon'
@@ -350,7 +350,7 @@ function CalendarFeed() {
             <button
               className="primary small"
               disabled={!forGoogle}
-              onClick={() => window.open(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, '_blank', 'noopener')}
+              onClick={() => openExternal(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`)}
             >
               <Icon name="plus" size={14} /> Add to Google Calendar
             </button>

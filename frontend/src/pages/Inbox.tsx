@@ -6,6 +6,7 @@ import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
 import { fmtDateTime, safeHref } from '../util'
+import { ExternalLink } from '../components/ExternalLink'
 
 const FILTERS = ['all', 'application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection', 'recruiter', 'job_alert'] as const
 
@@ -135,9 +136,9 @@ export default function Inbox() {
                       )}
                       {em.action && <span>· {em.action}</span>}
                       {safeHref(em.details.link) && (
-                        <a href={safeHref(em.details.link)} target="_blank" rel="noreferrer noopener">
+                        <ExternalLink href={em.details.link}>
                           · Open link <Icon name="external" size={12} />
-                        </a>
+                        </ExternalLink>
                       )}
                     </div>
                     {linking === em.id && (

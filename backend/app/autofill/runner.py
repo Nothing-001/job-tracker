@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import host_blocked
+from ..blocked_sites import blocked_host
 from .planner import PLACEHOLDER_OPTION, FieldInfo, Plan, pick_option, plan_fill
 
 COLLECT_JS = r"""
@@ -329,7 +329,7 @@ class Filler:
 
     def look(self, page) -> bool:
         """One look at a page: fill the fields that weren't there before. Returns whether there were any."""
-        if page.is_closed() or host_blocked(urlsplit(page.url).hostname):
+        if page.is_closed() or blocked_host(urlsplit(page.url).hostname):
             return False
         if signing_in(page):
             where = (id(page), page.url.split("?")[0])
@@ -390,7 +390,7 @@ def run(payload: dict, wait_for_close: bool = True) -> dict:
     def save() -> None:
         result_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
-    if host_blocked(urlsplit(payload["url"]).hostname):
+    if blocked_host(urlsplit(payload["url"]).hostname):
         result["error"] = "This site doesn't allow automated form filling."
         save()
         return result
@@ -405,7 +405,7 @@ def run(payload: dict, wait_for_close: bool = True) -> dict:
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page = _goto_form(page, payload["url"])
-            if host_blocked(urlsplit(page.url).hostname):
+            if blocked_host(urlsplit(page.url).hostname):
                 raise RuntimeError("The link redirected to a site that doesn't allow automated form filling.")
             filler = Filler(payload, result, save)
             filler.settle(page)

@@ -1,5 +1,6 @@
 """Being a polite visitor: robots.txt, spacing requests per host, waiting when told to slow down, and the
-HTTP client every source uses (its request hook enforces all of it)."""
+HTTP client every source uses. Its request hook enforces all of it and refuses the sites the app never reads
+(blocked_sites.NO_FETCH); its connections go only to public internet addresses (_PublicOnly)."""
 
 import ipaddress
 import logging
@@ -12,19 +13,36 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+import httpcore
 import httpx
 
 from .. import robots as R
-from .base import NO_FETCH, UA, BotCheck, DiscoveryError, RobotsDisallowed, RobotsUnavailable, SlowDown
+from .base import (
+    UA,
+    BlockedSite,
+    BotCheck,
+    DiscoveryError,
+    PrivateAddress,
+    RobotsDisallowed,
+    RobotsUnavailable,
+    SlowDown,
+    blocked_host,
+)
 
 log = logging.getLogger("uvicorn.error")
 
 transport: httpx.BaseTransport | None = None  # tests inject httpx.MockTransport
 
+
+def _transport() -> httpx.BaseTransport:
+    return transport or _public_transport()
+
+
 def client() -> httpx.Client:
     return httpx.Client(
         timeout=25,
-        transport=transport,
+        transport=_transport(),
+        trust_env=False,  # a proxy from the environment would connect for us, around the public-address check
         follow_redirects=False,
         headers={"User-Agent": UA, "Accept": "application/json"},
         event_hooks={"request": [_polite]},
@@ -268,7 +286,7 @@ def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:
     """The site's rules; or None and the status when robots.txt said "not now" (a server error or 429)."""
     url = base + "/robots.txt"
     headers = {"User-Agent": UA, "Accept": "text/plain, */*"}
-    with httpx.Client(timeout=15, transport=transport, follow_redirects=False, headers=headers) as c:
+    with httpx.Client(timeout=15, transport=_transport(), trust_env=False, follow_redirects=False, headers=headers) as c:
         for _ in range(6):  # RFC 9309: follow at least five redirects
             at = urlsplit(url).hostname or host
             _pace(*_pace_key(at)[:2])
@@ -332,6 +350,8 @@ def _workday_host(host: str) -> bool:
 def _polite(request: httpx.Request) -> None:
     url = request.url
     host = url.host.lower()
+    if blocked_host(host):
+        raise BlockedSite(host)
     key, delay, _ = _pace_key(host)
     if url.path != "/robots.txt":
         _check_cooldown(host)
@@ -392,9 +412,72 @@ def _send(c: httpx.Client, method: str, url: str, **kw: Any) -> httpx.Response:
 
 _WD_HOST = re.compile(r"^[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com$")
 _WD_SITE_HOST = re.compile(r"^wd\d{1,3}\.myworkdaysite\.com$")
-# ------------------------------------------------------------------ safe fetching of user-supplied links
+# ------------------------------------------------------------------ public addresses only
 def _resolve(host: str) -> list[str]:
     return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
+
+
+def _public_addresses(host: str) -> list[str]:
+    """The host's addresses, if every one is on the public internet. Refuses localhost, private networks
+    (Tailscale's included), link-local and cloud metadata addresses."""
+    try:
+        addrs = _resolve(host)
+    except socket.gaierror:
+        raise DiscoveryError(f"Couldn't find {host}.") from None
+    if not addrs:
+        raise DiscoveryError(f"Couldn't find {host}.")
+    for a in addrs:
+        if not ipaddress.ip_address(a.split("%")[0]).is_global:
+            raise PrivateAddress()
+    return list(dict.fromkeys(addrs))
+
+
+class _PublicOnly(httpcore.NetworkBackend):
+    """Connects to an address it has just checked is public, never to a second answer from DNS.
+
+    Checking a link's host and then letting the HTTP library look it up again would leave a gap: a name can answer
+    with a public address to the check and 127.0.0.1 to the connection (DNS rebinding). Here the lookup that is
+    checked is the one connected to. TLS and the Host header still use the name, so certificates are verified as
+    usual."""
+
+    def __init__(self) -> None:
+        self._inner = httpcore.SyncBackend()
+
+    def connect_tcp(self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
+                    socket_options: Any = None) -> httpcore.NetworkStream:
+        last: Exception | None = None
+        for ip in _public_addresses(host):
+            try:
+                return self._inner.connect_tcp(ip, port, timeout=timeout, local_address=local_address,
+                                               socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as e:  # try the next address, as the OS would
+                last = e
+        raise last or httpcore.ConnectError(f"Couldn't connect to {host}.")
+
+    def connect_unix_socket(self, path: str, timeout: float | None = None,
+                            socket_options: Any = None) -> httpcore.NetworkStream:
+        raise PrivateAddress()
+
+    def sleep(self, seconds: float) -> None:
+        self._inner.sleep(seconds)
+
+
+class _PublicTransport(httpx.HTTPTransport):
+    """httpx's own transport, connecting through _PublicOnly."""
+
+    def __init__(self) -> None:
+        super().__init__(trust_env=False)
+        self._pool = httpcore.ConnectionPool(
+            ssl_context=httpx.create_ssl_context(trust_env=False), network_backend=_PublicOnly(),
+            max_connections=100, max_keepalive_connections=20, keepalive_expiry=5.0,  # httpx's own defaults
+        )
+
+
+def _public_transport() -> httpx.BaseTransport:
+    return _PublicTransport()
+
+
+# ------------------------------------------------------------------ safe fetching of user-supplied links
 
 
 def check_host(url: str) -> None:
@@ -402,18 +485,8 @@ def check_host(url: str) -> None:
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise DiscoveryError("Only http(s) links can be imported.")
     host = parts.hostname.lower()
-    if any(host == d or host.endswith("." + d) for d in NO_FETCH):
-        raise DiscoveryError(
-            "That site doesn't allow automated reading (and usually needs a login). Copy the job description and "
-            "paste it as text instead."
-        )
-    try:
-        addrs = _resolve(host)
-    except socket.gaierror:
-        raise DiscoveryError(f"Couldn't find {host}.") from None
-    for a in addrs:
-        ip = ipaddress.ip_address(a.split("%")[0])
-        if not ip.is_global:  # blocks localhost, private networks, link-local, metadata endpoints
-            raise DiscoveryError("That address points to a private network, which isn't allowed.")
+    if blocked_host(host):
+        raise BlockedSite(host)
+    _public_addresses(host)  # an early, clear answer; every connection checks again (_PublicOnly)
 
 

@@ -46,11 +46,11 @@ from .fetching import SourceResult
 from .postings import dedupe_key, url_key
 from .sources import (
     CHECKS,
-    NO_FETCH,
     PLATFORMS,
     SEARCHABLE,
     DiscoveryError,
     RawPosting,
+    blocked_host,
     find_by_title,
     lookup_resting,
     parse_source,
@@ -162,7 +162,7 @@ def _followed(p: JobPosting) -> tuple[str, str | None, str | None] | None:
         return p.twin_source, p.twin_url, None
     if p.source == "manual":
         host = (urlsplit(p.url or "").hostname or "").lower()
-        if not host or any(host == d or host.endswith("." + d) for d in NO_FETCH):
+        if not host or blocked_host(host):
             return None
         try:
             token = parse_source(p.url or "")

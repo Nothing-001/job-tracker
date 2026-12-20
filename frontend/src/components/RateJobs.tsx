@@ -7,6 +7,7 @@ import { safeHref } from '../util'
 import { useToast } from './Feedback'
 import Icon from './Icon'
 import { ScorePill, Spinner } from './ui'
+import { ExternalLink } from './ExternalLink'
 
 const RANKERS: { k: Ranker; label: string; help: string }[] = [
   { k: 'keywords', label: 'Keywords', help: 'How much of each posting’s vocabulary your resume covers, plus role, city and level.' },
@@ -130,9 +131,9 @@ export default function RateJobs() {
                 </div>
               </div>
               {safeHref(job.url) && (
-                <a className="small-text" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="small-text" href={job.url}>
                   Open <Icon name="external" size={12} />
-                </a>
+                </ExternalLink>
               )}
             </div>
             {job.ai_summary && <p className="small-text">{job.ai_summary}</p>}

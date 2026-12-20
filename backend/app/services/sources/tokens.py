@@ -10,7 +10,7 @@ import httpx
 
 from .amazon import fetch_amazon
 from .ashby import fetch_ashby
-from .base import NO_FETCH, DiscoveryError, RawPosting, SearchTerms, _title
+from .base import DiscoveryError, RawPosting, SearchTerms, _title, blocked_host
 from .breezy import fetch_breezy
 from .eightfold import EIGHTFOLD_HOSTS, eightfold_host, fetch_eightfold
 from .greenhouse import fetch_greenhouse
@@ -150,7 +150,7 @@ def parse_source(text: str) -> str:
             return f"{kind}:{sub}"
     if host == "ats.rippling.com" and _SLUG.match(first) and first != "api":
         return f"rippling:{first.lower()}"
-    if any(host == d or host.endswith("." + d) for d in NO_FETCH):
+    if blocked_host(host):
         raise ValueError(f"{host} can't be read automatically; turn on its job-alert emails instead.")
     raise ValueError(
         f"Couldn't tell which hiring platform {host} uses. Open a job on that site and paste the link of the "

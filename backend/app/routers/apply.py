@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..autofill import host_blocked
+from ..blocked_sites import blocked_host
 from ..config import get_settings
 from ..db import get_db
 from ..models import AIOutput, User
@@ -72,7 +72,7 @@ def start_autofill(
     app = _owned_app(db, user, app_id)
     if not app.job_url:
         raise HTTPException(422, "Add the job posting link to this application first (Edit → Job URL).")
-    if host_blocked(urlsplit(app.job_url).hostname):
+    if blocked_host(urlsplit(app.job_url).hostname):
         raise HTTPException(
             422,
             "LinkedIn, Naukri, Indeed and Glassdoor don't allow automated form filling, and accounts that use it can "

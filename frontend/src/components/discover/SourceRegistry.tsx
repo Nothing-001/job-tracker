@@ -4,6 +4,7 @@ import type { RegistryEntry, RegistryStatus, SourceRegistry as Registry } from '
 import { ago, safeHref } from '../../util'
 import Icon from '../Icon'
 import { Skeleton } from '../ui'
+import { ExternalLink } from '../ExternalLink'
 
 const TONE: Partial<Record<RegistryStatus, string>> = {
   working: 'st-ok',
@@ -67,9 +68,9 @@ export function SourceRegistry() {
               <td>
                 <div style={{ fontWeight: 600 }}>
                   {safeHref(e.url) ? (
-                    <a href={safeHref(e.url)} target="_blank" rel="noreferrer noopener">
+                    <ExternalLink href={e.url}>
                       {e.name} <Icon name="external" size={12} />
-                    </a>
+                    </ExternalLink>
                   ) : (
                     e.name
                   )}

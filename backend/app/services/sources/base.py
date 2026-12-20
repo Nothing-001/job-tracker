@@ -10,12 +10,13 @@ from typing import Any
 
 import httpx
 
+from ...blocked_sites import BLOCKED_MESSAGE
+from ...blocked_sites import NO_FETCH as NO_FETCH  # re-exported: the one list lives in app/blocked_sites.py
+from ...blocked_sites import blocked_host as blocked_host
 from ...textutil import html_to_text, parse_iso, strip_tags
 from ..pay import Pay
 
 UA = "JobTracker/1.0 (personal job-search tool)"
-
-NO_FETCH = ("linkedin.com", "naukri.com", "indeed.com", "glassdoor.com", "glassdoor.co.in")
 
 INDIAN_PLACES = (
     "india", "bangalore", "bengaluru", "hyderabad", "secunderabad", "pune", "mumbai", "navi mumbai", "thane",
@@ -39,6 +40,21 @@ def is_indian(location: str | None) -> bool:
 
 class DiscoveryError(RuntimeError):
     """A source couldn't be read. The message is shown to the user, so it never contains keys or URLs."""
+
+
+class BlockedSite(DiscoveryError):
+    """A request to a site the app never reads (blocked_sites.NO_FETCH). Raised by the HTTP client itself."""
+
+    def __init__(self, host: str):
+        self.host = host
+        super().__init__(BLOCKED_MESSAGE)
+
+
+class PrivateAddress(DiscoveryError):
+    """A link that leads to this computer or a private network, which the app never fetches."""
+
+    def __init__(self) -> None:
+        super().__init__("That address points to a private network, which isn't allowed.")
 
 
 class BoardNotFound(DiscoveryError):

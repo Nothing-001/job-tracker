@@ -4,9 +4,3 @@ planner.py decides what goes where (pure logic); runner.py drives the browser wi
 in steps. Nothing here ever clicks Next or Submit, or fills a sign-in page.
 """
 
-BLOCKED_HOSTS = ("linkedin.com", "naukri.com", "indeed.com", "glassdoor.com", "glassdoor.co.in")
-
-
-def host_blocked(host: str | None) -> bool:
-    h = (host or "").lower()
-    return any(h == d or h.endswith("." + d) for d in BLOCKED_HOSTS)
