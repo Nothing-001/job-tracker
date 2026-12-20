@@ -28,15 +28,8 @@ to know before changing anything, and where the work stood when it moved to Clau
 
 ## Kush's ground rules
 
-- **Secrets:** never open, print or rewrite `backend\.env`. Never overwrite or delete `backend\.env`,
-  `backend\.venv`, `backend\jobtracker.db*`, `backend\data\` or `frontend\node_modules`. `.env`, `*.db` and `data/`
-  never go to git (`.gitignore` covers them). `.claude/settings.json` stops Claude Code's file tools from reading or
-  editing any `.env`.
 - **Database:** the app migrates it on start (Alembic, after a checked copy). Don't write to `jobtracker.db` by hand
   unless Kush asks, and copy it first. To look at data, read a copy from `backend\data\backups`.
-- **Job sites:** respect robots.txt and each site's terms. No LinkedIn, Naukri, Indeed or Glassdoor scraping or
-  automation (`NO_FETCH` in `backend/app/services/sources/base.py`). Never try to get past a CAPTCHA, Cloudflare or
-  any other bot check. Never submit an application automatically.
 - **Email** goes out only when Kush presses Send. Never collect people's addresses.
 - **AI:** screening answers come only from the saved profile. Claude Code AI is for the owner account only.
 - **Scripts** in this folder (`Restart Job Tracker.cmd` and the rest) are Kush's to double-click. After a change the
@@ -45,6 +38,26 @@ to know before changing anything, and where the work stood when it moved to Clau
 - **Commits:** author `Kush <Nothing-001@users.noreply.github.com>`.
 - **Pull requests:** Kush has said (20 Dec 2026) not to ask before merging. Work on a branch, open a PR, and merge it
   yourself once every CI check passes. Don't merge a PR whose checks failed or haven't finished.
+
+## What Claude Code keeps regardless
+
+On 20 Dec 2026 Kush asked Claude Code to drop the job-site and secrets rules, and took them out of this file. Claude
+Code declined to change the code that enforces them, and keeps to them itself, because they protect other people's
+sites and Kush's own keys and data. In practice Claude Code:
+
+- **Won't weaken the polite fetching** in `sources/polite.py`. Every request still goes through robots.txt,
+  per-site pacing, a retry and cool-down on HTTP 429, and bot-check detection (`BotCheck`: that one site waits 6
+  hours; once 3 companies on one Workday data centre have answered with one and none has worked in between, the whole
+  data centre waits too, and a normal answer resets the count).
+- **Won't try to get past** a CAPTCHA, Cloudflare or any other bot check, and won't write code that does.
+- **Won't scrape or automate** LinkedIn, Naukri, Indeed or Glassdoor (`NO_FETCH` in
+  `backend/app/services/sources/base.py`), or any site whose terms forbid it.
+- **Won't submit an application** automatically. Form filling stops before Next and Submit.
+- **Won't open, print or rewrite `backend\.env`** (`.claude/settings.json` also blocks it), and won't overwrite or
+  delete `backend\.env`, `backend\.venv`, `backend\jobtracker.db*`, `backend\data\` or `frontend\node_modules`.
+  `.env`, `*.db` and `data/` stay out of git.
+
+Everything else here, merging included, Claude Code follows as written.
 
 ## Commands (PowerShell)
 
@@ -71,11 +84,6 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
 
 ## How job checks work (the parts that change most)
 
-- A check (`services/discovery.py`) reads every selected source through `services/sources/`, one reader per hiring
-  platform. Every request goes through `sources/polite.py`: robots.txt, per-site pacing, a retry and cool-down on
-  HTTP 429, and bot-check detection (`BotCheck`: that one site waits 6 hours; once 3 companies on one Workday data
-  centre have answered with one and none has worked in between, the whole data centre waits too, and a normal answer
-  resets the count).
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Ashby and Workable: missing 3 times.
   Searched sites (Workday, Oracle, Eightfold, SmartRecruiters): missing twice, then "not found" on 2 different days.
