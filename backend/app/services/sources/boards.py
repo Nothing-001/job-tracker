@@ -1,9 +1,9 @@
-"""Job-search APIs and feeds: Adzuna, Jooble, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
+"""Job-search APIs and feeds: Adzuna, Jooble, JSearch, SerpApi, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
 
 import json
 import re
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -125,34 +125,36 @@ def _usage_path() -> Path:
     return get_settings().data_path / "jsearch-usage.json"
 
 
-def _spend_jsearch(automatic: bool) -> int | None:
-    """Count one JSearch search against this month's plan, kept in a small file so a restart doesn't forget it.
+def _spend(path: Path, cap: int, auto_limit: int, auto_per_day: int, automatic: bool) -> int | None:
+    """Count one search against this month's plan, kept in a small file so a restart doesn't forget it.
     Returns how many searches have been made this month (this one included), or None when none is left for this
     use: automatic checks stop early so the button still has searches left."""
     now = datetime.now(UTC)
     month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
     used = auto_today = 0
     try:
-        saved = json.loads(_usage_path().read_text(encoding="utf-8"))
+        saved = json.loads(path.read_text(encoding="utf-8"))
         if saved.get("month") == month:
             used = int(saved.get("used", 0))
             if saved.get("day") == day:
                 auto_today = int(saved.get("auto_today", 0))
     except (OSError, ValueError, TypeError):
         pass
-    if used >= (_JSEARCH_AUTO_LIMIT if automatic else _JSEARCH_MONTHLY_CAP):
+    if used >= (auto_limit if automatic else cap):
         return None
-    if automatic and auto_today >= _JSEARCH_AUTO_PER_DAY:
+    if automatic and auto_today >= auto_per_day:
         return None
     used += 1
     auto_today += 1 if automatic else 0
     try:
-        _usage_path().write_text(
-            json.dumps({"month": month, "used": used, "day": day, "auto_today": auto_today}), encoding="utf-8"
-        )
+        path.write_text(json.dumps({"month": month, "used": used, "day": day, "auto_today": auto_today}), encoding="utf-8")
     except OSError:
         pass
     return used
+
+
+def _spend_jsearch(automatic: bool) -> int | None:
+    return _spend(_usage_path(), _JSEARCH_MONTHLY_CAP, _JSEARCH_AUTO_LIMIT, _JSEARCH_AUTO_PER_DAY, automatic)
 
 
 def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
@@ -233,6 +235,88 @@ def google_lookup(title: str, company: str, location: str | None) -> list[dict[s
         raise DiscoveryError("JSearch's plan limit is used up; try again later.")
     data = _json(r, "JSearch").get("data") or {}
     return [j for j in data.get("jobs") or [] if isinstance(j, dict)]
+
+
+# ------------------------------------------------------------------ SerpApi (Google Jobs, free plan)
+_SERPAPI_MONTHLY_CAP = 240  # the free plan gives 250 searches a month (cached and failed ones don't count)
+_SERPAPI_AUTO_PER_DAY = 4  # one search per check, at most 4 checks a day: about 120 a month, the rest stay spare
+_AGO = re.compile(r"(\d+)\+?\s*(hour|day|week|month)s?\s+ago", re.I)
+_AGO_UNIT = {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}
+
+
+def _serpapi_usage_path() -> Path:
+    return get_settings().data_path / "serpapi-usage.json"
+
+
+def _spend_serpapi() -> int | None:
+    return _spend(_serpapi_usage_path(), _SERPAPI_MONTHLY_CAP, _SERPAPI_MONTHLY_CAP, _SERPAPI_AUTO_PER_DAY, True)
+
+
+def _posted_ago(text: Any) -> datetime | None:
+    """Google Jobs says how long ago a job was posted ("4 days ago"); the date is worked out from that."""
+    m = _AGO.search(str(text or ""))
+    if not m:
+        return None
+    return datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=int(m.group(1)) * _AGO_UNIT[m.group(2).lower()])
+
+
+def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
+    """What Google Jobs lists in India for one role (the next one each check): one search a check, within the free plan.
+    Google Jobs gathers company careers pages, including the ones that turn this app away, so this reads them the way
+    a person searching Google would see them. Needs SERPAPI_API_KEY."""
+    s = get_settings()
+    if not s.serpapi_api_key:
+        return []
+    roles = terms.queries[:3]
+    if not roles:
+        return []
+    spent = _spend_serpapi()
+    if spent is None:
+        return []
+    place = (terms.places or [""])[0]
+    role = roles[spent % len(roles)]
+    with client() as c:
+        r = c.get(
+            "https://serpapi.com/search",
+            params={"engine": "google_jobs", "q": f"{role} in {place}" if place else role, "google_domain": "google.co.in",
+                    "gl": "in", "hl": "en", "api_key": s.serpapi_api_key},
+        )
+    if r.status_code in (401, 403):
+        raise DiscoveryError("SerpApi rejected the API key (SERPAPI_API_KEY).")
+    if r.status_code == 429:
+        raise DiscoveryError("SerpApi's plan limit is used up; it will be retried on the next check.")
+    data = _json(r, "SerpApi")
+    if isinstance(data, dict) and data.get("error") and not data.get("jobs_results"):
+        # "Google hasn't returned any results for this query." is an empty answer, not a failure.
+        if "hasn't returned any results" in str(data["error"]).lower():
+            return []
+        raise DiscoveryError(f"SerpApi: {strip_tags(str(data['error']))[:160]}")
+    results = data.get("jobs_results") if isinstance(data, dict) else None
+    if isinstance(results, dict):  # one page of the docs shows the jobs under a "jobs" key
+        results = results.get("jobs")
+    out: list[RawPosting] = []
+    for j in results or []:
+        if not isinstance(j, dict):
+            continue
+        options = [o for o in j.get("apply_options") or [] if isinstance(o, dict) and o.get("link")]
+        link = (options[0]["link"] if options else None) or j.get("share_link")
+        extras: dict[str, Any] = j["detected_extensions"] if isinstance(j.get("detected_extensions"), dict) else {}
+        location = strip_tags(j.get("location")) or None
+        out.append(
+            RawPosting(
+                source="serpapi",
+                external_id=str(j.get("job_id") or ""),
+                url=link,
+                title=strip_tags(j.get("title")),
+                company=strip_tags(j.get("company_name")),
+                location=location,
+                description=strip_tags(j.get("description")),
+                posted_at=_posted_ago(extras.get("posted_at")),
+                india_checked=False,  # the search asks for India, but each job's own place decides
+                pay=parse_pay(strip_tags(extras.get("salary")), assume_pay=True),
+            )
+        )
+    return [p for p in out if p.title and p.url and is_indian(p.location)]
 
 
 # ------------------------------------------------------------------ Himalayas (remote jobs)

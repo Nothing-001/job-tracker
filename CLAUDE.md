@@ -122,7 +122,8 @@ downloading Chromium).
    from Eightfold, and Nasdaq from Greenhouse (PR #13).
    - **Since 19 Dec, merged:** Unverified tab and closed-page text (PR #9); screen sizes (#10); JSearch, Google for
      Jobs, optional with `JSEARCH_API_KEY`, capped at 130 automatic and 190 total searches a month in
-     `backend/data/jsearch-usage.json` (#11, #15); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
+     `backend/data/jsearch-usage.json` (#11, #15); SerpApi Google Jobs, the free stand-in for Apify, optional with
+     `SERPAPI_API_KEY`, 4 checks a day and 240 searches a month in `backend/data/serpapi-usage.json` (this PR); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
      "No public feed" group, searched on Google in turn (#16); the "More employers" group, 532 Greenhouse, Lever and
      Ashby boards from the CC BY-NC lists of Feashliaa/job-board-aggregator, none ticked by default, in
      `services/catalog_boards.py` (#17, #18); the source registry, Recruitee/Personio/Breezy/Teamtailor/Rippling,

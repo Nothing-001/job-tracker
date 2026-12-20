@@ -56,6 +56,9 @@ BOARDS: tuple[Board, ...] = (
     Board("jsearch", "JSearch (Google for Jobs)", S.fetch_jsearch,
           "Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env. The free plan is 200 searches a "
           "month: checks use one each (up to 130 a month) and Check on Google the rest.", keys=("jsearch_api_key",)),
+    Board("serpapi", "SerpApi (Google Jobs)", S.fetch_serpapi,
+          "Free key from serpapi.com → SERPAPI_API_KEY in backend/.env. The free plan is 250 searches a month: checks "
+          "use one each, up to 4 a day and 240 a month.", keys=("serpapi_api_key",)),
     Board("apify", "Apify: company careers sites", S.fetch_apify,
           "Paid per job ($0.012 a job on Apify's free plan). Token from console.apify.com → APIFY_TOKEN in "
           "backend/.env. Reads jobs in India from companies' own hiring systems, once a day, up to "
@@ -160,6 +163,18 @@ REGISTRY: tuple[Entry, ...] = (
           kinds=("jooble",)),
     Entry("jsearch", "JSearch: Google for Jobs (LinkedIn, Indeed, Glassdoor and company listings)", "search",
           "Licensed API (your key)", "Free: 200 searches a month", "The app stops at 190 a month.", kinds=("jsearch",)),
+    Entry("serpapi", "SerpApi: Google Jobs (company careers pages, including ones that refuse the app)", "search",
+          "Licensed API (your key)", "Free: 250 searches a month", "The app stops at 240 a month and 4 a day.",
+          kinds=("serpapi",), url="https://serpapi.com/google-jobs-api"),
+    Entry("theirstack", "TheirStack job search API", "search", "Not read", "Free: 200 job credits a month",
+          "One credit per job returned.", url="https://theirstack.com/",
+          reason="Its free plan returns at most 200 jobs a month, too few to search with."),
+    Entry("jobspipe", "JobsPipe", "search", "Not read", "Free: 100 requests a month, card on file", "",
+          url="https://jobspipe.dev/pricing", reason="Its free plan needs a card on file; not used while free keys without one exist."),
+    Entry("careerjet", "Careerjet", "search", "Not read", "Free affiliate key",
+          "Built for showing results on a website: it asks for the viewer's IP address and sends you through its tracking links.",
+          url="https://www.careerjet.com/partners/api/",
+          reason="No source confirms it covers India, and its terms are for publishers. Worth testing with a key."),
     Entry("apify", "Apify: Career Site Job Listing API", "search", "Paid data API (your token)",
           "$0.012 a job and $0.01 a run on the free plan; capped at 350 jobs a month (about $4.50)",
           "Pay per job; one run a day.", kinds=("apify",),

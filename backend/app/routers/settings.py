@@ -50,6 +50,7 @@ def read_settings(db: Session = Depends(get_db), user: User = Depends(get_curren
             "adzuna": bool(s.adzuna_app_id and s.adzuna_app_key),
             "jooble": bool(s.jooble_api_key),
             "jsearch": bool(s.jsearch_api_key),
+            "serpapi": bool(s.serpapi_api_key),
             "autofill": s.autofill_enabled,
             "scheduler": s.scheduler_enabled,
         },

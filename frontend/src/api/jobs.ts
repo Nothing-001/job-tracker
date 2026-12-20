@@ -146,7 +146,7 @@ export interface CatalogCompany {
   selected: boolean
   sources: SourceStatus[]
 }
-export type BoardId = 'adzuna' | 'jooble' | 'jsearch' | 'apify' | 'himalayas' | 'remoteok' | 'jobicy' | 'wwr' | 'arbeitnow' | 'hn'
+export type BoardId = 'adzuna' | 'jooble' | 'jsearch' | 'serpapi' | 'apify' | 'himalayas' | 'remoteok' | 'jobicy' | 'wwr' | 'arbeitnow' | 'hn'
 export interface BoardStatus {
   id: BoardId
   name: string

@@ -1,0 +1,113 @@
+"""SerpApi (Google Jobs, free plan): off without a key, India jobs only, a daily and a monthly cap, no key in errors."""
+
+import json
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from app.services import sources as S
+from app.services.fetching import plan_sources
+
+from .test_discovery import _mock
+
+TERMS = S.SearchTerms(queries=["ml engineer", "data engineer", "backend engineer", "extra role"], places=["Noida", "Pune"], india=True, remote_ok=True)
+
+JOB = {
+    "title": "ML Engineer", "company_name": "Fractal", "location": "Noida, Uttar Pradesh, India", "via": "via LinkedIn",
+    "share_link": "https://www.google.com/search?q=x", "description": "<p>Python</p>", "job_id": "abc==",
+    "detected_extensions": {"posted_at": "4 days ago", "salary": "₹15–24 LPA", "schedule_type": "Full-time"},
+    "apply_options": [{"title": "Fractal careers", "link": "https://careers.fractal.ai/jobs/1"}],
+}
+
+
+@pytest.fixture(autouse=True)
+def fresh_budget(monkeypatch, tmp_path):
+    monkeypatch.setattr(S.boards, "_serpapi_usage_path", lambda: tmp_path / "serpapi-usage.json")
+    monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
+
+
+def test_no_key_means_no_requests(monkeypatch, settings):
+    settings(serpapi_api_key=None)
+    calls = _mock(monkeypatch, lambda r: httpx.Response(500))
+    assert S.fetch_serpapi(TERMS) == [] and calls == []
+
+
+def test_reads_india_jobs_from_one_search_and_uses_the_employers_own_link(monkeypatch, settings):
+    settings(serpapi_api_key="secret-key")
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"jobs_results": [JOB, {**JOB, "job_id": "us", "location": "Austin, TX"}]})
+
+    _mock(monkeypatch, handler)
+    out = S.fetch_serpapi(TERMS)
+    assert len(seen) == 1 and seen[0].url.path == "/search"
+    q = seen[0].url.params
+    assert (q["engine"], q["gl"], q["q"]) == ("google_jobs", "in", "data engineer in Noida")
+    assert [(j.source, j.title, j.company, j.url, j.description) for j in out] == [
+        ("serpapi", "ML Engineer", "Fractal", "https://careers.fractal.ai/jobs/1", "Python")]
+    assert out[0].posted_at and 3 <= (datetime.now(UTC).replace(tzinfo=None) - out[0].posted_at).days <= 4
+    assert out[0].pay and out[0].pay.currency == "INR"
+
+
+def test_the_jobs_can_sit_under_a_jobs_key_and_a_job_with_no_apply_link_uses_the_share_link(monkeypatch, settings):
+    settings(serpapi_api_key="k")
+    bare = {**JOB, "apply_options": []}
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": {"jobs": [bare]}}))
+    out = S.fetch_serpapi(TERMS)
+    assert [j.url for j in out] == ["https://www.google.com/search?q=x"]
+
+
+def test_checks_rotate_through_the_roles_and_make_at_most_four_searches_a_day(monkeypatch, settings):
+    settings(serpapi_api_key="k")
+    calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": []}))
+    for _ in range(6):
+        S.fetch_serpapi(TERMS)
+    assert [c.url.params["q"] for c in calls] == [
+        "data engineer in Noida", "backend engineer in Noida", "ml engineer in Noida", "data engineer in Noida"]
+
+
+def test_the_plan_is_counted_by_the_month_and_kept_over_a_restart(monkeypatch, settings, tmp_path):
+    settings(serpapi_api_key="k")
+    month = datetime.now(UTC).strftime("%Y-%m")
+    usage = tmp_path / "serpapi-usage.json"
+    usage.write_text(json.dumps({"month": month, "used": 240}))
+    calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": []}))
+    assert S.fetch_serpapi(TERMS) == [] and calls == []  # all 240 used
+    usage.write_text(json.dumps({"month": "2020-01", "used": 240}))  # an old month starts again
+    S.fetch_serpapi(TERMS)
+    assert len(calls) == 1 and json.loads(usage.read_text())["used"] == 1
+
+
+def test_an_empty_google_answer_is_not_a_failure(monkeypatch, settings):
+    settings(serpapi_api_key="k")
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"error": "Google hasn't returned any results for this query."}))
+    assert S.fetch_serpapi(TERMS) == []
+
+
+@pytest.mark.parametrize("status, text", [(401, "rejected the API key"), (403, "rejected the API key"), (429, "plan limit")])
+def test_errors_say_what_happened_and_never_carry_the_key(monkeypatch, settings, status, text):
+    settings(serpapi_api_key="secret-key")
+    _mock(monkeypatch, lambda r: httpx.Response(status, json={"error": "Invalid API key. secret-key"}))
+    with pytest.raises(S.DiscoveryError) as e:
+        S.fetch_serpapi(TERMS)
+    assert text in str(e.value) and "secret-key" not in str(e.value)
+
+
+def test_another_error_message_is_shown_without_the_key(monkeypatch, settings):
+    settings(serpapi_api_key="secret-key")
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"error": "Something broke."}))
+    with pytest.raises(S.DiscoveryError, match="Something broke"):
+        S.fetch_serpapi(TERMS)
+
+
+def test_it_is_planned_only_with_a_key_and_when_switched_on(settings):
+    from app.user_settings import Preferences
+
+    settings(serpapi_api_key=None)
+    assert "serpapi" not in [p.token for p in plan_sources(Preferences())]
+    settings(serpapi_api_key="k")
+    assert "serpapi" in [p.token for p in plan_sources(Preferences())]
+    assert "serpapi" not in [p.token for p in plan_sources(Preferences(use_serpapi=False))]

@@ -383,6 +383,9 @@ function Connections({ data }: { data: SettingsData }) {
         <StatusRow title="JSearch job search (optional)" ok={data.features.jsearch}>
           {data.features.jsearch ? 'Searching Google for Jobs, within the free 200 searches a month.' : 'Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env.'}
         </StatusRow>
+        <StatusRow title="SerpApi Google Jobs search (optional)" ok={data.features.serpapi}>
+          {data.features.serpapi ? 'Searching Google Jobs, within the free 250 searches a month.' : 'Free key from serpapi.com → SERPAPI_API_KEY in backend/.env.'}
+        </StatusRow>
         <StatusRow title="Form autofill" ok={autofill ? autofill.enabled && autofill.playwright_installed && autofill.is_owner : null}>
           {!autofill
             ? 'Checking…'
