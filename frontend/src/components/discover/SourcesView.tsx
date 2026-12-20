@@ -3,6 +3,7 @@ import type { CatalogCompany, SkipReason, SourcesData } from '../../api'
 import Icon from '../Icon'
 import { Skeleton } from '../ui'
 import { SourceRegistry } from './SourceRegistry'
+import { ExternalLink } from '../ExternalLink'
 
 function SourceBadge({ ok, error, skipped }: { ok: boolean | null; error?: string | null; skipped?: SkipReason | null }) {
   if (skipped === 'robots') return <span className="tag" title={error ?? ''}>Opted out</span>
@@ -157,9 +158,9 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
                   </td>
                   <td>
                     {s.careers_url ? (
-                      <a href={s.careers_url} target="_blank" rel="noreferrer noopener">
+                      <ExternalLink href={s.careers_url}>
                         {s.platform}
-                      </a>
+                      </ExternalLink>
                     ) : (
                       s.platform
                     )}
@@ -183,7 +184,7 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
                 <td>
                   <b>{s.label}</b> <span className="tag">yours</span>
                 </td>
-                <td>{s.careers_url ? <a href={s.careers_url} target="_blank" rel="noreferrer noopener">{s.platform}</a> : s.platform}</td>
+                <td>{s.careers_url ? <ExternalLink href={s.careers_url}>{s.platform}</ExternalLink> : s.platform}</td>
                 <td>
                   <SourceState ok={s.ok} error={s.error} skipped={s.skipped} note={s.note} />
                 </td>
@@ -239,11 +240,11 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
           </p>
           <div className="portal-grid">
             {portals.map((c) => (
-              <a key={c.id} className="portal" href={c.portal ?? '#'} target="_blank" rel="noreferrer noopener">
+              <ExternalLink key={c.id} className="portal" href={c.portal}>
                 <b>{c.name}</b>
                 <span className="muted small-text">{c.hubs.join(', ')}</span>
                 {c.note && <span className="small-text">{c.note}</span>}
-              </a>
+              </ExternalLink>
             ))}
           </div>
         </div>
@@ -261,9 +262,9 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
           {data.alerts
             .filter((a) => a.setup_url)
             .map((a) => (
-              <a key={a.id} className="filter" href={a.setup_url ?? '#'} target="_blank" rel="noreferrer noopener">
+              <ExternalLink key={a.id} className="filter" href={a.setup_url}>
                 {a.name} <Icon name="external" size={12} />
-              </a>
+              </ExternalLink>
             ))}
         </div>
       </div>

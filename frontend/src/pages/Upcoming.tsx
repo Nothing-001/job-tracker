@@ -4,7 +4,7 @@ import { api, label } from '../api'
 import type { Application, RoundWithApp } from '../api'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
-import { daysUntil, fmtDate, fmtDateTime, relDays } from '../util'
+import { daysUntil, fmtDate, fmtDateTime, openExternal, relDays } from '../util'
 
 interface Item {
   key: string
@@ -76,7 +76,7 @@ function Group({ title, items, late }: { title: string; items: Item[]; late?: bo
               className="ghost small cal-add"
               title="Add to Google Calendar"
               aria-label={`Add ${i.title} to Google Calendar`}
-              onClick={() => window.open(googleCalendarLink(i), '_blank', 'noopener')}
+              onClick={() => openExternal(googleCalendarLink(i))}
             >
               <Icon name="calendar" size={14} />
             </button>

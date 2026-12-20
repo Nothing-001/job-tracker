@@ -50,8 +50,9 @@ sites and Kush's own keys and data. In practice Claude Code:
   hours; once 3 companies on one Workday data centre have answered with one and none has worked in between, the whole
   data centre waits too, and a normal answer resets the count).
 - **Won't try to get past** a CAPTCHA, Cloudflare or any other bot check, and won't write code that does.
-- **Won't scrape or automate** LinkedIn, Naukri, Indeed or Glassdoor (`NO_FETCH` in
-  `backend/app/services/sources/base.py`), or any site whose terms forbid it.
+- **Won't scrape or automate** LinkedIn, Naukri, Indeed or Glassdoor (`NO_FETCH` in `backend/app/blocked_sites.py`,
+  the one list: the HTTP client in `sources/polite.py` refuses them, and so does form filling), or any site whose
+  terms forbid it.
 - **Won't submit an application** automatically. Form filling stops before Next and Submit.
 - **Won't open, print or rewrite `backend\.env`** (`.claude/settings.json` also blocks it), and won't overwrite or
   delete `backend\.env`, `backend\.venv`, `backend\jobtracker.db*`, `backend\data\` or `frontend\node_modules`.
@@ -70,7 +71,9 @@ In Git Bash, use forward slashes (`.venv/Scripts/python`). From `backend`:
 - One source: `.venv\Scripts\python -m app.check_sources`; the AI chain: `.venv\Scripts\python -m app.check_ai`
 - The app's log: `backend\data\logs\api.log`
 
-From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests: see README.
+From `frontend`: `npm run lint` (also checks that every link to another site uses `ExternalLink` or `openExternal`),
+`npx tsc -b`, `npm run build`. End-to-end tests: see README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set to Edge saves
+downloading Chromium).
 
 ## Conventions
 
@@ -122,8 +125,13 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
      `backend/data/jsearch-usage.json` (#11, #15); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
      "No public feed" group, searched on Google in turn (#16); the "More employers" group, 532 Greenhouse, Lever and
      Ashby boards from the CC BY-NC lists of Feashliaa/job-board-aggregator, none ticked by default, in
-     `services/catalog_boards.py` (#17, #18). Sitemaps of the no-feed companies were checked on 20 Dec: none gives a
-     usable India location, so no reader was built.
+     `services/catalog_boards.py` (#17, #18); the source registry, Recruitee/Personio/Breezy/Teamtailor/Rippling,
+     five remote feeds, Apify (paid, off without `APIFY_TOKEN`; Kush wants free sources only), the YC startups group
+     and one-job-many-sources (#21, migration 0006); five fixes from a code review: form filling can't submit through
+     Enter or a button, Gmail reads a backlog oldest first, Send can't send twice, expiry uses the last-confirmed
+     date, lookups skip resting sites (#22); one blocked-sites list refused by the HTTP client, connections only to
+     the checked public address, every website link through `ExternalLink` (the hardening PR after #22). Sitemaps of
+     the no-feed companies were checked on 20 Dec: none gives a usable India location, so no reader was built.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
@@ -144,5 +152,5 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
    platforms are still unchecked on live sites.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 20 Dec (JSearch, Check on
-   Google, Unverified, the no-feed group); neither mentions the More employers group yet.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 20 Dec, up to and including
+   the hardening PR after #22 (sources and groups, the five fixes, blocked sites and public addresses, ExternalLink).

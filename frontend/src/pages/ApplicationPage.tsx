@@ -12,6 +12,7 @@ import RoundEditor from '../components/RoundEditor'
 import type { RoundDraft } from '../components/RoundEditor'
 import { Spinner } from '../components/ui'
 import { fmtDate, fmtDateTime, safeHref } from '../util'
+import { ExternalLink } from '../components/ExternalLink'
 
 interface FillState {
   message: string
@@ -267,9 +268,9 @@ export default function ApplicationPage() {
               k="Job post"
               v={
                 safeHref(app.job_url) ? (
-                  <a href={safeHref(app.job_url)} target="_blank" rel="noreferrer noopener">
+                  <ExternalLink href={app.job_url}>
                     Open <Icon name="external" size={12} />
-                  </a>
+                  </ExternalLink>
                 ) : (
                   '—'
                 )

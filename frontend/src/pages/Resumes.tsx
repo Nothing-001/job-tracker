@@ -10,6 +10,7 @@ import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
 import { resumeExt, safeHref } from '../util'
+import { ExternalLink } from '../components/ExternalLink'
 
 const isLatex = (s: string | null) => !!s && /\\documentclass|\\begin\{document\}/.test(s)
 
@@ -124,9 +125,9 @@ export default function Resumes() {
         )}
         <div className="head-actions">
           {safeHref(r.link) && (
-            <a href={safeHref(r.link)} target="_blank" rel="noreferrer noopener" className="small-text">
+            <ExternalLink href={r.link} className="small-text">
               Open <Icon name="external" size={12} />
-            </a>
+            </ExternalLink>
           )}
           {r.content && <CopyButton text={r.content} />}
           {r.content && <DownloadButton text={r.content} filename={`${r.name.replace(/\W+/g, '-')}.${resumeExt(r.content)}`} />}

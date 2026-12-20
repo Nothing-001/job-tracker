@@ -9,11 +9,12 @@
 
 Every fetcher returns RawPosting objects; filtering, scoring and storage live in discovery.py.
 
-Never fetched: LinkedIn, Naukri, Indeed, Glassdoor (NO_FETCH) and the other boards whose terms forbid automated
-access. Their job-alert emails reach the app through Gmail sync instead.
+Never fetched: LinkedIn, Naukri, Indeed, Glassdoor (NO_FETCH in app/blocked_sites.py; the HTTP client refuses them)
+and the other boards whose terms forbid automated access. Their job-alert emails reach the app through Gmail sync instead.
 
 Every request goes through `polite`: pages on careers websites are only read when the site's robots.txt
-allows it, and requests to one host are spaced out (honouring Crawl-delay).
+allows it, requests to one host are spaced out (honouring Crawl-delay), and connections go only to public internet
+addresses.
 
 The code is split by source: base (shared types and helpers), polite (robots.txt, pacing, the HTTP client), safe
 (fetching links you paste), one module per hiring platform, boards (job-search APIs and feeds), remote_boards
@@ -58,6 +59,7 @@ from .ashby import fetch_ashby
 from .base import (
     NO_FETCH,
     UA,
+    BlockedSite,
     BoardNotFound,
     BotCheck,
     DiscoveryError,
@@ -67,6 +69,7 @@ from .base import (
     RobotsUnavailable,
     SearchTerms,
     SlowDown,
+    blocked_host,
     is_indian,
 )
 from .boards import fetch_adzuna, fetch_himalayas, fetch_hn, fetch_jooble, fetch_jsearch, fetch_rss, google_lookup
@@ -98,7 +101,7 @@ __all__ = [
     "teamtailor", "tokens", "workable", "workday",
     # shared types, errors and rules
     "NO_FETCH", "UA", "BoardNotFound", "BotCheck", "DiscoveryError", "PartialResults", "RawPosting",
-    "RobotsDisallowed", "RobotsUnavailable", "SearchTerms", "SlowDown", "is_indian",
+    "RobotsDisallowed", "RobotsUnavailable", "SearchTerms", "SlowDown", "BlockedSite", "blocked_host", "is_indian",
     # one fetcher per platform or board
     "fetch_adzuna", "fetch_amazon", "fetch_apify", "fetch_arbeitnow", "fetch_jobicy", "fetch_remoteok", "fetch_wwr", "fetch_ashby", "fetch_eightfold", "fetch_greenhouse", "fetch_himalayas",
     "fetch_hn", "fetch_jibe", "fetch_jooble", "fetch_jsearch", "google_lookup", "fetch_lever", "fetch_oracle", "fetch_radancy", "fetch_rss",

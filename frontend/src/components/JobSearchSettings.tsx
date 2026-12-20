@@ -5,6 +5,7 @@ import type { CatalogCompany, Preferences, SourceCheck, SourcesData } from '../a
 import { useToast } from './Feedback'
 import Icon from './Icon'
 import { Skeleton, Spinner } from './ui'
+import { ExternalLink } from './ExternalLink'
 
 const splitList = (s: string) =>
   s
@@ -283,9 +284,9 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
           {(data?.alerts ?? [])
             .filter((a) => a.setup_url)
             .map((a) => (
-              <a key={a.id} className="filter" href={a.setup_url ?? '#'} target="_blank" rel="noreferrer noopener">
+              <ExternalLink key={a.id} className="filter" href={a.setup_url}>
                 {a.name} <Icon name="external" size={12} />
-              </a>
+              </ExternalLink>
             ))}
         </div>
       </Section>

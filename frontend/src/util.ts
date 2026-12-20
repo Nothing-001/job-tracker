@@ -39,8 +39,15 @@ export const toLocalInput = (iso: string | null) => (iso ? iso.slice(0, 16) : ''
 export const resumeExt = (text: string) =>
   /\\documentclass|\\begin\{document\}/.test(text) ? 'tex' : /^#|\n#{1,3} /.test(text) ? 'md' : 'txt'
 
-// Only http(s) URLs become clickable links. The API already rejects anything else; this is a second guard.
+// Only http(s) URLs become clickable links. The API already rejects anything else; this is a second guard. Links use
+// it through ExternalLink (components/ExternalLink.tsx) and buttons through openExternal; `npm run lint` checks.
 export const safeHref = (url: string | null | undefined) => (url && /^https?:\/\//i.test(url) ? url : undefined)
+
+// Open another site in a new tab, if the address is http(s).
+export const openExternal = (url: string | null | undefined) => {
+  const href = safeHref(url)
+  if (href) window.open(href, '_blank', 'noopener,noreferrer')
+}
 
 // ---------------------------------------------------------------- pay
 const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', SGD: 'S$' }
