@@ -47,7 +47,7 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 
 Discover → **Rate** shows one job at a time; rate it **Good**, **Maybe** or **No** (keys 1, 2, 3; S skips). Jobs come from high, middle and low scores in turn, so your ratings cover the whole range. With 10 or more ratings the tab shows, for each way of ranking, the share of Good jobs among its top 10, NDCG@10 and AUC, beside what picking at random would get. You choose how jobs without an AI review are ranked:
 
-- **Keywords** (the default): how much of the posting's vocabulary your resume covers, plus role, city and level.
+- **Keywords** (the default): how much of the posting's vocabulary your resume covers, plus role, city and level. A role also matches its usual other names: "software engineer" matches "SDE 1" and "Software Developer", "embedded software engineer" matches "Firmware Engineer" (the list is `ROLE_ALIASES` in `services/matching.py`).
 - **Keywords + meaning**: adds how close the posting's meaning is to your resume, from a small embedding model (potion-base-8M, about 30 MB, downloaded once from Hugging Face into `backend\data\models` when you press **Get the meaning model**). It runs on the laptop; no text leaves it.
 - **Learned from you**: a logistic regression trained on your ratings and on what you save, add and dismiss (at half weight), once it has 8 good and 8 not-good examples. It's measured by cross-validation, so it's never graded on the ratings it learned from.
 

@@ -89,14 +89,24 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
   AI.
 
-## Where things stood on 19 Dec 2026
+## Where things stood on 20 Dec 2026
 
-1. **Most Workday sites, and Himalayas, refuse the app.** Since 8 Dec most checks have failed on most of the 66
-   Workday sites (often 50 to 60 of them). Between 12 and 19 Dec `api.log` has 236 "answered with a bot check" lines
-   from 58 sites, and 11 real rate limits. That's a Cloudflare challenge, so the app rightly skips it. A challenge
-   page gave the laptop's address as 104.28.217.150, a Cloudflare address, which suggests Cloudflare WARP. Next
-   step: Kush runs a check with WARP off. If Workday reads then, keep WARP off during checks. If not, use Workday's
-   own job-alert emails: the Gmail sync already takes `myworkdayjobs.com` job links from alert emails.
+1. **Most Workday sites, and Himalayas, refuse the app** with a Cloudflare bot check, with WARP off too, so it isn't
+   the laptop's network. The app skips them (never tries to get past one). In the 20 Dec check, `wd5` and `wd1` refused
+   (3 companies each, so each data centre waited 6 hours) and no `wd3` site did. The way in is Workday's own job-alert
+   emails: the Gmail sync takes `myworkdayjobs.com` links from them. NVIDIA, Micron, PayPal and Autodesk are also read
+   from Eightfold, and Nasdaq from Greenhouse (PR #13).
+   - **Since 19 Dec, merged:** Unverified tab and closed-page text (PR #9); screen sizes (#10); JSearch, Google for
+     Jobs, optional with `JSEARCH_API_KEY`, capped at 130 automatic and 190 total searches a month in
+     `backend/data/jsearch-usage.json` (#11, #15); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
+     "No public feed" group, searched on Google in turn (#16); the "More employers" group, 532 Greenhouse, Lever and
+     Ashby boards from the CC BY-NC lists of Feashliaa/job-board-aggregator, none ticked by default, in
+     `services/catalog_boards.py` (#17, #18). Sitemaps of the no-feed companies were checked on 20 Dec: none gives a
+     usable India location, so no reader was built.
+   - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
+     embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
+     board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
+     the role bonus through `ROLE_ALIASES` in `services/matching.py`.
 2. **Connecting Gmail from the Tailscale address** works (merged, PR #2): `services/gmail.py` `redirect_uris()` adds
    `https://<the .ts.net address>/api/gmail/callback` while the link is on, and the code is exchanged with the
    callback the connect started on (carried in the signed state). Kush added that address to the Google Cloud OAuth
@@ -113,4 +123,5 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
    platforms are still unchecked on live sites.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both describe the app as of 12 Dec.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 20 Dec (JSearch, Check on
+   Google, Unverified, the no-feed group); neither mentions the More employers group yet.
