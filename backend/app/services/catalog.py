@@ -13,6 +13,8 @@ Discover shows any that stopped working.
 
 from dataclasses import dataclass, field, replace
 
+from .catalog_boards import BOARDS
+
 GROUPS = [
     ("big_tech", "Big tech"),
     ("semis", "Semiconductors & EDA"),
@@ -22,6 +24,7 @@ GROUPS = [
     ("software", "Global software & SaaS"),
     ("ai", "AI & data science"),
     ("quant", "Quant & trading"),
+    ("more", "More employers: from public board lists (none ticked)"),
     ("alerts", "No public feed: covered by alerts and Google"),
 ]
 
@@ -293,6 +296,9 @@ def portal_of(c: Company) -> str:
             return url
     return "https://www.google.com/search?" + urlencode({"q": f"{c.name} careers India"})
 
+
+# Employers found on public board lists (see catalog_boards.py): read like the rest, but ticked by you, not by default.
+CATALOG += [C(i, n, "more", "India", [tok], default=False) for i, n, tok in BOARDS]
 
 # A company the app can't read has no job feed to check; it is looked for on Google for Jobs and through your
 # job-alert emails, so it sits in its own group instead of among the ones that are read.
