@@ -66,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
             plan.append(PlannedSource("jsearch", "JSearch"))
         else:
             print("skip  JSearch: no JSEARCH_API_KEY in backend/.env")
+        if cfg.serpapi_api_key:
+            plan.append(PlannedSource("serpapi", "SerpApi"))
+        else:
+            print("skip  SerpApi: no SERPAPI_API_KEY in backend/.env")
         plan += [PlannedSource("himalayas", "Himalayas"), PlannedSource("hn", "Hacker News")]
 
     terms = search_terms(Preferences())

@@ -91,6 +91,7 @@ class Preferences(BaseModel):
     use_adzuna: bool = True
     use_jooble: bool = True
     use_jsearch: bool = True
+    use_serpapi: bool = True
     use_himalayas: bool = True
     use_hn: bool = True
     use_apify: bool = True  # still needs APIFY_TOKEN

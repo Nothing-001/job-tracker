@@ -39,6 +39,12 @@ application.
 | Adzuna (India) | Official API, your key | Free key | Read (existing) |
 | Jooble (India) | Official API, your key | Free key, daily limit | Read (existing) |
 | JSearch: Google for Jobs | Licensed API, your key | Free: 200 searches a month (the app stops at 190) | Read (existing). Covers jobs listed on LinkedIn, Indeed, Glassdoor and company pages. |
+| SerpApi: Google Jobs | Licensed API, your key | Free: 250 searches a month (the app stops at 240, and at 4 a day) | **New**: needs your `SERPAPI_API_KEY`. Covers company careers pages Google lists, including Workday sites the app can't read. Google dropped its lawsuit against SerpApi on 17 Dec 2026, without prejudice. |
+| TheirStack | Not read | Free: 200 job credits a month | One credit per job returned, so the free plan reads at most 200 jobs a month. |
+| JobsPipe | Not read | Free: 100 requests a month, card on file | A card is needed even on the free plan. |
+| Careerjet | Not read | Free affiliate key | A publisher API: it asks for the viewer's IP address and sends you through its tracking links. No source confirms India coverage. Worth testing with a key. |
+| Jobvetta, apijobs.dev | Not read | Free early access (50 calls a day); free plan (100 calls a day) | Only found in directory listings, with no official terms to check. |
+| fantastic.jobs (Active Jobs DB) | Not read | 14-day free trial only | The paid sibling of the Apify actor. |
 | Apify: Career Site Job Listing API (fantastic-jobs) | Paid data API, your token | $0.012 a job and $0.01 a run on Apify's free plan (Store listing, 20 Dec 2026). The app stops at 350 jobs a month (about $4.50, inside Apify's $5 monthly free credit). | **New, not tested live**: needs your `APIFY_TOKEN`. Covered by tests with a mocked Apify. |
 | Apify scrapers for LinkedIn, Indeed, Glassdoor | Not read | $0.04 to $5 per 1,000 jobs | They read those sites through rotating proxies, which the sites' terms forbid. No actor was found for Naukri, Wellfound, Instahyre, Cutshort or YC. |
 | The Muse | Not read | Free | Its public jobs API answers 404. |

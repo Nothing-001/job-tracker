@@ -3,7 +3,7 @@
 * Company career sites, read through the public job-listing APIs that hiring platforms publish for
   careers pages (tokens.PLATFORMS): Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio,
   Breezy HR, Teamtailor, Rippling, Workday, Eightfold (Microsoft), Oracle, Jibe, Radancy and Amazon's own site.
-* Job-search APIs: Adzuna, Jooble, JSearch (Google for Jobs) and, with a token, Apify's careers-site job database.
+* Job-search APIs: Adzuna, Jooble, JSearch and SerpApi (both Google for Jobs) and, with a token, Apify's careers-site job database.
 * Feeds: Himalayas, Remote OK, Jobicy, We Work Remotely and Arbeitnow (remote jobs), the monthly Hacker News
   "Who is hiring?" thread, and any RSS/Atom job feed you add.
 
@@ -72,7 +72,16 @@ from .base import (
     blocked_host,
     is_indian,
 )
-from .boards import fetch_adzuna, fetch_himalayas, fetch_hn, fetch_jooble, fetch_jsearch, fetch_rss, google_lookup
+from .boards import (
+    fetch_adzuna,
+    fetch_himalayas,
+    fetch_hn,
+    fetch_jooble,
+    fetch_jsearch,
+    fetch_rss,
+    fetch_serpapi,
+    google_lookup,
+)
 from .breezy import fetch_breezy
 from .eightfold import eightfold_host, fetch_eightfold
 from .find import SEARCHABLE, find_by_title
@@ -104,7 +113,7 @@ __all__ = [
     "RobotsDisallowed", "RobotsUnavailable", "SearchTerms", "SlowDown", "BlockedSite", "blocked_host", "is_indian",
     # one fetcher per platform or board
     "fetch_adzuna", "fetch_amazon", "fetch_apify", "fetch_arbeitnow", "fetch_jobicy", "fetch_remoteok", "fetch_wwr", "fetch_ashby", "fetch_eightfold", "fetch_greenhouse", "fetch_himalayas",
-    "fetch_hn", "fetch_jibe", "fetch_jooble", "fetch_jsearch", "google_lookup", "fetch_lever", "fetch_oracle", "fetch_radancy", "fetch_rss",
+    "fetch_hn", "fetch_jibe", "fetch_jooble", "fetch_jsearch", "fetch_serpapi", "google_lookup", "fetch_lever", "fetch_oracle", "fetch_radancy", "fetch_rss",
     "fetch_smartrecruiters", "fetch_workable", "fetch_workday", "fetch_breezy", "fetch_personio", "fetch_recruitee",
     "fetch_rippling", "fetch_teamtailor",
     # naming and reading a source

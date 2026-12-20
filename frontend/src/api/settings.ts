@@ -42,6 +42,7 @@ export interface Preferences {
   use_adzuna: boolean
   use_jooble: boolean
   use_jsearch: boolean
+  use_serpapi: boolean
   use_himalayas: boolean
   use_hn: boolean
   use_apify: boolean
@@ -67,7 +68,7 @@ export interface SettingsData {
   preferences: Preferences
   discovery_ran_at: string | null
   is_owner: boolean
-  features: { gmail: boolean; adzuna: boolean; jooble: boolean; jsearch: boolean; autofill: boolean; scheduler: boolean }
+  features: { gmail: boolean; adzuna: boolean; jooble: boolean; jsearch: boolean; serpapi: boolean; autofill: boolean; scheduler: boolean }
 }
 
 export const settingsApi = {
