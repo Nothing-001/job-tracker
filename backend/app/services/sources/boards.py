@@ -178,6 +178,30 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     return out
 
 
+def google_lookup(title: str, company: str, location: str | None) -> list[dict[str, Any]]:
+    """One JSearch search for one job: what Google for Jobs lists for "title at company" in India. Spends one call
+    from today's budget, only when you ask. Returns the raw job objects."""
+    s = get_settings()
+    if not s.jsearch_api_key:
+        raise DiscoveryError("Add a JSearch key (JSEARCH_API_KEY in backend/.env) to check jobs on Google.")
+    if _jsearch_budget(1) < 1:
+        raise DiscoveryError("Today's JSearch searches are used up (9 a day); try again tomorrow.")
+    where = (location or "").split(",")[0].strip()
+    query = f"{title} at {company}" + (f" in {where}" if where else " in India")
+    with client() as c:
+        r = c.get(
+            "https://api.openwebninja.com/jsearch/search-v2",
+            params={"query": query, "country": "in", "date_posted": "month", "num_pages": 1},
+            headers={"x-api-key": s.jsearch_api_key},
+        )
+    if r.status_code in (401, 403):
+        raise DiscoveryError("JSearch rejected the API key (JSEARCH_API_KEY), or its plan has run out.")
+    if r.status_code in (402, 429):
+        raise DiscoveryError("JSearch's plan limit is used up; try again later.")
+    data = _json(r, "JSearch").get("data") or {}
+    return [j for j in data.get("jobs") or [] if isinstance(j, dict)]
+
+
 # ------------------------------------------------------------------ Himalayas (remote jobs)
 def fetch_himalayas(terms: SearchTerms) -> list[RawPosting]:
     """Remote jobs open to candidates in India. Himalayas' terms: link to its listing and credit it."""

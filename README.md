@@ -177,6 +177,8 @@ Open **Settings → Connections** on the phone, through the public link:
 - **Jooble:** request a key at [in.jooble.org/api/about](https://in.jooble.org/api/about) (keys are per country, so use the India page), then set `JOOBLE_API_KEY`.
 - **JSearch** (Google for Jobs, which lists many Indian company pages): get a key at [openwebninja.com/api/jsearch](https://www.openwebninja.com/api/jsearch), then set `JSEARCH_API_KEY`. Its free plan is small, so the app makes at most 3 searches a check and 9 a day (counted from when the app starts). Check your plan limit on their pricing page.
 
+With a JSearch key, **Check on Google** in a job's details searches Google for Jobs for that one job and shows where it is listed (the employer's own page, LinkedIn and so on). It runs only when you press it, uses one of the same 9 daily searches, and never closes the job: not being listed on Google is weak evidence.
+
 Each check searches at most 3 roles × 2 places on each (6 searches), well inside their free limits. The first Jooble check may also try up to two other Jooble country sites to find the one your key belongs to; the app then remembers it.
 
 ## Form filling

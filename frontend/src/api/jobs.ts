@@ -7,6 +7,21 @@ export interface StillOpen {
   posting: Posting
 }
 
+export interface GoogleHit {
+  title: string
+  company: string
+  location: string | null
+  publisher: string | null // who Google got it from: the company's own site, LinkedIn, Naukri...
+  link: string | null
+  direct: boolean // the link goes to the employer's own application page
+  posted: string | null
+}
+
+export interface GoogleCheck {
+  answer: 'listed' | 'not_listed'
+  hits: GoogleHit[]
+}
+
 /** Where a posting came from: a company's own careers site, a job-alert email, or a job board or feed. */
 export type Origin = 'company' | 'alerts' | 'boards'
 
@@ -217,5 +232,7 @@ export const jobsApi = {
   /** Ask the job's own site (or its twin's) right now whether it's still up. */
   checkStillOpen: (id: number) =>
     request<StillOpen>(`/api/jobs/${id}/still-open`, { method: 'POST' }),
+  /** Is it listed on Google for Jobs, and where from? One JSearch search, only when asked. */
+  googleCheck: (id: number) => request<GoogleCheck>(`/api/jobs/${id}/google-check`, { method: 'POST' }),
   addPosting: (id: number) => request<Application>(`/api/jobs/${id}/add`, { method: 'POST' }),
 }

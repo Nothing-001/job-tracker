@@ -25,6 +25,7 @@ export default function Discover() {
   const [importing, setImporting] = useState(false)
   const [sort, setSort] = useState<'match' | 'pay' | 'newest'>('match')
   const [aiReady, setAiReady] = useState(false)
+  const [googleReady, setGoogleReady] = useState(false)
   const [aiPerRun, setAiPerRun] = useState(12)
   const [estimating, setEstimating] = useState<number | null>(null)
   const [showWaiting, setShowWaiting] = useState(false)
@@ -57,6 +58,7 @@ export default function Discover() {
       .then((s) => {
         setMinScore((m) => m ?? s.preferences.min_score)
         setAiPerRun(s.preferences.ai_per_run)
+        setGoogleReady(s.features.jsearch)
       })
       .catch(() => {})
     api.aiStatus().then((s) => setAiReady(s.available)).catch(() => {})
@@ -309,7 +311,7 @@ export default function Discover() {
               {shown.length > 0 && (
                 <div className="list">
                   {shown.map((p) => (
-                    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} estimating={estimating === p.id}
+                    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={estimating === p.id}
                       onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
                   ))}
                 </div>
@@ -344,7 +346,7 @@ export default function Discover() {
                   {showWaiting && (
                     <div className="list" style={{ marginTop: 12 }}>
                       {[...waiting].sort((a, b) => order(a, b) || b.score - a.score).map((p) => (
-                        <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} estimating={estimating === p.id}
+                        <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={estimating === p.id}
                           onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
                       ))}
                     </div>
