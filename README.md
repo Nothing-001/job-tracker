@@ -175,7 +175,7 @@ Open **Settings → Connections** on the phone, through the public link:
 
 - **Adzuna:** sign up at [developer.adzuna.com](https://developer.adzuna.com), then set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
 - **Jooble:** request a key at [in.jooble.org/api/about](https://in.jooble.org/api/about) (keys are per country, so use the India page), then set `JOOBLE_API_KEY`.
-- **JSearch** (Google for Jobs, which lists many Indian company pages): get a key at [openwebninja.com/api/jsearch](https://www.openwebninja.com/api/jsearch), then set `JSEARCH_API_KEY`. Its free plan is 200 searches a month, so a check makes one search (3 checks a day at most, 130 a month at most, kept in `backend/data/jsearch-usage.json`) and the rest are kept for Check on Google.
+- **JSearch** (Google for Jobs, which lists many Indian company pages): get a key at [openwebninja.com/api/jsearch](https://www.openwebninja.com/api/jsearch), then set `JSEARCH_API_KEY`. Its free plan is 200 searches a month, so a check makes one search (3 checks a day at most, 130 a month at most, kept in `backend/data/jsearch-usage.json`) and the rest are kept for Check on Google. Every second automatic search looks for one of the companies the app cannot read (the "No public feed" group in Settings → Job search: Google, Apple, Meta and so on), the next one each time, and keeps only that company's jobs.
 
 With a JSearch key, **Check on Google** in a job's details searches Google for Jobs for that one job and shows where it is listed (the employer's own page, LinkedIn and so on). It runs only when you press it, uses one of the same 200 monthly searches, and never closes the job: not being listed on Google is weak evidence.
 

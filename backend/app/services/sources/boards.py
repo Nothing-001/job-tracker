@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...config import get_settings
-from ...textutil import html_to_text, parse_iso, strip_tags
+from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay
 from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, is_indian
 from .polite import client
@@ -166,8 +166,10 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     spent = _spend_jsearch(automatic=True)  # one search per check; the role changes from one check to the next
     if spent is None or not roles:
         return out
+    # Every second search looks for one company the app can't read (the next one each time); the others search by role.
+    company = terms.sweep[(spent // 2 - 1) % len(terms.sweep)] if terms.sweep and spent % 2 == 0 else None
     role = roles[spent % len(roles)]
-    queries = [f"{role} in {place}" if place else f"{role} in India"]
+    queries = [f"{role} at {company} in India" if company else (f"{role} in {place}" if place else f"{role} in India")]
     with client() as c:
         for query in queries:
             r = c.get(
@@ -181,6 +183,8 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
                 raise DiscoveryError("JSearch's plan limit is used up; it will be retried on the next check.")
             data = _json(r, "JSearch").get("data") or {}
             for j in data.get("jobs") or []:
+                if company and norm_company(company) not in norm_company(str(j.get("employer_name") or "")):
+                    continue  # a company search keeps only that company's jobs
                 in_india = (j.get("job_country") or "").upper() == "IN"
                 period = {"HOUR": "hour", "DAY": "day", "WEEK": "week", "MONTH": "month", "YEAR": "year"}.get(
                     str(j.get("job_salary_period") or "").upper()
