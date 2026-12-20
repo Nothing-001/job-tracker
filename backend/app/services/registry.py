@@ -174,7 +174,10 @@ REGISTRY: tuple[Entry, ...] = (
     Entry("careerjet", "Careerjet", "search", "Not read", "Free affiliate key",
           "Built for showing results on a website: it asks for the viewer's IP address and sends you through its tracking links.",
           url="https://www.careerjet.com/partners/api/",
-          reason="No source confirms it covers India, and its terms are for publishers. Worth testing with a key."),
+          reason="Not used (read on 21 Dec). Its terms are for partners who show job search on their websites for a "
+                 "revenue share; they ban building an independent job database or search index from its data, and "
+                 "they need a declared fixed IP address, which a laptop at home doesn't have. India isn't confirmed "
+                 "on its pages, and every request needs the viewer's IP, browser string and Referer."),
     Entry("apify", "Apify: Career Site Job Listing API", "search", "Paid data API (your token)",
           "$0.012 a job and $0.01 a run on the free plan; capped at 350 jobs a month (about $4.50)",
           "Pay per job; one run a day.", kinds=("apify",),
