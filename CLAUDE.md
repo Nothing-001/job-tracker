@@ -120,6 +120,10 @@ downloading Chromium).
    (3 companies each, so each data centre waited 6 hours) and no `wd3` site did. The way in is Workday's own job-alert
    emails: the Gmail sync takes `myworkdayjobs.com` links from them. NVIDIA, Micron, PayPal and Autodesk are also read
    from Eightfold, and Nasdaq from Greenhouse (PR #13).
+   **21 Dec:** a full `python -m app.check_sources` run (741 sources, 433 s, no keys spent) read all 66 Workday sites
+   with no bot check, so the refusals come and go; the app still never tries to get past one when it happens. That run
+   started with no saved waits, so it asked every site; the app itself keeps them (#26). Results: 671 read, 67 with no
+   public feed (the `auto:` startups), 3 failed: AMD and Schneider (see 4 below) and one Workable rate limit.
    - **Since 19 Dec, merged:** Unverified tab and closed-page text (PR #9); screen sizes (#10); JSearch, Google for
      Jobs, optional with `JSEARCH_API_KEY`, capped at 130 automatic and 190 total searches a month in
      `backend/data/jsearch-usage.json` (#11, #15); SerpApi Google Jobs, the free stand-in for Apify, optional with
