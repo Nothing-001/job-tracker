@@ -179,3 +179,11 @@ def test_companies_added_in_december():
         for token in comp.sources:
             assert S.parse_source(token) == token, token
         assert cid in catalog.DEFAULT_IDS
+
+
+def test_companies_whose_workday_site_refuses_us_are_also_read_from_their_other_board():
+    extra = {"nasdaq": "greenhouse:nasdaq", "nvidia": "eightfold:nvidia.com", "micron": "eightfold:micron.com",
+             "paypal": "eightfold:paypal.com", "autodesk": "eightfold:autodesk.com"}
+    for company_id, token in extra.items():
+        sources = catalog.BY_ID[company_id].sources
+        assert token in sources and any(t.startswith("workday:") for t in sources), company_id
