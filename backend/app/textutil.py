@@ -2,6 +2,7 @@
 
 import html as htmllib
 import re
+import sys
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 
@@ -35,6 +36,16 @@ class _Extractor(HTMLParser):
     def handle_data(self, data):
         if not self._skip:
             self.parts.append(data)
+
+
+def console_safe() -> None:
+    """Let a command-line tool print any text from the outside world. On Windows, output sent to a file or a pipe uses
+    a legacy code page (cp1252), and one character it lacks (a zero-width space in a job title) raises
+    UnicodeEncodeError and ends the run. Such a character prints as "?" instead; the encoding is kept as it was."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(errors="replace")
 
 
 def html_to_text(html: str | None) -> tuple[str, list[str]]:

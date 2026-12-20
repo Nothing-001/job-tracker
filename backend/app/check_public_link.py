@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import get_settings
+from .textutil import console_safe
 
 TIMEOUT = 20
 APP = "http://127.0.0.1:8000/api/health"
@@ -190,6 +191,7 @@ def verdict(r: dict) -> str:
 
 
 def main() -> int:
+    console_safe()
     lines: list[str] = [f"Job Tracker public link check, {datetime.now():%d %b %Y %H:%M}", ""]
     say = lines.append
     r: dict = {}

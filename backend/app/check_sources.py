@@ -20,10 +20,12 @@ from .config import get_settings
 from .services import catalog
 from .services import sources as S
 from .services.fetching import PlannedSource, fetch_one, search_terms
+from .textutil import console_safe
 from .user_settings import Preferences
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_safe()
     ap = argparse.ArgumentParser(description="Check job sources live.")
     ap.add_argument("--company", nargs="*", default=None, help="catalog ids (default: all companies with sources)")
     ap.add_argument("--source", nargs="*", default=None, help="careers links, platform:name tokens or company names")
