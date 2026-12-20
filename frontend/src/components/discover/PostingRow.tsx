@@ -87,6 +87,12 @@ export function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onCh
           ) : (
             <span className="tag">{p.source_label}</span>
           )}
+          {!p.closed_at && (p.unverified_days ?? 0) >= 4 && (
+            <span className="tag exp-tag"
+              title="No check has confirmed this job lately, usually because its site refuses the app. It may already be gone: open the link to be sure.">
+              Not checked in {p.unverified_days} days
+            </span>
+          )}
           {p.closed_at && (
             <span className="tag closed-tag"
               title={p.closed_by === 'you' ? `You marked it closed (${fmtDateTime(p.closed_at + 'Z')})`

@@ -71,14 +71,19 @@ From `frontend`: `npm run lint`, `npx tsc -b`, `npm run build`. End-to-end tests
 
 - A check (`services/discovery.py`) reads every selected source through `services/sources/`, one reader per hiring
   platform. Every request goes through `sources/polite.py`: robots.txt, per-site pacing, a retry and cool-down on
-  HTTP 429, and bot-check detection (`BotCheck`: that one site waits 6 hours, and it doesn't pause the other
-  companies on its Workday servers).
+  HTTP 429, and bot-check detection (`BotCheck`: that one site waits 6 hours; once 3 companies on one Workday data
+  centre have answered with one and none has worked in between, the whole data centre waits too, and a normal answer
+  resets the count).
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Ashby and Workable: missing 3 times.
   Searched sites (Workday, Oracle, Eightfold, SmartRecruiters): missing twice, then "not found" on 2 different days.
   Himalayas and imported links are looked up on a timer. A site that can't be read gets its jobs looked up once
   they've gone unseen for 3 days. Brakes: a listing under half its last size, or a check that would close over half
-  of a source's jobs, closes nothing. A closed job is looked up again 2 days later. Per-job lookups live in
+  of a source's jobs, closes nothing. A closed job is looked up again 2 days later. A job page that says "no longer
+  accepting applications", "position filled" or "page not found" in its title, headings or opening lines counts as a
+  "not found" answer (`closed_by_text` in `sources/lookup.py`). A job no check has confirmed for 10 days
+  (`seen_at`, else `fetched_at`) leaves New for Discover's Unverified tab, and is tagged from 4 days; a check that
+  finds it again brings it back (`unverified_days` and friends in `services/filters.py`). Per-job lookups live in
   `sources/lookup.py`; title searches for LinkedIn alert jobs (to find the same job on the company's own site) in
   `sources/find.py`.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers

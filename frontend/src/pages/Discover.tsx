@@ -248,6 +248,7 @@ export default function Discover() {
           { k: 'added', label: 'In pipeline' },
           { k: 'dismissed', label: 'Dismissed' },
           { k: 'closed', label: 'Closed' },
+          { k: 'unverified', label: 'Unverified' },
           { k: 'sources', label: 'Sources' },
           { k: 'rate', label: 'Rate' },
         ]}
@@ -298,7 +299,9 @@ export default function Discover() {
                     ? 'Press Check now, or import a job you found yourself.'
                     : view === 'closed'
                       ? "Jobs taken down from the company's own site land here, and so do ones you mark Closed."
-                      : ''}
+                      : view === 'unverified'
+                        ? 'Jobs no check has confirmed for 10 days land here. That happens when their site refuses the app. They return to New when a check finds them again.'
+                        : ''}
               </EmptyState>
             )
           ) : (

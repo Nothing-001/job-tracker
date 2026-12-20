@@ -66,6 +66,7 @@ WORKDAY_PAUSE = 30.0  # after one company's 429, every request to its data centr
 COOLDOWN = 600.0  # after a site rate-limits the app (and one polite retry didn't help), leave it alone this long
 COOLDOWN_MAX = 6 * 3600.0
 BOT_CHECK_WAIT = 6 * 3600.0  # a site that answered with a bot check is left alone this long
+BOT_CENTRE_LIMIT = 3  # companies on one Workday data centre that answer with a bot check, none succeeding between
 # What challenge pages carry: Cloudflare's "Just a moment..." and its challenge scripts, Imperva, PerimeterX, DataDome
 _CHALLENGE = re.compile(r"<title>\s*just a moment|__cf_chl_|challenges\.cloudflare\.com/|cf-chl-widget"
                         r"|_incapsula_resource|px-captcha|captcha-delivery\.com", re.I)
@@ -78,6 +79,8 @@ _next_slot: dict[str, float] = {}
 _cooldown: dict[str, float] = {}  # a site, or a Workday data centre -> until when it's left alone
 _limited: dict[str, dict[str, float]] = {}  # Workday data centre -> {site: when it rate-limited the app}
 _bot_checked: dict[str, float] = {}  # a site -> until when it's left alone after answering with a bot check
+_bot_centres: dict[str, set[str]] = {}  # Workday data centre -> companies that gave a bot check since one last worked
+_bot_centre_until: dict[str, float] = {}  # data centre -> until when all of it is left alone for that
 _pace_guard = threading.Lock()
 
 
@@ -120,6 +123,8 @@ def reset_politeness() -> None:
         _cooldown.clear()
         _limited.clear()
         _bot_checked.clear()
+        _bot_centres.clear()
+        _bot_centre_until.clear()
 
 
 def _documented_api(host: str, path: str) -> bool:
@@ -194,11 +199,34 @@ def bot_check(r: httpx.Response) -> bool:
 
 
 def _bot_checked_by(host: str) -> None:
-    """Leave a site that answered with a bot check alone for a few hours (it doesn't count against its data centre)."""
+    """Leave a site that answered with a bot check alone for a few hours. On Workday, one company's bot check says
+    nothing about the others (they answer one by one), but when several companies on a data centre have answered
+    with one and none has worked in between, the data centre is refusing the app: all of it is left alone too, so
+    the app stops asking a site that has said no again and again."""
     host = host.lower()
+    centre = _pace_key(host)[2]
+    whole = False
     with _pace_guard:
-        _bot_checked[host] = time.monotonic() + BOT_CHECK_WAIT
+        until = time.monotonic() + BOT_CHECK_WAIT
+        _bot_checked[host] = until
+        if centre:
+            hosts = _bot_centres.setdefault(centre, set())
+            hosts.add(host)
+            if len(hosts) >= BOT_CENTRE_LIMIT and _bot_centre_until.get(centre, 0.0) <= time.monotonic():
+                _bot_centre_until[centre] = until
+                whole = True
     log.info("%s answered with a bot check; leaving it alone for %.0f hours", host, BOT_CHECK_WAIT / 3600)
+    if whole:
+        log.info("Workday's %s has now answered with a bot check for %d companies; leaving all of it alone for %.0f "
+                 "hours", centre, BOT_CENTRE_LIMIT, BOT_CHECK_WAIT / 3600)
+
+
+def _bot_check_cleared(host: str) -> None:
+    """A Workday company answered normally: its data centre isn't refusing the app, so the count starts again."""
+    centre = _pace_key(host.lower())[2]
+    if centre:
+        with _pace_guard:
+            _bot_centres.pop(centre, None)
 
 
 def _check_cooldown(host: str) -> None:
@@ -208,6 +236,12 @@ def _check_cooldown(host: str) -> None:
     with _pace_guard:
         if _bot_checked.get(host, 0.0) > now:
             raise BotCheck(host)
+        if centre:
+            if _bot_centre_until.get(centre, 0.0) > now:
+                raise BotCheck(host)
+            if centre in _bot_centre_until:  # the wait is over: ask again, counting from none
+                del _bot_centre_until[centre]
+                _bot_centres.pop(centre, None)
         whole = bool(centre) and _cooldown.get(centre or "", 0.0) > now
         site = _cooldown.get(host, 0.0) > now
     if whole:
@@ -322,6 +356,8 @@ def _send(c: httpx.Client, method: str, url: str, **kw: Any) -> httpx.Response:
         _bot_checked_by(host)
         raise BotCheck(host)
     if r.status_code != 429:
+        if r.status_code == 200:
+            _bot_check_cleared(host)
         return r
     wait = _retry_after(r.headers.get("retry-after"))
     wait = RETRY_429_DEFAULT if wait is None else wait
