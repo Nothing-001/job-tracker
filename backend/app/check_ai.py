@@ -10,6 +10,7 @@ import time
 
 from .config import get_settings
 from .llm import LLMChain, LLMError, get_llm
+from .textutil import console_safe
 
 SCHEMA = {
     "type": "object",
@@ -41,6 +42,7 @@ def try_one(llm) -> bool:
 
 
 def main() -> int:
+    console_safe()
     s = get_settings()
     llm = get_llm()
     members = llm.members if isinstance(llm, LLMChain) else [llm]

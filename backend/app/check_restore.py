@@ -32,6 +32,7 @@ from sqlalchemy.orm import sessionmaker
 from . import backup, migrate
 from .config import get_settings
 from .db import make_engine
+from .textutil import console_safe
 
 RESULT_FILE = "restore-check.json"
 EVERY = timedelta(days=7)  # a passed check is repeated weekly
@@ -284,6 +285,7 @@ def describe(report: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    console_safe()
     args = sys.argv[1:] if argv is None else argv
     files = [a for a in args if not a.startswith("--")]
     copy = Path(files[0]) if files else newest_copy()
