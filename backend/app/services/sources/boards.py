@@ -1,9 +1,11 @@
 """Job-search APIs and feeds: Adzuna, Jooble, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
 
+import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -115,20 +117,43 @@ def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
 
 
 # ------------------------------------------------------------------ JSearch (Google for Jobs, via OpenWeb Ninja)
-_JSEARCH_DAILY_CALLS = 9  # the free plan is small: 3 checks a day x 3 searches
-_jsearch_day: tuple[str, int] = ("", 0)  # (UTC date, calls made that day); starts again when the app restarts
+_JSEARCH_MONTHLY_CAP = 190  # the free plan gives 200 searches a month; this leaves a few spare
+_JSEARCH_AUTO_LIMIT = 130  # automatic checks stop here, so the last 60 searches stay for Check on Google
+_JSEARCH_AUTO_PER_DAY = 3  # and make one search per check, at most 3 checks a day
 
 
-def _jsearch_budget(want: int) -> int:
-    """How many of `want` calls may still be made today; counts them as spent."""
-    global _jsearch_day
-    today = datetime.now(UTC).strftime("%Y-%m-%d")
-    day, used = _jsearch_day
-    if day != today:
-        used = 0
-    allowed = max(0, min(want, _JSEARCH_DAILY_CALLS - used))
-    _jsearch_day = (today, used + allowed)
-    return allowed
+def _usage_path() -> Path:
+    return get_settings().data_path / "jsearch-usage.json"
+
+
+def _spend_jsearch(automatic: bool) -> int | None:
+    """Count one JSearch search against this month's plan, kept in a small file so a restart doesn't forget it.
+    Returns how many searches have been made this month (this one included), or None when none is left for this
+    use: automatic checks stop early so the button still has searches left."""
+    now = datetime.now(UTC)
+    month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
+    used = auto_today = 0
+    try:
+        saved = json.loads(_usage_path().read_text(encoding="utf-8"))
+        if saved.get("month") == month:
+            used = int(saved.get("used", 0))
+            if saved.get("day") == day:
+                auto_today = int(saved.get("auto_today", 0))
+    except (OSError, ValueError, TypeError):
+        pass
+    if used >= (_JSEARCH_AUTO_LIMIT if automatic else _JSEARCH_MONTHLY_CAP):
+        return None
+    if automatic and auto_today >= _JSEARCH_AUTO_PER_DAY:
+        return None
+    used += 1
+    auto_today += 1 if automatic else 0
+    try:
+        _usage_path().write_text(
+            json.dumps({"month": month, "used": used, "day": day, "auto_today": auto_today}), encoding="utf-8"
+        )
+    except OSError:
+        pass
+    return used
 
 
 def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
@@ -136,10 +161,15 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     if not s.jsearch_api_key:
         return []
     place = (terms.places or [""])[0]
-    queries = [f"{role} in {place}" if place else f"{role} in India" for role in terms.queries[:3]]
+    roles = terms.queries[:3]
     out: list[RawPosting] = []
+    spent = _spend_jsearch(automatic=True)  # one search per check; the role changes from one check to the next
+    if spent is None or not roles:
+        return out
+    role = roles[spent % len(roles)]
+    queries = [f"{role} in {place}" if place else f"{role} in India"]
     with client() as c:
-        for query in queries[: _jsearch_budget(len(queries))]:
+        for query in queries:
             r = c.get(
                 "https://api.openwebninja.com/jsearch/search-v2",
                 params={"query": query, "country": "in", "date_posted": "week", "num_pages": 1},
@@ -179,13 +209,13 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
 
 
 def google_lookup(title: str, company: str, location: str | None) -> list[dict[str, Any]]:
-    """One JSearch search for one job: what Google for Jobs lists for "title at company" in India. Spends one call
-    from today's budget, only when you ask. Returns the raw job objects."""
+    """One JSearch search for one job: what Google for Jobs lists for "title at company" in India. Spends one search
+    from this month's plan, only when you ask. Returns the raw job objects."""
     s = get_settings()
     if not s.jsearch_api_key:
         raise DiscoveryError("Add a JSearch key (JSEARCH_API_KEY in backend/.env) to check jobs on Google.")
-    if _jsearch_budget(1) < 1:
-        raise DiscoveryError("Today's JSearch searches are used up (9 a day); try again tomorrow.")
+    if _spend_jsearch(automatic=False) is None:
+        raise DiscoveryError("This month's 200 JSearch searches are used up; they start again on the 1st.")
     where = (location or "").split(",")[0].strip()
     query = f"{title} at {company}" + (f" in {where}" if where else " in India")
     with client() as c:
