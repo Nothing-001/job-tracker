@@ -60,6 +60,18 @@ def test_the_jobs_can_sit_under_a_jobs_key_and_a_job_with_no_apply_link_uses_the
     assert [j.url for j in out] == ["https://www.google.com/search?q=x"]
 
 
+def test_a_link_to_a_site_the_app_never_reads_comes_last(monkeypatch, settings):
+    settings(serpapi_api_key="k")
+    opts = [{"title": "LinkedIn", "link": "https://in.linkedin.com/jobs/view/1"},
+            {"title": "Shine", "link": "https://www.shine.com/jobs/1"},
+            {"title": "Careers", "link": "https://careers.fractal.ai/jobs/1"}]
+    only_blocked = {**JOB, "job_id": "b", "apply_options": opts[:1]}
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": [{**JOB, "apply_options": opts}, only_blocked]}))
+    out = S.fetch_serpapi(TERMS)
+    # Skips LinkedIn for the next link; with nothing else, the LinkedIn link is still kept for the person to open.
+    assert [j.url for j in out] == ["https://www.shine.com/jobs/1", "https://in.linkedin.com/jobs/view/1"]
+
+
 def test_checks_rotate_through_the_roles_and_make_at_most_four_searches_a_day(monkeypatch, settings):
     settings(serpapi_api_key="k")
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": []}))

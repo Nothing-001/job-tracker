@@ -21,7 +21,10 @@ os.environ["AUTOFILL_HEADLESS"] = "true"
 # Never call a real model from tests: AI is "unavailable" unless a test substitutes a fake LLM.
 os.environ["LLM_PROVIDER"] = "anthropic_api"
 os.environ["ANTHROPIC_API_KEY"] = ""
-os.environ["JSEARCH_API_KEY"] = ""  # a key in your .env never reaches a test (and never spends a search)
+# A key in your .env never reaches a test (and never spends a search): every job source that needs a key starts
+# without one, and a test that wants one sets it with the `settings` fixture.
+for _name in ("JSEARCH_API_KEY", "SERPAPI_API_KEY", "JOOBLE_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", "APIFY_TOKEN"):
+    os.environ[_name] = ""
 os.environ["AI_BACKUPS"] = ""  # ...nor a real free backup (Groq, OpenRouter, Cloudflare), whatever .env says
 PASSWORD = "Tr4cker-test-pass"
 
