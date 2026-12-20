@@ -39,7 +39,7 @@ application.
 | Adzuna (India) | Official API, your key | Free key | Read (existing) |
 | Jooble (India) | Official API, your key | Free key, daily limit | Read (existing) |
 | JSearch: Google for Jobs | Licensed API, your key | Free: 200 searches a month (the app stops at 190) | Read (existing). Covers jobs listed on LinkedIn, Indeed, Glassdoor and company pages. |
-| Apify: Career Site Job Listing API (fantastic-jobs) | Paid data API, your token | $4 per 1,000 jobs. The app stops at 1,000 a month (about $4, inside Apify's $5 monthly free credit). | **New, not tested live**: needs your `APIFY_TOKEN`. Covered by tests with a mocked Apify. |
+| Apify: Career Site Job Listing API (fantastic-jobs) | Paid data API, your token | $0.012 a job and $0.01 a run on Apify's free plan (Store listing, 20 Dec 2026). The app stops at 350 jobs a month (about $4.50, inside Apify's $5 monthly free credit). | **New, not tested live**: needs your `APIFY_TOKEN`. Covered by tests with a mocked Apify. |
 | Apify scrapers for LinkedIn, Indeed, Glassdoor | Not read | $0.04 to $5 per 1,000 jobs | They read those sites through rotating proxies, which the sites' terms forbid. No actor was found for Naukri, Wellfound, Instahyre, Cutshort or YC. |
 | The Muse | Not read | Free | Its public jobs API answers 404. |
 

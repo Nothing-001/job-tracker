@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     # Apify's "Career Site Job Listing API" actor (fantastic-jobs): jobs from companies' own hiring systems, paid per
     # job. Off without a token; at most apify_monthly_jobs a month, kept track of in data/apify-usage.json.
     apify_token: str | None = None
-    apify_monthly_jobs: int = 1000  # about $4 at the actor's listed $4 per 1,000 jobs: inside Apify's $5 free credit
+    apify_monthly_jobs: int = 350  # $4.20 at $0.012 a job, plus about $0.30 in run fees: inside Apify's $5 free credit
     discovery_workers: int = 6  # sources fetched in parallel during a check
 
     # ---------- background jobs ----------

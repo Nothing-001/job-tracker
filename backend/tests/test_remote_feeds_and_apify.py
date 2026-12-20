@@ -44,17 +44,18 @@ def test_jobicy_asks_for_jobs_open_to_india(monkeypatch):
     assert r.pay.period == "year" and "PyTorch" in r.description
 
 
-def test_arbeitnow_keeps_only_remote_tech_jobs(monkeypatch):
+def test_arbeitnow_keeps_only_remote_tech_jobs_open_to_india(monkeypatch):
     def handler(request):
         return httpx.Response(200, json={"data": [
-            {"slug": "a", "title": "Software Engineer", "company_name": "Acme", "remote": True, "location": "Berlin",
+            {"slug": "a", "title": "Software Engineer", "company_name": "Acme", "remote": True, "location": "Worldwide",
              "url": "https://www.arbeitnow.com/jobs/a", "created_at": 1797760519},
             {"slug": "b", "title": "Software Engineer", "company_name": "Beta", "remote": False, "location": "Hamburg"},
+            {"slug": "c", "title": "Software Engineer", "company_name": "Gamma", "remote": True, "location": "Berlin"},
         ], "links": {"next": None}})
 
     _mock(monkeypatch, handler)
-    [r] = S.fetch_arbeitnow(TERMS)
-    assert r.company == "Acme" and r.location == "Remote (Berlin)"
+    [r] = S.fetch_arbeitnow(TERMS)  # Gamma is remote within Germany: not open to someone in India
+    assert r.company == "Acme" and r.location == "Remote (Worldwide)"
 
 
 WWR = b"""<?xml version="1.0"?><rss version="2.0"><channel>
@@ -105,6 +106,7 @@ def test_apify_run_asks_for_india_and_counts_the_jobs(monkeypatch, settings, usa
     assert req.method == "POST" and req.url.path.endswith("/acts/fantastic-jobs~career-site-job-listing-api/run-sync-get-dataset-items")
     assert req.headers["Authorization"] == "Bearer tok" and "tok" not in str(req.url)
     assert body["locationSearch"] == ["India"] and body["titleSearch"] == TERMS.queries and body["timeRange"] == "7d"
+    assert 10 <= body["limit"] <= 200  # this month's 1,000 shared over the days left
     assert (r.source, r.company, r.location, r.india_checked) == ("apify", "Acme", "Noida, Uttar Pradesh, India", True)
     assert json.loads(usage.read_text())["jobs"] == 1
     assert S.fetch_apify(TERMS) == [] and len(seen) == 1  # once a day
@@ -124,3 +126,33 @@ def test_apify_rejected_token(monkeypatch, settings, usage):
     with pytest.raises(S.DiscoveryError, match="rejected the token"):
         S.fetch_apify(TERMS)
     assert not usage.exists()  # nothing counted
+
+
+def test_apify_spreads_the_monthly_jobs_over_the_month(monkeypatch, settings):
+    settings(apify_monthly_jobs=350)
+
+    class Day(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 1, tzinfo=UTC)
+
+    monkeypatch.setattr(apify, "datetime", Day)
+    assert apify._run_limit(350) == 12  # 350 over 31 days
+    assert apify._run_limit(5) == 5
+    Day.now = classmethod(lambda cls, tz=None: datetime(2026, 12, 31, tzinfo=UTC))  # type: ignore[method-assign]
+    assert apify._run_limit(150) == 150  # the last day takes what's left
+
+
+def test_india_means_india_not_indiana():
+    from app.services.sources.remote_boards import open_to_india
+
+    assert open_to_india("India") and open_to_india("Worldwide") and open_to_india("")
+    assert not open_to_india("Indiana, USA") and not open_to_india("Indianapolis")
+
+
+def test_apify_counts_a_charged_run_it_could_not_read(monkeypatch, settings, usage):
+    settings(apify_token="tok", apify_monthly_jobs=350)
+    _mock(monkeypatch, lambda r: httpx.Response(201, content=b"not json"))
+    with pytest.raises(S.DiscoveryError):
+        S.fetch_apify(TERMS)
+    assert json.loads(usage.read_text())["jobs"] >= 10

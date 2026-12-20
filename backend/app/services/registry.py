@@ -57,8 +57,9 @@ BOARDS: tuple[Board, ...] = (
           "Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env. The free plan is 200 searches a "
           "month: checks use one each (up to 130 a month) and Check on Google the rest.", keys=("jsearch_api_key",)),
     Board("apify", "Apify: company careers sites", S.fetch_apify,
-          "Paid per job (listed at $4 per 1,000). Token from console.apify.com → APIFY_TOKEN in backend/.env. Reads "
-          "jobs in India from companies' own hiring systems, once a day, up to APIFY_MONTHLY_JOBS (1,000) a month.",
+          "Paid per job ($0.012 a job on Apify's free plan). Token from console.apify.com → APIFY_TOKEN in "
+          "backend/.env. Reads jobs in India from companies' own hiring systems, once a day, up to "
+          "APIFY_MONTHLY_JOBS (350) a month, about $4.50, inside Apify's $5 free monthly credit.",
           keys=("apify_token",)),
     Board("himalayas", "Himalayas (remote jobs)", S.fetch_himalayas, "Only used when remote roles are allowed.",
           remote_only=True, credit="https://himalayas.app"),
@@ -160,7 +161,8 @@ REGISTRY: tuple[Entry, ...] = (
     Entry("jsearch", "JSearch: Google for Jobs (LinkedIn, Indeed, Glassdoor and company listings)", "search",
           "Licensed API (your key)", "Free: 200 searches a month", "The app stops at 190 a month.", kinds=("jsearch",)),
     Entry("apify", "Apify: Career Site Job Listing API", "search", "Paid data API (your token)",
-          "$4 per 1,000 jobs; capped at 1,000 jobs a month", "Pay per job; one run a day.", kinds=("apify",),
+          "$0.012 a job and $0.01 a run on the free plan; capped at 350 jobs a month (about $4.50)",
+          "Pay per job; one run a day.", kinds=("apify",),
           url="https://apify.com/fantastic-jobs/career-site-job-listing-api"),
     Entry("apify_scrapers", "Apify scrapers for LinkedIn, Indeed, Glassdoor", "search", "Not read",
           "$0.04 to $5 per 1,000 jobs", "They scrape sites whose terms forbid it, through rotating proxies.",

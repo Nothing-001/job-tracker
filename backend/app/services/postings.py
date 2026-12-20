@@ -30,7 +30,7 @@ log = logging.getLogger("uvicorn.error")
 def dedupe_key(company: str, title: str, location: str | None, url: str | None) -> str:
     key = f"{norm_company(company)}|{norm_text(title)}|{norm_text(location)}"
     if key.startswith("|") and url:
-        key = "url|" + url.split("?")[0]
+        key = "url|" + (url_key(url) or url)  # keeps job-id parameters, like the link index
     return key[:400]
 
 

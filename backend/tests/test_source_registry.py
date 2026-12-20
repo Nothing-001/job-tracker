@@ -141,3 +141,11 @@ def test_link_keys_keep_job_ids_but_drop_tracking():
     assert k("https://in.indeed.com/rc/clk?jk=a1&from=ja") != k("https://in.indeed.com/rc/clk?jk=b2&from=ja")
     assert k("https://www.acme.com/jobs/1/?utm_source=x") == k("http://acme.com/jobs/1#apply")
     assert k("https://acme.com/careers?gh_jid=7&utm=x") == "acme.com/careers?gh_jid=7"
+
+
+def test_jobs_without_a_company_keep_their_job_id_in_the_key():
+    from app.services.postings import dedupe_key
+
+    a = dedupe_key("", "", None, "https://in.indeed.com/rc/clk?jk=111&from=alert")
+    b = dedupe_key("", "", None, "https://in.indeed.com/rc/clk?jk=222&from=alert")
+    assert a != b and a == dedupe_key("", "", None, "https://www.in.indeed.com/rc/clk?jk=111")

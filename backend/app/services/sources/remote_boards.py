@@ -22,8 +22,8 @@ ROLE_WORDS = re.compile(
     re.I,
 )
 # Where a remote job may be done from, as these feeds write it: open to people in India, or not.
-_OPEN = re.compile(r"^\s*$|worldwide|anywhere|global|\basia\b|apac|asia.?pacific|india|south asia", re.I)
-_INDIA = re.compile(r"india|south asia", re.I)
+_OPEN = re.compile(r"^\s*$|worldwide|anywhere|global|\basia\b|apac|asia.?pacific|\bindia\b|south asia", re.I)
+_INDIA = re.compile(r"\bindia\b|south asia", re.I)  # not "Indiana" or "Indianapolis"
 
 
 def open_to_india(where: str | None) -> bool:
@@ -111,9 +111,10 @@ def fetch_arbeitnow(terms: SearchTerms) -> list[RawPosting]:
                 break
     out = []
     for j in found:
-        if not j.get("remote") or not _wanted(j.get("title") or "", terms):
-            continue
         where = j.get("location") or ""
+        # Arbeitnow is a German board: most "remote" roles there are remote within Germany or the EU.
+        if not j.get("remote") or not open_to_india(where) or not _wanted(j.get("title") or "", terms):
+            continue
         out.append(
             RawPosting(
                 source="arbeitnow",

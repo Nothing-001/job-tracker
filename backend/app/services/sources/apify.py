@@ -2,13 +2,15 @@
 
 It is a database of jobs that its maker collects from companies' own hiring systems (Greenhouse, Lever, Workday,
 Ashby and dozens more), not a live scraper of job boards. That makes it a way to reach companies the app has no
-reader or catalog entry for. It's paid per job returned (listed at $4 per 1,000), so it's off without a token and
-stops at `apify_monthly_jobs` a month, counted in data/apify-usage.json. One run a day at most.
+reader or catalog entry for. It's paid per job returned: on Apify's free plan $0.012 a job plus $0.01 a run (its
+Store listing, checked 20 Dec 2026). So it's off without a token, stops at `apify_monthly_jobs` a month (counted in
+data/apify-usage.json), runs once a day at most, and spreads what's left over the rest of the month.
 
 Apify's other job actors (LinkedIn, Indeed, Glassdoor...) scrape sites whose terms forbid it, so the app doesn't
 use them; see the source registry.
 """
 
+import calendar
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +23,7 @@ from .polite import client
 
 ACTOR = "fantastic-jobs~career-site-job-listing-api"
 RUN_URL = f"https://api.apify.com/v2/acts/{ACTOR}/run-sync-get-dataset-items"
-RUN_LIMIT = 200  # jobs asked for per run
+RUN_LIMIT = 200  # most jobs asked for in one run
 RUN_TIMEOUT = 300.0  # a synchronous run waits for the actor to finish
 
 
@@ -46,6 +48,13 @@ def _record(usage: dict[str, Any], jobs: int) -> None:
         _usage_path().write_text(json.dumps(usage), encoding="utf-8")
     except OSError:
         pass
+
+
+def _run_limit(left: int) -> int:
+    """What's left this month, shared over the days left in it (today included), at least 10 a run."""
+    now = datetime.now(UTC)
+    days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+    return min(RUN_LIMIT, left, max(10, -(-left // days_left)))
 
 
 def jobs_left() -> int:
@@ -81,9 +90,10 @@ def fetch_apify(terms: SearchTerms) -> list[RawPosting]:
         raise DiscoveryError(f"This month's {s.apify_monthly_jobs} Apify jobs are used up; they start again on the 1st.")
     if usage["day"] == datetime.now(UTC).strftime("%Y-%m-%d"):
         return []  # already run today; the actor's 24-hour window is covered
+    limit = _run_limit(left)
     body = {
         "timeRange": "24h" if usage["jobs"] else "7d",
-        "limit": min(RUN_LIMIT, left),
+        "limit": limit,
         "titleSearch": terms.queries,
         "locationSearch": ["India"],
         "descriptionType": "text",
@@ -94,7 +104,12 @@ def fetch_apify(terms: SearchTerms) -> list[RawPosting]:
         raise DiscoveryError("Apify rejected the token (APIFY_TOKEN), or the account can't run this actor.")
     if r.status_code == 402:
         raise DiscoveryError("Apify's credit for this month is used up.")
-    data = _json(r, "Apify")
+    try:
+        data = _json(r, "Apify")
+    except DiscoveryError:
+        if r.is_success:  # Apify charged for a run whose jobs couldn't be read: count the most it could have cost
+            _record(usage, limit)
+        raise
     items = [j for j in data if isinstance(j, dict)] if isinstance(data, list) else []
     _record(usage, len(items))
     return [_posting(j) for j in items]
