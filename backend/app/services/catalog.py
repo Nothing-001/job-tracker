@@ -11,7 +11,7 @@ tools to stay away are listed as portals instead. Companies move platforms now a
 Discover shows any that stopped working.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 GROUPS = [
     ("big_tech", "Big tech"),
@@ -22,6 +22,7 @@ GROUPS = [
     ("software", "Global software & SaaS"),
     ("ai", "AI & data science"),
     ("quant", "Quant & trading"),
+    ("alerts", "No public feed: covered by alerts and Google"),
 ]
 
 
@@ -293,6 +294,10 @@ def portal_of(c: Company) -> str:
     return "https://www.google.com/search?" + urlencode({"q": f"{c.name} careers India"})
 
 
+# A company the app can't read has no job feed to check; it is looked for on Google for Jobs and through your
+# job-alert emails, so it sits in its own group instead of among the ones that are read.
+CATALOG = [replace(c, group="alerts") if not c.sources else c for c in CATALOG]
+SWEEP_NAMES = [c.name for c in CATALOG if not c.sources]
 BY_ID = {c.id: c for c in CATALOG}
 BY_TOKEN: dict[str, Company] = {t: c for c in CATALOG for t in c.sources}
 DEFAULT_IDS = [c.id for c in CATALOG if c.default and c.sources]

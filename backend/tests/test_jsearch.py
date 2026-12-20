@@ -101,3 +101,21 @@ def test_the_source_is_planned_only_with_a_key_and_the_switch_on(settings):
     settings(jsearch_api_key="k")
     assert "jsearch" in [p.token for p in plan_sources(Preferences())]
     assert "jsearch" not in [p.token for p in plan_sources(Preferences(use_jsearch=False))]
+
+
+def test_every_second_search_looks_for_a_company_the_app_cannot_read(monkeypatch, settings):
+    settings(jsearch_api_key="k")
+    terms = S.SearchTerms(queries=["ml engineer"], places=["Noida"], india=True, remote_ok=True, sweep=["Zoho", "Flipkart"])
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params["query"])
+        return httpx.Response(200, json={"status": "OK", "data": {"jobs": [
+            {**JOB, "job_id": "z", "employer_name": "Zoho Corporation"}, {**JOB, "job_id": "o", "employer_name": "Somebody Else"}]}})
+
+    _mock(monkeypatch, handler)
+    first = S.fetch_jsearch(terms)
+    second = S.fetch_jsearch(terms)  # a company search keeps only that company's jobs
+    third = S.fetch_jsearch(terms)
+    assert seen == ["ml engineer in Noida", "ml engineer at Zoho in India", "ml engineer in Noida"]
+    assert len(first) == 2 and [j.company for j in second] == ["Zoho Corporation"] and len(third) == 2

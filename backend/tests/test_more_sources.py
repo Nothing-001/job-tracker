@@ -187,3 +187,11 @@ def test_companies_whose_workday_site_refuses_us_are_also_read_from_their_other_
     for company_id, token in extra.items():
         sources = catalog.BY_ID[company_id].sources
         assert token in sources and any(t.startswith("workday:") for t in sources), company_id
+
+
+def test_companies_with_no_readable_feed_sit_in_their_own_group_and_are_searched_on_google():
+    silent = [c for c in catalog.CATALOG if not c.sources]
+    assert silent and all(c.group == "alerts" for c in silent)
+    assert all(c.group != "alerts" for c in catalog.CATALOG if c.sources)
+    assert set(catalog.SWEEP_NAMES) == {c.name for c in silent} and "Google" in catalog.SWEEP_NAMES
+    assert "alerts" in dict(catalog.GROUPS)

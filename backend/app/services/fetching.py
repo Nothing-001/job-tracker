@@ -67,7 +67,9 @@ def search_terms(prefs: Preferences) -> S.SearchTerms:
     queries = list(dict.fromkeys(r.strip() for r in prefs.roles if r.strip()))[:4] or ["software engineer"]
     if prefs.level == "intern" and not any("intern" in q.lower() for q in queries):
         queries = (queries[:3] + ["intern"])[:4]
-    return S.SearchTerms(queries=queries, places=places, india=india, remote_ok=prefs.remote_ok)
+    return S.SearchTerms(
+        queries=queries, places=places, india=india, remote_ok=prefs.remote_ok, sweep=list(catalog.SWEEP_NAMES)
+    )
 
 
 def plan_sources(prefs: Preferences) -> list[PlannedSource]:

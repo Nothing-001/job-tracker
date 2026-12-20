@@ -114,6 +114,7 @@ class SearchTerms:
     places: list[str]  # city names for sources that search by place; [] means all of India
     india: bool  # every location you listed is in India: ask sources to filter to India
     remote_ok: bool
+    sweep: list[str] = field(default_factory=list)  # companies with no readable feed, searched on Google for Jobs
 
 class PartialResults(DiscoveryError):
     """A source stopped part-way (e.g. rate-limited on a later page): keep what it listed before that."""
