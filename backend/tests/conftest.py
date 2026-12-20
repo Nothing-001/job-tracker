@@ -233,9 +233,15 @@ class FakeGoogle:
             if path.endswith("/messages/send"):
                 self.sent.append(_json.loads(request.content))
                 return httpx.Response(200, json={"id": f"sent-{len(self.sent)}", "threadId": "thread-x"})
-            if path.endswith("/messages"):
+            if path.endswith("/messages"):  # like Gmail: newest first, in pages of maxResults
                 self.queries.append(request.url.params.get("q", ""))
-                return httpx.Response(200, json={"messages": [{"id": i} for i in self.messages]})
+                ids = sorted(self.messages, key=lambda k: -int(self.messages[k]["internalDate"]))
+                start = int(request.url.params.get("pageToken") or 0)
+                size = int(request.url.params.get("maxResults") or 100)
+                page = {"messages": [{"id": i} for i in ids[start:start + size]]}
+                if start + size < len(ids):
+                    page["nextPageToken"] = str(start + size)
+                return httpx.Response(200, json=page)
             mid = path.rsplit("/", 1)[-1]
             if self.quota_errors.get(mid, 0) > 0:
                 self.quota_errors[mid] -= 1

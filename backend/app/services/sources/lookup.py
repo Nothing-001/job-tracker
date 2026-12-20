@@ -11,6 +11,7 @@ checks, and a job page you imported is fetched only if check_host allows its add
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -20,7 +21,7 @@ from ...models import utcnow
 from .base import DiscoveryError
 from .eightfold import eightfold_host
 from .oracle import oracle_site
-from .polite import _send, check_host, client
+from .polite import _send, check_host, client, resting
 from .radancy import PAGE_HEADERS, job_posting_ld, ld_date, radancy_host
 from .workday import workday_site
 
@@ -47,14 +48,17 @@ def _greenhouse(board: str, url: str, external_id: str | None) -> bool | None:
     return True if r.status_code == 200 and (r.json() or {}).get("id") else None
 
 
+def _lever_api(url: str) -> str:
+    return "api.eu.lever.co" if (urlsplit(url).hostname or "").endswith(".eu.lever.co") else "api.lever.co"
+
+
 def _lever(site: str, url: str, external_id: str | None) -> bool | None:
     pid = external_id if _UUID.fullmatch(external_id or "") else None
     if not pid and (m := _UUID.search(url)):
         pid = m.group(0)
     if not pid:
         return None
-    api = "api.eu.lever.co" if (urlsplit(url).hostname or "").endswith(".eu.lever.co") else "api.lever.co"
-    r = _get(f"https://{api}/v0/postings/{site}/{pid}")
+    r = _get(f"https://{_lever_api(url)}/v0/postings/{site}/{pid}")
     if r.status_code in GONE:
         return False
     return True if r.status_code == 200 and (r.json() or {}).get("id") else None
@@ -181,22 +185,64 @@ def _smartrecruiters(company: str, url: str, external_id: str | None) -> bool | 
     return True if r.status_code == 200 else None
 
 
-CHECKS: dict[str, Callable[[str, str, str | None], bool | None]] = {
-    "greenhouse": _greenhouse, "lever": _lever, "radancy": _radancy,
-    "workday": _workday, "oracle": _oracle, "eightfold": _eightfold, "smartrecruiters": _smartrecruiters,
-    "himalayas": _himalayas, "page": _page,
+def _url_host(_key: str, url: str) -> str | None:
+    return urlsplit(url).hostname
+
+
+@dataclass(frozen=True)
+class Check:
+    """How a platform's jobs are looked up: `ask` answers open / gone / unclear, and `host` says which site it asks
+    (an API host, or the job's own page), so a lookup isn't spent on a site the app is leaving alone."""
+
+    ask: Callable[[str, str, str | None], bool | None]  # (source key, job link, external id)
+    host: Callable[[str, str], str | None]  # (source key, job link)
+
+
+CHECKS: dict[str, Check] = {
+    "greenhouse": Check(_greenhouse, lambda _k, _u: "boards-api.greenhouse.io"),
+    "lever": Check(_lever, lambda _k, url: _lever_api(url)),
+    "radancy": Check(_radancy, _url_host),
+    "workday": Check(_workday, lambda key, url: urlsplit(_site_from(workday_site, url, key).api).hostname),
+    "oracle": Check(_oracle, lambda key, url: urlsplit(_site_from(oracle_site, url, key).api).hostname),
+    "eightfold": Check(_eightfold, lambda domain, _u: eightfold_host(domain)),
+    "smartrecruiters": Check(_smartrecruiters, lambda _k, _u: "api.smartrecruiters.com"),
+    "himalayas": Check(_himalayas, _url_host),
+    "page": Check(_page, _url_host),
 }
 KEYLESS = ("himalayas", "page")  # sources whose token is just the kind
+_UNCLEAR = (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _check_for(source: str, url: str | None) -> tuple[Check, str] | None:
+    kind, _, key = source.partition(":")
+    check = CHECKS.get(kind)
+    if check is None or not url or not (key or kind in KEYLESS):
+        return None
+    return check, key
 
 
 def still_open(source: str, url: str | None, external_id: str | None = None) -> bool | None:
     """source: a source token, e.g. 'workday:adobe.wd5/external_experienced', or 'page' for a job page you
     imported; url: the job's link on that site."""
-    kind, _, key = source.partition(":")
-    check = CHECKS.get(kind)
-    if check is None or not url or not (key or kind in KEYLESS):
+    found = _check_for(source, url)
+    if found is None or url is None:
         return None
+    check, key = found
     try:
-        return check(key, url, external_id)
-    except (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return check.ask(key, url, external_id)
+    except _UNCLEAR:
         return None
+
+
+def lookup_resting(source: str, url: str | None) -> bool:
+    """Whether looking this job up now would be refused before a request is sent: the site it asks is in a bot-check
+    wait or a cool-down (polite.resting)."""
+    found = _check_for(source, url)
+    if found is None or url is None:
+        return False
+    check, key = found
+    try:
+        host = check.host(key, url)
+    except _UNCLEAR:
+        return False
+    return host is not None and resting(host)

@@ -71,6 +71,7 @@ class SyncResult:
     updated: int = 0
     created: int = 0
     postings: int = 0
+    waiting: int = 0  # new emails left for the next sync (a backlog is read a sync at a time, oldest first)
     errors: list[str] = field(default_factory=list)
 
 
@@ -251,6 +252,11 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
 
 
 # ------------------------------------------------------------------ sync
+# Every email since the last sync is listed (listing is cheap: 5 quota units per 500 ids), then the oldest `limit`
+# not yet stored are read. The cursor moves only to the newest email read, so whatever is older and still unread
+# can't fall behind it: a backlog (a new inbox's first 45 days, a week away) drains over the next syncs.
+LIST_MAX = 20_000
+
 _sync_locks: dict[int, threading.Lock] = {}
 _sync_locks_guard = threading.Lock()
 
@@ -277,7 +283,7 @@ def _sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gm
     since = account.sync_cursor or (utcnow() - timedelta(days=get_settings().gmail_initial_days))
     query = f"{JOB_QUERY} after:{int((since - timedelta(days=1)).timestamp())}"
     try:
-        ids = gmail.list_ids(query, limit=limit * 2)
+        ids = gmail.list_ids(query, limit=LIST_MAX)
     except GmailError as e:
         account.status = "reauth" if isinstance(e, GmailAuthError) else "error"
         account.last_error = str(e)[:500]
@@ -287,9 +293,15 @@ def _sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gm
     seen = set(
         db.scalars(select(EmailMessage.gmail_id).where(EmailMessage.account_id == account.id, EmailMessage.gmail_id.in_(ids)))
     ) if ids else set()
-    fresh = list(dict.fromkeys(i for i in ids if i not in seen))[:limit]  # Gmail's pages can repeat an id
+    unseen = list(dict.fromkeys(i for i in ids if i not in seen))  # newest first; Gmail's pages can repeat an id
+    fresh = unseen[-limit:]  # the oldest ones: the rest wait for the next sync, after the cursor
+    result.waiting = len(unseen) - len(fresh)
+    if len(ids) >= LIST_MAX:
+        log.warning("%s has over %d matching emails since its last sync; older ones aren't reached", account.email,
+                    LIST_MAX)
+        result.errors.append(f"Over {LIST_MAX} job emails since the last sync: the oldest of them were skipped.")
     # Read the emails one by one, oldest first. If Gmail stops answering part-way, the ones already read are kept
-    # and the rest are read on the next sync (the cursor only moves once a sync got everything).
+    # and the rest are read on the next sync (the cursor only moves once a sync got everything it set out to read).
     got: list[ParsedEmail] = []
     stopped: GmailError | None = None
     for gid in reversed(fresh):  # Gmail lists newest first

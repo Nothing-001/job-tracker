@@ -8,6 +8,8 @@ import re
 from datetime import datetime, timedelta
 from functools import lru_cache
 
+from sqlalchemy import func
+
 from ..models import JobPosting, utcnow
 from ..user_settings import Preferences
 from .fit import non_tech, remote_open_to_india, too_senior
@@ -118,14 +120,26 @@ def passes_filters(p: RawPosting, prefs: Preferences, company: bool, check_locat
     return filter_reason(p, prefs, company, check_location) is None
 
 
-UNVERIFIED_TAG_DAYS = 4  # a job nobody has confirmed this long is tagged "not checked in N days"
-UNVERIFIED_HIDE_DAYS = 10  # and this long, it moves from New to Unverified: its site isn't being read, so it may be gone
+# How long since a check last confirmed a job (found it listed, or looked it up and found it open) decides where it
+# shows: tagged "not checked in N days", then moved from New to Unverified, then expired. A site the app can't read
+# (a bot check, an outage) stops confirming its jobs, and they'd otherwise stay in New for good; a job its site still
+# lists is confirmed at every check and stays, however long ago it was first found.
+UNVERIFIED_TAG_DAYS = 4  # tagged "not checked in N days"
+UNVERIFIED_HIDE_DAYS = 10  # moved from New to Unverified: it may be gone
+EXPIRE_DAYS = 30  # a new posting is marked expired (discovery._expire_stale)
+
+
+def last_confirmed(p: JobPosting) -> datetime | None:
+    """When a check last confirmed the job; when it was first found, if none has since."""
+    return p.seen_at or p.fetched_at
+
+
+LAST_CONFIRMED = func.coalesce(JobPosting.seen_at, JobPosting.fetched_at)  # last_confirmed, in a query
 
 
 def unverified_days(p: JobPosting, now: datetime | None = None) -> int:
-    """Days since a check last confirmed the job: found it listed or looked it up and found it open. A site the app
-    can't read (a bot check, an outage) stops confirming its jobs, and they'd otherwise stay in New for good."""
-    last = p.seen_at or p.fetched_at
+    """Days since a check last confirmed the job."""
+    last = last_confirmed(p)
     return max(0, ((now or utcnow()) - last).days) if last else 0
 
 

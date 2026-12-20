@@ -146,7 +146,7 @@ label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 13p
 .o-pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .st-ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .st-reauth, .st-error, .st-failed { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
-.st-warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.st-warn, .st-sending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .st-sent { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .topic { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-text); }
 .topic.bad { background: var(--bad-soft); color: var(--bad); }

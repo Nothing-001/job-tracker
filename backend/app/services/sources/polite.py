@@ -231,25 +231,37 @@ def _bot_check_cleared(host: str) -> None:
             _bot_centres.pop(centre, None)
 
 
+def _rest(host: str, now: float) -> DiscoveryError | None:
+    """Why the app is leaving this site alone right now, if it is: a bot check (the site's own, or its whole Workday
+    data centre's) or a cool-down after being rate-limited. Call with _pace_guard held."""
+    centre = _pace_key(host)[2]
+    if _bot_checked.get(host, 0.0) > now or (centre and _bot_centre_until.get(centre, 0.0) > now):
+        return BotCheck(host)
+    if centre and _cooldown.get(centre, 0.0) > now:
+        return SlowDown(host, centre)
+    if _cooldown.get(host, 0.0) > now:
+        return SlowDown(host)
+    return None
+
+
+def resting(host: str) -> bool:
+    """Whether a request to this site would be refused before it's sent (see _rest): for callers choosing what to
+    ask, so they spend their requests on sites that can answer."""
+    with _pace_guard:
+        return _rest(host.lower(), time.monotonic()) is not None
+
+
 def _check_cooldown(host: str) -> None:
     host = host.lower()
     centre = _pace_key(host)[2]
     now = time.monotonic()
     with _pace_guard:
-        if _bot_checked.get(host, 0.0) > now:
-            raise BotCheck(host)
-        if centre:
-            if _bot_centre_until.get(centre, 0.0) > now:
-                raise BotCheck(host)
-            if centre in _bot_centre_until:  # the wait is over: ask again, counting from none
-                del _bot_centre_until[centre]
-                _bot_centres.pop(centre, None)
-        whole = bool(centre) and _cooldown.get(centre or "", 0.0) > now
-        site = _cooldown.get(host, 0.0) > now
-    if whole:
-        raise SlowDown(host, centre)
-    if site:
-        raise SlowDown(host)
+        if centre and centre in _bot_centre_until and _bot_centre_until[centre] <= now:
+            del _bot_centre_until[centre]  # the data centre's wait is over: ask again, counting from none
+            _bot_centres.pop(centre, None)
+        refused = _rest(host, now)
+    if refused:
+        raise refused
 
 
 def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api, tokenStore } from '../api'
+import { api, syncSummary, tokenStore } from '../api'
 import type { AIStatus, AutofillStatus, GmailStatus, Profile, SavedAnswer, SettingsData } from '../api'
 import { useAuth } from '../auth'
 import { useConfirm, useToast } from '../components/Feedback'
@@ -249,7 +249,7 @@ function Connections({ data }: { data: SettingsData }) {
     setBusy(id)
     try {
       const r = await api.gmailSync(id)
-      toast.success(`${r.account}: ${r.new} new · ${r.updated} updated · ${r.created} new applications`)
+      toast.success(syncSummary(r))
       r.errors.forEach((e) => toast.error(e))
       load()
     } catch (e) {

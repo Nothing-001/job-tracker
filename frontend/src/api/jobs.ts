@@ -211,6 +211,7 @@ export interface SourcesData {
       closed: number
       reopened: number
       looked_up: number
+      waiting?: number // lookups put off: their site is refusing the app for now (a bot check or a cool-down)
       twins: number
       held?: string[] // sources whose check would have closed too many jobs at once
       suspect?: string[] // sources that listed under half as many jobs as the time before

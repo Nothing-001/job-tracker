@@ -21,7 +21,19 @@ export interface SyncResult {
   updated: number
   created: number
   postings: number
+  waiting: number // new emails left for the next sync (a backlog is read a sync at a time, oldest first)
   errors: string[]
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** What one inbox's sync did, in one line. */
+export function syncSummary(r: SyncResult): string {
+  const parts = [plural(r.new, 'new email')]
+  if (r.updated) parts.push(plural(r.updated, 'update'))
+  if (r.created) parts.push(plural(r.created, 'new application'))
+  if (r.waiting) parts.push(`${r.waiting} more on the next sync`)
+  return `${r.account}: ${parts.join(' · ')}`
 }
 
 export interface InboxEmail {

@@ -43,7 +43,8 @@ def test_draft_edit_send_and_log(client, google):
     msg = _decode(google.sent[0]["raw"])
     assert msg["To"] == "Ravi <ravi@adobe.com>" and msg["Subject"] == "Following up" and "kush@gmail.com" in msg["From"]
     assert "quick follow-up" in msg.get_payload(decode=True).decode()
-    assert client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h).status_code == 422  # no double send
+    assert client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h).status_code == 409  # no double send
+    assert client.patch(f"/api/outreach/drafts/{d['id']}", json={"body": "x"}, headers=h).status_code == 409
     events = client.get(f"/api/applications/{app_['id']}", headers=h).json()["events"]
     assert any("Emailed Ravi" in e["detail"] for e in events)
     assert client.get("/api/contacts", headers=h).json()[0]["last_contacted_at"]
@@ -97,3 +98,60 @@ def test_suggestions(client, db):
     client.post(f"/api/applications/{b['id']}/rounds", json={"round_type": "dsa", "scheduled_at": yesterday}, headers=h)
     kinds = {(s["company"], s["kind"]) for s in client.get("/api/outreach/suggestions", headers=h).json()}
     assert kinds == {("Adobe", "follow_up"), ("Cars24", "thank_you")}
+
+
+def test_a_second_send_while_the_first_is_under_way_sends_nothing(client, google, monkeypatch):
+    """Two Sends of one draft at once (a double tap, two tabs): the first claims it before asking Gmail, so the
+    second finds it taken. Here the second arrives while Gmail is handling the first."""
+    h = register(client)
+    connect_gmail(client, h, google)
+    d = client.post("/api/outreach/drafts", json={"to_email": "hr@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
+    during = {}
+    real = google.handler
+
+    def handler(request):
+        if request.url.path.endswith("/messages/send") and not during:
+            during["send"] = client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h).status_code
+            during["edit"] = client.patch(f"/api/outreach/drafts/{d['id']}", json={"body": "x"}, headers=h).status_code
+            during["delete"] = client.delete(f"/api/outreach/drafts/{d['id']}", headers=h).status_code
+        return real(request)
+
+    import httpx
+
+    from app.services import gmail as G
+
+    monkeypatch.setattr(G, "transport", httpx.MockTransport(handler))
+    r = client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "sent"
+    assert during == {"send": 409, "edit": 409, "delete": 409} and len(google.sent) == 1
+
+
+def test_sends_under_way_count_toward_the_daily_limit(client, google, db, settings):
+    from app.models import OutboundEmail
+
+    h = register(client)
+    connect_gmail(client, h, google)
+    settings(outreach_daily_limit=1)
+    a = client.post("/api/outreach/drafts", json={"to_email": "a@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
+    b = client.post("/api/outreach/drafts", json={"to_email": "b@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
+    db.get(OutboundEmail, a["id"]).status = "sending"  # another Send is half way
+    db.commit()
+    assert client.post(f"/api/outreach/drafts/{b['id']}/send", headers=h).status_code == 429
+    db.expire_all()
+    assert db.get(OutboundEmail, b["id"]).status == "draft" and google.sent == []  # its claim was let go
+
+
+def test_a_send_cut_off_by_a_stop_reopens_as_failed(client, google, db):
+    from app.models import OutboundEmail
+    from app.routers.outreach import INTERRUPTED, recover_interrupted_sends
+
+    h = register(client)
+    connect_gmail(client, h, google)
+    d = client.post("/api/outreach/drafts", json={"to_email": "hr@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
+    db.get(OutboundEmail, d["id"]).status = "sending"  # the app stopped mid-send
+    db.commit()
+    assert recover_interrupted_sends(db) == 1
+    db.expire_all()
+    row = db.get(OutboundEmail, d["id"])
+    assert (row.status, row.error) == ("failed", INTERRUPTED)
+    assert client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h).json()["status"] == "sent"  # you checked, it didn't go

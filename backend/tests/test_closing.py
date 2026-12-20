@@ -63,9 +63,9 @@ class Answers:
 T0 = utcnow()
 
 
-def _run(db, user, *listings, hours=0, lookup=_never, previous=None, finder=_never):
+def _run(db, user, *listings, hours=0, lookup=_never, previous=None, finder=_never, resting=lambda _s, _u: False):
     return closing.track(db, user, list(listings), now=T0 + timedelta(hours=hours), lookup=lookup, previous=previous,
-                         finder=finder)
+                         finder=finder, resting=resting)
 
 
 def test_a_full_board_closes_a_job_only_when_its_own_page_agrees(db, user):
@@ -150,6 +150,44 @@ def test_lookups_are_capped_per_site_and_a_pending_second_answer_goes_first(db, 
     ask = Answers()
     _run(db, user, _listing(WD, _raw(WD, WD_URL.format("zz"), title="Other")), lookup=ask)
     assert len(ask.asked) == closing.PER_SITE and ask.asked[0] == jobs[9].url  # one Workday data centre
+
+
+def test_a_site_refusing_the_app_gives_its_lookups_to_sites_that_can_answer(db, user):
+    """Himalayas is in its bot-check wait: its jobs aren't looked up (they'd be refused unasked) and stay due, and
+    the Workday jobs get their lookups."""
+    wd = [_posting(db, user, WD, WD_URL.format(f"{i}w"), title=f"Job {i}", missed=5) for i in range(4)]
+    him = [_posting(db, user, "himalayas", f"https://himalayas.app/companies/acme/jobs/job-{i}", title=f"Remote {i}")
+           for i in range(4)]
+    ask = Answers()
+    r = _run(db, user, _listing(WD, _raw(WD, WD_URL.format("zz"), title="Other")), lookup=ask,
+             resting=lambda source, url: source == "himalayas")
+    assert sorted(ask.asked) == sorted(p.url for p in wd) and r["waiting"] == 4 and r["looked_up"] == 4
+    assert all(p.checked_at is None for p in him)  # still due: looked up once Himalayas takes requests again
+
+
+def test_a_lookup_knows_the_site_it_asks(monkeypatch):
+    from app.services.sources import lookup_resting, polite
+
+    asked = []
+    monkeypatch.setattr(polite, "resting", lambda host: asked.append(host) or host == "boards-api.greenhouse.io")
+    monkeypatch.setattr("app.services.sources.lookup.resting", polite.resting)
+    assert lookup_resting(GH, GH_URL.format(1)) is True  # Greenhouse jobs are looked up on its API host
+    assert lookup_resting(WD, WD_URL.format(1)) is False
+    assert lookup_resting("himalayas", "https://himalayas.app/companies/acme/jobs/x") is False
+    assert lookup_resting("lever:acme", "https://jobs.eu.lever.co/acme/0b0e5f7c-1111-2222-3333-444455556666") is False
+    assert asked == ["boards-api.greenhouse.io", "acme.wd5.myworkdayjobs.com", "himalayas.app", "api.eu.lever.co"]
+    assert lookup_resting("adzuna", "https://www.adzuna.in/x") is False and len(asked) == 4  # no lookup at all
+
+
+def test_a_bot_checked_site_is_resting_until_its_wait_ends():
+    from app.services.sources import lookup_resting, polite
+
+    polite.reset_politeness()
+    assert not lookup_resting("himalayas", "https://himalayas.app/companies/acme/jobs/x")
+    polite._bot_checked_by("himalayas.app")
+    assert lookup_resting("himalayas", "https://himalayas.app/companies/acme/jobs/x")
+    assert not lookup_resting(GH, GH_URL.format(1))
+    polite.reset_politeness()
 
 
 def test_you_can_mark_a_job_closed_or_still_open(db, user):

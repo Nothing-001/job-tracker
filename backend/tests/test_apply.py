@@ -215,3 +215,40 @@ def test_runner_end_to_end_writes_result(form_server, tmp_path):
     assert json.loads((tmp_path / "result.json").read_text())["filled"] == result["filled"]
     blocked = run({**payload, "url": "https://www.linkedin.com/jobs/view/1"}, wait_for_close=False)
     assert not blocked["ok"] and "doesn't allow" in blocked["error"]
+
+
+@pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
+def test_search_box_inside_a_form_is_opened_without_submitting_it(form_server):
+    """A real Enter in a text box submits its form. The helper's Enter reaches the page's search box as a script
+    event, which lists the matches but never submits."""
+    from playwright.sync_api import sync_playwright
+
+    from app.autofill import runner
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
+        page = browser.new_page()
+        page.goto(f"{form_server}/search.html")
+        runner._choose(page.main_frame, page.locator("#heard"), "LinkedIn", "how_heard")
+        got = page.evaluate("() => ({heard: document.getElementById('heard-value').value, submitted: window.__submitted})")
+        with pytest.raises(runner.WouldSubmit):  # its dropdown is a submit button: not clicked, left for you
+            runner._choose(page.main_frame, page.locator("#country"), "India", "country")
+        still = page.evaluate("() => window.__submitted")
+        browser.close()
+    assert got == {"heard": "LinkedIn", "submitted": False} and still is False
+
+
+def test_typed_text_never_carries_a_line_break():
+    from app.autofill import runner
+
+    typed = []
+
+    class Keyboard:
+        def type(self, text, delay=0):
+            typed.append(text)
+
+    class Page:
+        keyboard = Keyboard()
+
+    runner._type(Page(), "Line one\r\nLine two\n")
+    assert typed == ["Line one Line two "]
