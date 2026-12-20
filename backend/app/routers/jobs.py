@@ -22,6 +22,7 @@ from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery,
 from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
 from ..services.filters import DROP_REASONS, fits_settings, is_unverified, origin_of, posting_visible, unverified_days
 from ..services.fit import over_level, stated_years
+from ..services.google_match import same_job_hits
 from ..services.matching import capped_ai, display_score, estimate_pay
 from ..services.postings import import_posting
 from ..services.source_labels import ALERT_PLATFORMS, source_label
@@ -409,6 +410,35 @@ def still_open_now(posting_id: int, db: Session = Depends(get_db), user: User = 
     answer, where = check_now(p)
     db.commit()
     return StillOpenOut(answer=answer, where=where, posting=_out(p, preferences_of(db, user).level))
+
+
+class GoogleHit(BaseModel):
+    title: str
+    company: str
+    location: str | None
+    publisher: str | None  # who Google got it from: the company's site, LinkedIn, Naukri...
+    link: str | None
+    direct: bool  # the link goes to the employer's own application page
+    posted: str | None
+
+
+class GoogleCheckOut(BaseModel):
+    answer: str  # listed | not_listed
+    hits: list[GoogleHit]
+
+
+@router.post("/{posting_id}/google-check", response_model=GoogleCheckOut)
+def google_check(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Is this job listed on Google for Jobs, and where from? One JSearch search, only when you press the button.
+    It changes nothing about the job: a miss on Google is weak evidence, so it never closes anything."""
+    limiter.check(f"google-check:{user.id}", 20, 3600)
+    p = _owned(db, user, posting_id)
+    try:
+        jobs = S.google_lookup(p.title, p.company or "", p.location)
+    except S.DiscoveryError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+    hits = [GoogleHit(**h) for h in same_job_hits(p.title, p.company or "", jobs)]
+    return GoogleCheckOut(answer="listed" if hits else "not_listed", hits=hits)
 
 
 _APP_SOURCE = {

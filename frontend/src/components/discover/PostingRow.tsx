@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../../api'
-import type { Pay, Posting, StillOpen } from '../../api'
+import type { GoogleCheck, Pay, Posting, StillOpen } from '../../api'
 import { fmtDate, fmtDateTime, formatPay, safeHref } from '../../util'
 import Icon from '../Icon'
 import { ScorePill, Spinner } from '../ui'
@@ -10,6 +10,7 @@ interface RowProps {
   p: Posting
   view: View
   aiReady: boolean
+  googleReady: boolean
   estimating: boolean
   onAct: (p: Posting, status: 'saved' | 'dismissed' | 'new') => void
   onClosed: (p: Posting, closed: boolean) => void
@@ -37,7 +38,7 @@ function stillOpenText(r: StillOpen, p: Posting): string {
 }
 
 /** One posting: a compact row (what, where, pay, the AI's one-line verdict) that opens to the full review. */
-export function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onChecked, onEstimate, onAdd, onOpenApp }: RowProps) {
+export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, onClosed, onChecked, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const [asking, setAsking] = useState(false)
   const [answer, setAnswer] = useState<StillOpen | null>(null)
@@ -52,6 +53,18 @@ export function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onCh
       console.warn('Still open check failed', e)
     } finally {
       setAsking(false)
+    }
+  }
+  const [googling, setGoogling] = useState(false)
+  const [google, setGoogle] = useState<GoogleCheck | string | null>(null)
+  const askGoogle = async () => {
+    setGoogling(true)
+    try {
+      setGoogle(await api.googleCheck(p.id))
+    } catch (e) {
+      setGoogle(e instanceof Error ? e.message : 'Google for Jobs could not be asked.')
+    } finally {
+      setGoogling(false)
     }
   }
   const [fullText, setFullText] = useState(false)
@@ -166,6 +179,37 @@ export function PostingRow({ p, view, aiReady, estimating, onAct, onClosed, onCh
                 {answer && (
                   <span className={`small-text ${answer.answer === 'open' ? 'ok-text' : answer.answer === 'gone' ? 'bad-text' : 'muted'}`}>
                     {stillOpenText(answer, p)}
+                  </span>
+                )}
+                {googleReady && (
+                  <button className="link small-text" onClick={askGoogle} disabled={googling}
+                    title="Search Google for Jobs for this job (uses one JSearch search)">
+                    {googling ? <Spinner /> : <Icon name="search" size={13} />} Check on Google
+                  </button>
+                )}
+              </div>
+            )}
+            {google && (
+              <div className="small-text" style={{ marginBottom: 6 }}>
+                {typeof google === 'string' ? (
+                  <span className="muted">{google}</span>
+                ) : google.answer === 'listed' ? (
+                  <>
+                    <span className="ok-text">Listed on Google for Jobs:</span>{' '}
+                    {google.hits.map((h, i) => (
+                      <span key={i}>
+                        {i > 0 && SEP}
+                        {h.link ? (
+                          <a href={safeHref(h.link)} target="_blank" rel="noreferrer">{h.publisher ?? 'link'}{h.direct ? ' (employer)' : ''}</a>
+                        ) : (
+                          h.publisher
+                        )}
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  <span className="muted">
+                    Not found on Google for Jobs. That can mean it's gone, or only that Google doesn't list it; nothing was closed.
                   </span>
                 )}
               </div>
