@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from app import alert_setup, scheduler
 from app import llm as llm_module
-from app import scheduler
 from app.models import Application, ApplicationEvent, GmailAccount, Round, RoundType, Status, User, UserSettings, utcnow
 from app.services import alerts, reminders, webpush
 from app.user_settings import preferences_of
@@ -197,7 +197,8 @@ def test_settings_save_without_resetting_other_preferences(client, me):
                                                             "ghost_after_days": 21}, headers=h).status_code == 200
     client.put("/api/settings/preferences", json={"roles": ["data scientist"]}, headers=h)  # the job search form
     s = client.get("/api/notifications", headers=h).json()["settings"]
-    assert s == {"matches": False, "alerts": True, "digest": False, "digest_hour": 7, "time_zone": "Asia/Kolkata",
+    assert s == {"matches": False, "alerts": True, "digest": False, "alert_setup": True, "digest_hour": 7,
+                 "time_zone": "Asia/Kolkata",
                  "ghost_after_days": 21}
     bad = client.put("/api/notifications/settings", json={**s, "time_zone": "Mars/Olympus"}, headers=h)
     assert bad.status_code == 422
@@ -208,3 +209,57 @@ def test_backup_status_is_for_the_owner_only(client, me):
     assert client.get("/api/settings/backups", headers=h).status_code == 200
     other = register(client, email="friend@example.com")
     assert client.get("/api/settings/backups", headers=other).status_code == 403
+
+
+# ------------------------------------------------------------------ the daily "set up your job alerts" nudge
+def test_the_job_alert_reminder_goes_out_once_a_day_until_everything_is_set_up(me, db, pushes, monkeypatch, tmp_path):
+    _, user = me
+    monkeypatch.setattr(alert_setup, "progress_file", lambda: tmp_path / "alert-setup.json")
+    monkeypatch.setattr(alert_setup, "reminder_due",  # the real once-a-day rule, without the hour
+                        lambda prefs, now: alert_setup._read().get("reminded_on") != now.date().isoformat())
+    assert scheduler._alert_setup_reminder(db, user) == 1 and len(pushes) == 1
+    assert scheduler._alert_setup_reminder(db, user) == 0 and len(pushes) == 1  # once a day
+    msg = alert_setup.reminder_message(alert_setup.remaining(db, user.id))
+    assert msg is not None and msg["title"].startswith("Job alerts: ") and "Set up job alerts.cmd" in msg["body"]
+
+    alert_setup.save_done({s.id for s in alert_setup.sites()})  # everything marked done
+    alert_setup._write({**alert_setup._read(), "reminded_on": "2000-01-01"})  # and it's a new day
+    assert scheduler._alert_setup_reminder(db, user) == 0 and len(pushes) == 1  # nothing left to say
+
+
+def test_a_job_board_that_has_sent_an_alert_email_no_longer_counts_as_to_do(me, db, monkeypatch, tmp_path):
+    _, user = me
+    monkeypatch.setattr(alert_setup, "progress_file", lambda: tmp_path / "alert-setup.json")
+    before = {s.id for s in alert_setup.remaining(db, user.id)}
+    assert {"board:linkedin", "board:naukri", "company:sap"} <= before
+    monkeypatch.setattr(alert_setup, "alert_coverage", lambda db, uid: {"linkedin": {"emails": 3, "jobs": 5}, "naukri": {"emails": 0, "jobs": 0}})
+    alert_setup.save_done({"company:sap"})
+    after = {s.id for s in alert_setup.remaining(db, user.id)}
+    assert after == before - {"board:linkedin", "company:sap"}  # heard from LinkedIn; SAP marked done; Naukri still to do
+
+
+def test_the_reminder_waits_for_the_morning_hours_and_can_be_turned_off(me, db, monkeypatch, tmp_path):
+    _, user = me
+    monkeypatch.setattr(alert_setup, "progress_file", lambda: tmp_path / "alert-setup.json")
+    prefs = preferences_of(db, user)
+    assert prefs.digest_hour == 8
+    assert not alert_setup.reminder_due(prefs, datetime(2026, 12, 22, 7, 59))
+    assert alert_setup.reminder_due(prefs, datetime(2026, 12, 22, 8, 0))
+    assert not alert_setup.reminder_due(prefs, datetime(2026, 12, 22, 21, 0))  # the laptop was off all day
+    alert_setup.mark_reminded(date(2026, 12, 22))
+    assert not alert_setup.reminder_due(prefs, datetime(2026, 12, 22, 9, 0))  # already today
+    assert alert_setup.reminder_due(prefs, datetime(2026, 12, 23, 9, 0))
+    assert not alert_setup.reminder_due(prefs.model_copy(update={"notify_alert_setup": False}), datetime(2026, 12, 23, 9, 0))
+    assert alert_setup.reminder_message([]) is None
+
+
+def test_the_reminder_setting_saves_and_marking_sites_done_keeps_the_reminder_date(client, me, monkeypatch, tmp_path):
+    h, _ = me
+    monkeypatch.setattr(alert_setup, "progress_file", lambda: tmp_path / "alert-setup.json")
+    alert_setup.mark_reminded(date(2026, 12, 22))
+    alert_setup.save_done({"board:linkedin"})
+    assert alert_setup._read() == {"reminded_on": "2026-12-22", "done": ["board:linkedin"]}
+    s = client.get("/api/notifications", headers=h).json()["settings"]
+    assert s["alert_setup"] is True
+    s["alert_setup"] = False
+    assert client.put("/api/notifications/settings", json=s, headers=h).json()["settings"]["alert_setup"] is False

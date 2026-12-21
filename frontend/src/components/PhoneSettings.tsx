@@ -228,6 +228,10 @@ function NotifyChoices({ value, onSave }: { value: NotifySettings; onSave: (s: N
         <input type="checkbox" checked={s.alerts} onChange={(e) => set({ alerts: e.target.checked })} /> When something
         stops working: Gmail needs reconnecting, a backup fails, the AI or a job check fails (at most once a day each)
       </label>
+      <label className="check">
+        <input type="checkbox" checked={s.alert_setup} onChange={(e) => set({ alert_setup: e.target.checked })} /> A daily
+        reminder to set up job alerts, until every site is done (run Set up job alerts.cmd on the laptop)
+      </label>
       <div className="inline">
         <label className="check">
           <input type="checkbox" checked={s.digest} onChange={(e) => set({ digest: e.target.checked })} /> A morning

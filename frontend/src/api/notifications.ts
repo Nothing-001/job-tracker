@@ -21,6 +21,7 @@ export interface NotifySettings {
   matches: boolean
   alerts: boolean
   digest: boolean
+  alert_setup: boolean
   digest_hour: number
   time_zone: string
   ghost_after_days: number

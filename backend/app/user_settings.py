@@ -110,6 +110,7 @@ class Preferences(BaseModel):
     notify_matches: bool = True  # new strong matches after a scheduled check
     notify_alerts: bool = True  # something stopped working (services/alerts.py)
     notify_digest: bool = True  # the morning summary of the day's interviews, deadlines and follow-ups
+    notify_alert_setup: bool = True  # a daily nudge until the job alerts are set up (alert_setup.py)
     digest_hour: int = Field(default=8, ge=0, le=23)
     time_zone: str = Field(default="", max_length=64)  # where you are, for the morning summary; "" = this computer's
     ghost_after_days: int = Field(default=28, ge=0, le=180)  # suggest "ghosted" after this long with no reply; 0 = off

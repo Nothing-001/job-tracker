@@ -49,6 +49,7 @@ class NotifySettings(BaseModel):
     matches: bool = True  # new strong matches after a scheduled check
     alerts: bool = True  # something stopped working
     digest: bool = True  # the morning summary
+    alert_setup: bool = True  # the daily nudge to set up job alerts, until they are
     digest_hour: int = Field(default=8, ge=0, le=23)
     time_zone: str = Field(default="", max_length=64)
     ghost_after_days: int = Field(default=28, ge=0, le=180)
@@ -75,7 +76,7 @@ class NotificationsOut(BaseModel):
 def _settings(db: Session, user: User) -> NotifySettings:
     p = preferences_of(db, user)
     return NotifySettings(matches=p.notify_matches, alerts=p.notify_alerts, digest=p.notify_digest,
-                          digest_hour=p.digest_hour, time_zone=p.time_zone, ghost_after_days=p.ghost_after_days)
+                          alert_setup=p.notify_alert_setup, digest_hour=p.digest_hour, time_zone=p.time_zone, ghost_after_days=p.ghost_after_days)
 
 
 def _status(db: Session, user: User) -> NotificationsOut:
@@ -159,6 +160,7 @@ def save_settings(body: NotifySettings, db: Session = Depends(get_db), user: Use
         raise HTTPException(422, f"Unknown time zone: {body.time_zone}")
     prefs = preferences_of(db, user).model_copy(update={
         "notify_matches": body.matches, "notify_alerts": body.alerts, "notify_digest": body.digest,
+        "notify_alert_setup": body.alert_setup,
         "digest_hour": body.digest_hour, "time_zone": body.time_zone.strip(), "ghost_after_days": body.ghost_after_days,
     })
     get_user_settings(db, user).preferences = prefs.model_dump()
