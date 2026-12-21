@@ -176,3 +176,10 @@ A site's robots.txt allowing a page isn't enough: its terms of use were read as 
 - Apify: not tested live, because it needs your token and is paid per job.
 - SuccessFactors, iCIMS, Taleo, Jobvite, Darwinbox, Keka: no public feed.
 - Remotive: opted out in robots.txt. The Muse: API gone.
+- **Telegram job channels:** not read. Telegram's Terms for Content Licensing allow access to what people post only as
+  an ordinary user, or through a Telegram client or bot that follows its API terms, and they ban scraping and
+  aggregation for AI. The public preview pages (`t.me/s/...`) are for people, so the app doesn't read them. A bot would
+  only see channels it was added to, which you don't run. Open the channel yourself and use **Discover → Import a job**
+  on the ones you like.
+- **WhatsApp groups and channels:** not read. Its terms forbid automated access, groups are private, and the business
+  API only sends messages. Tools that drive WhatsApp Web get accounts banned. Use **Import a job** the same way.
