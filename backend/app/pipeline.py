@@ -6,8 +6,6 @@ from .models import Application, ApplicationEvent, RoleType, Status
 
 # Statuses that mean "nothing has happened yet", so adding a round should advance them.
 EARLY = {Status.wishlist, Status.applied}
-# Reaching any of these means the application was sent.
-SENT = {Status.applied, Status.oa, Status.interviewing, Status.offer, Status.rejected, Status.ghosted}
 # Forward progress order; closed states sit outside it.
 RANK = {Status.wishlist: 0, Status.applied: 1, Status.oa: 2, Status.interviewing: 3, Status.offer: 4}
 CLOSED = {Status.rejected, Status.withdrawn, Status.ghosted}

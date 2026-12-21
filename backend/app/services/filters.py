@@ -121,10 +121,9 @@ def passes_filters(p: RawPosting, prefs: Preferences, company: bool, check_locat
 
 
 # How long since a check last confirmed a job (found it listed, or looked it up and found it open) decides where it
-# shows: tagged "not checked in N days", then moved from New to Unverified, then expired. A site the app can't read
+# shows: tagged "not checked in N days" (from 4, in the website), then moved from New to Unverified, then expired. A site the app can't read
 # (a bot check, an outage) stops confirming its jobs, and they'd otherwise stay in New for good; a job its site still
 # lists is confirmed at every check and stays, however long ago it was first found.
-UNVERIFIED_TAG_DAYS = 4  # tagged "not checked in N days"
 UNVERIFIED_HIDE_DAYS = 10  # moved from New to Unverified: it may be gone
 EXPIRE_DAYS = 30  # a new posting is marked expired (discovery._expire_stale)
 

@@ -203,9 +203,6 @@ class Tokenizer:
     def from_file(cls, path: Path) -> Tokenizer:
         return cls(json.loads(Path(path).read_text(encoding="utf-8")))
 
-    def token_id(self, token: str) -> int | None:
-        return self.vocab.get(token)
-
     def _pieces(self, word: str) -> list[int]:
         if self.kind == "WordLevel":
             found = self.vocab.get(word)
