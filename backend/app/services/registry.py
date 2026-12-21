@@ -157,6 +157,17 @@ REGISTRY: tuple[Entry, ...] = (
           url="https://remotive.com/", reason="Its robots.txt asks automated tools not to read its API, so the app doesn't."),
     Entry("themuse", "The Muse", "search", "Not read", _FREE, "", url="https://www.themuse.com/",
           reason="Its public jobs API no longer answers (HTTP 404 in December 2026)."),
+    Entry("telegram", "Telegram job channels", "other", "Not read", _FREE,
+          "Terms for Content Licensing: no access to content except as an ordinary user, a Telegram client or a bot.",
+          url="https://telegram.org/tos/content-licensing",
+          reason="Telegram's terms allow reading channel content only as an ordinary user, or through a Telegram client "
+          "or bot that follows its API terms. The public preview pages (t.me/s/...) are for people, so the app doesn't "
+          "read them. Open the channel in Telegram yourself and use Import a job in Discover for the ones you like (paste the link or the text)."),
+    Entry("whatsapp", "WhatsApp groups and channels", "other", "Not read", _FREE,
+          "Terms of Service: no access to the service by automated means.",
+          url="https://www.whatsapp.com/legal/terms-of-service",
+          reason="WhatsApp has no way to read groups or channels: its terms forbid automated access, and its business "
+          "API only sends messages. Groups are private. Open the group yourself and use Import a job in Discover for the ones you like (paste the link or the text)."),
     # Search APIs and feeds the app reads (BOARDS)
     Entry("adzuna", "Adzuna", "search", "Official API (your key)", "Free key", "Attribution to Adzuna.", kinds=("adzuna",)),
     Entry("jooble", "Jooble", "search", "Official API (your key)", "Free key, daily limit", "Keys are per country.",

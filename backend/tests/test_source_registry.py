@@ -32,6 +32,13 @@ def test_every_source_named_in_the_brief_is_in_the_registry():
     assert {b.id for b in BOARDS} <= ids
 
 
+def test_telegram_and_whatsapp_are_listed_as_not_read_with_the_reason(client):
+    reg = _registry(client, register(client))
+    for sid, word in (("telegram", "terms"), ("whatsapp", "terms")):
+        assert reg[sid]["status"] == "unsupported" and word in reg[sid]["reason"], sid
+        assert "Import a job" in reg[sid]["reason"]
+
+
 def test_registry_statuses_before_and_after_a_check(client, monkeypatch, settings):
     monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(board_handler))
     settings(adzuna_app_id="aid", adzuna_app_key="akey", jooble_api_key=None, apify_token=None)
