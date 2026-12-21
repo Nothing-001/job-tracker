@@ -58,6 +58,7 @@ export interface Preferences {
   notify_matches: boolean
   notify_alerts: boolean
   notify_digest: boolean
+  notify_alert_setup: boolean
   digest_hour: number
   time_zone: string
   ghost_after_days: number

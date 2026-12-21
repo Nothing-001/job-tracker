@@ -18,7 +18,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import backup, check_restore
+from . import alert_setup, backup, check_restore
 from . import llm as llm_module
 from .config import get_settings
 from .db import SessionLocal, must_get
@@ -90,6 +90,7 @@ def run_due_jobs() -> dict:
                 log.exception("Notifying about new matches failed for user %s", user.id)
                 db.rollback()
         done["summaries"] = _summaries(db)
+        done["alert_setup"] = _alert_setup_reminder(db, owner)
         if owner is not None:
             _ai_alerts(db, owner, llm, started)
     return done
@@ -168,6 +169,24 @@ def _summaries(db: Session) -> int:
             log.exception("The morning summary failed for user %s", user.id)
             db.rollback()
     return sent
+
+
+def _alert_setup_reminder(db: Session, owner: User | None) -> int:
+    """Once a day, a nudge on the owner's phone while job alerts are still to be set up (alert_setup.py)."""
+    if owner is None or not db.scalar(select(PushSubscription.id).where(PushSubscription.user_id == owner.id).limit(1)):
+        return 0
+    prefs = preferences_of(db, owner)
+    now_local = datetime.now(zone_of(prefs, owner.calendar_tz)).replace(tzinfo=None)
+    try:
+        if not alert_setup.reminder_due(prefs, now_local):
+            return 0
+        message = alert_setup.reminder_message(alert_setup.remaining(db, owner.id))
+        alert_setup.mark_reminded(now_local.date())  # also when nothing is left: there's nothing to say until tomorrow
+        return int(message is not None and send_to_user(db, owner, message, topic="alert-setup")["sent"] > 0)
+    except Exception:
+        log.exception("The job-alert reminder failed")
+        db.rollback()
+        return 0
 
 
 def _ai_alerts(db: Session, owner: User, llm, since: float) -> None:

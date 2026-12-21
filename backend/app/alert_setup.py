@@ -12,6 +12,9 @@ and the careers sites that have no public feed), whose alert emails the Gmail sy
 
 At each site: Enter opens it, then d = done (not asked again), s = skip for now, q = stop. Progress is kept in
 data/alert-setup.json.
+
+Until every site is done, the app also sends one reminder a day to your phone (see reminder_message and
+scheduler._alert_setup_reminder). A job board counts as done once an alert email from it has arrived, whatever you marked.
 """
 
 from __future__ import annotations
@@ -21,12 +24,17 @@ import sys
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote_plus, urlparse
 
+from sqlalchemy.orm import Session
+
 from .config import get_settings
 from .services import catalog
-from .services.source_labels import ALERT_PLATFORMS
+from .services.reminders import LATEST_HOUR
+from .services.source_labels import ALERT_PLATFORMS, alert_coverage
+from .user_settings import Preferences
 
 # Job boards, in the order worth doing them. The rest of ALERT_PLATFORMS follow if they have a page to open.
 BOARD_ORDER = ("linkedin", "naukri", "indeed", "glassdoor", "wellfound", "cutshort", "instahyre", "foundit", "hirist",
@@ -127,18 +135,57 @@ def progress_file() -> Path:
     return get_settings().data_path / "alert-setup.json"
 
 
-def load_done() -> set[str]:
+def _read() -> dict:
     try:
         data = json.loads(progress_file().read_text(encoding="utf-8"))
-        return {x for x in data.get("done", []) if isinstance(x, str)}
-    except (OSError, ValueError, AttributeError):
-        return set()
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write(state: dict) -> None:
+    path = progress_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=1), encoding="utf-8")
+
+
+def load_done() -> set[str]:
+    done = _read().get("done", [])
+    return {x for x in done if isinstance(x, str)} if isinstance(done, list) else set()
 
 
 def save_done(done: set[str]) -> None:
-    path = progress_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"done": sorted(done)}, indent=1), encoding="utf-8")
+    _write({**_read(), "done": sorted(done)})
+
+
+# ------------------------------------------------------------------ the daily reminder on your phone
+def remaining(db: Session, user_id: int) -> list[Site]:
+    """Sites still to set up: not marked done, and (for a job board) no alert email from it has arrived yet."""
+    done = load_done()
+    heard = {f"board:{pid}" for pid, row in alert_coverage(db, user_id).items() if row["emails"] or row["jobs"]}
+    return [s for s in sites() if s.id not in done and s.id not in heard]
+
+
+def reminder_message(todo: list[Site]) -> dict | None:
+    """The phone notification for these sites, or None when nothing is left."""
+    if not todo:
+        return None
+    n = len(todo)
+    names = ", ".join(s.name for s in todo[:3]) + (f" and {n - 3} more" if n > 3 else "")
+    return {"title": f"Job alerts: {n} site{'s' if n > 1 else ''} still to set up",
+            "body": f"Next: {names}. On the laptop, double-click Set up job alerts.cmd.",
+            "url": "/discover", "tag": "alert-setup"}
+
+
+def reminder_due(prefs: Preferences, now_local: datetime) -> bool:
+    """Once a day, in the same hours as the morning summary (a day the laptop was off is skipped)."""
+    reminded = _read().get("reminded_on")
+    return (prefs.notify_alert_setup and prefs.digest_hour <= now_local.hour < max(LATEST_HOUR, prefs.digest_hour + 1)
+            and reminded != now_local.date().isoformat())
+
+
+def mark_reminded(day: date) -> None:
+    _write({**_read(), "reminded_on": day.isoformat()})
 
 
 def run(
