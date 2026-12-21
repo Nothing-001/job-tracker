@@ -107,6 +107,12 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
               Not checked in {p.unverified_days} days
             </span>
           )}
+          {p.outside_cities && (
+            <span className="tag"
+              title="You track all of India and this job is in another city, so its score is 10 points lower than the same job in one of your cities.">
+              Outside your cities
+            </span>
+          )}
           {p.closed_at && (
             <span className="tag closed-tag"
               title={p.closed_by === 'you' ? `You marked it closed (${fmtDateTime(p.closed_at + 'Z')})`

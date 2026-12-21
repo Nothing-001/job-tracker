@@ -118,7 +118,7 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
           <label className="span2">
             Locations
             <input value={text.locations} onChange={(e) => setText({ ...text, locations: e.target.value })} placeholder="Noida, Gurugram, Delhi, India" />
-            <span className="hint-text">Cities, or “India” for anywhere in India. Delhi, Noida and Gurugram count as one area (NCR).</span>
+            <span className="hint-text">To track every job in India, add “India”: jobs in your cities then rank first, and jobs elsewhere in India score 10 points lower but stay on Discover. Without “India”, only your cities are tracked. Delhi, Noida and Gurugram count as one area (NCR).</span>
           </label>
           <label>
             Level

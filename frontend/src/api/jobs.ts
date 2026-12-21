@@ -63,6 +63,8 @@ export interface Posting {
   seen_at?: string | null
   /** Days since a check last confirmed the job was open; a few when its site is being read. */
   unverified_days?: number
+  /** Tracking all of India: the job is in a place that isn't one of your cities, so it scores lower. */
+  outside_cities?: boolean
   /** A job from an alert email (LinkedIn...): the same job on the company's own site, which the checks follow. */
   twin_url?: string | null
 }

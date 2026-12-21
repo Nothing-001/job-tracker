@@ -25,7 +25,7 @@ def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[Jo
     prefs = preferences_of(db, user)
     rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.id.in_(ids),
                                                JobPosting.status == "new"))
-    scored = [(p, display_score(p, prefs.level)) for p in rows if posting_visible(p, prefs)]
+    scored = [(p, display_score(p, prefs.level, prefs)) for p in rows if posting_visible(p, prefs)]
     return sorted([(p, s) for p, s in scored if s >= prefs.min_score], key=lambda x: (-x[1], x[0].id))
 
 
