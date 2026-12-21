@@ -12,6 +12,7 @@ Discover shows any that stopped working.
 """
 
 from dataclasses import dataclass, field, replace
+from datetime import date
 
 from .catalog_boards import BOARDS
 from .catalog_yc import YC
@@ -42,10 +43,23 @@ class Company:
     default: bool = True  # selected unless you change your list
     note: str = ""
     tags: tuple[str, ...] = field(default=())
+    added: str = ""  # the day it joined the list, for the "new employers" button in Settings
 
 
-def C(id, name, group, hubs="", sources=(), portal=None, default=True, note=""):  # noqa: N802 - table helper
-    return Company(id, name, group, tuple(h.strip() for h in hubs.split(",") if h.strip()), tuple(sources), portal, default, note)
+def C(id, name, group, hubs="", sources=(), portal=None, default=True, note="", added=""):  # noqa: N802 - table helper
+    return Company(id, name, group, tuple(h.strip() for h in hubs.split(",") if h.strip()), tuple(sources), portal, default, note,
+                   added=added)
+
+
+NEW_FOR_DAYS = 60
+
+
+def is_new(c: Company, today: date | None = None) -> bool:
+    """Joined the list in the last NEW_FOR_DAYS days, so Settings offers to tick it."""
+    try:
+        return bool(c.added) and ((today or date.today()) - date.fromisoformat(c.added)).days < NEW_FOR_DAYS
+    except ValueError:
+        return False
 
 
 WD = "workday:"
@@ -71,7 +85,7 @@ CATALOG: list[Company] = [
     C("cisco", "Cisco", "big_tech", "Bengaluru", [WD + "cisco.wd5/Cisco_Careers"]),
     C("autodesk", "Autodesk", "big_tech", "Bengaluru, Pune", [WD + "autodesk.wd1/Ext", WD + "autodesk.wd1/uni", "eightfold:autodesk.com"]),
     C("workday", "Workday", "big_tech", "Pune, Chennai", [WD + "workday.wd5/Workday", WD + "workday.wd5/Workday_Early_Career"]),
-    C("dell", "Dell Technologies", "big_tech", "Bengaluru, Hyderabad", ["oracle:enterpriseplatform.dell.com/careers"]),
+    C("dell", "Dell Technologies", "big_tech", "Bengaluru, Hyderabad", ["oracle:enterpriseplatform.dell.com/careers"], added="2026-12-21"),
     C("hp", "HP", "big_tech", "Bengaluru", [WD + "hp.wd5/ExternalCareerSite"]),
     C("hpe", "Hewlett Packard Enterprise", "big_tech", "Bengaluru", [WD + "hpe.wd5/Jobsathpe"]),
     C("target", "Target", "big_tech", "Bengaluru", [WD + "target.wd5/targetcareers"]),
@@ -83,7 +97,7 @@ CATALOG: list[Company] = [
     C("ibm", "IBM", "big_tech", "Bengaluru, Pune, Gurugram", portal="https://www.ibm.com/careers/search"),
     C("sap", "SAP", "big_tech", "Bengaluru, Gurugram", portal="https://jobs.sap.com/"),
     C("linkedin", "LinkedIn", "big_tech", "Bengaluru, Gurugram", portal="https://careers.linkedin.com/"),
-    C("expedia", "Expedia Group", "big_tech", "Gurugram, Bengaluru", [WD + "expedia.wd108/search"]),
+    C("expedia", "Expedia Group", "big_tech", "Gurugram, Bengaluru", [WD + "expedia.wd108/search"], added="2026-12-21"),
     # ------------------------------------------------------------ semiconductors & EDA
     C("nvidia", "NVIDIA", "semis", "Bengaluru, Pune, Hyderabad", [WD + "nvidia.wd5/NVIDIAExternalCareerSite", "eightfold:nvidia.com"]),
     C("intel", "Intel", "semis", "Bengaluru", [WD + "intel.wd1/External"]),
@@ -151,7 +165,7 @@ CATALOG: list[Company] = [
     C("schneider", "Schneider Electric", "embedded", "Bengaluru, Gurugram, Mumbai", ["jibe:careers.se.com"]),
     C("hitachi", "Hitachi & Hitachi Energy", "embedded", "Bengaluru, Chennai, Hyderabad", [WD + "hitachi.wd1/hitachi"]),
     C("medtronic", "Medtronic", "embedded", "Hyderabad", [WD + "medtronic.wd1/MedtronicCareers"]),
-    C("honeywell", "Honeywell", "embedded", "Bengaluru, Gurugram, Hyderabad, Pune", ["oracle:ibqbjb.fa.ocs.oraclecloud.com/Honeywell"]),
+    C("honeywell", "Honeywell", "embedded", "Bengaluru, Gurugram, Hyderabad, Pune", ["oracle:ibqbjb.fa.ocs.oraclecloud.com/Honeywell"], added="2026-12-21"),
     C("tataelxsi", "Tata Elxsi", "embedded", "Bengaluru, Pune, Trivandrum", portal="https://www.tataelxsi.com/careers"),
     C("kpit", "KPIT", "embedded", "Pune, Bengaluru", portal="https://www.kpit.com/careers/"),
     # ------------------------------------------------------------ Indian product companies
@@ -173,15 +187,15 @@ CATALOG: list[Company] = [
     C("tekion", "Tekion", "india_product", "Bengaluru, Chennai", ["auto:tekion"]),
     C("clevertap", "CleverTap", "india_product", "Mumbai, Bengaluru", ["auto:clevertap"]),
     C("mindtickle", "Mindtickle", "india_product", "Pune", ["lever:mindtickle"]),
-    C("rippling", "Rippling", "india_product", "Bengaluru, Pune", ["rippling:rippling"]),
-    C("thoughtspot", "ThoughtSpot", "india_product", "Bengaluru", ["rippling:thoughtspot"]),
-    C("mixpanel", "Mixpanel", "india_product", "Bengaluru", ["greenhouse:mixpanel"]),
-    C("saucelabs", "Sauce Labs", "india_product", "Bengaluru", ["greenhouse:saucelabs"]),
-    C("fourkites", "FourKites", "india_product", "Chennai", ["greenhouse:fourkites"]),
-    C("ixigo", "ixigo", "india_product", "Gurugram", ["smartrecruiters:ixigo"]),
-    C("pocketfm", "Pocket FM", "india_product", "Gurugram, Bengaluru", ["lever:pocketfm"]),
-    C("mykaarma", "myKaarma", "india_product", "Gurugram", ["rippling:mykaarma"]),
-    C("zeotap", "Zeotap", "india_product", "Bengaluru", ["recruitee:zeotap"]),
+    C("rippling", "Rippling", "india_product", "Bengaluru, Pune", ["rippling:rippling"], added="2026-12-21"),
+    C("thoughtspot", "ThoughtSpot", "india_product", "Bengaluru", ["rippling:thoughtspot"], added="2026-12-21"),
+    C("mixpanel", "Mixpanel", "india_product", "Bengaluru", ["greenhouse:mixpanel"], added="2026-12-21"),
+    C("saucelabs", "Sauce Labs", "india_product", "Bengaluru", ["greenhouse:saucelabs"], added="2026-12-21"),
+    C("fourkites", "FourKites", "india_product", "Chennai", ["greenhouse:fourkites"], added="2026-12-21"),
+    C("ixigo", "ixigo", "india_product", "Gurugram", ["smartrecruiters:ixigo"], added="2026-12-21"),
+    C("pocketfm", "Pocket FM", "india_product", "Gurugram, Bengaluru", ["lever:pocketfm"], added="2026-12-21"),
+    C("mykaarma", "myKaarma", "india_product", "Gurugram", ["rippling:mykaarma"], added="2026-12-21"),
+    C("zeotap", "Zeotap", "india_product", "Bengaluru", ["recruitee:zeotap"], added="2026-12-21"),
     C("icertis", "Icertis", "india_product", "Pune", ["auto:icertis"]),
     C("yellowai", "Yellow.ai", "india_product", "Bengaluru", ["auto:yellowai"]),
     C("uniphore", "Uniphore", "india_product", "Chennai, Bengaluru", ["auto:uniphore"]),
@@ -237,7 +251,7 @@ CATALOG: list[Company] = [
     C("jpmorgan", "JPMorgan Chase", "fintech", "Bengaluru, Mumbai, Hyderabad", ["oracle:jpmc.fa.oraclecloud.com/CX_1001"]),
     C("goldman", "Goldman Sachs", "fintech", "Bengaluru, Hyderabad", portal="https://higher.gs.com/"),
     C("morganstanley", "Morgan Stanley", "fintech", "Mumbai, Bengaluru", ["eightfold:morganstanley.com"]),
-    C("amex", "American Express", "fintech", "Gurugram, Bengaluru", ["oracle:egug.fa.us2.oraclecloud.com/CX_1"]),
+    C("amex", "American Express", "fintech", "Gurugram, Bengaluru", ["oracle:egug.fa.us2.oraclecloud.com/CX_1"], added="2026-12-21"),
     C("zerodha", "Zerodha", "fintech", "Bengaluru", portal="https://zerodha.com/careers/"),
     # ------------------------------------------------------------ global software & SaaS
     C("databricks", "Databricks", "software", "Bengaluru", ["greenhouse:databricks"]),
@@ -258,7 +272,7 @@ CATALOG: list[Company] = [
     C("guidewire", "Guidewire", "software", "Bengaluru", [WD + "guidewire.wd5/external"]),
     C("gartner", "Gartner", "software", "Gurugram", [WD + "gartner.wd5/EXT"]),
     # Its Greenhouse board closed (Dec 2026); jobs now load inside thoughtworks.com, with no public feed.
-    C("thoughtworks", "Thoughtworks", "software", "Gurugram, Pune, Bengaluru, Chennai", ["ashby:thoughtworks"]),
+    C("thoughtworks", "Thoughtworks", "software", "Gurugram, Pune, Bengaluru, Chennai", ["ashby:thoughtworks"], added="2026-12-21"),
     C("alphasense", "AlphaSense", "software", "Pune", ["greenhouse:alphasense"]),
     C("hackerrank", "HackerRank", "software", "Bengaluru", ["greenhouse:hackerrank"]),
     C("coinbase", "Coinbase", "software", "Remote (India)", ["greenhouse:coinbase"]),
@@ -274,12 +288,12 @@ CATALOG: list[Company] = [
     C("quantiphi", "Quantiphi", "ai", "Mumbai, Bengaluru", [WD + "quantiphi.wd1/Careers_at_Quantiphi"]),
     C("sigmoid", "Sigmoid", "ai", "Bengaluru", ["greenhouse:sigmoid"]),
     C("sarvam", "Sarvam AI", "ai", "Bengaluru", ["auto:sarvam"]),
-    C("truefoundry", "TrueFoundry", "ai", "Bengaluru", ["greenhouse:truefoundry"]),
+    C("truefoundry", "TrueFoundry", "ai", "Bengaluru", ["greenhouse:truefoundry"], added="2026-12-21"),
     C("krutrim", "Krutrim", "ai", "Bengaluru", ["auto:krutrim"]),
     C("tigeranalytics", "Tiger Analytics", "ai", "Chennai, Bengaluru", ["auto:tigeranalytics"]),
     C("tredence", "Tredence", "ai", "Bengaluru, Gurugram", ["auto:tredence"]),
     C("qure", "Qure.ai", "ai", "Mumbai", ["auto:qureai"]),
-    C("exl", "EXL", "ai", "Noida, Gurugram", ["oracle:fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/CX_2"]),
+    C("exl", "EXL", "ai", "Noida, Gurugram", ["oracle:fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/CX_2"], added="2026-12-21"),
     C("zs", "ZS", "ai", "Gurugram, Pune, Bengaluru", portal="https://jobs.zs.com/"),
     # ------------------------------------------------------------ quant & trading (not selected by default)
     C("towerresearch", "Tower Research Capital", "quant", "Gurugram", ["greenhouse:towerresearchcapital"], default=False),

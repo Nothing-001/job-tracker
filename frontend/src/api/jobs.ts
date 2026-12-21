@@ -148,6 +148,7 @@ export interface CatalogCompany {
   note: string
   default: boolean
   selected: boolean
+  new: boolean
   sources: SourceStatus[]
 }
 export type BoardId = 'adzuna' | 'jooble' | 'jsearch' | 'serpapi' | 'apify' | 'himalayas' | 'remoteok' | 'jobicy' | 'wwr' | 'arbeitnow' | 'hn'

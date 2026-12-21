@@ -102,6 +102,8 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
   // A company whose platform turned out to have no public feed is checked by hand, like one with its own portal.
   const noFeed = (c: CatalogCompany) => c.sources.length > 0 && c.sources.every((s) => s.skipped === 'no_feed')
   const autoCount = (data?.companies ?? []).filter((c) => chosen.has(c.id) && c.automatic && !noFeed(c)).length
+  // Employers added in the last 60 days that you haven't ticked: one button ticks them all (then Save).
+  const newOnes = (data?.companies ?? []).filter((c) => c.new && c.automatic && !noFeed(c) && !chosen.has(c.id))
   const portalCount = (data?.companies ?? []).filter((c) => chosen.has(c.id) && (!c.automatic || noFeed(c))).length
 
   return (
@@ -162,6 +164,19 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
           >
             Reset to recommended
           </button>
+          {newOnes.length > 0 && (
+            <button
+              type="button"
+              className="small"
+              title={newOnes.map((c) => c.name).join(', ')}
+              onClick={() => {
+                setChosen((prev) => new Set([...prev, ...newOnes.map((c) => c.id)]))
+                toast.success(`Ticked ${newOnes.length} new employers. Press Save to keep them.`)
+              }}
+            >
+              Tick {newOnes.length} new {newOnes.length === 1 ? 'employer' : 'employers'}
+            </button>
+          )}
         </div>
         {!data ? (
           <Skeleton rows={3} />
