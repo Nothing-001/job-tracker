@@ -61,6 +61,39 @@ def test_oracle_site_with_nothing_in_india(monkeypatch):
     assert S.fetch_oracle("jpmc.fa.oraclecloud.com/CX_1001", "JPMorgan Chase", TERMS) == []
 
 
+def test_oracle_sites_on_the_ocs_domain_and_a_listed_own_address_are_accepted():
+    assert S.oracle.oracle_site("ibqbjb.fa.ocs.oraclecloud.com/Honeywell").key == "ibqbjb.fa.ocs.oraclecloud.com/Honeywell"
+    dell = S.oracle.oracle_site("https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs")
+    assert dell.host == "enterpriseplatform.dell.com" and dell.site == "careers"
+    assert S.parse_source("https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/jobs") == (
+        "oracle:enterpriseplatform.dell.com/careers"
+    )
+
+
+def test_oracle_refuses_an_address_that_is_not_listed():
+    for key in ("evil.example.com/CX", "https://evil.example.com/hcmUI/CandidateExperience/en/sites/CX/jobs",
+                "enterpriseplatform.dell.com.evil.test/CX"):
+        try:
+            S.oracle.oracle_site(key)
+        except ValueError:
+            continue
+        raise AssertionError(f"{key} should have been refused")
+
+
+def test_companies_moved_from_check_yourself_to_automatic_readers():
+    for cid, token in {
+        "amex": "oracle:egug.fa.us2.oraclecloud.com/CX_1",
+        "dell": "oracle:enterpriseplatform.dell.com/careers",
+        "honeywell": "oracle:ibqbjb.fa.ocs.oraclecloud.com/Honeywell",
+        "exl": "oracle:fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/CX_2",
+        "expedia": "workday:expedia.wd108/search",
+        "thoughtworks": "ashby:thoughtworks",
+    }.items():
+        company = catalog.BY_ID[cid]
+        assert token in company.sources and company.group != "alerts", cid
+        S.parse_source(token)  # a token the app can read
+
+
 def test_jibe_careers_sites(monkeypatch):
     pages = {1: [("104343", "Staff Researcher - AI Agents"), ("102332", "Firmware Applications Engineer")],
              2: [("102297", "Board Design Engineer")]}

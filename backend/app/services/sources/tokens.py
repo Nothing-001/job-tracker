@@ -16,7 +16,7 @@ from .eightfold import EIGHTFOLD_HOSTS, eightfold_host, fetch_eightfold
 from .greenhouse import fetch_greenhouse
 from .jibe import JIBE_JOBS_PATH, fetch_jibe, jibe_host
 from .lever import fetch_lever
-from .oracle import _ORACLE_HOST, fetch_oracle, oracle_site
+from .oracle import fetch_oracle, is_oracle_host, oracle_site
 from .personio import fetch_personio
 from .polite import client
 from .radancy import RADANCY_HOSTS, fetch_radancy, radancy_host
@@ -128,7 +128,7 @@ def parse_source(text: str) -> str:
         return f"workable:{host.split('.')[0]}"
     if host.endswith(".myworkdayjobs.com") or host.endswith(".myworkdaysite.com"):
         return "workday:" + workday_site(url).key
-    if _ORACLE_HOST.match(host) and "/sites/" in parts.path:
+    if is_oracle_host(host) and "/sites/" in parts.path:
         return "oracle:" + oracle_site(url).key
     if host in ("www.amazon.jobs", "amazon.jobs"):
         return "amazon"

@@ -202,7 +202,7 @@ export interface SourcesData {
   custom: (SourceStatus & { label: string })[]
   boards: BoardStatus[]
   feeds: { url: string; ok: boolean | null; fetched: number | null; kept: number | null; error: string | null; skipped: SkipReason | null }[]
-  alerts: { id: string; name: string; setup_url: string | null }[]
+  alerts: { id: string; name: string; setup_url: string | null; emails: number; jobs: number; last_email: string | null }[]
   last_run: {
     ran_at: string
     seconds: number

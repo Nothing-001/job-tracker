@@ -4,6 +4,7 @@ import Icon from '../Icon'
 import { Skeleton } from '../ui'
 import { SourceRegistry } from './SourceRegistry'
 import { ExternalLink } from '../ExternalLink'
+import { ago } from '../../util'
 
 function SourceBadge({ ok, error, skipped }: { ok: boolean | null; error?: string | null; skipped?: SkipReason | null }) {
   if (skipped === 'robots') return <span className="tag" title={error ?? ''}>Opted out</span>
@@ -267,6 +268,23 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
               </ExternalLink>
             ))}
         </div>
+        <ul className="alert-status">
+          {data.alerts
+            .filter((a) => a.setup_url)
+            .map((a) => (
+              <li key={a.id}>
+                <b>{a.name}</b>
+                {a.emails > 0 ? (
+                  <span className="chip">
+                    {a.jobs} {a.jobs === 1 ? 'job' : 'jobs'} from {a.emails} {a.emails === 1 ? 'email' : 'emails'}
+                    {a.last_email ? `, last email ${ago(a.last_email)}` : ''}
+                  </span>
+                ) : (
+                  <span className="chip gap">No alert email yet: switch an alert on</span>
+                )}
+              </li>
+            ))}
+        </ul>
       </div>
     </div>
   )

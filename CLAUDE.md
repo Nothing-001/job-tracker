@@ -139,6 +139,9 @@ downloading Chromium).
      other `NO_FETCH` sites ranked last, and tests blanking every source key so a key in `.env` never reaches one (#25);
      bot-check waits and rate-limit cool-downs saved with each check (`wait_snapshot`, `load_waits` in `polite.py`) so a
      restart keeps them (#26); a 10 second connect limit, `unreachable` on a source's result and clearer messages (#27).
+     Added 21 Dec (PR below): American Express, EXL, Honeywell and Dell on Oracle sites (Dell's own address is the one
+     entry in `ORACLE_OWN_HOSTS`), Expedia on Workday, Thoughtworks on Ashby, ten startups from a probe of 241 names, and
+     per-site counts of alert emails in Discover → Sources → Job-alert emails (`alert_coverage`).
      Sitemaps of
      the no-feed companies were checked on 20 Dec: none gives a usable India location, so no reader was built.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
