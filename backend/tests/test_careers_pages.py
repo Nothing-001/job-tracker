@@ -108,6 +108,88 @@ def test_zoho_recruit_only_accepts_its_own_hosts():
 
 
 def test_google_deshaw_and_zoho_are_automatic_in_the_catalog():
-    for cid, token in {"google": "googlecareers:india", "deshaw": "site:deshaw", "zoho": "zohorecruit:careers.zohocorp.com"}.items():
+    for cid, token in {"google": "googlecareers:india", "deshaw": "site:deshaw", "zoho": "zohorecruit:careers.zohocorp.com",
+                      "makemytrip": "site:makemytrip", "mediatek": "site:mediatek", "tataelxsi": "site:tataelxsi"}.items():
         company = catalog.BY_ID[cid]
         assert company.sources == (token,) and company.group != "alerts"
+
+
+def _job(jid, title, city, country="India", on_page=1):
+    return {"job_id": jid, "job_title": title, "location": [f"{city}, Karnataka, India ({city}_MMT)" if country == "India" else f"{city}, {country} ({city}_MMT)"],
+            "location_country": country,
+            "department": "Technology", "post_on_careers_page": on_page, "experience_from": "2", "experience_to": "5",
+            "job_created_timestamp": "08-10-2025 16:17:50"}
+
+
+def test_makemytrip_keeps_india_jobs_that_are_on_its_careers_page(monkeypatch):
+    jobs = {"allJobs": [_job("a1", "Senior Software Engineer I (Frontend)", "Bangalore"), _job("a2", "Chef", "Dubai", "UAE"),
+                        _job("a3", "Hidden Role", "Gurgaon", on_page=0)]}
+
+    def handler(request):
+        if request.url.path == "/api/jobDetails":
+            assert request.url.params["jobId"] == "a1"
+            return httpx.Response(200, json={"data": {"job_decription": "&lt;p&gt;Build the booking flow.&lt;/p&gt;"}})
+        assert request.url.path == "/api/jobs"
+        return httpx.Response(200, json=jobs)
+
+    _mock(monkeypatch, handler)
+    raws = S.fetch_token("site:makemytrip", None, TERMS)
+    assert [r.title for r in raws] == ["Senior Software Engineer I (Frontend)"]
+    r = raws[0]
+    assert r.location == "Bangalore, Karnataka, India" and r.url == "https://careers.makemytrip.com/opportunity/a1/Senior-Software-Engineer-I-Frontend"
+    assert r.posted_at.year == 2025 and "Technology" in r.description
+    assert "booking flow" in r.details()["description"]
+
+
+def test_makemytrip_list_in_an_unexpected_form_is_an_error(monkeypatch):
+    _mock(monkeypatch, lambda request: httpx.Response(200, json={"oops": 1}))
+    with pytest.raises(S.DiscoveryError, match="expected form"):
+        S.fetch_token("site:makemytrip", None, TERMS)
+
+
+def test_mediatek_reads_every_page_and_keeps_india(monkeypatch):
+    def page(n):
+        jobs = {1: [{"id": "MTK1", "title": "DDR/HBM Verification Engineer", "description": "Verify memory.",
+                     "publishedDate": "2026-12-20T16:00:00.000+00:00",
+                     "properties": {"category": {"label": "Chip Design"}, "location": {"code": "Bangalore\t"}}},
+                    {"id": "MTK2", "title": "Display SW Engineer", "properties": {"location": {"code": "HsinChu"}}}],
+                2: [{"id": "MTK3", "title": "Modem Engineer", "properties": {"location": {"code": "Noida"}}}]}[n]
+        return [{"result": {"data": {"json": {"jobs": jobs, "pagination": {"current_page": n, "total_pages": 2}}}}}]
+
+    seen = []
+
+    def handler(request):
+        assert request.url.path == "/api/trpc/job.getJobs"
+        n = json.loads(request.url.params["input"])["0"]["json"]["page"]
+        seen.append(n)
+        return httpx.Response(200, json=page(n))
+
+    _mock(monkeypatch, handler)
+    raws = S.fetch_token("site:mediatek", None, TERMS)
+    assert seen == [1, 2] and [r.title for r in raws] == ["DDR/HBM Verification Engineer", "Modem Engineer"]
+    assert raws[0].location == "Bangalore" and raws[0].url == "https://careers.mediatek.com/en/jobs/MTK1"
+    assert raws[0].posted_at.strftime("%Y-%m-%d") == "2026-12-20" and "Verify memory" in raws[0].description
+
+
+TATA = """<div id="job_listing">
+<div class="jjbcdeo1 botm1"><div class="jjbcdeo11"><h5>RFH/07739</h5><h3>Medical Device Cybersecurity Engineer</h3>
+<p>   Bangalore/ Pune/Trivandrum/Chennai   |   3  - 6 years |  B.E, B.Tech  | Medical Device Cybersecurity Engineer </p></div>
+<div class="jjbcdeo12"><p>17 Dec 2026</p><a href="https://www.tataelxsi.com/careers/job-openings/medical-device-cybersecurity-engineer" class="jknmre">Know More</a></div></div>
+<div class="jjbcdeo1 botm1"><div class="jjbcdeo11"><h5>RFH/07000</h5><h3>Embedded Engineer</h3><p>Germany | 3 - 6 years | B.E</p></div>
+<div class="jjbcdeo12"><p>10 Dec 2026</p><a href="https://www.tataelxsi.com/careers/job-openings/embedded-engineer" class="jknmre">Know More</a></div></div>
+</div><a href="https://www.tataelxsi.com/careers/job-openings?page=2">2</a>"""
+
+
+def test_tata_elxsi_reads_pages_until_the_last(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params["page"])
+        return httpx.Response(200, text=TATA if request.url.params["page"] == "1" else '<div id="job_listing"></div>')
+
+    _mock(monkeypatch, handler)
+    raws = S.fetch_token("site:tataelxsi", None, TERMS)
+    assert seen == ["1", "2"] and [r.title for r in raws] == ["Medical Device Cybersecurity Engineer"]
+    r = raws[0]
+    assert r.location == "Bangalore, Pune, Trivandrum, Chennai" and r.external_id == "RFH/07739" and r.posted_at.strftime("%Y-%m-%d") == "2026-12-17"
+    assert r.url == "https://www.tataelxsi.com/careers/job-openings/medical-device-cybersecurity-engineer"

@@ -130,7 +130,7 @@ CATALOG: list[Company] = [
     C("renesas", "Renesas", "semis", "Noida, Bengaluru, Hyderabad", ["smartrecruiters:RenesasElectronics"]),
     C("st", "STMicroelectronics", "semis", "Greater Noida, Bengaluru", ["eightfold:stmicroelectronics.com"]),
     C("infineon", "Infineon", "semis", "Bengaluru", ["eightfold:infineon.com"]),
-    C("mediatek", "MediaTek", "semis", "Noida, Bengaluru", portal="https://careers.mediatek.com/"),
+    C("mediatek", "MediaTek", "semis", "Noida, Bengaluru", ["site:mediatek"], added="2026-12-21"),
     C("arm", "Arm", "semis", "Bengaluru, Noida", ["radancy:careers.arm.com"], portal="https://careers.arm.com/"),
     C("sandisk", "Sandisk", "semis", "Bengaluru", portal="https://avature.sandisk.com/Careers", note=NO_READER),
     C("siemens-eda", "Siemens EDA", "semis", "Noida, Bengaluru", portal="https://jobs.siemens.com/careers"),
@@ -167,7 +167,7 @@ CATALOG: list[Company] = [
     C("hitachi", "Hitachi & Hitachi Energy", "embedded", "Bengaluru, Chennai, Hyderabad", [WD + "hitachi.wd1/hitachi"]),
     C("medtronic", "Medtronic", "embedded", "Hyderabad", [WD + "medtronic.wd1/MedtronicCareers"]),
     C("honeywell", "Honeywell", "embedded", "Bengaluru, Gurugram, Hyderabad, Pune", ["oracle:ibqbjb.fa.ocs.oraclecloud.com/Honeywell"], added="2026-12-21"),
-    C("tataelxsi", "Tata Elxsi", "embedded", "Bengaluru, Pune, Trivandrum", portal="https://www.tataelxsi.com/careers"),
+    C("tataelxsi", "Tata Elxsi", "embedded", "Bengaluru, Pune, Trivandrum", ["site:tataelxsi"], added="2026-12-21"),
     C("kpit", "KPIT", "embedded", "Pune, Bengaluru", portal="https://www.kpit.com/careers/"),
     # ------------------------------------------------------------ Indian product companies
     C("eternal", "Zomato & Blinkit (Eternal)", "india_product", "Gurugram", ["auto:zomato"],
@@ -217,7 +217,7 @@ CATALOG: list[Company] = [
     C("hasura", "Hasura", "india_product", "Bengaluru", ["auto:hasura"]),
     C("sharechat", "ShareChat", "india_product", "Bengaluru, Gurugram", ["auto:sharechat"]),
     C("flipkart", "Flipkart", "india_product", "Bengaluru", portal="https://www.flipkartcareers.com/"),
-    C("makemytrip", "MakeMyTrip", "india_product", "Gurugram, Bengaluru", portal="https://careers.makemytrip.com/"),
+    C("makemytrip", "MakeMyTrip", "india_product", "Gurugram, Bengaluru", ["site:makemytrip"], added="2026-12-21"),
     C("infoedge", "Info Edge (Naukri)", "india_product", "Noida", portal="https://careers.infoedge.in/"),
     C("zoho", "Zoho", "india_product", "Chennai", ["zohorecruit:careers.zohocorp.com"], added="2026-12-21"),
     # ------------------------------------------------------------ fintech, banking & finance
