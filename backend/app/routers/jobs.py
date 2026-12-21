@@ -234,7 +234,7 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current
         portal = catalog.portal_of(c)
         companies.append({
             "id": c.id, "name": c.name, "group": c.group, "hubs": list(c.hubs), "automatic": bool(c.sources),
-            "portal": portal, "note": c.note, "default": c.default, "selected": c.id in selected,
+            "portal": portal, "note": c.note, "default": c.default, "selected": c.id in selected, "new": catalog.is_new(c),
             "sources": status_of(list(c.sources), portal),
         })
     custom = []
