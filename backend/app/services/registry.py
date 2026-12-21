@@ -201,8 +201,9 @@ REGISTRY: tuple[Entry, ...] = (
             _FREE, "robots.txt, pacing, and a pause after any bot check.", kinds=(k,))
       for k, p in S.PLATFORMS.items()),
     Entry("successfactors", "SAP SuccessFactors", "ats", "Not read", _FREE, "",
-          reason="No public jobs feed: its RSS link answers 404 on the sites tried (SAP, Siemens, Nutanix). Those "
-          "companies are in the \"No public feed\" group, covered by alerts and Google."),
+          reason="No public jobs feed: its RSS link answers 404 on the sites tried (SAP, Siemens, Nutanix). SAP's and "
+          "Nutanix's terms of use also forbid bots and scrapers. Those companies are in the \"No public feed\" group, "
+          "covered by alerts and Google."),
     Entry("icims_taleo_jobvite", "iCIMS, Taleo, Jobvite", "ats", "Not read", _FREE, "",
           reason="No public jobs API: only web pages, which differ by company. Their companies are covered by alerts "
           "and Google."),

@@ -69,9 +69,10 @@ CATALOG: list[Company] = [
     # ------------------------------------------------------------ big tech
     C("microsoft", "Microsoft", "big_tech", "Noida, Hyderabad, Bengaluru", ["eightfold:microsoft.com"]),
     C("amazon", "Amazon & AWS", "big_tech", "Bengaluru, Hyderabad, Chennai, Gurugram", ["amazon"]),
-    C("google", "Google", "big_tech", "Gurugram, Bengaluru, Hyderabad",
+    C("google", "Google", "big_tech", "Gurugram, Bengaluru, Hyderabad", ["googlecareers:india"],
       portal="https://www.google.com/about/careers/applications/jobs/results/?location=India",
-      note="Create a job alert on Google Careers; its emails are picked up automatically."),
+      note="Reads the first 20 results of a search for each of your roles (its robots.txt keeps tools off page 2 onwards); "
+           "a job alert on Google Careers adds the rest.", added="2026-12-21"),
     C("apple", "Apple", "big_tech", "Bengaluru, Hyderabad", portal="https://jobs.apple.com/en-in/search?location=india-INDC",
       note="Save a search on Apple Jobs to get alert emails."),
     C("meta", "Meta", "big_tech", "Bengaluru, Gurugram, Hyderabad", portal="https://www.metacareers.com/jobs"),
@@ -218,7 +219,7 @@ CATALOG: list[Company] = [
     C("flipkart", "Flipkart", "india_product", "Bengaluru", portal="https://www.flipkartcareers.com/"),
     C("makemytrip", "MakeMyTrip", "india_product", "Gurugram, Bengaluru", portal="https://careers.makemytrip.com/"),
     C("infoedge", "Info Edge (Naukri)", "india_product", "Noida", portal="https://careers.infoedge.in/"),
-    C("zoho", "Zoho", "india_product", "Chennai", portal="https://www.zoho.com/careers/"),
+    C("zoho", "Zoho", "india_product", "Chennai", ["zohorecruit:careers.zohocorp.com"], added="2026-12-21"),
     # ------------------------------------------------------------ fintech, banking & finance
     C("phonepe", "PhonePe", "fintech", "Bengaluru, Pune", ["auto:phonepe"], portal="https://www.phonepe.com/careers/"),
     C("paytm", "Paytm", "fintech", "Noida, Bengaluru", ["lever:paytm"]),
@@ -303,8 +304,8 @@ CATALOG: list[Company] = [
     C("graviton", "Graviton Research Capital", "quant", "Gurugram", ["auto:gravitonresearchcapital"], default=False),
     C("quadeye", "Quadeye", "quant", "Gurugram", ["auto:quadeye"], default=False),
     C("alphagrep", "AlphaGrep", "quant", "Gurugram, Mumbai", ["auto:alphagrep"], default=False),
-    C("deshaw", "D. E. Shaw India", "quant", "Hyderabad, Bengaluru, Gurugram", portal="https://www.deshawindia.com/careers",
-      default=False),
+    C("deshaw", "D. E. Shaw India", "quant", "Hyderabad, Bengaluru, Gurugram", ["site:deshaw"], default=False,
+      added="2026-12-21"),
 ]
 
 
