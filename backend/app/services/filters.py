@@ -79,6 +79,23 @@ def city_match(location: str | None, places: list[str]) -> bool:
     return bool(loc) and any((pl in loc) or (pl in NCR and any(x in loc for x in NCR)) for pl in places if pl != "india")
 
 
+def wants_all_india(prefs: Preferences) -> bool:
+    """You listed "India" itself: track jobs anywhere in the country, with your cities (if any) ranked first."""
+    return any(canon_place(x) == "india" for x in prefs.locations if x.strip())
+
+
+def outside_cities(location: str | None, prefs: Preferences) -> bool:
+    """Tracking all of India with cities listed, and this job is in a named place that isn't one of them. A job whose
+    place is only "India", is remote, or has no place isn't outside: nothing says it is elsewhere."""
+    if not wants_all_india(prefs):
+        return False
+    cities = [c for c in (canon_place(x) for x in prefs.locations if x.strip()) if c not in ("india", "remote")]
+    loc = canon_place(location or "").strip()
+    if not cities or not loc or "remote" in loc or re.fullmatch(r"(?:india|in|ind)", loc):
+        return False
+    return not city_match(location, cities)
+
+
 def origin_of(source: str) -> str:
     """Where a posting came from, for Discover's "where from" filter: a company's own careers site ("company"), a
     job-alert email ("alerts"), or a job board or feed ("boards")."""

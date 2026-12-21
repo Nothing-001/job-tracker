@@ -23,12 +23,12 @@ from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
 from ..services.filters import DROP_REASONS, fits_settings, is_unverified, origin_of, posting_visible, unverified_days
 from ..services.fit import over_level, stated_years
 from ..services.google_match import same_job_hits
-from ..services.matching import capped_ai, display_score, estimate_pay
+from ..services.matching import capped_ai, display_score, estimate_pay, place_penalty
 from ..services.postings import import_posting
 from ..services.registry import BOARDS, STATUSES, registry
 from ..services.source_labels import ALERT_PLATFORMS, alert_coverage, source_label
 from ..services.sources import DiscoveryError
-from ..user_settings import get_user_settings, preferences_of
+from ..user_settings import Preferences, get_user_settings, preferences_of
 from .ai import require_ai_access, use_ai
 
 router = APIRouter(prefix="/api/jobs", tags=["discovery"])
@@ -69,17 +69,21 @@ class PostingOut(BaseModel):
     closed_by: str | None = None
     seen_at: datetime | None = None  # when a check last found it listed
     unverified_days: int = 0  # days since a check last confirmed it was open (0 to a few when its site is being read)
+    outside_cities: bool = False  # tracking all of India: it's in a place that isn't one of your cities (scored lower)
     twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
 
 
 _COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "over_level", "description_full",
-             "unverified_days"}
+             "unverified_days", "outside_cities"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
-def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> PostingOut:
-    """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped. preview sends
+def _out(p: JobPosting, level: str | None = None, preview: bool = False, prefs: Preferences | None = None) -> PostingOut:
+    """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped; with your
+    preferences, a job outside your cities (when you track all of India) is scored lower and marked. preview sends
     only the description's opening, which keeps the list small on a phone."""
+    if level is None and prefs is not None:
+        level = prefs.level
     label, link = source_label(p.source)
     ai, gaps = capped_ai(p, level)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
@@ -92,7 +96,8 @@ def _out(p: JobPosting, level: str | None = None, preview: bool = False) -> Post
     years = stated_years(p.description)
     return PostingOut(
         **fields,
-        score=display_score(p, level),
+        score=display_score(p, level, prefs),
+        outside_cities=place_penalty(p, prefs) > 0,
         source_label=label,
         source_link=link,
         origin=origin_of(p.source),
@@ -138,10 +143,10 @@ def list_postings(
         rows = [p for p in rows if posting_visible(p, prefs)]
     elif status == "unverified":  # fit your settings, but no check has confirmed them lately (their site isn't read)
         rows = [p for p in rows if fits_settings(p, prefs) and is_unverified(p)]
-    scored = [(p, display_score(p, prefs.level)) for p in rows]
+    scored = [(p, display_score(p, prefs.level, prefs)) for p in rows]
     scored = [(p, sc) for p, sc in scored if sc >= min_score]
     scored.sort(key=lambda x: (-x[1], x[0].id))
-    return [_out(p, prefs.level, preview=True) for p, _ in scored[:limit]]
+    return [_out(p, preview=True, prefs=prefs) for p, _ in scored[:limit]]
 
 
 @router.get("/count")
@@ -151,7 +156,7 @@ def count_postings(db: Session = Depends(get_db), user: User = Depends(get_curre
     rows = db.scalars(select(JobPosting).where(
         JobPosting.user_id == user.id, JobPosting.status == "new", JobPosting.closed_at.is_(None)))
     visible = [p for p in rows if posting_visible(p, prefs)]
-    return {"new": len(visible), "strong": sum(display_score(p, prefs.level) >= prefs.min_score for p in visible)}
+    return {"new": len(visible), "strong": sum(display_score(p, prefs.level, prefs) >= prefs.min_score for p in visible)}
 
 
 # ------------------------------------------------------------------ checking for new openings
@@ -373,7 +378,7 @@ class PostingUpdate(BaseModel):
 @router.get("/{posting_id}", response_model=PostingOut)
 def get_posting(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """One posting with its whole description (lists send only the opening)."""
-    return _out(_owned(db, user, posting_id), preferences_of(db, user).level)
+    return _out(_owned(db, user, posting_id), prefs=preferences_of(db, user))
 
 
 @router.patch("/{posting_id}", response_model=PostingOut)
@@ -397,7 +402,7 @@ def mark_closed(posting_id: int, body: ClosedIn, db: Session = Depends(get_db), 
     p = _owned(db, user, posting_id)
     set_closed(p, body.closed)
     db.commit()
-    return _out(p, preferences_of(db, user).level)
+    return _out(p, prefs=preferences_of(db, user))
 
 
 class StillOpenOut(BaseModel):
@@ -414,7 +419,7 @@ def still_open_now(posting_id: int, db: Session = Depends(get_db), user: User = 
     p = _owned(db, user, posting_id)
     answer, where = check_now(p)
     db.commit()
-    return StillOpenOut(answer=answer, where=where, posting=_out(p, preferences_of(db, user).level))
+    return StillOpenOut(answer=answer, where=where, posting=_out(p, prefs=preferences_of(db, user)))
 
 
 class GoogleHit(BaseModel):

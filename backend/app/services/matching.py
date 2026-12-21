@@ -19,7 +19,7 @@ from ..llm import LLM, LLMError, complete_checked
 from ..models import JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
-from .filters import canon_place, city_match, posting_visible
+from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
 from .fit import over_level, stated_years
 from .pay import from_ai
 
@@ -115,24 +115,37 @@ def capped_ai(p: JobPosting, level: str | None) -> tuple[int | None, list]:
     return AI_CAP_OVER_LEVEL, _with_years_gap(gaps, years)
 
 
-def display_score(p: JobPosting, level: str | None = None) -> float:
+OUTSIDE_CITIES_PENALTY = 10  # points off a job in India but outside your cities, when you track all of India
+
+
+def place_penalty(p: JobPosting, prefs: Preferences | None) -> int:
+    """Points taken off for a job outside your cities. Deterministic and applied when the score is shown, so a change
+    to your locations takes effect on every stored job, AI-reviewed or not, without a new review."""
+    return OUTSIDE_CITIES_PENALTY if prefs is not None and outside_cities(p.location, prefs) else 0
+
+
+def display_score(p: JobPosting, level: str | None = None, prefs: Preferences | None = None) -> float:
     """The score the Discover page shows, sorts by and counts as a strong match: the AI's (capped for a job above
-    your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap."""
+    your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap.
+    With your preferences, a job outside your cities scores lower when you track all of India."""
     ai, _ = capped_ai(p, level)
     if ai is not None:
-        return float(ai)
-    base = p.rank_score if p.rank_score is not None else p.keyword_score
-    if level and over_level(stated_years(p.description), level):
-        return min(base, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
-    return base
+        score = float(ai)
+    else:
+        score = p.rank_score if p.rank_score is not None else p.keyword_score
+        if level and over_level(stated_years(p.description), level):
+            score = min(score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
+    return max(0.0, score - place_penalty(p, prefs))
 
 
 # ------------------------------------------------------------------ AI review
 def pref_text(prefs: Preferences) -> str:
-    return (
-        f"Roles: {', '.join(prefs.roles)}\nLocations: {', '.join(prefs.locations)} (remote ok: {prefs.remote_ok})\n"
-        f"Level: {prefs.level}"
-    )
+    where = f"Locations: {', '.join(prefs.locations)} (remote ok: {prefs.remote_ok})"
+    cities = [x for x in prefs.locations if x.strip() and canon_place(x) not in ("india", "remote")]
+    if wants_all_india(prefs) and cities:
+        where += (f". A job anywhere in India is acceptable; {', '.join(cities)} are the preferred cities. Don't "
+                  "lower a score for the city: the app adjusts for it.")
+    return f"Roles: {', '.join(prefs.roles)}\n{where}\nLevel: {prefs.level}"
 
 
 def job_for_ai(p: JobPosting) -> dict:

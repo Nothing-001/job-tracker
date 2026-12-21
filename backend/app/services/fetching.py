@@ -16,6 +16,7 @@ from ..models import utcnow
 from ..user_settings import Preferences
 from . import catalog
 from . import sources as S
+from .filters import wants_all_india
 from .matching import Progress
 from .registry import BOARDS, BOARDS_BY_ID
 from .sources import DiscoveryError, RawPosting, is_indian
@@ -64,6 +65,8 @@ Fetched = list[tuple[SourceResult, list[RawPosting]]]
 # ------------------------------------------------------------------ planning
 def search_terms(prefs: Preferences) -> S.SearchTerms:
     places = [x for x in prefs.locations if x.strip() and x.strip().lower() not in ("india", "remote")]
+    if wants_all_india(prefs):
+        places = []  # search by country, not by your cities: jobs in them rank first when they're shown (matching.py)
     non_remote = [x for x in prefs.locations if x.strip().lower() != "remote"]
     india = all(x.strip().lower() == "india" or is_indian(x) for x in non_remote) if non_remote else True
     queries = list(dict.fromkeys(r.strip() for r in prefs.roles if r.strip()))[:4] or ["software engineer"]
