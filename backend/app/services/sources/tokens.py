@@ -12,6 +12,7 @@ from .amazon import fetch_amazon
 from .ashby import fetch_ashby
 from .base import DiscoveryError, RawPosting, SearchTerms, _title, blocked_host
 from .breezy import fetch_breezy
+from .careers_pages import SITES, fetch_google_careers, fetch_site
 from .eightfold import EIGHTFOLD_HOSTS, eightfold_host, fetch_eightfold
 from .greenhouse import fetch_greenhouse
 from .jibe import JIBE_JOBS_PATH, fetch_jibe, jibe_host
@@ -26,6 +27,7 @@ from .smartrecruiters import fetch_smartrecruiters
 from .teamtailor import fetch_teamtailor
 from .workable import fetch_workable
 from .workday import fetch_workday, workday_site
+from .zohorecruit import ZOHO_OWN_SITES, ZOHO_RECRUIT_SUFFIXES, fetch_zohorecruit, zoho_site
 
 # ------------------------------------------------------------------ hiring platforms
 Fetch = Callable[[str, str | None, SearchTerms], list[RawPosting]]
@@ -65,6 +67,12 @@ PLATFORMS: dict[str, Platform] = {
     "amazon": Platform("Amazon careers", lambda k, co, t: fetch_amazon(t),
                        lambda k: "https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=IND", listing="search"),
     "radancy": Platform("Careers site", fetch_radancy, lambda k: f"https://{radancy_host(k)}/"),
+    "googlecareers": Platform("Google careers", fetch_google_careers,
+                              lambda k: "https://www.google.com/about/careers/applications/jobs/results/?location=India",
+                              listing="search"),
+    "zohorecruit": Platform("Zoho Recruit", lambda k, co, t: fetch_zohorecruit(k, co),
+                            lambda k: f"https://{zoho_site(k)[0]}/jobs/{zoho_site(k)[1]}"),
+    "site": Platform("Careers page", fetch_site, lambda k: SITES[k].careers if k in SITES else ""),
 }
 KINDS = (*PLATFORMS, "auto")
 _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -95,6 +103,15 @@ def parse_source(text: str) -> str:
             return "radancy:" + radancy_host(key)
         if kind == "amazon":
             return "amazon"
+        if kind == "googlecareers":
+            return "googlecareers:india"
+        if kind == "zohorecruit":
+            host, page = zoho_site(key)
+            return f"zohorecruit:{host}" + ("" if page == "Careers" else f"/{page}")
+        if kind == "site":
+            if key.lower() not in SITES:
+                raise ValueError(f"'{key}' isn't a careers page the app has a reader for.")
+            return f"site:{key.lower()}"
         if not _SLUG.match(key):
             raise ValueError(f"'{key}' doesn't look like a {kind} name.")
         return f"{kind}:{key if kind == 'smartrecruiters' else key.lower()}"
@@ -130,6 +147,8 @@ def parse_source(text: str) -> str:
         return "workday:" + workday_site(url).key
     if is_oracle_host(host) and "/sites/" in parts.path:
         return "oracle:" + oracle_site(url).key
+    if host in ZOHO_OWN_SITES or host.endswith(ZOHO_RECRUIT_SUFFIXES):
+        return "zohorecruit:" + zoho_site(url)[0] + ("" if zoho_site(url)[1] == "Careers" else "/" + zoho_site(url)[1])
     if host in ("www.amazon.jobs", "amazon.jobs"):
         return "amazon"
     if host in RADANCY_HOSTS:

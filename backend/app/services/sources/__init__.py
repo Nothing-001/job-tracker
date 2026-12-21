@@ -33,6 +33,7 @@ from . import (
     base,
     boards,
     breezy,
+    careers_pages,
     eightfold,
     find,
     greenhouse,
@@ -52,6 +53,7 @@ from . import (
     tokens,
     workable,
     workday,
+    zohorecruit,
 )
 from .amazon import fetch_amazon
 from .apify import fetch_apify
@@ -114,8 +116,8 @@ from .workday import fetch_workday, workday_site
 __all__ = [
     # modules
     "amazon", "apify", "ashby", "base", "boards", "breezy", "eightfold", "find", "greenhouse", "jibe", "lever", "lookup",
-    "oracle", "personio", "polite", "radancy", "recruitee", "remote_boards", "rippling", "safe", "smartrecruiters",
-    "teamtailor", "tokens", "workable", "workday",
+    "careers_pages", "oracle", "personio", "polite", "radancy", "recruitee", "remote_boards", "rippling", "safe", "smartrecruiters",
+    "teamtailor", "tokens", "workable", "workday", "zohorecruit",
     # shared types, errors and rules
     "NO_FETCH", "UA", "BoardNotFound", "BotCheck", "DiscoveryError", "PartialResults", "RawPosting",
     "RobotsDisallowed", "RobotsUnavailable", "SearchTerms", "SlowDown", "BlockedSite", "blocked_host", "is_indian",

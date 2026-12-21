@@ -146,6 +146,21 @@ Zoho, MakeMyTrip, Goldman Sachs, Zerodha and the other companies whose pages sho
 (bot check), Siemens (access refused), Bloomberg and Sandisk (Avature, no reader); HARMAN, Thales, ABB, Xylem, DBS,
 Lowe's and Cohesity (robots.txt opts out).
 
+### Careers pages read on 21 December, and the ones left alone
+
+A site's robots.txt allowing a page isn't enough: its terms of use were read as well.
+
+| Site | Result |
+|---|---|
+| Google Careers | Read. Its terms only forbid automated access that robots.txt disallows. robots.txt keeps tools off `page=N`, so a check reads page one of a search for each of your roles (up to 20 jobs each), never more. |
+| Zoho (Zoho Recruit) | Read, from the RSS feed the site publishes for job boards and search engines. Any `*.zohorecruit.com/.in/.eu` site works the same way. |
+| D. E. Shaw India | Read. Its terms forbid scraping only where robots.txt disallows it, and the careers page is allowed. |
+| SAP | Not read. Its terms of use forbid bots, scrapers and automated extraction. |
+| Nutanix | Not read. Its terms forbid any robot, spider or scraper without written permission. |
+| Apple, Flipkart, Meta | Not read. Their terms forbid robots, spiders, scrapers or automated collection. |
+| Walmart, Goldman Sachs, Uber (its job feed) | Not read. Their robots.txt disallows it. |
+| IBM, ZS, MakeMyTrip, Zerodha, MediaTek, KPIT, Tata Elxsi, Info Edge | Not read yet. robots.txt allows the pages, but their jobs load by script and their terms weren't confirmed. |
+
 ## What doesn't work, and why
 
 - LinkedIn, Naukri, Indeed, Glassdoor, Instahyre, Cutshort, hirist, iimjobs, Wellfound, foundit and the other Indian

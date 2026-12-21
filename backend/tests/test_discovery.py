@@ -472,7 +472,7 @@ def test_catalog_companies_and_auto_detection(client, monkeypatch, settings):
     _mock(monkeypatch, handler)
     assert "auto:razorpay" in catalog.BY_ID["razorpay"].sources
     h = register(client)
-    _prefs(client, h, greenhouse_boards=[], lever_sites=[], companies=["razorpay", "databricks", "google", "nope"])
+    _prefs(client, h, greenhouse_boards=[], lever_sites=[], companies=["razorpay", "databricks", "apple", "nope"])
     r = _refresh(client, h)
     assert r["added"] == 2, r
     jobs = {j["company"]: j for j in client.get("/api/jobs", headers=h).json()}
@@ -481,8 +481,8 @@ def test_catalog_companies_and_auto_detection(client, monkeypatch, settings):
     src = client.get("/api/jobs/sources", headers=h).json()
     razor = next(c for c in src["companies"] if c["id"] == "razorpay")
     assert razor["selected"] and razor["sources"][0]["resolved"] == "lever:razorpay" and razor["sources"][0]["platform"] == "Lever"
-    google = next(c for c in src["companies"] if c["id"] == "google")
-    assert google["selected"] and not google["automatic"] and google["portal"].startswith("https://www.google.com/")
+    apple = next(c for c in src["companies"] if c["id"] == "apple")
+    assert apple["selected"] and not apple["automatic"] and apple["portal"].startswith("https://jobs.apple.com/")
     assert {g["id"] for g in src["groups"]} >= {"big_tech", "semis", "quant"} and any(a["id"] == "internshala" for a in src["alerts"])
     from app.ratelimit import limiter
     limiter.reset()

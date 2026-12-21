@@ -226,5 +226,5 @@ def test_companies_with_no_readable_feed_sit_in_their_own_group_and_are_searched
     silent = [c for c in catalog.CATALOG if not c.sources]
     assert silent and all(c.group == "alerts" for c in silent)
     assert all(c.group != "alerts" for c in catalog.CATALOG if c.sources)
-    assert set(catalog.SWEEP_NAMES) == {c.name for c in silent} and "Google" in catalog.SWEEP_NAMES
+    assert set(catalog.SWEEP_NAMES) == {c.name for c in silent} and "Apple" in catalog.SWEEP_NAMES
     assert "alerts" in dict(catalog.GROUPS)
