@@ -159,7 +159,14 @@ A site's robots.txt allowing a page isn't enough: its terms of use were read as 
 | Nutanix | Not read. Its terms forbid any robot, spider or scraper without written permission. |
 | Apple, Flipkart, Meta | Not read. Their terms forbid robots, spiders, scrapers or automated collection. |
 | Walmart, Goldman Sachs, Uber (its job feed) | Not read. Their robots.txt disallows it. |
-| IBM, ZS, MakeMyTrip, Zerodha, MediaTek, KPIT, Tata Elxsi, Info Edge | Not read yet. robots.txt allows the pages, but their jobs load by script and their terms weren't confirmed. |
+| MakeMyTrip | Read, from the JSON its careers page loads for visitors (`/api/jobs`, and `/api/jobDetails` for one job's text). No robots.txt rules, and its user agreement has no clause on automated access. |
+| MediaTek | Read, from the job list its careers page asks for (`/api/trpc/job.getJobs`). robots.txt keeps tools off only `/strapi/`, and its terms of use have no clause on automated access. India jobs only. |
+| Tata Elxsi | Read, from the openings on its careers page. robots.txt allows it, and its terms of use have no clause on automated access. |
+| IBM | Not read. Its terms of use forbid "any robot, spider, site search/retrieval application" that retrieves or indexes the site. |
+| KPIT | Not read. Its job list sits behind a reCAPTCHA, and the app never gets past one. |
+| ZS | Not read. Its careers site showed an "Application Maintenance" page on 21 December. |
+| Zerodha | Not read. Its page listed 2 openings, both legal roles. |
+| Info Edge | Not read. Its terms weren't confirmed, and its other sites (Naukri, Hirist, iimjobs) forbid automated reading. |
 
 ## What doesn't work, and why
 

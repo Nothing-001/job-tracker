@@ -143,8 +143,8 @@ downloading Chromium).
      entry in `ORACLE_OWN_HOSTS`), Expedia on Workday, Thoughtworks on Ashby, ten startups from a probe of 241 names, and
      per-site counts of alert emails in Discover → Sources → Job-alert emails (`alert_coverage`).
      Also 21 Dec: a "Tick N new employers" button (companies carry `added`); own-page readers in
-     `sources/careers_pages.py` (`site:deshaw`, `googlecareers:india`) and `sources/zohorecruit.py`. A page is read only
-     after both its robots.txt and its terms were read: SAP, Nutanix, Apple, Flipkart and Meta forbid bots in their terms.
+     `sources/careers_pages.py` (`site:deshaw`, `site:makemytrip`, `site:mediatek`, `site:tataelxsi`, `googlecareers:india`) and `sources/zohorecruit.py`. A page is read only
+     after both its robots.txt and its terms were read: SAP, Nutanix, Apple, Flipkart, Meta and IBM forbid bots in their terms; KPIT's list is behind a reCAPTCHA.
      Sitemaps of
      the no-feed companies were checked on 20 Dec: none gives a usable India location, so no reader was built.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
