@@ -320,7 +320,6 @@ main { padding: 36px 44px 64px; max-width: 1440px; width: 100%; margin-inline: a
 .jd .notes { max-height: 260px; overflow: auto; margin-top: 8px; }
 .mini-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .mini-list li { display: flex; gap: 8px; align-items: flex-start; }
-.autofill-panel { border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; }
 
 /* ============================================================ AI */
 .ai-card { margin-top: 14px; }

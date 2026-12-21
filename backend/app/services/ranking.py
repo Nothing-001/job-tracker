@@ -44,8 +44,6 @@ from .matching import AI_CAP_OVER_LEVEL, job_for_ai, pref_text, resume_text_for
 
 log = logging.getLogger("uvicorn.error")
 GOOD, MAYBE, NO = 2, 1, 0
-FEATURES = ("keyword score", "meaning score", "has meaning score", "role in title", "company's own board",
-            "freshness", "above your level", "in your city")
 MIN_EACH = 8  # good and not-good examples the learned ranker needs
 CV_MIN_EACH = 5  # what each cross-validation fold's training part needs, so it can be measured early
 MEANING_WEIGHT = 0.4

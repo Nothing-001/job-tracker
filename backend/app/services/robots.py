@@ -30,9 +30,6 @@ class Rules:
                 best = score
         return True if best is None else best[1]
 
-    def paths(self) -> list[str]:
-        return [p for _, p in self.rules]
-
 
 ALLOW_ALL = Rules()
 

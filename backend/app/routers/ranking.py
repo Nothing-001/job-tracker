@@ -20,7 +20,6 @@ from .ai import ai_for
 from .jobs import PostingOut, _out
 
 router = APIRouter(prefix="/api", tags=["ranking"])
-RANKERS = {"keywords": "Keywords", "meaning": "Keywords + meaning", "learned": "Learned from you"}
 
 
 class RankingOut(BaseModel):

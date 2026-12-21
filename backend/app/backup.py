@@ -26,7 +26,6 @@ from .config import get_settings
 
 log = logging.getLogger("uvicorn.error")
 PREFIX = "jobtracker-auto-"
-UPGRADE_PREFIX = "jobtracker-before-upgrade-"
 UPGRADE_KEEP = 3
 MIRROR_FOLDER = "Job Tracker backups"
 
