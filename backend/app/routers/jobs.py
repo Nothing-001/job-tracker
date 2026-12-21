@@ -26,7 +26,7 @@ from ..services.google_match import same_job_hits
 from ..services.matching import capped_ai, display_score, estimate_pay
 from ..services.postings import import_posting
 from ..services.registry import BOARDS, STATUSES, registry
-from ..services.source_labels import ALERT_PLATFORMS, source_label
+from ..services.source_labels import ALERT_PLATFORMS, alert_coverage, source_label
 from ..services.sources import DiscoveryError
 from ..user_settings import get_user_settings, preferences_of
 from .ai import require_ai_access, use_ai
@@ -254,13 +254,17 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current
         r = by_token.get(f"rss:{url}") or {}
         feeds.append({"url": url, "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"), "error": r.get("error"),
                       "skipped": r.get("skipped")})
+    coverage = alert_coverage(db, user.id)
     return {
         "groups": [{"id": g, "name": n} for g, n in catalog.GROUPS],
         "companies": companies,
         "custom": custom,
         "boards": boards,
         "feeds": feeds,
-        "alerts": [{"id": pid, "name": name, "setup_url": url} for pid, name, _, url in ALERT_PLATFORMS],
+        "alerts": [
+            {"id": pid, "name": name, "setup_url": url, **{"emails": 0, "jobs": 0, "last_email": None, **coverage.get(pid, {})}}
+            for pid, name, _, url in ALERT_PLATFORMS
+        ],
         "last_run": _last_run(report),
         "planned": len(plan_sources(prefs)),
         "drop_reasons": DROP_REASONS,

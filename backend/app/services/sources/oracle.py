@@ -16,6 +16,13 @@ from .polite import _india_facets, _save_facet, _saved_facet, _send, client
 # Experience". Its job list comes from the same public REST API that the careers page itself calls.
 _ORACLE_HOST = re.compile(r"^[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.com$")
 _ORACLE_SITE = re.compile(r"^[A-Za-z0-9_]{1,40}$")
+# A few employers put their Oracle careers site on their own address. Only names listed here are accepted, so a
+# pasted link can't point the app at an arbitrary host.
+ORACLE_OWN_HOSTS = frozenset({"enterpriseplatform.dell.com"})
+
+
+def is_oracle_host(host: str) -> bool:
+    return bool(_ORACLE_HOST.match(host)) or host in ORACLE_OWN_HOSTS
 ORACLE_PAGE = 25  # what the careers page itself asks for at a time
 
 
@@ -41,7 +48,8 @@ class OracleSite:
 
 
 def oracle_site(key: str) -> OracleSite:
-    """Accepts 'edbz.fa.us2.oraclecloud.com/CX' or a Candidate Experience link on an oraclecloud.com address."""
+    """Accepts 'edbz.fa.us2.oraclecloud.com/CX' or a Candidate Experience link on an oraclecloud.com address (or on one
+    of ORACLE_OWN_HOSTS)."""
     s = key.strip()
     if re.match(r"^https?://", s, re.I):
         parts = urlsplit(s)
@@ -51,7 +59,7 @@ def oracle_site(key: str) -> OracleSite:
     else:
         host, _, site = s.partition("/")
         host, site = host.lower(), site.strip("/")
-    if not _ORACLE_HOST.match(host) or not _ORACLE_SITE.match(site):
+    if not is_oracle_host(host) or not _ORACLE_SITE.match(site):
         raise ValueError(f"'{key}' isn't an Oracle careers site (like edbz.fa.us2.oraclecloud.com/CX).")
     return OracleSite(host, site)
 

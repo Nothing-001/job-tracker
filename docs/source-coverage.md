@@ -124,6 +124,28 @@ The registry showed 12 sources as working. Leena AI's Workable board was rate-li
 the next check. Rippling's 88 India jobs were all senior roles, non-engineering roles, or outside NCR, so your
 fresher, NCR settings filtered them out.
 
+## Added on 21 December
+
+Read with the app's own readers, each after its robots.txt and with no bot check:
+
+| Company | How | India openings that day |
+|---|---|---|
+| American Express | Oracle careers site `egug.fa.us2.oraclecloud.com/CX_1` (its own careers page links there) | 86 |
+| EXL | Oracle `fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/CX_2` | 260 |
+| Honeywell | Oracle `ibqbjb.fa.ocs.oraclecloud.com/Honeywell` | 163 |
+| Dell | Oracle on its own address `enterpriseplatform.dell.com/careers` (the only own-address host the reader accepts; no robots.txt there) | 64 |
+| Expedia Group | Workday `expedia.wd108/search` (its robots.txt allows `/search/`) | 13 |
+| Thoughtworks | Ashby `thoughtworks` | 1 |
+| Rippling, ThoughtSpot, Mixpanel, Sauce Labs, FourKites, ixigo, Pocket FM, myKaarma, Zeotap, TrueFoundry | Rippling, Greenhouse, SmartRecruiters, Lever, Recruitee boards, found by probing 241 well-known startup names | 1 to 84 each |
+
+The probe kept a board only when it listed an India job and was plainly the right company. Names that landed on a
+different company with the same name (a banquet company called Porter, a US company called Navi) were dropped.
+
+Still read through alerts only, each checked on 21 December: Google, Apple, Meta, Uber, IBM, SAP, Walmart, Flipkart,
+Zoho, MakeMyTrip, Goldman Sachs, Zerodha and the other companies whose pages show no public board; NXP, EA
+(bot check), Siemens (access refused), Bloomberg and Sandisk (Avature, no reader); HARMAN, Thales, ABB, Xylem, DBS,
+Lowe's and Cohesity (robots.txt opts out).
+
 ## What doesn't work, and why
 
 - LinkedIn, Naukri, Indeed, Glassdoor, Instahyre, Cutshort, hirist, iimjobs, Wellfound, foundit and the other Indian

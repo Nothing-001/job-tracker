@@ -1,8 +1,13 @@
 """Names for where a posting came from: job-alert senders and the sources a check reads."""
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..models import EmailMessage, JobPosting
 from . import catalog
 from . import sources as S
 from .filters import COMPANY_KINDS
+from .mail import domain_of
 from .registry import BOARDS_BY_ID
 
 ALERT_PLATFORMS = [
@@ -29,6 +34,30 @@ ALERT_PLATFORMS = [
     ("eightfold", "Company careers sites (Eightfold, e.g. Microsoft)", ("eightfold.ai",), None),
 ]
 ALERT_NAMES = {pid: name for pid, name, _, _ in ALERT_PLATFORMS}
+
+
+def alert_coverage(db: Session, user_id: int) -> dict[str, dict]:
+    """For each alert platform: the emails Gmail sync has read from it, the jobs they added, and when the last one
+    came in. A platform with no emails yet is one whose alert hasn't been switched on (or Gmail isn't connected)."""
+    seen: dict[str, dict] = {}
+    mails = db.execute(
+        select(EmailMessage.from_email, EmailMessage.received_at)
+        .where(EmailMessage.user_id == user_id, EmailMessage.category == "job_alert")
+    ).all()
+    for from_email, received_at in mails:
+        pid = alert_platform(domain_of(from_email or ""))
+        row = seen.setdefault(pid, {"emails": 0, "jobs": 0, "last_email": None})
+        row["emails"] += 1
+        if received_at and (row["last_email"] is None or received_at > row["last_email"]):
+            row["last_email"] = received_at
+    jobs = db.execute(
+        select(JobPosting.source, func.count()).where(JobPosting.user_id == user_id, JobPosting.source.startswith("alert:"))
+        .group_by(JobPosting.source)
+    ).all()
+    for source, n in jobs:
+        seen.setdefault(source.partition(":")[2], {"emails": 0, "jobs": 0, "last_email": None})["jobs"] += n
+    return {pid: {**row, "last_email": row["last_email"].isoformat() if row["last_email"] else None}
+            for pid, row in seen.items()}
 
 
 def alert_platform(sender_domain: str) -> str:
