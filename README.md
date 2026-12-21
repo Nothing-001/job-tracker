@@ -107,7 +107,7 @@ cd frontend
 npm install
 ```
 
-**Day to day:** double-click **Start in background.vbs** in the project folder. No window opens; give it a few seconds, then open http://localhost:8000 (the API serves the website too). **Stop Job Tracker.cmd** stops it, and **Restart Job Tracker.cmd** restarts it after an update. After an update, the first start rebuilds the website, which takes about a minute (`python -m app.webui` does the same by hand). To work on the website itself with live reload, run `npm run dev` in `frontend` and open http://localhost:5173 instead.
+**Day to day:** double-click **Start in background.vbs** in the project folder. No window opens; give it a few seconds, then open http://localhost:8000 (the API serves the website too). **Stop Job Tracker.cmd** stops it, and **Restart Job Tracker.cmd** restarts it after an update. **Set up job alerts.cmd** walks you through the job boards and careers sites that reach you only by alert email: it opens each one's page in your browser, one at a time, and says what to switch on there (it never signs in or clicks for you); press Enter to open a page, then `d` when you've set the alert, `s` to skip, `q` to stop, and it remembers what you finished (`--all` goes through every site again). After an update, the first start rebuilds the website, which takes about a minute (`python -m app.webui` does the same by hand). To work on the website itself with live reload, run `npm run dev` in `frontend` and open http://localhost:5173 instead.
 
 On first start, create an account. Forgot its email or password? Double-click **Reset password** in the project folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on). The first account is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). With no `DATABASE_URL`, data is in `backend\jobtracker.db`; uploaded PDFs and the form-filling browser profile are in `backend\data`. Upgrading keeps your data: on start, any new database migrations are applied (`backend\app\migrations`, with Alembic), after a checked copy of the database is saved in `backend\data\backups\jobtracker-before-upgrade-<date>.db`. New Python packages an update needs are installed on the first start after it. After an update, double-click **Restart Job Tracker.cmd**.
 
@@ -283,6 +283,7 @@ backend/app/
   deps.py              installs new Python packages, at the pinned versions, on the first start after an update
   check_restore.py     the weekly restore check: a copy of the newest backup opened with the app
   rotate_secrets.py    Rotate secrets.cmd: new JWT secret and token key, Gmail tokens re-encrypted
+  alert_setup.py       Set up job alerts.cmd: opens each alert-only site's page and lists the steps
   check_ai.py          python -m app.check_ai
   check_sources.py     python -m app.check_sources
   check_public_link.py python -m app.check_public_link: tests the public link step by step
