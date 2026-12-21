@@ -147,6 +147,12 @@ downloading Chromium).
      after both its robots.txt and its terms were read: SAP, Nutanix, Apple, Flipkart, Meta and IBM forbid bots in their terms; KPIT's list is behind a reCAPTCHA.
      Sitemaps of
      the no-feed companies were checked on 20 Dec: none gives a usable India location, so no reader was built.
+     Telegram and WhatsApp were checked the same day and are in the registry as not read (PR #37): Telegram's content terms
+     allow access only as an ordinary user or an API client or bot (and ban scraping for AI), and WhatsApp forbids automated
+     access and has no read API; the manual route is Discover → Import a job. Still unread: IBM, SAP, Nutanix, Apple,
+     Flipkart, Meta (terms), KPIT (reCAPTCHA), ZS (its job site shows "Application Maintenance" and `noindex`), Zerodha
+     (2 legal roles), Info Edge sites. Unused code was removed with vulture and knip (PR #38); the website's own 4 days tags
+     an unverified job, so `UNVERIFIED_TAG_DAYS` is gone from the backend.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
