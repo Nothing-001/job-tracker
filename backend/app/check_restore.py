@@ -23,8 +23,11 @@ import json
 import sqlite3
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import sessionmaker
@@ -124,12 +127,38 @@ def _tokens(factory: sessionmaker, report: dict) -> None:
                 report["gmail_ok"] += 1
 
 
+@contextmanager
+def _app_on(factory: sessionmaker) -> Iterator[Any]:
+    """The app, with every request and session using the copy instead of your database."""
+    from . import db as db_module
+    from .main import app
+
+    def on_the_copy():
+        s = factory()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    previous = app.dependency_overrides.get(db_module.get_db)
+    app.dependency_overrides[db_module.get_db] = on_the_copy
+    # Belt and braces: anything that opens a session without the dependency gets the copy too.
+    usual = db_module.SessionLocal.kw["bind"]
+    db_module.SessionLocal.configure(bind=factory.kw["bind"])
+    try:
+        yield app
+    finally:
+        db_module.SessionLocal.configure(bind=usual)
+        if previous is None:
+            app.dependency_overrides.pop(db_module.get_db, None)
+        else:
+            app.dependency_overrides[db_module.get_db] = previous
+
+
 def _pages(factory: sessionmaker, report: dict) -> None:
     """Load each page's data through the real API, as the owner, with every request using the copy."""
     from fastapi.testclient import TestClient
 
-    from .db import get_db
-    from .main import app
     from .models import Application
     from .owner import get_owner
     from .security import create_access_token
@@ -139,41 +168,18 @@ def _pages(factory: sessionmaker, report: dict) -> None:
         if owner is None:
             report["warnings"].append("The copy has no account yet, so no page was opened.")
             return
-        token = create_access_token(owner)
+        headers = {"Authorization": f"Bearer {create_access_token(owner)}"}
         first = db.scalar(select(Application.id).where(Application.user_id == owner.id).order_by(Application.id)
                           .limit(1))
-
-    def on_the_copy():
-        s = factory()
-        try:
-            yield s
-        finally:
-            s.close()
-
-    from . import db as db_module
-
-    previous = app.dependency_overrides.get(get_db)
-    app.dependency_overrides[get_db] = on_the_copy
-    # Belt and braces: anything that opens a session without the dependency gets the copy too.
-    usual = db_module.SessionLocal.kw["bind"]
-    db_module.SessionLocal.configure(bind=factory.kw["bind"])
-    try:
+    with _app_on(factory) as app:
         client = TestClient(app)  # not entered with "with": the app's start-up (migrations, scheduler) doesn't run
-        headers = {"Authorization": f"Bearer {token}"}
-        calls = [*PAGES, *((("An application", f"/api/applications/{first}"),) if first else ())]
-        for label, path in calls:
+        for label, path in [*PAGES, *([("An application", f"/api/applications/{first}")] if first else [])]:
             report["pages"] += 1
             r = client.get(path, headers=headers)
             if r.status_code == 200:
                 report["pages_ok"] += 1
             else:
                 report["problems"].append(f"{label} ({path}) answered {r.status_code}: {r.text[:200]}")
-    finally:
-        db_module.SessionLocal.configure(bind=usual)
-        if previous is None:
-            app.dependency_overrides.pop(get_db, None)
-        else:
-            app.dependency_overrides[get_db] = previous
 
 
 def _live(report: dict) -> None:

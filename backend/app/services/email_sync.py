@@ -267,16 +267,45 @@ def _sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gm
     user = must_get(db, User, account.user_id)
     result = SyncResult(account=account.email)
     gmail = gmail or Gmail(account)
-    since = account.sync_cursor or (utcnow() - timedelta(days=get_settings().gmail_initial_days))
-    query = f"{JOB_QUERY} after:{int((since - timedelta(days=1)).timestamp())}"
     try:
-        ids = gmail.list_ids(query, limit=LIST_MAX)
+        fresh, listed = _list_new(db, account, gmail, limit, result)
     except GmailError as e:
-        account.status = "reauth" if isinstance(e, GmailAuthError) else "error"
-        account.last_error = str(e)[:500]
+        _set_state(account, e)
         db.commit()
         result.errors.append(str(e))
         return result
+    parsed, stopped = _read(gmail, fresh)
+    fault = None if isinstance(stopped, GmailQuotaError) else stopped  # out of quota isn't a fault: the next sync carries on
+    if stopped:
+        result.errors.append(str(stopped))
+    if stopped and not parsed:
+        _set_state(account, fault)
+        db.commit()
+        return result
+    result.fetched = listed
+    found = _sort(parsed, llm)
+    for p in parsed:
+        _store(db, user, account, p, found, result)
+    if raws := _alert_jobs(parsed, found):
+        result.postings = len(add_postings(db, user, raws))
+    if parsed and not stopped:
+        account.sync_cursor = max(p.date for p in parsed)
+    account.last_synced_at = utcnow()
+    _set_state(account, fault)
+    db.commit()
+    return result
+
+
+def _set_state(account: GmailAccount, fault: GmailError | None) -> None:
+    """How the inbox is doing, as Settings shows it. "reauth": Google stopped the connection, so you have to reconnect."""
+    account.status = "ok" if fault is None else "reauth" if isinstance(fault, GmailAuthError) else "error"
+    account.last_error = None if fault is None else str(fault)[:500]
+
+
+def _list_new(db: Session, account: GmailAccount, gmail: Gmail, limit: int, result: SyncResult) -> tuple[list[str], int]:
+    """The emails to read now, oldest first, and how many matched in all."""
+    since = account.sync_cursor or (utcnow() - timedelta(days=get_settings().gmail_initial_days))
+    ids = gmail.list_ids(f"{JOB_QUERY} after:{int((since - timedelta(days=1)).timestamp())}", limit=LIST_MAX)
     seen = set(
         db.scalars(select(EmailMessage.gmail_id).where(EmailMessage.account_id == account.id, EmailMessage.gmail_id.in_(ids)))
     ) if ids else set()
@@ -284,122 +313,107 @@ def _sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gm
     fresh = unseen[-limit:]  # the oldest ones: the rest wait for the next sync, after the cursor
     result.waiting = len(unseen) - len(fresh)
     if len(ids) >= LIST_MAX:
-        log.warning("%s has over %d matching emails since its last sync; older ones aren't reached", account.email,
-                    LIST_MAX)
+        log.warning("%s has over %d matching emails since its last sync; older ones aren't reached", account.email, LIST_MAX)
         result.errors.append(f"Over {LIST_MAX} job emails since the last sync: the oldest of them were skipped.")
-    # Read the emails one by one, oldest first. If Gmail stops answering part-way, the ones already read are kept
-    # and the rest are read on the next sync (the cursor only moves once a sync got everything it set out to read).
+    return fresh[::-1], len(ids)
+
+
+def _read(gmail: Gmail, ids: list[str]) -> tuple[list[ParsedEmail], GmailError | None]:
+    """Read the emails one by one. If Gmail stops answering part-way, the ones already read are kept and the rest are
+    read on the next sync (the cursor only moves once a sync got everything it set out to read)."""
     got: list[ParsedEmail] = []
     stopped: GmailError | None = None
-    for gid in reversed(fresh):  # Gmail lists newest first
+    for gid in ids:
         try:
             got.append(parse_gmail_message(gmail.get(gid)))
         except GmailError as e:
             stopped = e
             break
-    if stopped and not got:
-        account.status = "reauth" if isinstance(stopped, GmailAuthError) else (
-            "ok" if isinstance(stopped, GmailQuotaError) else "error")
-        account.last_error = None if account.status == "ok" else str(stopped)[:500]
-        db.commit()
-        result.errors.append(str(stopped))
-        return result
-    parsed = sorted(got, key=lambda p: p.date)
-    result.fetched = len(ids)
-    # Only what the rules can't settle goes to the AI: noise (LinkedIn's account notices, marketing) is filed as
-    # "other", and job-alert digests whose job links the rules can read (LinkedIn, Naukri, Indeed…) are read by them.
+    return sorted(got, key=lambda p: p.date), stopped
+
+
+@dataclass
+class _Sorted:
+    """What the new emails turned out to be."""
+
+    noise: set[str]  # ids of LinkedIn's account notices, marketing
+    alerts: dict[str, list[dict]]  # job-alert digests whose job links the rules could read
+    by_ai: dict[str, M.EmailItem]
+    ai_jobs: list[M.AlertPosting]  # jobs the AI found in the other digests
+
+    def category(self, p: ParsedEmail) -> str:
+        if p.gmail_id in self.noise:
+            return "other"
+        if p.gmail_id in self.alerts:
+            return "job_alert"
+        ai = self.by_ai.get(p.gmail_id)
+        return ai.category if ai else classify_rules(p)
+
+
+def _sort(parsed: list[ParsedEmail], llm: LLM | None) -> _Sorted:
+    """Only what the rules can't settle goes to the AI: noise is filed as "other", and job-alert digests whose job
+    links the rules can read (LinkedIn, Naukri, Indeed…) are read by them."""
     noise = {p.gmail_id for p in parsed if is_noise(p)}
-    rule_alerts: dict[str, list[dict]] = {}
-    for p in parsed:
-        if p.gmail_id not in noise and classify_rules(p) == "job_alert":
-            found = alert_postings_rules(p)
-            if found:
-                rule_alerts[p.gmail_id] = found
-    to_ai = [p for p in parsed if p.gmail_id not in noise and p.gmail_id not in rule_alerts]
-    ai_items, alert_postings = ai_classify(llm, to_ai) if (llm and to_ai) else ({}, [])
+    alerts = {p.gmail_id: jobs for p in parsed
+              if p.gmail_id not in noise and classify_rules(p) == "job_alert" and (jobs := alert_postings_rules(p))}
+    to_ai = [p for p in parsed if p.gmail_id not in noise and p.gmail_id not in alerts]
+    by_ai, ai_jobs = ai_classify(llm, to_ai) if llm and to_ai else ({}, [])
+    return _Sorted(noise, alerts, by_ai, ai_jobs)
 
-    categories: dict[str, str] = {}
-    for p in parsed:
-        ai = ai_items.get(p.gmail_id)
-        if p.gmail_id in noise:
-            category = "other"
-        elif p.gmail_id in rule_alerts:
-            category = "job_alert"
-        else:
-            category = ai.category if ai else classify_rules(p)
-        categories[p.gmail_id] = category
-        company = (ai.company if ai and ai.company else None) or (guess_company(p) if category != "job_alert" else None)
-        role = (ai.role if ai and ai.role else None) or guess_role(p)
-        extracted = {
-            "event_time": ai.event_time if ai else "",
-            "deadline": ai.deadline if ai else "",
-            "link": (ai.link if ai and ai.link else None) or assessment_link(p) or "",
-            "summary": ai.summary if ai else "",
-            "message_id": p.message_id or "",
-        }
-        if db.scalar(select(EmailMessage.id).where(EmailMessage.account_id == account.id,
-                                                   EmailMessage.gmail_id == p.gmail_id)):
-            continue  # stored since this sync began (another app window's sync, say)
-        em = EmailMessage(
-            user_id=user.id,
-            account_id=account.id,
-            gmail_id=p.gmail_id,
-            thread_id=p.thread_id,
-            from_email=p.from_email[:255],
-            from_name=p.from_name[:255],
-            subject=p.subject[:500],
-            snippet=(p.snippet or p.text[:300])[:1000],
-            received_at=p.date,
-            category=category,
-            company=(company or None) and company[:200],
-            role=(role or None) and role[:200],
-            details=extracted,
-            processed_by="ai" if ai else "rules",
-        )
-        db.add(em)
-        db.flush()
-        try:
-            apply_email(db, user, em, p, extracted)
-        except Exception as e:  # one odd email must not stop the sync
-            log.exception("Couldn't apply email %s", p.gmail_id)
-            em.action = f"Not applied: {e}"[:300]
-        result.new += 1
-        if em.application_id and em.action and em.action.startswith("Updated"):
-            result.updated += 1
-        if em.action and em.action.startswith("Created"):
-            result.created += 1
 
-    # Job-alert digests (LinkedIn, Naukri, company careers sites…) feed Discover. The AI reads them when it
-    # can; otherwise the job links are pulled out of the email directly.
-    by_id = {p.gmail_id: p for p in parsed}
-    from_ai = {a.email_id for a in alert_postings}
-    raws: list[RawPosting] = []
-    for a in alert_postings:
-        src = by_id.get(a.email_id)
-        raws.append(RawPosting(
-            source=f"alert:{alert_platform(src.domain) if src else 'email'}", title=a.title, company=a.company,
-            location=a.location or None, url=a.url or None,
-        ))
-    for p in parsed:
-        if p.gmail_id in from_ai or categories[p.gmail_id] != "job_alert":
-            continue
-        for item in rule_alerts.get(p.gmail_id) or alert_postings_rules(p):
-            raws.append(RawPosting(
-                source=f"alert:{alert_platform(p.domain)}", title=item["title"], company=item["company"],
-                location=item["location"] or None, url=item["url"],
-            ))
-    if raws:
-        result.postings = len(add_postings(db, user, raws))
+def _store(db: Session, user: User, account: GmailAccount, p: ParsedEmail, found: _Sorted, result: SyncResult) -> None:
+    """Keep the email with what it turned out to be, and let it update your applications."""
+    if db.scalar(select(EmailMessage.id).where(EmailMessage.account_id == account.id, EmailMessage.gmail_id == p.gmail_id)):
+        return  # stored since this sync began (another app window's sync, say)
+    ai, category = found.by_ai.get(p.gmail_id), found.category(p)
+    company = (ai.company if ai else None) or (guess_company(p) if category != "job_alert" else None)
+    role = (ai.role if ai else None) or guess_role(p)
+    extracted = {
+        "event_time": ai.event_time if ai else "",
+        "deadline": ai.deadline if ai else "",
+        "link": (ai.link if ai else None) or assessment_link(p) or "",
+        "summary": ai.summary if ai else "",
+        "message_id": p.message_id or "",
+    }
+    em = EmailMessage(
+        user_id=user.id,
+        account_id=account.id,
+        gmail_id=p.gmail_id,
+        thread_id=p.thread_id,
+        from_email=p.from_email[:255],
+        from_name=p.from_name[:255],
+        subject=p.subject[:500],
+        snippet=(p.snippet or p.text[:300])[:1000],
+        received_at=p.date,
+        category=category,
+        company=(company or None) and company[:200],
+        role=(role or None) and role[:200],
+        details=extracted,
+        processed_by="ai" if ai else "rules",
+    )
+    db.add(em)
+    db.flush()
+    try:
+        apply_email(db, user, em, p, extracted)
+    except Exception as e:  # one odd email must not stop the sync
+        log.exception("Couldn't apply email %s", p.gmail_id)
+        em.action = f"Not applied: {e}"[:300]
+    action = em.action or ""
+    result.new += 1
+    result.updated += bool(em.application_id and action.startswith("Updated"))
+    result.created += action.startswith("Created")
 
-    if parsed and not stopped:
-        account.sync_cursor = max(p.date for p in parsed)
-    account.last_synced_at = utcnow()
-    if stopped and not isinstance(stopped, GmailQuotaError):
-        account.status = "reauth" if isinstance(stopped, GmailAuthError) else "error"
-        account.last_error = str(stopped)[:500]
-    else:
-        account.status, account.last_error = "ok", None  # a quota stop isn't a fault: the next sync carries on
-    if stopped:
-        result.errors.append(str(stopped))
-    db.commit()
-    return result
+
+def _alert_jobs(parsed: list[ParsedEmail], found: _Sorted) -> list[RawPosting]:
+    """The jobs in alert digests (LinkedIn, Naukri, company careers sites…), for Discover. The AI reads them when it
+    can; otherwise the job links are pulled out of the email directly."""
+    sent_by = {p.gmail_id: f"alert:{alert_platform(p.domain)}" for p in parsed}
+    raws = [RawPosting(source=sent_by.get(a.email_id, "alert:email"), title=a.title, company=a.company,
+                       location=a.location or None, url=a.url or None) for a in found.ai_jobs]
+    read_by_ai = {a.email_id for a in found.ai_jobs}
+    for p in parsed:
+        if p.gmail_id not in read_by_ai and found.category(p) == "job_alert":
+            raws += [RawPosting(source=sent_by[p.gmail_id], title=j["title"], company=j["company"],
+                                location=j["location"] or None, url=j["url"])
+                     for j in found.alerts.get(p.gmail_id) or alert_postings_rules(p)]
+    return raws

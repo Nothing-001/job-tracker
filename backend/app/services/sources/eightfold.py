@@ -1,8 +1,10 @@
 """Eightfold careers sites (Microsoft's, among others)."""
 
 import re
-from collections.abc import Callable
+from functools import partial
 from typing import Any
+
+import httpx
 
 from .base import (
     DiscoveryError,
@@ -33,153 +35,120 @@ def eightfold_host(domain: str) -> str:
 
 
 def fetch_eightfold(domain: str, company: str | None = None, terms: SearchTerms | None = None) -> list[RawPosting]:
-    host = eightfold_host(domain)
-    what = f"{company or _title(domain.split('.', maxsplit=1)[0])} careers"
+    queries = (terms.queries[:4] if terms else []) or [""]
     india = terms.india if terms else True
-    found: dict[str, dict] = {}
-    stopped: str | None = None  # why paging stopped early, when it did
-    older = False  # the site hasn't switched on the newer search API
-    with client() as c:
-        for q in (terms.queries[:4] if terms else [""]) or [""]:
+    try:
+        return _Site(domain, company, india).read(queries)
+    except _NotSwitchedOn:
+        return _OlderSite(domain, company, india).read(queries)
+
+
+class _NotSwitchedOn(DiscoveryError):
+    """The site doesn't answer the newer search API."""
+
+
+class _Site:
+    """One careers site, read through Eightfold's newer search API."""
+
+    PAGES = 5  # per search
+
+    def __init__(self, domain: str, company: str | None, india: bool):
+        self.domain, self.host, self.india = domain, eightfold_host(domain), india
+        self.company = company or _title(domain.split(".", maxsplit=1)[0])
+        self.what = f"{self.company} careers"
+
+    def read(self, queries: list[str]) -> list[RawPosting]:
+        with client() as c:
+            found, stopped = self._list(c, queries)
+        out = [self._posting(pid, p) for pid, p in found.items()]
+        if stopped:
+            raise PartialResults(
+                f"{self.what}: {stopped} part-way, so this check kept the {len(out)} openings listed before that. The "
+                "rest are read on the next check.",
+                out,
+            )
+        return out
+
+    def _list(self, c: httpx.Client, queries: list[str]) -> tuple[dict[str, dict], str | None]:
+        """What the searches list, by job id, and why listing stopped part-way, if it did."""
+        found: dict[str, dict] = {}
+        for q in queries:
             start = 0
-            for _ in range(5):
-                params: dict[str, Any] = {"domain": domain, "query": q, "start": start}
-                if india:
-                    params["location"] = "India"
+            for _ in range(self.PAGES):
                 try:
-                    r = c.get(f"https://{host}/api/pcsx/search", params=params)
-                    if r.status_code == 403 and not found and "not enabled" in r.text.lower():
-                        older = True
-                        break
-                    data = _json(r, what)
+                    page = self._search(c, q, start)
                 except DiscoveryError as e:
                     if not found:
                         raise
-                    stopped = "was rate-limited" if "rate-limited" in str(e) else "stopped answering"
-                    break
-                d = data.get("data") or {}
-                positions = d.get("positions") or []
+                    return found, "was rate-limited" if "rate-limited" in str(e) else "stopped answering"
+                positions = page.get("positions") or []
                 for p in positions:
                     if p.get("id"):
                         found.setdefault(str(p["id"]), p)
                 start += len(positions)
-                if not positions or start >= int(d.get("count") or 0):
+                if not positions or start >= int(page.get("count") or 0):
                     break
-            if stopped or older:
-                break
-    if older:
-        return _fetch_eightfold_v2(host, domain, company, terms)
+        return found, None
 
-    def details_for(pid: str) -> Callable[[], dict]:
-        def run() -> dict:
-            with client() as c:
-                r = c.get(f"https://{host}/api/pcsx/position_details",
-                          params={"position_id": pid, "domain": domain, "hl": "en"})
-            if r.status_code != 200:
-                return {}
-            d = (r.json() or {}).get("data") or {}
-            return {"description": _text(d.get("jobDescription") or d.get("job_description") or "")}
+    # -------------------------------------------------------------- what differs between the two APIs
+    def _search(self, c: httpx.Client, query: str, start: int) -> dict:
+        """One page: {positions, count}."""
+        params: dict[str, Any] = {"domain": self.domain, "query": query, "start": start}
+        if self.india:
+            params["location"] = "India"
+        r = c.get(f"https://{self.host}/api/pcsx/search", params=params)
+        if r.status_code == 403 and "not enabled" in r.text.lower():
+            raise _NotSwitchedOn(f"{self.what}: access refused (403).")
+        return _json(r, self.what).get("data") or {}
 
-        return run
+    def _details(self, pid: str) -> dict:
+        with client() as c:
+            r = c.get(f"https://{self.host}/api/pcsx/position_details", params={"position_id": pid, "domain": self.domain, "hl": "en"})
+        if r.status_code != 200:
+            return {}
+        d = (r.json() or {}).get("data") or {}
+        return {"description": _text(d.get("jobDescription") or d.get("job_description") or "")}
 
-    out = []
-    for pid, p in found.items():
-        locs = p.get("locations") or p.get("standardizedLocations") or []
-        loc = _join(locs if isinstance(locs, list) else [str(locs)], "; ")
+    def _posting(self, pid: str, p: dict) -> RawPosting:
         path = p.get("positionUrl") or f"/careers/job/{pid}"
-        out.append(
-            RawPosting(
-                source=f"eightfold:{domain}",
-                external_id=str(p.get("displayJobId") or pid),
-                url=f"https://{host}{path}" if path.startswith("/") else path,
-                title=p.get("name") or "",
-                company=company or _title(domain.split(".", maxsplit=1)[0]),
-                location=loc or None,
-                posted_at=_epoch(p.get("postedTs") or p.get("creationTs")),
-                india_checked=india and is_indian(loc),
-                details=details_for(pid),
-            )
+        return self._raw(pid, p.get("displayJobId"), p.get("name"), p.get("locations") or p.get("standardizedLocations") or [],
+                         f"https://{self.host}{path}" if path.startswith("/") else path, p.get("postedTs") or p.get("creationTs"))
+
+    def _raw(self, pid: str, shown_id: Any, title: str | None, places: Any, url: str, posted: Any) -> RawPosting:
+        location = _join(places if isinstance(places, list) else [str(places)], "; ")
+        return RawPosting(
+            source=f"eightfold:{self.domain}",
+            external_id=str(shown_id or pid),
+            url=url,
+            title=title or "",
+            company=self.company,
+            location=location or None,
+            posted_at=_epoch(posted),
+            india_checked=self.india and is_indian(location),
+            details=partial(self._details, pid),
         )
-    if stopped:
-        raise PartialResults(
-            f"{what}: {stopped} part-way, so this check kept the {len(out)} openings listed before that. The rest are "
-            "read on the next check.",
-            out,
-        )
-    return out
 
 
-EIGHTFOLD_V2_PAGE = 10
+class _OlderSite(_Site):
+    """Careers sites that haven't switched on the newer search API (STMicroelectronics', for one) still answer the
+    older one, which the careers page itself uses: 10 openings a page, descriptions fetched one by one."""
 
+    PAGE = 10
 
-def _fetch_eightfold_v2(host: str, domain: str, company: str | None, terms: SearchTerms | None) -> list[RawPosting]:
-    """Eightfold careers sites that haven't switched on the newer search API (STMicroelectronics', for one) still
-    answer the older one, which the careers page itself uses: 10 openings a page, descriptions fetched one by one."""
-    what = f"{company or _title(domain.split('.', maxsplit=1)[0])} careers"
-    india = terms.india if terms else True
-    found: dict[str, dict] = {}
-    stopped: str | None = None
-    with client() as c:
-        for q in (terms.queries[:4] if terms else [""]) or [""]:
-            start = 0
-            for _ in range(5):
-                params: dict[str, Any] = {"domain": domain, "start": start, "num": EIGHTFOLD_V2_PAGE,
-                                          "sort_by": "timestamp"}
-                if q:
-                    params["query"] = q
-                if india:
-                    params["location"] = "India"
-                try:
-                    data = _json(c.get(f"https://{host}/api/apply/v2/jobs", params=params), what)
-                except DiscoveryError as e:
-                    if not found:
-                        raise
-                    stopped = "was rate-limited" if "rate-limited" in str(e) else "stopped answering"
-                    break
-                positions = data.get("positions") or []
-                for p in positions:
-                    if p.get("id"):
-                        found.setdefault(str(p["id"]), p)
-                start += len(positions)
-                if not positions or start >= int(data.get("count") or 0):
-                    break
-            if stopped:
-                break
+    def _search(self, c: httpx.Client, query: str, start: int) -> dict:
+        params: dict[str, Any] = {"domain": self.domain, "start": start, "num": self.PAGE, "sort_by": "timestamp"}
+        if query:
+            params["query"] = query
+        if self.india:
+            params["location"] = "India"
+        return _json(c.get(f"https://{self.host}/api/apply/v2/jobs", params=params), self.what)
 
-    def details_for(pid: str) -> Callable[[], dict]:
-        def run() -> dict:
-            with client() as c:
-                r = c.get(f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
-            if r.status_code != 200:
-                return {}
-            return {"description": _text((r.json() or {}).get("job_description") or "")}
+    def _details(self, pid: str) -> dict:
+        with client() as c:
+            r = c.get(f"https://{self.host}/api/apply/v2/jobs/{pid}", params={"domain": self.domain})
+        return {"description": _text((r.json() or {}).get("job_description") or "")} if r.status_code == 200 else {}
 
-        return run
-
-    out = []
-    for pid, p in found.items():
-        locs = p.get("locations") or [p.get("location")]
-        loc = _join(locs if isinstance(locs, list) else [str(locs)], "; ")
+    def _posting(self, pid: str, p: dict) -> RawPosting:
         url = p.get("canonicalPositionUrl") or ""
-        out.append(
-            RawPosting(
-                source=f"eightfold:{domain}",
-                external_id=str(p.get("display_job_id") or pid),
-                url=url if url.startswith(f"https://{host}/") else f"https://{host}/careers/job/{pid}",
-                title=p.get("name") or p.get("posting_name") or "",
-                company=company or _title(domain.split(".", maxsplit=1)[0]),
-                location=loc or None,
-                posted_at=_epoch(p.get("t_create")),
-                india_checked=india and is_indian(loc),
-                details=details_for(pid),
-            )
-        )
-    if stopped:
-        raise PartialResults(
-            f"{what}: {stopped} part-way, so this check kept the {len(out)} openings listed before that. The rest are "
-            "read on the next check.",
-            out,
-        )
-    return out
-
-
+        return self._raw(pid, p.get("display_job_id"), p.get("name") or p.get("posting_name"), p.get("locations") or [p.get("location")],
+                         url if url.startswith(f"https://{self.host}/") else f"https://{self.host}/careers/job/{pid}", p.get("t_create"))

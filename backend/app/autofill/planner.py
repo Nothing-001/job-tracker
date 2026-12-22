@@ -153,78 +153,100 @@ def pick_option(options: list[str], value: str, key: str) -> str | None:
 
 
 def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None, cover_letter: str | None) -> Plan:
-    plan = Plan()
-    used_groups: set[tuple[int, str]] = set()
-    radios: dict[tuple[int, str], list[FieldInfo]] = {}
+    planner = _Planner(fields, profile, answers, resume_pdf, cover_letter)
     for f in fields:
-        if f.type == "radio" and f.group:
-            radios.setdefault((f.frame, f.group), []).append(f)
+        planner.look_at(f)
+    return planner.plan
 
-    for f in fields:
+
+class _Planner:
+    def __init__(self, fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None,
+                 cover_letter: str | None):
+        self.profile, self.answers, self.resume_pdf, self.cover_letter = profile, answers, resume_pdf, cover_letter
+        self.plan = Plan()
+        self._radios: dict[tuple[int, str], list[FieldInfo]] = {}
+        for f in fields:
+            if f.type == "radio" and f.group:
+                self._radios.setdefault((f.frame, f.group), []).append(f)
+        self._answered: set[tuple[int, str]] = set()  # radio groups already dealt with
+
+    def look_at(self, f: FieldInfo) -> None:
         key = classify(f.label, f.name, f.id)
-        label = f.label or f.name or f.id or "(unlabelled field)"
         if key == "sensitive":
-            if label not in plan.sensitive:
-                plan.sensitive.append(label)
-            continue
+            if self._label(f) not in self.plan.sensitive:
+                self.plan.sensitive.append(self._label(f))
+        elif f.type == "file":
+            self._file(f, key)
+        elif f.type == "radio":
+            self._radio(f, key)
+        elif f.type == "checkbox":
+            self._checkbox(f, key)
+        elif not f.value.strip():  # one that's filled already (by the site or by you) is left alone
+            self._typed(f, key)
 
-        if f.type == "file":
-            if key == "resume" and resume_pdf:
-                plan.actions.append(Action(f.frame, f.idx, "upload", resume_pdf, key, label))
-            elif f.required:
-                plan.needs_input.append(label)
-            continue
+    @staticmethod
+    def _label(f: FieldInfo) -> str:
+        return f.label or f.name or f.id or "(unlabelled field)"
 
-        if f.type == "radio":
-            gkey = (f.frame, f.group or f"#{f.idx}")
-            if gkey in used_groups:
-                continue
-            used_groups.add(gkey)
-            group = radios.get(gkey, [f])
-            if any(g.value for g in group):
-                continue
-            value = profile_value(key, profile) if key else None
-            choice = pick_option([g.option_label for g in group], value, key or "") if value else None
-            target = next((g for g in group if g.option_label == choice), None) if choice else None
-            if target:
-                plan.actions.append(Action(target.frame, target.idx, "check", choice or "", key or "", label))
-            elif f.required:
-                plan.needs_input.append(label)
-            continue
+    def _do(self, f: FieldInfo, op: str, value: str, key: str | None, asked: FieldInfo | None = None) -> None:
+        self.plan.actions.append(Action(f.frame, f.idx, op, value, key or "", self._label(asked or f)))
 
-        if f.type == "checkbox":
-            # Only explicit yes/no profile answers; consent and terms boxes stay with you.
-            value = profile_value(key, profile) if key in YES_NO_KEYS else None
-            if value == "Yes" and not f.value:
-                plan.actions.append(Action(f.frame, f.idx, "check", "Yes", key or "", label))
-            elif f.required and not f.value:
-                plan.needs_input.append(label)
-            continue
+    def _leave(self, f: FieldInfo) -> None:
+        """Yours to fill in: it's pointed out when the form insists on it."""
+        if f.required:
+            self.plan.needs_input.append(self._label(f))
 
-        if f.value.strip():
-            continue  # already filled (by the site or by you)
+    # -------------------------------------------------------------- one method per kind of field
+    def _file(self, f: FieldInfo, key: str | None) -> None:
+        if key == "resume" and self.resume_pdf:
+            self._do(f, "upload", self.resume_pdf, key)
+        else:
+            self._leave(f)
 
-        value = None
-        if key == "cover_letter":
-            value = cover_letter or None
-        elif key and key != "resume":
-            value = profile_value(key, profile)
-        if value is None and f.type in TEXT_TYPES and (f.tag == "textarea" or not key):
-            value = match_answer(label, answers)
+    def _radio(self, f: FieldInfo, key: str | None) -> None:
+        name = (f.frame, f.group or f"#{f.idx}")
+        group = self._radios.get(name, [f])
+        if name in self._answered or any(g.value for g in group):
+            return
+        self._answered.add(name)
+        value = profile_value(key, self.profile) if key else None
+        choice = pick_option([g.option_label for g in group], value, key or "") if value else None
+        target = next((g for g in group if g.option_label == choice), None) if choice else None
+        if target:
+            self._do(target, "check", choice or "", key, asked=f)
+        else:
+            self._leave(f)
 
+    def _checkbox(self, f: FieldInfo, key: str | None) -> None:
+        """Only explicit yes/no profile answers; consent and terms boxes stay with you."""
+        if f.value:
+            return
+        if key in YES_NO_KEYS and profile_value(key, self.profile) == "Yes":
+            self._do(f, "check", "Yes", key)
+        else:
+            self._leave(f)
+
+    def _typed(self, f: FieldInfo, key: str | None) -> None:
+        """Text boxes and lists."""
+        value = self._value(f, key)
+        if value is not None and f.tag == "select":
+            value = pick_option(f.options, value, key or "") or None
         if value is None:
-            if f.required:
-                plan.needs_input.append(label)
-            continue
-        if f.tag == "select":
-            choice = pick_option(f.options, value, key or "")
-            if choice:
-                plan.actions.append(Action(f.frame, f.idx, "select", choice, key or "answer", label))
-            elif f.required:
-                plan.needs_input.append(label)
+            self._leave(f)
+        elif f.tag == "select":
+            self._do(f, "select", value, key or "answer")
         elif f.tag == "listbox" or f.type == "combobox":
             # The options show only once the list is open: the runner picks the one matching `value` (pick_option).
-            plan.actions.append(Action(f.frame, f.idx, "choose", value, key or "answer", label))
+            self._do(f, "choose", value, key or "answer")
         else:
-            plan.actions.append(Action(f.frame, f.idx, "fill", value, key or "answer", label))
-    return plan
+            self._do(f, "fill", value, key or "answer")
+
+    def _value(self, f: FieldInfo, key: str | None) -> str | None:
+        value = None
+        if key == "cover_letter":
+            value = self.cover_letter or None
+        elif key and key != "resume":
+            value = profile_value(key, self.profile)
+        if value is None and f.type in TEXT_TYPES and (f.tag == "textarea" or not key):
+            value = match_answer(self._label(f), self.answers)
+        return value

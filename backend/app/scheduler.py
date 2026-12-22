@@ -23,7 +23,7 @@ from . import llm as llm_module
 from .clock import utcnow
 from .config import get_settings
 from .db import SessionLocal, must_get
-from .llm import get_llm
+from .llm import LLM, get_llm
 from .models import Alert, GmailAccount, PushSubscription, User, UserSettings
 from .owner import get_owner, use_ai
 from .services import alerts, reminders
@@ -38,7 +38,6 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 def run_due_jobs() -> dict:
-    s = get_settings()
     llm = get_llm()
     started = time.monotonic()
     done = {"synced": 0, "discovered": 0, "backed_up": 0, "summaries": 0, "restore_checked": 0}
@@ -46,54 +45,72 @@ def run_due_jobs() -> dict:
         owner = get_owner(db)
         _backup(db, owner, done)
         _restore_check(db, owner, done)
-        now = utcnow()
-        for acct in db.scalars(select(GmailAccount).where(GmailAccount.status != "reauth")).all():
-            if acct.last_synced_at and now - acct.last_synced_at < timedelta(minutes=s.gmail_sync_minutes):
-                continue
-            user = must_get(db, User, acct.user_id)
-            email = acct.email  # read now: after a failed write the session can't load it until rolled back
-            try:
-                sync_account(db, acct, use_ai(db, user, llm))
-                done["synced"] += 1
-            except Exception:
-                db.rollback()
-                log.exception("Scheduled Gmail sync failed for %s", email)
+        done["synced"] = _sync_inboxes(db, llm)
         _gmail_alerts(db)
-        for us in db.scalars(select(UserSettings)).all():
-            if us.discovery_ran_at and now - us.discovery_ran_at < timedelta(hours=s.discovery_hours):
-                continue
-            if not us.preferences and us.discovery_ran_at is None:
-                continue  # never opened job search: don't fetch on behalf of an idle account
-            user = must_get(db, User, us.user_id)
-            prefs = preferences_of(db, user)
-            if not prefs.auto_discover or not has_sources(prefs):
-                continue
-            try:
-                result = run_discovery(db, user, use_ai(db, user, llm))
-                done["discovered"] += 1
-            except DiscoveryBusy:
-                continue  # a check you started is already running
-            except Exception as e:
-                log.exception("Scheduled discovery failed for user %s", user.id)
-                db.rollback()
-                alerts.open_alert(db, user, "discovery", "The job check failed", str(e)[:300], "/discover")
-                continue
-            if result.fetched == 0 and result.errors:
-                alerts.open_alert(db, user, "discovery", "The job check read nothing",
-                                  f"{len(result.errors)} sources failed, for example: {result.errors[0]}"[:500],
-                                  "/discover?view=sources")
-            elif result.fetched:
-                alerts.resolve(db, user, "discovery")
-            try:
-                notify_new_matches(db, user, result.new_ids)  # your phone hears about strong matches right away
-            except Exception:
-                log.exception("Notifying about new matches failed for user %s", user.id)
-                db.rollback()
+        done["discovered"] = _check_jobs(db, llm)
         done["summaries"] = _summaries(db)
         done["alert_setup"] = _alert_setup_reminder(db, owner)
         if owner is not None:
             _ai_alerts(db, owner, llm, started)
     return done
+
+
+def _due(last: datetime | None, every: timedelta) -> bool:
+    return last is None or utcnow() - last >= every
+
+
+def _sync_inboxes(db: Session, llm: LLM) -> int:
+    synced = 0
+    every = timedelta(minutes=get_settings().gmail_sync_minutes)
+    for acct in db.scalars(select(GmailAccount).where(GmailAccount.status != "reauth")).all():
+        if not _due(acct.last_synced_at, every):
+            continue
+        email = acct.email  # read now: after a failed write the session can't load it until rolled back
+        try:
+            sync_account(db, acct, use_ai(db, must_get(db, User, acct.user_id), llm))
+            synced += 1
+        except Exception:
+            db.rollback()
+            log.exception("Scheduled Gmail sync failed for %s", email)
+    return synced
+
+
+def _check_jobs(db: Session, llm: LLM) -> int:
+    checked = 0
+    every = timedelta(hours=get_settings().discovery_hours)
+    for us in db.scalars(select(UserSettings)).all():
+        if not _due(us.discovery_ran_at, every) or (not us.preferences and us.discovery_ran_at is None):
+            continue  # not yet; or this account never opened job search, so nothing is fetched for it
+        user = must_get(db, User, us.user_id)
+        prefs = preferences_of(db, user)
+        if prefs.auto_discover and has_sources(prefs):
+            checked += _check_for(db, user, llm)
+    return checked
+
+
+def _check_for(db: Session, user: User, llm: LLM) -> bool:
+    """One account's job check, with what it means for its alerts and its phone. False when it didn't run."""
+    try:
+        result = run_discovery(db, user, use_ai(db, user, llm))
+    except DiscoveryBusy:
+        return False  # a check you started is already running
+    except Exception as e:
+        log.exception("Scheduled discovery failed for user %s", user.id)
+        db.rollback()
+        alerts.open_alert(db, user, "discovery", "The job check failed", str(e)[:300], "/discover")
+        return False
+    if result.fetched == 0 and result.errors:
+        alerts.open_alert(db, user, "discovery", "The job check read nothing",
+                          f"{len(result.errors)} sources failed, for example: {result.errors[0]}"[:500],
+                          "/discover?view=sources")
+    elif result.fetched:
+        alerts.resolve(db, user, "discovery")
+    try:
+        notify_new_matches(db, user, result.new_ids)  # your phone hears about strong matches right away
+    except Exception:
+        log.exception("Notifying about new matches failed for user %s", user.id)
+        db.rollback()
+    return True
 
 
 def _backup(db: Session, owner: User | None, done: dict) -> None:

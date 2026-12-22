@@ -9,6 +9,7 @@ import re
 import socket
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -133,6 +134,19 @@ def _saved_facet(key: str) -> Any:
 
 def _save_facet(key: str, value: Any) -> None:
     _india_facets[key] = (time.time() + FACET_TTL, value)
+
+
+def _with_facet(key: str, was_saved: bool, read: Callable[[], int]) -> int:
+    """Read a site's jobs with an India filter; returns how many there are. A saved filter that may be out of date
+    (the site refused, or it found nothing) is forgotten, so the next check looks it up again."""
+    try:
+        total = read()
+    except DiscoveryError:
+        _india_facets.pop(key, None)
+        raise
+    if was_saved and total == 0:
+        _india_facets.pop(key, None)
+    return total
 
 
 def facet_snapshot() -> dict:
