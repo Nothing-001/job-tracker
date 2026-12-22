@@ -17,8 +17,11 @@ answers. Two brakes keep a site's bad day from emptying your lists: a listing mu
 (under half) doesn't count as showing anything missing, and a check that would close more than half of one
 source's open jobs closes none of them (it's reported as held). A job that's listed again, or that a lookup finds,
 reopens; a job a check closed is looked up once more two days later, in case its site erred; your own "still
-open" is never overruled. The report counts each platform's answers (open, gone, unclear), so a lookup that has
-stopped working shows up as all unclear.
+open" is never overruled, not even one you give while the check is asking. The report counts each platform's answers
+(open, gone, unclear), so a lookup that has stopped working shows up as all unclear.
+
+Lookups go where they can help. Only jobs you can see are looked up: a stored job your settings leave out waits until
+it fits them again. And a site whose lookups all came back unclear is asked about one job a check until it answers.
 
 Jobs from alert emails (LinkedIn and the like) are never looked up on those sites: the app finds the same job on the
 company's own careers site (its twin), first among what that site listed, then by asking the site's own search for
@@ -29,7 +32,7 @@ also be marked closed by hand, which, unlike Dismiss, says nothing about whether
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -42,7 +45,9 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import JobPosting, User, utcnow
 from ..textutil import norm_company
+from ..user_settings import preferences_of
 from .fetching import SourceResult
+from .filters import fits_settings
 from .postings import dedupe_key, url_key
 from .sources import (
     CHECKS,
@@ -82,6 +87,7 @@ BRAKE_MIN = 5
 PER_SITE = 6  # lookups per site (per Workday data centre) in one check
 SITE_LIMITS = {"himalayas.app": 15}  # a job board holding many of your jobs, not one company's careers site
 TOTAL = 40  # and in all
+SILENT = 3  # lookups a site leaves unanswered in one check before it's asked about one job a check, until it answers
 ACTIVE = ("new", "saved", "added")
 _WD_CENTRE = re.compile(r"\.(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
 
@@ -253,11 +259,16 @@ def track(
     previous: dict[str, int] | None = None,
     finder: Finder = find_by_title,
     resting: Resting = lookup_resting,
+    silent: Collection[str] | None = None,
 ) -> dict:
-    """After a check has read its sources: mark what's still listed, close what's gone, reopen what's back.
-    previous: how many jobs each source listed at its last good read (the report's counts), for the shrink brake."""
+    """After a check has read its sources: mark what's still listed, close what's gone, reopen what's back. Saving is
+    the caller's; nothing is written to the database while sites are being asked.
+    previous: how many jobs each source listed at its last good read (the report's counts), for the shrink brake.
+    silent: the sites whose lookups got no clear answer last time (the report's silent)."""
     now = now or utcnow()
     previous = previous or {}
+    silent = set(silent or ())
+    prefs = preferences_of(db, user)
     listed: dict[str, set[str]] = {}  # source → the links and keys it listed this time
     counts: Counter = Counter()
     whole: dict[str, bool] = {}
@@ -297,6 +308,7 @@ def track(
     active: Counter = Counter()  # open jobs per followed source, for the brake
     to_close: dict[str, list[JobPosting]] = {}
     asks: list[_Ask] = []
+    sites: set[str] = set()  # every site an open job is on, so `silent` doesn't keep ones that no longer matter
     for p in db.scalars(select(JobPosting).where(
         JobPosting.user_id == user.id, JobPosting.status.in_(ACTIVE),
         or_(JobPosting.closed_at.is_(None), JobPosting.closed_by == "check"),
@@ -306,6 +318,7 @@ def track(
             continue
         src, url, eid = followed
         kind = _kind(src)
+        sites.add(_site(url, src))
         if not p.closed_at:
             active[src] += 1
         have = listed.get(src)
@@ -338,6 +351,7 @@ def track(
         elif kind in CHECKS and due and (on_its_own or stale or (read and p.missed >= MISSES)):
             asks.append(_Ask(p, src, url, eid))
 
+    asks = [a for a in asks if a.p.status != "new" or fits_settings(a.p, prefs)]  # only jobs you can see
     picked: list[_Ask] = []
     per_site: Counter = Counter()
     waiting = 0  # lookups not made: their site is in a bot-check wait or a cool-down, and would refuse them unasked
@@ -347,10 +361,11 @@ def track(
             waiting += 1  # stays due: asked once its site is back, and its slot goes to a site that can answer
             continue
         site = _site(a.url, a.src)
-        if len(picked) < TOTAL and per_site[site] < SITE_LIMITS.get(site, PER_SITE):
+        if len(picked) < TOTAL and per_site[site] < (1 if site in silent else SITE_LIMITS.get(site, PER_SITE)):
             per_site[site] += 1
             picked.append(a)
     tally: dict[str, Counter] = {}
+    answered: set[str] = set()  # sites that gave a clear answer
     if picked:
         if progress:
             progress(f"Checking whether {len(picked)} jobs are still open", 0, 1)
@@ -361,6 +376,8 @@ def track(
             p = a.p
             p.checked_at = now
             tally.setdefault(_kind(a.src), Counter())[ANSWER[still]] += 1
+            if still is not None:
+                answered.add(_site(a.url, a.src))
             if still is True:
                 reopened += _open(p, now)
             elif still is False and not a.confirm:
@@ -373,9 +390,13 @@ def track(
             log.warning("Closed-job check: none of %d lookups on %s gave a clear answer; the site may be refusing "
                         "the app or have changed its API", sum(t.values()), kind)
 
+    # What you said about a job while its site was being asked counts for more than the site's answer.
+    yours = set(db.scalars(select(JobPosting.id).where(JobPosting.user_id == user.id,
+                                                       JobPosting.closed_by.in_(("open", "you")))))
     closed = 0
     held = []
-    for src, jobs in to_close.items():
+    for src, found_gone in to_close.items():
+        jobs = [p for p in found_gone if p.id not in yours]
         if len(jobs) > max(BRAKE_MIN, BRAKE * active[src]):
             held.append(src)
             log.warning("Closed-job check: %s would close %d of its %d open jobs at once; held back this time",
@@ -386,6 +407,7 @@ def track(
         closed += len(jobs)
     # a source that couldn't be read keeps its last good count, so the shrink brake still has something to go on
     kept = {s: n for s, n in previous.items() if s in attempted and s not in counts}
+    unanswered = {s for s, n in per_site.items() if n >= SILENT} | (silent & sites)
     return {"closed": closed, "reopened": reopened, "looked_up": len(picked), "waiting": waiting, "twins": twins,
-            "held": sorted(held), "suspect": suspect, "counts": {**kept, **counts},
+            "held": sorted(held), "suspect": suspect, "counts": {**kept, **counts}, "silent": sorted(unanswered - answered),
             "answers": {k: dict(t) for k, t in sorted(tally.items())}}

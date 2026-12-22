@@ -13,6 +13,10 @@ A check, step by step (_run):
   7. expire old unseen postings and save the report the Sources tab shows
   8. add each source's outcome to its counts for the source registry  registry.record_checks
 
+It saves as it goes, after 4 and 5 and after each batch of reviews in 6. SQLite lets one connection write at a time,
+so nothing may be left unsaved while a site or the AI is being asked: whatever you save meanwhile would have to wait
+for the check, and fail after 30 seconds.
+
 This module also runs checks and AI reviews in the background (the "Check now" and "Review now" buttons) and
 reports their progress. The curated employer list is in catalog.py; the readers for each site in sources/.
 """
@@ -144,8 +148,11 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     candidates = _candidates(prefs, results, ix, db)  # 2
     read_descriptions(candidates, workers, progress)  # 3
     new = _store_new(db, user, prefs, candidates, ix)  # 4
+    db.commit()
+    last = before.get("closing") or {}
     closing_report = closing.track(db, user, results, progress,  # 5, before the AI spends anything on closed jobs
-                                   previous=(before.get("closing") or {}).get("counts"))
+                                   previous=last.get("counts"), silent=last.get("silent"))
+    db.commit()
     scored = 0
     if llm and prefs.ai_per_run:  # 6
         progress("Ranking the best matches with AI", 0, 1)
