@@ -81,11 +81,11 @@ def test_anthropic_api_light_tier(monkeypatch):
                                          "usage": {"input_tokens": 10, "output_tokens": 5}})
 
     monkeypatch.setattr("app.llm.httpx.post", post)
-    api = L.AnthropicAPILLM("key", "claude-sonnet-5-5", 30, light_model="claude-haiku-5-5")
+    api = L.AnthropicAPILLM("key", "claude-sonnet-5-6", 30, light_model="claude-haiku-5-5")
     assert api.complete_json("s", "p", {"type": "object"}, tier="light") == {"ok": True}
     assert seen["model"] == "claude-haiku-5-5"
     api.complete_json("s", "p", {"type": "object"})
-    assert seen["model"] == "claude-sonnet-5-5"
+    assert seen["model"] == "claude-sonnet-5-6"
 
 
 # ---------------------------------------------------------------- email: only unclear mail goes to the AI

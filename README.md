@@ -220,7 +220,7 @@ Each request runs `claude -p` headless in an empty temp folder. Built-in tools a
 
 ### `anthropic_api`: an API key, for anyone
 
-Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`). AI works for every account.
+Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `claude-sonnet-5-6`). AI works for every account.
 
 ### Free AI backups
 
