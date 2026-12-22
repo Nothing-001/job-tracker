@@ -204,7 +204,8 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -
 
 
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:
-    """Have the AI review up to `limit` waiting postings, in batches. Returns how many it scored."""
+    """Have the AI review up to `limit` waiting postings, in batches, each saved before the next is asked for. Returns
+    how many it scored."""
     resume = resume_text_for(db, user)
     if not resume.strip() or limit <= 0:
         return 0
@@ -232,6 +233,7 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
                 continue
             _apply_ai(p, item, prefs.level)
             scored += 1
+        db.commit()
     return scored
 
 

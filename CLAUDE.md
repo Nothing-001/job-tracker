@@ -97,6 +97,9 @@ downloading Chromium).
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
+- **Commit before waiting.** SQLite lets one connection write at a time, and another save gives up after 30 seconds, so
+  never leave flushed changes uncommitted while a site, the AI or a push service is being asked. A check
+  commits after storing, after `closing.track` and after each AI batch (`tests/test_check_in_steps.py`).
 - **Tests come with every behaviour change.** Network calls in tests go through `httpx.MockTransport`.
 - **Words on screen and in docs:** plain, specific, second person, short sentences.
 
@@ -121,8 +124,10 @@ downloading Chromium).
   accepting applications", "position filled" or "page not found" in its title, headings or opening lines counts as a
   "not found" answer (`closed_by_text` in `sources/lookup.py`). A job no check has confirmed for 10 days
   (`seen_at`, else `fetched_at`: `last_confirmed` in `services/filters.py`) leaves New for Discover's Unverified tab,
-  is tagged from 4 days, and expires at 30; a check that finds it again brings it back. Lookups skip a site that is
-  in a bot-check wait or cool-down (`polite.resting`, each lookup's host in `sources/lookup.py` `CHECKS`). Per-job lookups live in
+  is tagged from 4 days, and expires at 30; a check that finds it again brings it back. Lookups (40 a check) go only to
+  jobs the settings show, skip a site that is in a bot-check wait or cool-down (`polite.resting`, each lookup's host in
+  `sources/lookup.py` `CHECKS`), and ask a site that gave no clear answer about one job a check until it does (the
+  report's `silent`). Per-job lookups live in
   `sources/lookup.py`; title searches for LinkedIn alert jobs (to find the same job on the company's own site) in
   `sources/find.py`.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers

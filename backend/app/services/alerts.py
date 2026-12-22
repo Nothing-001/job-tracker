@@ -44,7 +44,7 @@ def open_alert(db: Session, user: User, kind: str, title: str, detail: str = "",
         log.warning("Alert: %s. %s", title, detail)
     else:
         a.title, a.detail, a.url, a.last_at = title[:200], detail[:500], url[:200], now
-    db.flush()
+    db.commit()  # before the push services are asked, which can take a while each
     if preferences_of(db, user).notify_alerts and (a.notified_at is None or now - a.notified_at >= REMIND_EVERY):
         result = send_to_user(db, user, {"title": title, "body": detail[:300], "url": url, "tag": _topic(kind)},
                               topic=_topic(kind))

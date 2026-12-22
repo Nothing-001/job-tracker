@@ -145,7 +145,7 @@ def test_a_check_that_would_close_most_of_a_sources_jobs_closes_none(db, user):
 
 
 def test_lookups_are_capped_per_site_and_a_pending_second_answer_goes_first(db, user):
-    jobs = [_posting(db, user, WD, WD_URL.format(f"{i}x"), title=f"Job {i}", missed=5) for i in range(10)]
+    jobs = [_posting(db, user, WD, WD_URL.format(f"{i}x"), title=f"Engineer, Team {chr(65 + i)}", missed=5) for i in range(10)]
     jobs[9].gone, jobs[9].checked_at = 1, T0 - timedelta(days=1)
     ask = Answers()
     _run(db, user, _listing(WD, _raw(WD, WD_URL.format("zz"), title="Other")), lookup=ask)
@@ -155,8 +155,8 @@ def test_lookups_are_capped_per_site_and_a_pending_second_answer_goes_first(db, 
 def test_a_site_refusing_the_app_gives_its_lookups_to_sites_that_can_answer(db, user):
     """Himalayas is in its bot-check wait: its jobs aren't looked up (they'd be refused unasked) and stay due, and
     the Workday jobs get their lookups."""
-    wd = [_posting(db, user, WD, WD_URL.format(f"{i}w"), title=f"Job {i}", missed=5) for i in range(4)]
-    him = [_posting(db, user, "himalayas", f"https://himalayas.app/companies/acme/jobs/job-{i}", title=f"Remote {i}")
+    wd = [_posting(db, user, WD, WD_URL.format(f"{i}w"), title=f"Engineer, Team {chr(65 + i)}", missed=5) for i in range(4)]
+    him = [_posting(db, user, "himalayas", f"https://himalayas.app/companies/acme/jobs/job-{i}", title=f"Remote engineer, Team {chr(65 + i)}")
            for i in range(4)]
     ask = Answers()
     r = _run(db, user, _listing(WD, _raw(WD, WD_URL.format("zz"), title="Other")), lookup=ask,
