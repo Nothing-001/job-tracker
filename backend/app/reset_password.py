@@ -15,18 +15,7 @@ from sqlalchemy import select
 
 from .db import SessionLocal
 from .models import User
-from .schemas import MAX_PASSWORD_BYTES
-from .security import hash_password
-
-MIN_LENGTH = 8
-
-
-def _password_problem(pw: str) -> str | None:
-    if len(pw) < MIN_LENGTH:
-        return f"Use at least {MIN_LENGTH} characters."
-    if len(pw.encode("utf-8")) > MAX_PASSWORD_BYTES:
-        return f"Use at most {MAX_PASSWORD_BYTES} bytes."
-    return None
+from .security import hash_password, password_problem
 
 
 def run(ask: Callable[[str], str] = input, ask_secret: Callable[[str], str] = getpass.getpass,
@@ -49,9 +38,9 @@ def run(ask: Callable[[str], str] = input, ask_secret: Callable[[str], str] = ge
         say(f"\nChoosing a new password for {user.email}. (Typing doesn't show on screen.)")
         for _ in range(3):
             pw = ask_secret("New password: ")
-            problem = _password_problem(pw)
+            problem = password_problem(pw, user.email)
             if problem:
-                say(problem)
+                say(f"That password {problem}.")
                 continue
             if ask_secret("Type it again: ") != pw:
                 say("The two didn't match. Try again.")

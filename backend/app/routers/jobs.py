@@ -11,7 +11,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..llm import LLM, LLMError, get_llm
 from ..models import Application, JobPosting, Status, User
-from ..pipeline import guess_role_type, log_event
+from ..pipeline import guess_role_type, new_application
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, http_url
 from ..security import get_current_user
@@ -78,14 +78,11 @@ _COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
-def _out(p: JobPosting, level: str | None = None, preview: bool = False, prefs: Preferences | None = None) -> PostingOut:
-    """A posting as the UI shows it. With your level, an AI score for a job above it is shown capped; with your
-    preferences, a job outside your cities (when you track all of India) is scored lower and marked. preview sends
-    only the description's opening, which keeps the list small on a phone."""
-    if level is None and prefs is not None:
-        level = prefs.level
+def _out(p: JobPosting, prefs: Preferences, preview: bool = False) -> PostingOut:
+    """A posting as the UI shows it, scored for your settings (matching.display_score). preview sends only the
+    description's opening, which keeps the list small on a phone."""
     label, link = source_label(p.source)
-    ai, gaps = capped_ai(p, level)
+    ai, gaps = capped_ai(p, prefs.level)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
     fields.update(ai_score=ai, ai_gaps=gaps)
     desc, full = p.description, True
@@ -96,13 +93,13 @@ def _out(p: JobPosting, level: str | None = None, preview: bool = False, prefs: 
     years = stated_years(p.description)
     return PostingOut(
         **fields,
-        score=display_score(p, level, prefs),
+        score=display_score(p, prefs),
         outside_cities=place_penalty(p, prefs) > 0,
         source_label=label,
         source_link=link,
         origin=origin_of(p.source),
         experience_years=years,
-        over_level=level is not None and over_level(years, level),
+        over_level=over_level(years, prefs.level),
         description_full=full,
         unverified_days=unverified_days(p),
     )
@@ -143,10 +140,10 @@ def list_postings(
         rows = [p for p in rows if posting_visible(p, prefs)]
     elif status == "unverified":  # fit your settings, but no check has confirmed them lately (their site isn't read)
         rows = [p for p in rows if fits_settings(p, prefs) and is_unverified(p)]
-    scored = [(p, display_score(p, prefs.level, prefs)) for p in rows]
+    scored = [(p, display_score(p, prefs)) for p in rows]
     scored = [(p, sc) for p, sc in scored if sc >= min_score]
     scored.sort(key=lambda x: (-x[1], x[0].id))
-    return [_out(p, preview=True, prefs=prefs) for p, _ in scored[:limit]]
+    return [_out(p, prefs, preview=True) for p, _ in scored[:limit]]
 
 
 @router.get("/count")
@@ -156,7 +153,7 @@ def count_postings(db: Session = Depends(get_db), user: User = Depends(get_curre
     rows = db.scalars(select(JobPosting).where(
         JobPosting.user_id == user.id, JobPosting.status == "new", JobPosting.closed_at.is_(None)))
     visible = [p for p in rows if posting_visible(p, prefs)]
-    return {"new": len(visible), "strong": sum(display_score(p, prefs.level, prefs) >= prefs.min_score for p in visible)}
+    return {"new": len(visible), "strong": sum(display_score(p, prefs) >= prefs.min_score for p in visible)}
 
 
 # ------------------------------------------------------------------ checking for new openings
@@ -361,7 +358,7 @@ def import_job(body: ImportIn, db: Session = Depends(get_db), user: User = Depen
         p = import_posting(db, user, use_ai(db, user, llm), body.url, body.text, body.company)
     except DiscoveryError as e:
         raise HTTPException(422, str(e)) from e
-    return _out(p)
+    return _out(p, preferences_of(db, user))
 
 
 class PostingUpdate(BaseModel):
@@ -378,7 +375,7 @@ class PostingUpdate(BaseModel):
 @router.get("/{posting_id}", response_model=PostingOut)
 def get_posting(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """One posting with its whole description (lists send only the opening)."""
-    return _out(_owned(db, user, posting_id), prefs=preferences_of(db, user))
+    return _out(_owned(db, user, posting_id), preferences_of(db, user))
 
 
 @router.patch("/{posting_id}", response_model=PostingOut)
@@ -388,7 +385,7 @@ def update_posting(posting_id: int, body: PostingUpdate, db: Session = Depends(g
         raise HTTPException(422, "Already in your pipeline")
     p.status = body.status
     db.commit()
-    return _out(p)
+    return _out(p, preferences_of(db, user))
 
 
 class ClosedIn(BaseModel):
@@ -402,7 +399,7 @@ def mark_closed(posting_id: int, body: ClosedIn, db: Session = Depends(get_db), 
     p = _owned(db, user, posting_id)
     set_closed(p, body.closed)
     db.commit()
-    return _out(p, prefs=preferences_of(db, user))
+    return _out(p, preferences_of(db, user))
 
 
 class StillOpenOut(BaseModel):
@@ -419,7 +416,7 @@ def still_open_now(posting_id: int, db: Session = Depends(get_db), user: User = 
     p = _owned(db, user, posting_id)
     answer, where = check_now(p)
     db.commit()
-    return StillOpenOut(answer=answer, where=where, posting=_out(p, prefs=preferences_of(db, user)))
+    return StillOpenOut(answer=answer, where=where, posting=_out(p, preferences_of(db, user)))
 
 
 class GoogleHit(BaseModel):
@@ -471,8 +468,9 @@ def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User =
         app = db.get(Application, p.application_id)
         if app:
             return ApplicationOut.model_validate(app)
-    app = Application(
-        user_id=user.id,
+    score = display_score(p, preferences_of(db, user))
+    app = new_application(
+        user.id, "created", "Added from Discover",
         company=p.company or "Unknown company",
         role=p.title,
         role_type=guess_role_type(p.title),
@@ -481,10 +479,8 @@ def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User =
         job_url=p.url,
         jd_text=p.description,
         status=Status.wishlist,
-        notes=(f"Match {round(p.ai_score if p.ai_score is not None else p.keyword_score)}/100. {p.ai_summary or ''}").strip(),
-        events=[],
+        notes=f"Match {round(score)}/100. {p.ai_summary or ''}".strip(),
     )
-    log_event(app, "created", "Added from Discover")
     db.add(app)
     db.flush()
     p.status, p.application_id = "added", app.id
@@ -500,8 +496,9 @@ def estimate_posting_pay(
 ):
     """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced."""
     p = _owned(db, user, posting_id)
+    prefs = preferences_of(db, user)
     if p.pay and p.pay.get("source") != "ai":
-        return _out(p)
+        return _out(p, prefs)
     try:
         found = estimate_pay(db, user, llm, p)
     except (LLMError, ValidationError):
@@ -509,4 +506,4 @@ def estimate_posting_pay(
     if not found:
         raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
     db.commit()
-    return _out(p)
+    return _out(p, prefs)

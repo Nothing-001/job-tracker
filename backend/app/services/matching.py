@@ -105,12 +105,12 @@ def _with_years_gap(gaps: list, years: int | None) -> list:
     return [f"Asks for {years}+ years of experience", *gaps][:3]
 
 
-def capped_ai(p: JobPosting, level: str | None) -> tuple[int | None, list]:
+def capped_ai(p: JobPosting, level: str) -> tuple[int | None, list]:
     """The AI score and gaps as shown for your level: a job asking for more experience than your level is capped
     (also for postings reviewed before the cap existed, or when you change your level)."""
     gaps = list(p.ai_gaps or [])
-    if p.ai_score is None or level is None:
-        return p.ai_score, gaps
+    if p.ai_score is None:
+        return None, gaps
     years = stated_years(p.description)
     if not over_level(years, level) or p.ai_score <= AI_CAP_OVER_LEVEL:
         return p.ai_score, gaps
@@ -120,22 +120,23 @@ def capped_ai(p: JobPosting, level: str | None) -> tuple[int | None, list]:
 OUTSIDE_CITIES_PENALTY = 10  # points off a job in India but outside your cities, when you track all of India
 
 
-def place_penalty(p: JobPosting, prefs: Preferences | None) -> int:
+def place_penalty(p: JobPosting, prefs: Preferences) -> int:
     """Points taken off for a job outside your cities. Deterministic and applied when the score is shown, so a change
     to your locations takes effect on every stored job, AI-reviewed or not, without a new review."""
-    return OUTSIDE_CITIES_PENALTY if prefs is not None and outside_cities(p.location, prefs) else 0
+    return OUTSIDE_CITIES_PENALTY if outside_cities(p.location, prefs) else 0
 
 
-def display_score(p: JobPosting, level: str | None = None, prefs: Preferences | None = None) -> float:
-    """The score the Discover page shows, sorts by and counts as a strong match: the AI's (capped for a job above
-    your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap.
-    With your preferences, a job outside your cities scores lower when you track all of India."""
-    ai, _ = capped_ai(p, level)
+def display_score(p: JobPosting, prefs: Preferences) -> float:
+    """The score a job has everywhere it's shown, sorted by or counted as a strong match: the AI's (capped for a job
+    above your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap,
+    less a few points for a job outside your cities when you track all of India. It always needs your settings: the
+    same job without them would show a different score."""
+    ai, _ = capped_ai(p, prefs.level)
     if ai is not None:
         score = float(ai)
     else:
         score = p.rank_score if p.rank_score is not None else p.keyword_score
-        if level and over_level(stated_years(p.description), level):
+        if over_level(stated_years(p.description), prefs.level):
             score = min(score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
     return max(0.0, score - place_penalty(p, prefs))
 

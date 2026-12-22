@@ -1,6 +1,9 @@
-"""Status changes and timeline entries, shared by the API and the background email sync."""
+"""New applications, status changes and timeline entries, shared by the API and the background email sync."""
 
 from datetime import date
+from typing import Any
+
+from sqlalchemy import String
 
 from .models import Application, ApplicationEvent, RoleType, Status
 
@@ -11,8 +14,21 @@ RANK = {Status.wishlist: 0, Status.applied: 1, Status.oa: 2, Status.interviewing
 CLOSED = {Status.rejected, Status.withdrawn, Status.ghosted}
 
 
+# How much each text column of an application holds, read from the table itself.
+_LIMITS = {c.name: c.type.length for c in Application.__table__.columns if type(c.type) is String and c.type.length}
+
+
 def log_event(app: Application, kind: str, detail: str) -> None:
     app.events.append(ApplicationEvent(kind=kind, detail=detail[:500]))
+
+
+def new_application(user_id: int, kind: str, detail: str, **fields: Any) -> Application:
+    """A new application, whoever adds it: the form, Discover or an email. Text is cut to what its column holds (a
+    job's title can run longer), and its timeline opens with how it was added (`kind` and `detail`)."""
+    cut = {k: v[:_LIMITS[k]] if k in _LIMITS and isinstance(v, str) else v for k, v in fields.items()}
+    app = Application(user_id=user_id, events=[], rounds=[], **cut)
+    log_event(app, kind, detail)
+    return app
 
 
 def set_status(app: Application, new: Status, when: date | None = None, note: str = "") -> bool:

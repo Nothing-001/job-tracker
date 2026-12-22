@@ -76,7 +76,7 @@ def test_rating_jobs_unlocks_the_numbers_and_the_learned_ranker(client, db, jobs
     db.expire_all()
     good, bad = db.get(JobPosting, made[0].id), db.get(JobPosting, made[1].id)
     assert good.rank_score > 70 > 30 > bad.rank_score  # the learned score, 0-100
-    assert display_score(good, "fresher") == good.rank_score  # shown where there's no AI review
+    assert display_score(good, preferences_of(db, db.get(User, uid))) == good.rank_score  # shown where there's no AI review
     back = client.put("/api/ranking/ranker", json={"ranker": "keywords"}, headers=h).json()
     db.expire_all()
     assert back["ranker"] == "keywords" and db.get(JobPosting, made[0].id).rank_score is None
@@ -202,3 +202,14 @@ def test_comparing_providers_reports_gaps_and_agreement(db, jobs, monkeypatch):
     assert report["postings"] == 6 and main["scored"] == 6 and main["precision"] == 1.0 and main["auc"] == 1.0
     assert backup["mean_gap"] == 6.0 and backup["rank_agreement"] == 1.0
     assert preferences_of(db, db.get(User, uid)) and ranking.get_user_settings(db, db.get(User, uid)).ranking["providers"]
+
+
+def test_a_job_the_ranker_scores_zero_is_not_offered_as_a_top_match(client, db):
+    """Nothing is rated yet, so the first job to rate comes from the high scorers. A rank score of 0 is a score."""
+    register(client)
+    user = db.query(User).one()
+    for i, (kw, rank) in enumerate([(90.0, 0.0), (70.0, 70.0)]):
+        db.add(JobPosting(user_id=user.id, source="lever:acme", dedupe_key=f"z{i}", title=f"Engineer {i}", company="Acme",
+                          keyword_score=kw, rank_score=rank, fetched_at=utcnow()))
+    db.commit()
+    assert {ranking.next_to_rate(db, user, set()).title for _ in range(30)} == {"Engineer 1"}

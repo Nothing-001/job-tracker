@@ -32,7 +32,7 @@ from ..models import (
     User,
     utcnow,
 )
-from ..pipeline import CLOSED, advance_to, guess_role_type, log_event, set_status
+from ..pipeline import CLOSED, advance_to, guess_role_type, log_event, new_application, set_status
 from ..textutil import norm_company, parse_iso, tokens
 from .gmail import Gmail, GmailAuthError, GmailError, GmailQuotaError
 from .mail import (
@@ -123,21 +123,18 @@ def apply_email(db: Session, user: User, em: EmailMessage, parsed: ParsedEmail, 
         if not em.company:
             em.action = "Couldn't tell which company this is about; not linked"
             return
-        app = Application(
-            user_id=user.id,
-            company=em.company[:200],
-            role=(em.role or "Role from email")[:200],
+        app = new_application(
+            user.id, "email", f"Created from email: {parsed.subject[:200]}",
+            company=em.company,
+            role=em.role or "Role from email",
             role_type=guess_role_type(em.role),
             source="email",
             status=INITIAL_STATUS[cat],
             applied_on=when,
             notes=f"Added automatically from an email ({parsed.date:%d %b %Y}).",
-            events=[],
-            rounds=[],
         )
         db.add(app)
         db.flush()
-        log_event(app, "email", f"Created from email: {parsed.subject[:200]}")
         em.application_id = app.id
         em.action = f"Created application ({INITIAL_STATUS[cat].value})"
         if cat in ("oa_invite", "interview_invite"):

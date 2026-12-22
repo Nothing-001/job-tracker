@@ -41,13 +41,12 @@ def test_a_job_with_no_city_or_a_remote_job_is_not_marked_outside():
 
 def test_the_score_shown_is_lower_outside_your_cities_for_ai_and_keyword_scores():
     here, there = _job("Noida"), _job("Bengaluru")
-    assert display_score(here, "fresher", ALL_INDIA) == 70.0
-    assert display_score(there, "fresher", ALL_INDIA) == 70.0 - OUTSIDE_CITIES_PENALTY
-    assert display_score(there, "fresher", NCR_ONLY) == 70.0  # unchanged when you track only your cities
-    assert display_score(there, "fresher") == 70.0  # and with no preferences
+    assert display_score(here, ALL_INDIA) == 70.0
+    assert display_score(there, ALL_INDIA) == 70.0 - OUTSIDE_CITIES_PENALTY
+    assert display_score(there, NCR_ONLY) == 70.0  # unchanged when you track only your cities
     reviewed = _job("Bengaluru", ai_score=82)
-    assert display_score(reviewed, "fresher", ALL_INDIA) == 82.0 - OUTSIDE_CITIES_PENALTY
-    assert display_score(_job("Pune", keyword_score=4.0), "fresher", ALL_INDIA) == 0.0  # never below 0
+    assert display_score(reviewed, ALL_INDIA) == 82.0 - OUTSIDE_CITIES_PENALTY
+    assert display_score(_job("Pune", keyword_score=4.0), ALL_INDIA) == 0.0  # never below 0
 
 
 def test_the_ai_is_told_the_cities_are_preferred_and_not_to_mark_the_city_down_itself():

@@ -40,6 +40,9 @@ def reject_nulls(data: Any, fields: set[str]) -> Any:
 
 
 class ORM(BaseModel):
+    """What the API sends back: rows as they are stored. Limits on what may be typed belong to the ...In and ...Update
+    models only. Checked again here, one row that breaks a limit would turn its whole list into an error."""
+
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -66,7 +69,7 @@ class UserCreate(BaseModel):
 
 class UserOut(ORM):
     id: int
-    email: EmailStr
+    email: str
     name: str
 
 
@@ -77,13 +80,15 @@ class Token(BaseModel):
 
 # ---------- resumes ----------
 class ResumeFields(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: str
     description: str | None = None
     link: str | None = None
     content: str | None = None
 
 
 class ResumeIn(ResumeFields):
+    name: str = Field(min_length=1, max_length=120)
+
     @field_validator("link")
     @classmethod
     def check_link(cls, v: str | None) -> str | None:
@@ -151,8 +156,8 @@ class RoundWithApp(RoundOut):
 
 # ---------- applications ----------
 class ApplicationBase(BaseModel):
-    company: str = Field(min_length=1, max_length=200)
-    role: str = Field(min_length=1, max_length=200)
+    company: str
+    role: str
     role_type: RoleType = RoleType.sde
     location: str | None = None
     source: str | None = None
@@ -167,6 +172,12 @@ class ApplicationBase(BaseModel):
 
 
 class ApplicationIn(ApplicationBase):
+    company: str = Field(min_length=1, max_length=200)
+    role: str = Field(min_length=1, max_length=200)
+    location: str | None = Field(default=None, max_length=120)
+    source: str | None = Field(default=None, max_length=60)
+    job_url: str | None = Field(default=None, max_length=1000)
+
     @field_validator("job_url")
     @classmethod
     def check_url(cls, v: str | None) -> str | None:
@@ -177,9 +188,9 @@ class ApplicationUpdate(BaseModel):
     company: str | None = Field(default=None, min_length=1, max_length=200)
     role: str | None = Field(default=None, min_length=1, max_length=200)
     role_type: RoleType | None = None
-    location: str | None = None
-    source: str | None = None
-    job_url: str | None = None
+    location: str | None = Field(default=None, max_length=120)
+    source: str | None = Field(default=None, max_length=60)
+    job_url: str | None = Field(default=None, max_length=1000)
     status: Status | None = None
     resume_version_id: int | None = None
     applied_on: date | None = None
