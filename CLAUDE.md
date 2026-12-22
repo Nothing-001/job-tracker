@@ -160,6 +160,9 @@ downloading Chromium).
      Pay: 261 of 308 priced jobs in the 21 Dec backup were AI estimates, 47 stated. The AI is now shown stated pay
      from the same company and similar titles (`services/pay_reference.py`, PR #43). Adzuna has no keys set, so its
      salary histogram is not used; a free key would add a market anchor.
+     A probe of 239 more names on the platforms the app reads found boards for 56, and 8 with India engineering jobs
+     (Freecharge, Lendingkart, Unacademy, AbhiBus, Continental, JFrog, Clearwater Analytics, Vonage); they are added
+     (785 employers). Relevant Indian jobs lost only to the 45-day age limit: 769 (321 of them 46-90 days old).
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
