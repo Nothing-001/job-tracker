@@ -515,61 +515,11 @@ class OpenAICompatLLM:
         if not self.api_key:
             raise LLMError(f"{self.label} has no API key.")
         model = (self.light_model if tier == "light" else None) or self.model
-        system = system + JSON_ONLY.format(schema=json.dumps(schema, separators=(",", ":")))
-        max_out = 4096
-        if self.token_budget:
-            room = self.token_budget - (len(system) + len(prompt)) // 3 - 300
-            if room < 800:
-                raise LLMTooLargeError(f"{self.label}: this request is too big for its free tier.")
-            max_out = min(max_out, room)
-        body = {
-            "model": model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"},
-            "max_tokens": max_out,
-            "temperature": 0,  # the same question gets the same answer, run after run
-            **self.extra,
-            **self.fixed,
-        }
-        headers = {"Authorization": f"Bearer {self.api_key}", **self.headers}
-        started, waited = time.monotonic(), 0.0
-        while True:
-            try:
-                r = httpx.post(self.url, json=body, headers=headers, timeout=self.timeout_s)
-            except httpx.HTTPError as e:
-                raise LLMError(f"{self.label} request failed: {e}") from e
-            text = (r.text or "").lower()
-            if r.status_code == 429:
-                wait = _retry_after(r)
-                if wait is not None and wait <= 20 and waited + wait <= 45:  # a per-minute limit: wait it out
-                    time.sleep(wait + 0.5)
-                    waited += wait
-                    continue
-                until = time.time() + wait if wait is not None else (
-                    _next_utc_midnight() if "day" in text or "daily" in text else time.time() + 600)
-                raise LLMLimitError(f"{self.label}: limit reached ({_error_text(r)})", until)
-            if "data policy" in text or "data_collection" in text:
-                raise LLMError(f"{self.label}: no free model that keeps prompts out of training is available right now.")
-            if r.status_code == 413 or "too large" in text or "context length" in text or "maximum context" in text:
-                raise LLMTooLargeError(f"{self.label}: request too large ({_error_text(r)})")
-            if r.status_code == 400 and ("response_format" in body or self.extra) and any(
-                w in text for w in ("response_format", "json_object", "reasoning", "unsupported", "not supported",
-                                    "unrecognized", "unknown parameter")):
-                body.pop("response_format", None)  # some models take neither; the prompt still asks for JSON
-                for k in self.extra:
-                    body.pop(k, None)
-                continue
-            if r.status_code in (401, 403):
-                raise LLMError(f"{self.label} refused the key ({r.status_code}): check it in backend/.env.")
-            if r.status_code >= 500:
-                raise LLMLimitError(f"{self.label} is having trouble ({r.status_code})", time.time() + 120)
-            if r.status_code != 200:
-                raise LLMError(f"{self.label} error {r.status_code}: {_error_text(r)}")
-            break
+        started = time.monotonic()
+        data = self._send(self._request(model, system + JSON_ONLY.format(schema=json.dumps(schema, separators=(",", ":"))), prompt))
         try:
-            data = r.json()
             content = data["choices"][0]["message"].get("content") or ""
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        except (KeyError, IndexError, TypeError, AttributeError):
             raise LLMError(f"{self.label} sent an answer in an unexpected shape.") from None
         out = _json_object(content)
         if out is None:
@@ -578,6 +528,93 @@ class OpenAICompatLLM:
         record_usage(task, f"{self.label} {model}", int(u.get("prompt_tokens") or 0),
                      int(u.get("completion_tokens") or 0), time.monotonic() - started)
         return out
+
+    def _request(self, model: str, system: str, prompt: str) -> dict:
+        max_out = 4096
+        if self.token_budget:
+            room = self.token_budget - (len(system) + len(prompt)) // 3 - 300
+            if room < 800:
+                raise LLMTooLargeError(f"{self.label}: this request is too big for its free tier.")
+            max_out = min(max_out, room)
+        return {
+            "model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "max_tokens": max_out,
+            "temperature": 0,  # the same question gets the same answer, run after run
+            **self.extra,
+            **self.fixed,
+        }
+
+    def _send(self, body: dict) -> dict:
+        """The provider's answer. A short limit is waited out and options the model doesn't take are left off (once);
+        any other refusal is raised as the error that tells the chain what to do next."""
+        headers = {"Authorization": f"Bearer {self.api_key}", **self.headers}
+        waited = 0.0
+        while True:
+            try:
+                r = httpx.post(self.url, json=body, headers=headers, timeout=self.timeout_s)
+            except httpx.HTTPError as e:
+                raise LLMError(f"{self.label} request failed: {e}") from e
+            kind = _refusal(r)
+            if kind is None:
+                try:
+                    return r.json()
+                except ValueError:
+                    raise LLMError(f"{self.label} sent an answer in an unexpected shape.") from None
+            wait = _retry_after(r) if kind == "limit" else None
+            optional = [k for k in ("response_format", *self.extra) if k in body]
+            if wait is not None and wait <= 20 and waited + wait <= 45:  # a per-minute limit
+                time.sleep(wait + 0.5)
+                waited += wait
+            elif kind == "options" and optional:
+                for k in optional:  # some models take none of them; the prompt still asks for JSON
+                    del body[k]
+            else:
+                raise self._refused(kind, r)
+
+    def _refused(self, kind: str, r: httpx.Response) -> LLMError:
+        why = _error_text(r)
+        if kind == "limit":
+            wait, text = _retry_after(r), r.text.lower()
+            if wait is None and ("day" in text or "daily" in text):
+                until = _next_utc_midnight()
+            else:
+                until = time.time() + (600 if wait is None else wait)
+            return LLMLimitError(f"{self.label}: limit reached ({why})", until)
+        if kind == "down":
+            return LLMLimitError(f"{self.label} is having trouble ({r.status_code})", time.time() + 120)
+        if kind == "size":
+            return LLMTooLargeError(f"{self.label}: request too large ({why})")
+        if kind == "policy":
+            return LLMError(f"{self.label}: no free model that keeps prompts out of training is available right now.")
+        if kind == "key":
+            return LLMError(f"{self.label} refused the key ({r.status_code}): check it in backend/.env.")
+        return LLMError(f"{self.label} error {r.status_code}: {why}")
+
+
+def _refusal(r: httpx.Response) -> str | None:
+    """What kind of "no" this is, or None for an answer. Only a refusal's words are read: an answer about a job may
+    well say "context length" or "too large" itself."""
+    if r.status_code == 200:
+        return None
+    text = (r.text or "").lower()
+
+    def says(*words: str) -> bool:
+        return any(w in text for w in words)
+
+    if r.status_code == 429:
+        return "limit"
+    if says("data policy", "data_collection"):
+        return "policy"
+    if r.status_code == 413 or says("too large", "context length", "maximum context"):
+        return "size"
+    if r.status_code == 400 and says("response_format", "json_object", "reasoning", "unsupported", "not supported",
+                                     "unrecognized", "unknown parameter"):
+        return "options"
+    if r.status_code in (401, 403):
+        return "key"
+    return "down" if r.status_code >= 500 else "other"
 
 
 OWNER_ONLY = {"claude_code"}  # a personal Claude login serves its owner only (Anthropic's terms)

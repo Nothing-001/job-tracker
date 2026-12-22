@@ -93,6 +93,7 @@ def period_from(text: str | None) -> str | None:
 
 
 # ------------------------------------------------------------------ reading pay out of text
+LAKH, CRORE = 100_000, 10_000_000
 _NUM = r"\d+(?:\.\d+)?"
 # 12,00,000 / 120,000.50; 63.000 (European thousands: a dot and exactly three digits); 12.5
 _AMOUNT = r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+(?![\d.,])|\d+(?:\.\d+)?"
@@ -149,10 +150,6 @@ def _amount(s: str) -> float:
     return n
 
 
-def _upto(text: str, start: int) -> bool:
-    return bool(_UPTO.search(text[max(0, start - 40): start]))
-
-
 def _per(text: str | None) -> str | None:
     if not text:
         return None
@@ -161,10 +158,6 @@ def _per(text: str | None) -> str | None:
     if re.fullmatch(_PER_HOUR, text.strip(), re.I):
         return "hour"
     return "year"
-
-
-def _near_keyword(text: str, start: int) -> bool:
-    return bool(_KEYWORDS.search(text[max(0, start - 90): start + 10]))
 
 
 def _benefit(text: str, start: int) -> bool:
@@ -183,107 +176,112 @@ def _benefit(text: str, start: int) -> bool:
                 or re.search(r"(?:exclud\w*|not\s+includ\w*)[^.]*$", before, re.I))
 
 
+class _PayReader:
+    """Reads one text. Each pattern has a method that turns a match into a Pay, or into nothing when the words around
+    it say it's something else."""
+
+    def __init__(self, text: str, assume_pay: bool):
+        self.text = _BETWEEN.sub(r"\1 - ", text.replace("\u00a0", " "))
+        self.assume_pay = assume_pay
+        self.found: list[tuple[int, int, Pay]] = []  # where each reading starts and ends
+
+    def read(self) -> Pay | None:
+        patterns = ((_LPA_RANGE, self._lakh_range), (_LPA_ONE, self._lakhs), (_MONEY, self._money),
+                    (_K_RANGE, self._thousands), (_MONEY_AFTER, self._money_after), (_BARE, self._bare),
+                    (_CRORE, self._crores))
+        for pattern, reading in patterns:
+            for m in pattern.finditer(self.text):
+                if not _benefit(self.text, m.start()) and (pay := reading(m)):
+                    self.found.append((m.start(), m.end(), pay))
+        return self._first()
+
+    def _first(self) -> Pay | None:
+        """Readings that overlap describe the same text: keep the most complete (longest). Then the first one wins."""
+        if not self.found:
+            return None
+        found = sorted(self.found, key=lambda x: (x[0], -(x[1] - x[0])))
+        best, end = found[0], found[0][1]
+        for f in found[1:]:
+            if f[0] >= end:
+                break
+            end = max(end, f[1])
+            if f[1] - f[0] > best[1] - best[0]:
+                best = f
+        return best[2]
+
+    # -------------------------------------------------------------- what the words around an amount say
+    def _is_pay(self, m: re.Match) -> bool:
+        return self.assume_pay or bool(_KEYWORDS.search(self.text[max(0, m.start() - 90): m.start() + 10]))
+
+    def _of_the_company(self, m: re.Match) -> bool:
+        return bool(_NOT_PAY.match(self.text[m.end():]))  # "$5 million in funding", "$2 billion valuation"
+
+    def _ceiling(self, m: re.Match) -> bool:
+        return bool(_UPTO.search(self.text[max(0, m.start() - 40): m.start()]))
+
+    # -------------------------------------------------------------- one method per pattern
+    def _lakh_range(self, m: re.Match) -> Pay | None:
+        return make_pay(float(m[1]) * LAKH, float(m[2]) * LAKH, "INR", "year", note=m[0])
+
+    def _lakhs(self, m: re.Match) -> Pay | None:
+        if any(a <= m.start() < b for a, b, _ in self.found):
+            return None  # part of a range already read
+        unit = m["unit"].lower()
+        if unit == "l" and not (m["cur"] or m["per"]):
+            return None  # a bare "12 L" could be anything
+        if not (unit.startswith(("lpa", "l.p.a")) or m["per"] or self._is_pay(m)):
+            return None  # "5 lakh" on its own is too often an insurance cover or a bonus
+        amount = float(m["n"]) * LAKH
+        return make_pay(amount, amount, "INR", "year", note=m[0], upto=self._ceiling(m))
+
+    def _money(self, m: re.Match) -> Pay | None:
+        sign, low, low_k, high, high_k, per = m.groups()
+        return self._figures(m, _CURRENCY.get(sign.lower(), "INR"), low, low_k, high, high_k, per)
+
+    def _money_after(self, m: re.Match) -> Pay | None:
+        low, low_k, high, high_k, unit, per = m.groups()
+        return self._figures(m, "USD" if unit.lower() in ("usd", "dollars") else "INR", low, low_k, high, high_k, per)
+
+    def _figures(self, m: re.Match, currency: str, low: str, low_k: str | None, high: str | None, high_k: str | None,
+                 per: str | None) -> Pay | None:
+        """An amount or a range with its currency, before or after it."""
+        if self._of_the_company(m) or not (per or self._is_pay(m)):
+            return None
+        lo, hi = _amount(low) * (1000 if low_k else 1), _num(high)
+        if hi is not None:
+            hi *= 1000 if (high_k or low_k) else 1
+        # no "per month/year": a five-digit rupee figure is a monthly stipend, a bigger one a CTC
+        period = _per(per) or ("month" if (hi or lo) < (200_000 if currency == "INR" else 10_000) else "year")
+        return make_pay(lo, hi, currency, period, note=m[0].strip(), upto=hi is None and self._ceiling(m))
+
+    def _thousands(self, m: re.Match) -> Pay | None:
+        if not self._is_pay(m):
+            return None
+        sign = re.search(_CUR, self.text[max(0, m.start() - 6): m.start()], re.I)
+        currency = _CURRENCY.get(sign[0].lower(), "INR") if sign else "INR"
+        lo, hi = float(m[1]) * 1000, float(m[2]) * 1000
+        period = _per(m[3]) or ("month" if currency == "INR" and hi < 200_000 else "year")
+        return make_pay(lo, hi, currency, period, note=m[0].strip())
+
+    def _bare(self, m: re.Match) -> Pay | None:
+        """"Stipend: 25,000": no currency, but the word says what it is."""
+        lo, hi = _num(m[2]), _num(m[3])
+        period = _per(m[4]) or ("month" if m[1].lower() == "stipend" or (hi or lo or 0) < 200_000 else "year")
+        return make_pay(lo, hi, "INR", period, note=m[0].strip())
+
+    def _crores(self, m: re.Match) -> Pay | None:
+        if not self._is_pay(m):
+            return None
+        return make_pay(float(m[1]) * CRORE, float(m[2]) * CRORE if m[2] else None, "INR", "year", note=m[0].strip())
+
+
 def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
     """The first pay figure stated in `text`, as a Pay. `assume_pay` is for fields that are known to hold pay
     (a salary field); otherwise amounts only count next to words like salary, CTC or stipend, and lakh figures
     (LPA) always count. Returns None when nothing plausible is stated."""
-    if not text:
-        return None
-    text = _BETWEEN.sub(r"\1 - ", text.replace(" ", " "))
-    found: list[tuple[int, int, Pay]] = []
-
-    for m in _LPA_RANGE.finditer(text):
-        if _benefit(text, m.start()):
-            continue
-        pay = make_pay(float(m.group(1)) * 100_000, float(m.group(2)) * 100_000, "INR", "year", note=m.group(0))
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    for m in _LPA_ONE.finditer(text):
-        if any(a <= m.start() < b for a, b, _ in found):
-            continue  # part of a range already read
-        unit = m.group("unit").lower()
-        if unit == "l" and not (m.group("cur") or m.group("per")):
-            continue  # a bare "12 L" could be anything
-        per_annum = unit.startswith(("lpa", "l.p.a")) or m.group("per")
-        if _benefit(text, m.start()) or not (per_annum or assume_pay or _near_keyword(text, m.start())):
-            continue  # "5 lakh" on its own is too often an insurance cover or a bonus
-        lo = float(m.group("n")) * 100_000
-        pay = make_pay(lo, lo, "INR", "year", note=m.group(0), upto=_upto(text, m.start()))
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    for m in _MONEY.finditer(text):
-        if _NOT_PAY.match(text[m.end():]) or _benefit(text, m.start()):
-            continue
-        if not (assume_pay or _near_keyword(text, m.start()) or m.group(6)):
-            continue
-        currency = _CURRENCY.get(m.group(1).lower(), "INR")
-        lo = _amount(m.group(2)) * (1000 if m.group(3) else 1)
-        hi = _num(m.group(4))
-        if hi is not None:
-            hi *= 1000 if (m.group(5) or m.group(3)) else 1
-        period = _per(m.group(6))
-        if period is None:  # no "per month/year": a five-digit rupee figure is a monthly stipend, a bigger one a CTC
-            top = hi or lo
-            period = "month" if (currency == "INR" and top < 200_000) or (currency != "INR" and top < 10_000) else "year"
-        pay = make_pay(lo, hi, currency, period, note=m.group(0).strip(), upto=hi is None and _upto(text, m.start()))
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    for m in _K_RANGE.finditer(text):
-        if _benefit(text, m.start()) or not (assume_pay or _near_keyword(text, m.start())):
-            continue
-        cur = re.search(_CUR, text[max(0, m.start() - 6): m.start()], re.I)
-        currency = _CURRENCY.get(cur.group(0).lower(), "INR") if cur else "INR"
-        lo, hi = float(m.group(1)) * 1000, float(m.group(2)) * 1000
-        period = _per(m.group(3)) or ("month" if currency == "INR" and hi < 200_000 else "year")
-        pay = make_pay(lo, hi, currency, period, note=m.group(0).strip())
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    for m in _MONEY_AFTER.finditer(text):
-        if _NOT_PAY.match(text[m.end():]) or _benefit(text, m.start()):
-            continue
-        if not (assume_pay or _near_keyword(text, m.start()) or m.group(6)):
-            continue
-        unit = m.group(5).lower()
-        currency = "USD" if unit in ("usd", "dollars") else "INR"
-        lo = _amount(m.group(1)) * (1000 if m.group(2) else 1)
-        hi = _num(m.group(3))
-        if hi is not None:
-            hi *= 1000 if (m.group(4) or m.group(2)) else 1
-        period = _per(m.group(6)) or ("month" if (hi or lo) < (200_000 if currency == "INR" else 10_000) else "year")
-        pay = make_pay(lo, hi, currency, period, note=m.group(0).strip(), upto=hi is None and _upto(text, m.start()))
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    for m in _BARE.finditer(text):
-        if _benefit(text, m.start()):
-            continue
-        low, high = _num(m.group(2)), _num(m.group(3))
-        period = _per(m.group(4))
-        if period is None:
-            period = "month" if m.group(1).lower() == "stipend" or (high or low or 0) < 200_000 else "year"
-        pay = make_pay(low, high, "INR", period, note=m.group(0).strip())
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    for m in _CRORE.finditer(text):
-        if _benefit(text, m.start()) or not (assume_pay or _near_keyword(text, m.start())):
-            continue
-        lo = float(m.group(1)) * 10_000_000
-        hi = float(m.group(2)) * 10_000_000 if m.group(2) else None
-        pay = make_pay(lo, hi, "INR", "year", note=m.group(0).strip())
-        if pay:
-            found.append((m.start(), m.end(), pay))
-    if not found:
-        return None
-    # Readings that overlap describe the same text: keep the most complete (longest). Then the first one wins.
-    found.sort(key=lambda x: (x[0], -(x[1] - x[0])))
-    best, end = found[0], found[0][1]
-    for f in found[1:]:
-        if f[0] >= end:
-            break
-        end = max(end, f[1])
-        if f[1] - f[0] > best[1] - best[0]:
-            best = f
-    pay = best[2]
-    pay.note = f"Stated in the posting: “{pay.note[:120]}”"
+    pay = _PayReader(text, assume_pay).read() if text else None
+    if pay:
+        pay.note = f"Stated in the posting: “{pay.note[:120]}”"
     return pay
 
 

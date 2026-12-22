@@ -34,8 +34,9 @@ import re
 from collections import Counter
 from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -46,7 +47,7 @@ from ..clock import utcnow
 from ..config import get_settings
 from ..models import JobPosting, User
 from ..textutil import norm_company
-from ..user_settings import preferences_of
+from ..user_settings import Preferences, preferences_of
 from .fetching import SourceResult
 from .filters import fits_settings
 from .postings import dedupe_key, url_key
@@ -95,6 +96,8 @@ _WD_CENTRE = re.compile(r"\.(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
 Lookup = Callable[[str, str | None, str | None], bool | None]
 Resting = Callable[[str, str | None], bool]
 Finder = Callable[[str, str, str], list[RawPosting]]
+Progress = Callable[[str, int, int], None]
+Results = list[tuple[SourceResult, list[RawPosting]]]
 ANSWER = {True: "open", False: "gone", None: "unclear"}
 
 
@@ -216,45 +219,239 @@ class _Ask:
     agreed: bool = False  # a complete listing already shows it missing
     confirm: bool = False  # a job a check closed, looked up once more
 
+    @property
+    def site(self) -> str:
+        return _site(self.url, self.src)
 
-def _search_twins(db: Session, user: User, searchable: dict[str, str], listed: dict[str, set[str]], now: datetime,
-                  finder: Finder, progress: Callable[[str, int, int], None] | None) -> int:
-    """Alert jobs still without a twin: ask their company's own site to search for the title."""
-    waiting = [p for p in db.scalars(select(JobPosting).where(
+
+# ------------------------------------------------------------------ what this check's sources listed
+@dataclass
+class _Listed:
+    keys: dict[str, set[str]] = field(default_factory=dict)  # source → the links and keys it listed
+    counts: Counter[str] = field(default_factory=Counter)
+    whole: dict[str, bool] = field(default_factory=dict)  # source → whether that was its complete listing
+    attempted: set[str] = field(default_factory=set)
+    by_company: dict[str, list[RawPosting]] = field(default_factory=dict)  # what its own sites listed, to find twins in
+    searchable: dict[str, str] = field(default_factory=dict)  # company → one of its sites that can be searched by title
+    suspect: list[str] = field(default_factory=list)  # sources that listed under half as many jobs as last time
+
+    def has(self, p: JobPosting, src: str, url: str | None) -> bool:
+        have = self.keys.get(src, set())
+        return url_key(url) in have or (src == p.source and p.dedupe_key in have)
+
+    def shows_missing(self, src: str) -> bool:
+        """Whether a job this source didn't list is missing from it: a complete listing, of a believable size."""
+        return self.whole.get(src, False) and src not in self.suspect
+
+
+def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
+    out = _Listed(attempted={res.resolved or res.token for res, _ in results if not res.skipped})
+    for res, raws in results:
+        complete = res.ok and not res.note and bool(raws)
+        for raw in raws:
+            keys = out.keys.setdefault(raw.source, set())
+            if uk := url_key(raw.url):
+                keys.add(uk)
+            keys.add(dedupe_key(raw.company, raw.title, raw.location, raw.url))
+            out.counts[raw.source] += 1
+            out.whole[raw.source] = out.whole.get(raw.source, True) and complete
+            if raw.url and _kind(raw.source) in COMPANY_SITES:
+                out.by_company.setdefault(norm_company(raw.company), []).append(raw)
+                if res.ok and _kind(raw.source) in SEARCHABLE:
+                    out.searchable.setdefault(norm_company(raw.company), _full_source(raw))
+    out.suspect = sorted(s for s, n in out.counts.items() if previous.get(s, 0) >= 10 and n < previous[s] * SHRINK)
+    for s in out.suspect:
+        log.warning("Closed-job check: %s listed %d jobs, under half of the %d last time; not counting what's missing",
+                    s, out.counts[s], previous[s])
+    return out
+
+
+# ------------------------------------------------------------------ alert jobs: the same job on the company's own site
+def _without_twin(db: Session, user: User) -> list[JobPosting]:
+    """Open jobs from alert emails that aren't matched to a job on their company's own site yet."""
+    rows = db.scalars(select(JobPosting).where(
         JobPosting.user_id == user.id, JobPosting.status.in_(ACTIVE), JobPosting.closed_at.is_(None),
         JobPosting.twin_url.is_(None), or_(JobPosting.source.startswith("alert:"), JobPosting.source == "email"),
-    )) if p.twin_url is None and norm_company(p.company) in searchable and norm_title(p.title)  # not matched just now
-        and (p.checked_at is None or now - p.checked_at >= TWIN_RETRY)]
+    ))
+    return [p for p in rows if p.twin_url is None]  # one matched a moment ago isn't saved yet
+
+
+def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: Finder, progress: Progress | None) -> int:
+    """Match alert jobs to what their company's sites listed, then ask those sites to search for the rest. Returns how
+    many were matched."""
+    twins = 0
+    for p in _without_twin(db, user):
+        if twin := _twin(p, seen.by_company.get(norm_company(p.company), [])):
+            _follow(p, twin)
+            twins += 1
+    waiting = [p for p in _without_twin(db, user) if norm_company(p.company) in seen.searchable and norm_title(p.title)
+               and (p.checked_at is None or now - p.checked_at >= TWIN_RETRY)]
     waiting = sorted(waiting, key=lambda p: p.checked_at or datetime.min)[:TWIN_SEARCHES]
     if not waiting:
-        return 0
+        return twins
     if progress:
         progress(f"Looking for {len(waiting)} alert jobs on their companies' own sites", 0, 1)
 
     def search(p: JobPosting) -> list[RawPosting] | None:
         try:
-            return finder(searchable[norm_company(p.company)], p.company, p.title)
+            return finder(seen.searchable[norm_company(p.company)], p.company, p.title)
         except (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
     with ThreadPoolExecutor(max_workers=min(4, len(waiting))) as pool:
         found = list(pool.map(search, waiting))
-    twins = 0
     for p, raws in zip(waiting, found, strict=True):
         p.checked_at = now  # searched: the next search for it waits TWIN_RETRY
         if raws and (twin := _twin(p, raws)):
-            p.twin_source, p.twin_url = twin.source[:60], (twin.url or "")[:1000]
+            _follow(p, twin)
             if uk := url_key(twin.url):
-                listed.setdefault(twin.source, set()).add(uk)  # the company's site has it right now
+                seen.keys.setdefault(twin.source, set()).add(uk)  # the company's site has it right now
             twins += 1
     return twins
+
+
+def _follow(p: JobPosting, twin: RawPosting) -> None:
+    p.twin_source, p.twin_url = twin.source[:60], (twin.url or "")[:1000]
+
+
+# ------------------------------------------------------------------ the rules for one job
+def _judge(p: JobPosting, ask: _Ask, seen: _Listed, now: datetime) -> _Ask | Literal["close"] | None:
+    """What this check says about a job its site didn't list: close it, ask its site (`ask`), or neither. Counts the
+    listings in a row that didn't have it."""
+    kind = _kind(ask.src)
+    if p.closed_at:  # closed by a check: looked up once more, in case its site erred
+        ask.confirm = True
+        due = now - p.closed_at >= CONFIRM and (p.checked_at or p.closed_at) <= p.closed_at
+        return ask if kind in CHECKS and due else None
+    on_its_own = p.source == "manual" or kind in LOOKUP_ONLY
+    if ask.src not in seen.keys and not on_its_own and ask.src not in seen.attempted:
+        return None  # not one of this check's sources any more
+    missing = seen.shows_missing(ask.src)
+    if missing:
+        p.missed = (p.missed or 0) + 1
+    if p.closed_by == "open":
+        return None  # you said it's still open
+    due = p.checked_at is None or now - p.checked_at >= RECHECK
+    if kind in LISTED_ONLY:
+        return "close" if missing and p.missed >= MISSES_ALONE else None
+    if kind in LISTED_AND_LOOKUP and missing:
+        if p.missed >= MISSES_UNCLEAR:
+            return "close"
+        ask.agreed = True
+        return ask if p.missed >= MISSES and due else None
+    # its site couldn't be read (failed, cut short, or suspiciously small) and it's gone unseen for days
+    stale = not missing and now - (p.seen_at or p.fetched_at or now) >= STALE
+    return ask if kind in CHECKS and due and (on_its_own or stale or (missing and p.missed >= MISSES)) else None
+
+
+# ------------------------------------------------------------------ one check, step by step
+@dataclass
+class _Tracker:
+    """What one check found out about your stored jobs, gathered step by step."""
+
+    db: Session
+    user: User
+    prefs: Preferences
+    now: datetime
+    seen: _Listed
+    silent: set[str]  # sites whose lookups got no clear answer last time
+    reopened: int = 0
+    closed: int = 0
+    waiting: int = 0  # lookups not made: their site is in a bot-check wait or a cool-down, and would refuse them unasked
+    active: Counter[str] = field(default_factory=Counter)  # open jobs per followed source, for the brake
+    to_close: dict[str, list[JobPosting]] = field(default_factory=dict)
+    held: list[str] = field(default_factory=list)
+    sites: set[str] = field(default_factory=set)  # every site an open job is on
+    per_site: Counter[str] = field(default_factory=Counter)  # lookups made
+    answered: set[str] = field(default_factory=set)  # sites that gave a clear answer
+    tally: dict[str, Counter[str]] = field(default_factory=dict)  # each platform's answers
+
+    def compare(self) -> list[_Ask]:
+        """Every open job, and every one a check closed, against what the sites listed. Returns the ones to look up."""
+        asks: list[_Ask] = []
+        for p in self.db.scalars(select(JobPosting).where(
+            JobPosting.user_id == self.user.id, JobPosting.status.in_(ACTIVE),
+            or_(JobPosting.closed_at.is_(None), JobPosting.closed_by == "check"),
+        )):
+            followed = _followed(p)
+            if followed is None:
+                continue
+            ask = _Ask(p, *followed)
+            self.sites.add(ask.site)
+            if not p.closed_at:
+                self.active[ask.src] += 1
+            if self.seen.has(p, ask.src, ask.url):
+                self.reopened += _open(p, self.now)
+                continue
+            verdict = _judge(p, ask, self.seen, self.now)
+            if verdict == "close":
+                self.to_close.setdefault(ask.src, []).append(p)
+            elif verdict is not None:
+                asks.append(verdict)
+        return asks
+
+    def pick(self, asks: list[_Ask], resting: Resting) -> list[_Ask]:
+        """The lookups worth making this time: open jobs before closed ones being confirmed, ones with a "not found"
+        already, then the oldest checked."""
+        picked: list[_Ask] = []
+        for a in sorted(asks, key=lambda a: (a.confirm, not a.p.gone, a.p.checked_at or datetime.min)):
+            if a.p.status == "new" and not fits_settings(a.p, self.prefs):
+                continue  # only jobs you can see
+            if resting(a.src, a.url):
+                self.waiting += 1  # stays due: asked once its site is back, and its slot goes to a site that can answer
+                continue
+            most = 1 if a.site in self.silent else SITE_LIMITS.get(a.site, PER_SITE)
+            if len(picked) < TOTAL and self.per_site[a.site] < most:
+                self.per_site[a.site] += 1
+                picked.append(a)
+        return picked
+
+    def look_up(self, picked: list[_Ask], lookup: Lookup) -> None:
+        with ThreadPoolExecutor(max_workers=max(1, min(4, get_settings().discovery_workers))) as pool:
+            answers = list(pool.map(lambda a: lookup(a.src, a.url, a.eid), picked))
+        for a, still in zip(picked, answers, strict=True):
+            a.p.checked_at = self.now
+            self.tally.setdefault(_kind(a.src), Counter())[ANSWER[still]] += 1
+            if still is not None:
+                self.answered.add(a.site)
+            if still is True:
+                self.reopened += _open(a.p, self.now)
+            elif still is False and not a.confirm:
+                a.p.gone = (a.p.gone or 0) + 1
+                # a full listing already agreed it's missing; otherwise it takes a second "not found" another day
+                if a.agreed or a.p.gone >= GONE_TWICE:
+                    self.to_close.setdefault(a.src, []).append(a.p)
+        for kind, t in self.tally.items():
+            if t.total() >= 5 and t["unclear"] == t.total():
+                log.warning("Closed-job check: none of %d lookups on %s gave a clear answer; the site may be refusing "
+                            "the app or have changed its API", t.total(), kind)
+
+    def close(self) -> None:
+        # What you said about a job while its site was being asked counts for more than the site's answer.
+        yours = set(self.db.scalars(select(JobPosting.id).where(JobPosting.user_id == self.user.id,
+                                                                JobPosting.closed_by.in_(("open", "you")))))
+        for src, found_gone in self.to_close.items():
+            jobs = [p for p in found_gone if p.id not in yours]
+            if len(jobs) > max(BRAKE_MIN, BRAKE * self.active[src]):
+                self.held.append(src)
+                log.warning("Closed-job check: %s would close %d of its %d open jobs at once; held back this time",
+                            src, len(jobs), self.active[src])
+                continue
+            for p in jobs:
+                _close(p, self.now)
+            self.closed += len(jobs)
+
+    def still_silent(self) -> list[str]:
+        """Sites to ask about one job a check until they answer. One with no open jobs left is forgotten."""
+        unanswered = {s for s, n in self.per_site.items() if n >= SILENT} | (self.silent & self.sites)
+        return sorted(unanswered - self.answered)
 
 
 def track(
     db: Session,
     user: User,
-    results: list[tuple[SourceResult, list[RawPosting]]],
-    progress: Callable[[str, int, int], None] | None = None,
+    results: Results,
+    progress: Progress | None = None,
     now: datetime | None = None,
     lookup: Lookup = still_open,
     previous: dict[str, int] | None = None,
@@ -266,149 +463,19 @@ def track(
     the caller's; nothing is written to the database while sites are being asked.
     previous: how many jobs each source listed at its last good read (the report's counts), for the shrink brake.
     silent: the sites whose lookups got no clear answer last time (the report's silent)."""
-    now = now or utcnow()
-    previous = previous or {}
-    silent = set(silent or ())
+    now, previous = now or utcnow(), previous or {}
     prefs = preferences_of(db, user)
-    listed: dict[str, set[str]] = {}  # source → the links and keys it listed this time
-    counts: Counter = Counter()
-    whole: dict[str, bool] = {}
-    by_company: dict[str, list[RawPosting]] = {}  # company → what its own sites listed, to find twins in
-    searchable: dict[str, str] = {}  # company → one of its sites that answered and can be searched by title
-    attempted = {res.resolved or res.token for res, _ in results if not res.skipped}
-    for res, raws in results:
-        complete = res.ok and not res.note and bool(raws)
-        for raw in raws:
-            keys = listed.setdefault(raw.source, set())
-            if uk := url_key(raw.url):
-                keys.add(uk)
-            keys.add(dedupe_key(raw.company, raw.title, raw.location, raw.url))
-            counts[raw.source] += 1
-            whole[raw.source] = whole.get(raw.source, True) and complete
-            if raw.url and _kind(raw.source) in COMPANY_SITES:
-                by_company.setdefault(norm_company(raw.company), []).append(raw)
-                if res.ok and _kind(raw.source) in SEARCHABLE:
-                    searchable.setdefault(norm_company(raw.company), _full_source(raw))
-    suspect = sorted(s for s, n in counts.items() if previous.get(s, 0) >= 10 and n < previous[s] * SHRINK)
-    usable = {s: ok and s not in suspect for s, ok in whole.items()}
-    for s in suspect:
-        log.warning("Closed-job check: %s listed %d jobs, under half of the %d last time; not counting what's missing",
-                    s, counts[s], previous[s])
-
-    twins = 0
-    for p in db.scalars(select(JobPosting).where(
-        JobPosting.user_id == user.id, JobPosting.status.in_(ACTIVE), JobPosting.closed_at.is_(None),
-        JobPosting.twin_url.is_(None), or_(JobPosting.source.startswith("alert:"), JobPosting.source == "email"),
-    )):
-        if twin := _twin(p, by_company.get(norm_company(p.company), [])):
-            p.twin_source, p.twin_url = twin.source[:60], (twin.url or "")[:1000]
-            twins += 1
-    twins += _search_twins(db, user, searchable, listed, now, finder, progress)
-
-    reopened = 0
-    active: Counter = Counter()  # open jobs per followed source, for the brake
-    to_close: dict[str, list[JobPosting]] = {}
-    asks: list[_Ask] = []
-    sites: set[str] = set()  # every site an open job is on, so `silent` doesn't keep ones that no longer matter
-    for p in db.scalars(select(JobPosting).where(
-        JobPosting.user_id == user.id, JobPosting.status.in_(ACTIVE),
-        or_(JobPosting.closed_at.is_(None), JobPosting.closed_by == "check"),
-    )):
-        followed = _followed(p)
-        if followed is None:
-            continue
-        src, url, eid = followed
-        kind = _kind(src)
-        sites.add(_site(url, src))
-        if not p.closed_at:
-            active[src] += 1
-        have = listed.get(src)
-        if have is not None and (url_key(url) in have or (src == p.source and p.dedupe_key in have)):
-            reopened += _open(p, now)
-            continue
-        if p.closed_at:  # closed by a check and not listed again: looked up once more, in case its site erred
-            if kind in CHECKS and now - p.closed_at >= CONFIRM and (p.checked_at or p.closed_at) <= p.closed_at:
-                asks.append(_Ask(p, src, url, eid, confirm=True))
-            continue
-        on_its_own = p.source == "manual" or kind in LOOKUP_ONLY
-        if have is None and not on_its_own and src not in attempted:
-            continue  # not one of this check's sources any more
-        read = have is not None and usable.get(src, False)  # a complete listing this time, without the job
-        if read:
-            p.missed = (p.missed or 0) + 1
-        if p.closed_by == "open":
-            continue  # you said it's still open
-        due = p.checked_at is None or now - p.checked_at >= RECHECK
-        # its site couldn't be read (failed, cut short, or suspiciously small) and it's gone unseen for days
-        stale = not read and now - (p.seen_at or p.fetched_at or now) >= STALE
-        if kind in LISTED_ONLY:
-            if read and p.missed >= MISSES_ALONE:
-                to_close.setdefault(src, []).append(p)
-        elif kind in LISTED_AND_LOOKUP and read:
-            if p.missed >= MISSES_UNCLEAR:
-                to_close.setdefault(src, []).append(p)
-            elif p.missed >= MISSES and due:
-                asks.append(_Ask(p, src, url, eid, agreed=True))
-        elif kind in CHECKS and due and (on_its_own or stale or (read and p.missed >= MISSES)):
-            asks.append(_Ask(p, src, url, eid))
-
-    asks = [a for a in asks if a.p.status != "new" or fits_settings(a.p, prefs)]  # only jobs you can see
-    picked: list[_Ask] = []
-    per_site: Counter = Counter()
-    waiting = 0  # lookups not made: their site is in a bot-check wait or a cool-down, and would refuse them unasked
-    # open jobs before closed ones being confirmed; a second "not found" still to come first; then the oldest checked
-    for a in sorted(asks, key=lambda a: (a.confirm, not a.p.gone, a.p.checked_at or datetime.min)):
-        if resting(a.src, a.url):
-            waiting += 1  # stays due: asked once its site is back, and its slot goes to a site that can answer
-            continue
-        site = _site(a.url, a.src)
-        if len(picked) < TOTAL and per_site[site] < (1 if site in silent else SITE_LIMITS.get(site, PER_SITE)):
-            per_site[site] += 1
-            picked.append(a)
-    tally: dict[str, Counter] = {}
-    answered: set[str] = set()  # sites that gave a clear answer
+    seen = _read_listings(results, previous)
+    twins = _match_twins(db, user, seen, now, finder, progress)
+    t = _Tracker(db, user, prefs, now, seen, set(silent or ()))
+    picked = t.pick(t.compare(), resting)
     if picked:
         if progress:
             progress(f"Checking whether {len(picked)} jobs are still open", 0, 1)
-        workers = max(1, min(4, get_settings().discovery_workers))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            answers = list(pool.map(lambda a: lookup(a.src, a.url, a.eid), picked))
-        for a, still in zip(picked, answers, strict=True):
-            p = a.p
-            p.checked_at = now
-            tally.setdefault(_kind(a.src), Counter())[ANSWER[still]] += 1
-            if still is not None:
-                answered.add(_site(a.url, a.src))
-            if still is True:
-                reopened += _open(p, now)
-            elif still is False and not a.confirm:
-                p.gone = (p.gone or 0) + 1
-                # a full listing already agreed it's missing; otherwise it takes a second "not found" another day
-                if a.agreed or p.gone >= GONE_TWICE:
-                    to_close.setdefault(a.src, []).append(p)
-    for kind, t in tally.items():
-        if sum(t.values()) >= 5 and t["unclear"] == sum(t.values()):
-            log.warning("Closed-job check: none of %d lookups on %s gave a clear answer; the site may be refusing "
-                        "the app or have changed its API", sum(t.values()), kind)
-
-    # What you said about a job while its site was being asked counts for more than the site's answer.
-    yours = set(db.scalars(select(JobPosting.id).where(JobPosting.user_id == user.id,
-                                                       JobPosting.closed_by.in_(("open", "you")))))
-    closed = 0
-    held = []
-    for src, found_gone in to_close.items():
-        jobs = [p for p in found_gone if p.id not in yours]
-        if len(jobs) > max(BRAKE_MIN, BRAKE * active[src]):
-            held.append(src)
-            log.warning("Closed-job check: %s would close %d of its %d open jobs at once; held back this time",
-                        src, len(jobs), active[src])
-            continue
-        for p in jobs:
-            _close(p, now)
-        closed += len(jobs)
+        t.look_up(picked, lookup)
+    t.close()
     # a source that couldn't be read keeps its last good count, so the shrink brake still has something to go on
-    kept = {s: n for s, n in previous.items() if s in attempted and s not in counts}
-    unanswered = {s for s, n in per_site.items() if n >= SILENT} | (silent & sites)
-    return {"closed": closed, "reopened": reopened, "looked_up": len(picked), "waiting": waiting, "twins": twins,
-            "held": sorted(held), "suspect": suspect, "counts": {**kept, **counts}, "silent": sorted(unanswered - answered),
-            "answers": {k: dict(t) for k, t in sorted(tally.items())}}
+    kept = {s: n for s, n in previous.items() if s in seen.attempted and s not in seen.counts}
+    return {"closed": t.closed, "reopened": t.reopened, "looked_up": len(picked), "waiting": t.waiting, "twins": twins,
+            "held": sorted(t.held), "suspect": seen.suspect, "counts": {**kept, **seen.counts}, "silent": t.still_silent(),
+            "answers": {kind: dict(n) for kind, n in sorted(t.tally.items())}}

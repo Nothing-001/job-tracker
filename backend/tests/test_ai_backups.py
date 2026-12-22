@@ -3,7 +3,7 @@
 import json
 import subprocess
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -54,7 +54,7 @@ class Replies:
         monkeypatch.setattr(L.time, "sleep", self.slept.append)
 
     def __call__(self, url, json=None, headers=None, timeout=None):
-        self.bodies.append(json)
+        self.bodies.append(dict(json))  # as sent: a retry changes the same one
         status, body, hdrs = self.queue.pop(0)
         return httpx.Response(status, json=body, headers=hdrs, request=httpx.Request("POST", url))
 
@@ -94,6 +94,45 @@ def test_free_backup_drops_options_a_model_does_not_take(monkeypatch):
                 ok('{"b": 2}'))
     assert groq().complete_json("sys", "prompt", {}) == {"b": 2}
     assert "response_format" not in r.bodies[1] and "reasoning_effort" not in r.bodies[1]
+
+
+@pytest.mark.parametrize("words", [
+    "Asks for work on long context length models", "The team is too large for a fresher", "Writes the data policy",
+    "Maximum context for your resume", "Rust is not supported here"])
+def test_an_answer_may_say_what_a_refusal_would(monkeypatch, words):
+    """Words like "context length" mark a refusal, but only in one: an answer about an ML job says them too."""
+    Replies(monkeypatch, ok(json.dumps({"summary": words})))
+    assert groq().complete_json("sys", "prompt", {}) == {"summary": words}
+
+
+def test_options_are_left_off_once_not_for_ever(monkeypatch):
+    """A model that says "not supported" whatever it's sent used to be asked again without end."""
+    no = (400, {"error": {"message": "This model is not supported."}}, {})
+    r = Replies(monkeypatch, no, no, no, no)
+    with pytest.raises(LLMError, match="error 400: This model is not supported"):
+        groq().complete_json("sys", "prompt", {})
+    assert len(r.bodies) == 2 and "response_format" in r.bodies[0] and "response_format" not in r.bodies[1]
+
+
+@pytest.mark.parametrize("status, message, kind, resets", [
+    (429, "Limit of 14400 requests per day reached", LLMLimitError, "midnight"),
+    (429, "Daily quota reached", LLMLimitError, "midnight"),
+    (429, "Too many requests", LLMLimitError, "ten minutes"),
+    (503, "overloaded", LLMLimitError, "two minutes"),
+    (404, "No endpoints found matching your data policy", LLMError, None),
+    (400, "Please reduce the length: maximum context length is 8192", LLMTooLargeError, None),
+    (401, "Invalid API key", LLMError, None),
+])
+def test_each_refusal_tells_the_chain_what_to_do(monkeypatch, status, message, kind, resets):
+    Replies(monkeypatch, (status, {"error": {"message": message}}, {}))
+    with pytest.raises(LLMError) as e:
+        groq().complete_json("sys", "prompt", {})
+    assert type(e.value) is kind
+    if resets:
+        seconds = e.value.until - time.time()
+        tomorrow = (datetime.now(UTC) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        expected = {"midnight": tomorrow.timestamp() + 60 - time.time(), "ten minutes": 600, "two minutes": 120}[resets]
+        assert abs(seconds - expected) < 5
 
 
 def test_openrouter_never_routes_to_providers_that_train(monkeypatch):

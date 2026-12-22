@@ -107,6 +107,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - **Website pages** load and poll with the hooks in `frontend/src/hooks.ts`, which drop answers that arrive after you've
   moved on and keep one polling loop. A settings form sends only what changed and hands what was saved back to the page.
   Discover's lists are sorted, filtered and counted on the server (`services/listing.py`), a page at a time.
+- **Functions stay short.** Ruff fails one with over 40 statements or a complexity above 14 (`pyproject.toml`): split it,
+  don't raise the limit. A long one that has to change anyway is best split first, and compared with the old one on
+  random input.
 - **Tests come with every behaviour change.** Network calls in tests go through `httpx.MockTransport`.
 - **Words on screen and in docs:** plain, specific, second person, short sentences.
 

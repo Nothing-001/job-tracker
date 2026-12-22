@@ -1,15 +1,15 @@
 """Workday careers sites (*.myworkdayjobs.com), the system behind many large employers."""
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from urllib.parse import urlsplit
 
 import httpx
 
-from .base import DiscoveryError, RawPosting, RobotsDisallowed, SearchTerms, _join, _json, _text, _title, is_indian
-from .polite import _WD_HOST, _WD_SITE_HOST, _india_facets, _save_facet, _saved_facet, client, robots_rules
+from .base import RawPosting, RobotsDisallowed, SearchTerms, _join, _json, _text, _title, is_indian
+from .polite import _WD_HOST, _WD_SITE_HOST, _save_facet, _saved_facet, _with_facet, client, robots_rules
 
 # ------------------------------------------------------------------ Workday
 _WD_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
@@ -107,94 +107,92 @@ def _workday_posted(text: str | None) -> datetime | None:
     return now - timedelta(days=int(m.group(1))) if m else None
 
 
-def fetch_workday(key: str, company: str | None = None, terms: SearchTerms | None = None, max_jobs: int = 120) -> list[RawPosting]:
-    site = workday_site(key)
-    name = company or _title(site.tenant)
-    what = f"{name} careers (Workday)"
-    india = terms.india if terms else True
-    headers = {"Content-Type": "application/json", "Accept": "application/json", "Accept-Language": "en-US"}
-    found: dict[str, dict] = {}
+_HEADERS = {"Content-Type": "application/json", "Accept": "application/json", "Accept-Language": "en-US"}
+PAGE = 20
 
-    def search(c: httpx.Client, facets: dict, offset: int, text: str = "") -> dict:
-        body = {"appliedFacets": facets, "limit": 20, "offset": offset, "searchText": text}
-        return _json(c.post(f"{site.api}/jobs", json=body, headers=headers), what)
 
-    def collect(c: httpx.Client, facets: dict, text: str, limit: int, first: dict | None = None) -> int:
-        first = first or search(c, facets, 0, text)
+class _Search:
+    """One pass over a careers site: what its searches list, by job path."""
+
+    def __init__(self, c: httpx.Client, site: WorkdaySite, what: str):
+        self.c, self.site, self.what = c, site, what
+        self.found: dict[str, dict] = {}
+
+    def page(self, facets: dict, offset: int = 0, text: str = "") -> dict:
+        body = {"appliedFacets": facets, "limit": PAGE, "offset": offset, "searchText": text}
+        return _json(self.c.post(f"{self.site.api}/jobs", json=body, headers=_HEADERS), self.what)
+
+    def collect(self, facets: dict, text: str, limit: int) -> int:
+        """Read up to `limit` jobs; returns how many the search has in all."""
+        first = self.page(facets, 0, text)
         total = int(first.get("total") or 0)  # Workday reports the total on the first page only
         batch = first.get("jobPostings") or []
         offset = 0
         while True:
             for p in batch:
                 if p.get("externalPath"):
-                    found.setdefault(p["externalPath"], p)
-            offset += 20
+                    self.found.setdefault(p["externalPath"], p)
+            offset += PAGE
             if not batch or offset >= min(total, limit):
                 return total
-            batch = search(c, facets, offset, text).get("jobPostings") or []
+            batch = self.page(facets, offset, text).get("jobPostings") or []
 
+    def india(self) -> tuple[dict, bool]:
+        """The filter that limits this site to India ({} when it has none), and whether it was saved from before."""
+        key = f"workday:{self.site.key}"
+        if saved := _saved_facet(key):
+            return saved, True
+        facets = _workday_country_facet(self.page({}).get("facets") or []) or {}
+        if facets:
+            _save_facet(key, facets)
+        return facets, False
+
+
+def fetch_workday(key: str, company: str | None = None, terms: SearchTerms | None = None, max_jobs: int = 120) -> list[RawPosting]:
+    site = workday_site(key)
+    name = company or _title(site.tenant)
+    what = f"{name} careers (Workday)"
     # Workday's robots.txt allows or disallows each careers site by its page path (e.g. "Disallow: /HARMAN/");
     # the search API lives under /wday/cxs/, so check the site itself too.
     if not robots_rules(site.host).allowed(site.page_path, ignore_case=True):
         raise RobotsDisallowed(site.host, f"{name}'s careers site")
     with client() as c:
+        search = _Search(c, site, what)
         facets: dict = {}
-        checked = False
-        text = ""
-        first: dict | None = None
-        saved = _saved_facet(f"workday:{site.key}") if india else None
-        if saved:
-            facets, checked = saved, True
-        else:
-            first = search(c, {}, 0)
-            if india:
-                facets = _workday_country_facet(first.get("facets") or []) or {}
-                checked = bool(facets)
-                text = "" if facets else "India"
-                if facets:
-                    _save_facet(f"workday:{site.key}", facets)
-        try:
-            total = collect(c, facets, text, max_jobs, first if not (facets or text) else None)
-        except DiscoveryError:
-            _india_facets.pop(f"workday:{site.key}", None)  # a saved filter may be out of date: look it up next time
-            raise
-        if saved and total == 0:
-            _india_facets.pop(f"workday:{site.key}", None)
+        was_saved, text = False, ""
+        if terms is None or terms.india:
+            facets, was_saved = search.india()
+            text = "" if facets else "India"  # no filter for it: search for the word
+        total = _with_facet(f"workday:{site.key}", was_saved, lambda: search.collect(facets, text, max_jobs))
         if total > max_jobs and terms:  # a big employer: search for your roles as well
             for q in terms.queries[:4]:
-                collect(c, facets, q, 40)
-
-    def details_for(path: str) -> Callable[[], dict]:
-        def run() -> dict:
-            with client() as c:
-                d = _json(c.get(f"{site.api}{path}", headers=headers), what)
-            info = d.get("jobPostingInfo") or {}
-            loc = _join([info.get("location"), *(info.get("additionalLocations") or [])], "; ")
-            country = (info.get("country") or {}).get("descriptor")
-            if country and country.lower() not in loc.lower():
-                loc = _join([loc, country])
-            return {"description": _text(info.get("jobDescription")), "location": loc or None}
-
-        return run
-
-    out = []
-    for path, p in found.items():
-        loc = p.get("locationsText") or ""
-        if re.fullmatch(r"\d+\s+locations?", loc.strip(), re.I):
-            loc = ""  # "3 Locations": the details call fills in the real list
-        out.append(
-            RawPosting(
-                source=f"workday:{site.key}"[:60],
-                external_id=(p.get("bulletFields") or [None])[0] or path,
-                url=site.job_url(path),
-                title=p.get("title") or "",
-                company=name,
-                location=loc or None,
-                posted_at=_workday_posted(p.get("postedOn")),
-                india_checked=checked,
-                details=details_for(path),
-            )
-        )
-    return out
+                search.collect(facets, q, 40)
+    return [_posting(site, name, what, path, p, india_checked=bool(facets)) for path, p in search.found.items()]
 
 
+def _posting(site: WorkdaySite, name: str, what: str, path: str, p: dict, india_checked: bool) -> RawPosting:
+    location = p.get("locationsText") or ""
+    if re.fullmatch(r"\d+\s+locations?", location.strip(), re.I):
+        location = ""  # "3 Locations": the details call fills in the real list
+    return RawPosting(
+        source=f"workday:{site.key}"[:60],
+        external_id=(p.get("bulletFields") or [None])[0] or path,
+        url=site.job_url(path),
+        title=p.get("title") or "",
+        company=name,
+        location=location or None,
+        posted_at=_workday_posted(p.get("postedOn")),
+        india_checked=india_checked,
+        details=partial(_details, site, what, path),
+    )
+
+
+def _details(site: WorkdaySite, what: str, path: str) -> dict:
+    with client() as c:
+        d = _json(c.get(f"{site.api}{path}", headers=_HEADERS), what)
+    info = d.get("jobPostingInfo") or {}
+    location = _join([info.get("location"), *(info.get("additionalLocations") or [])], "; ")
+    country = (info.get("country") or {}).get("descriptor")
+    if country and country.lower() not in location.lower():
+        location = _join([location, country])
+    return {"description": _text(info.get("jobDescription")), "location": location or None}

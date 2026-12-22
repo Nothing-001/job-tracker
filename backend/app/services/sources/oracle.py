@@ -1,15 +1,15 @@
 """Oracle Recruiting Cloud careers sites (*.oraclecloud.com)."""
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from urllib.parse import urlsplit
 
 import httpx
 
-from .base import DiscoveryError, RawPosting, SearchTerms, _join, _json, _text, _title
-from .polite import _india_facets, _save_facet, _saved_facet, client
+from .base import RawPosting, SearchTerms, _join, _json, _text, _title
+from .polite import _save_facet, _saved_facet, _with_facet, client
 
 # ------------------------------------------------------------------ Oracle Recruiting Cloud
 # Texas Instruments, JPMorgan Chase, Oracle and many others run their careers sites on Oracle's "Candidate
@@ -71,90 +71,88 @@ def _oracle_date(value: str | None) -> datetime | None:
         return None
 
 
-def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None = None, max_jobs: int = 150) -> list[RawPosting]:
-    site = oracle_site(key)
-    name = company or _title(site.host.split(".")[0])
-    what = f"{name} careers (Oracle)"
-    india = terms.india if terms else True
-    url = f"{site.api}/recruitingCEJobRequisitions"
+class _Search:
+    """One pass over a careers site: what its searches list, by job id."""
 
-    def block(c: httpx.Client, finder: str) -> dict:
+    def __init__(self, c: httpx.Client, site: OracleSite, what: str):
+        self.c, self.site, self.what = c, site, what
+        self.found: dict[str, dict] = {}
+
+    def page(self, finder: str) -> dict:
         # The finder's ; , = separators go unencoded, exactly as the careers page sends them.
-        q = f"onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site.site}{finder}"
-        items = _json(c.get(f"{url}?{q}"), what).get("items") or []
+        q = f"onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={self.site.site}{finder}"
+        items = _json(self.c.get(f"{self.site.api}/recruitingCEJobRequisitions?{q}"), self.what).get("items") or []
         return items[0] if items else {}
 
-    found: dict[str, dict] = {}
-
-    def collect(c: httpx.Client, extra: str, limit: int) -> int:
+    def collect(self, finder: str, limit: int) -> int:
+        """Read up to `limit` jobs; returns how many the search has in all."""
         offset, total = 0, 0
         while offset < limit:
-            b = block(c, f"{extra},limit={ORACLE_PAGE},offset={offset},sortBy=POSTING_DATES_DESC")
-            batch = b.get("requisitionList") or []
-            total = int(b.get("TotalJobsCount") or 0)
+            page = self.page(f"{finder},limit={ORACLE_PAGE},offset={offset},sortBy=POSTING_DATES_DESC")
+            batch = page.get("requisitionList") or []
+            total = int(page.get("TotalJobsCount") or 0)
             for r in batch:
                 if r.get("Id"):
-                    found.setdefault(str(r["Id"]), r)
+                    self.found.setdefault(str(r["Id"]), r)
             offset += ORACLE_PAGE
             if not batch or offset >= total:
                 break
         return total
 
-    checked = False
+    def india(self) -> tuple[str | None, bool]:
+        """The filter that limits this site to India (None when nothing is open there), and whether it was saved."""
+        key = f"oracle:{self.site.key}"
+        if saved := _saved_facet(key):
+            return saved, True
+        countries = self.page(",facetsList=LOCATIONS,limit=1").get("locationsFacet") or []
+        country = next((f for f in countries if (f.get("Name") or "").strip().lower() == "india"), None)
+        if country is None:
+            return None, False
+        finder = f",selectedLocationsFacet={country['Id']}"
+        _save_facet(key, finder)
+        return finder, False
+
+
+def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None = None, max_jobs: int = 150) -> list[RawPosting]:
+    site = oracle_site(key)
+    name = company or _title(site.host.split(".")[0])
+    what = f"{name} careers (Oracle)"
+    india = terms.india if terms else True
     with client() as c:
-        extra = ""
-        saved = _saved_facet(f"oracle:{site.key}") if india else None
-        if saved:
-            extra, checked = saved, True
-        elif india:
-            facets = block(c, ",facetsList=LOCATIONS,limit=1").get("locationsFacet") or []
-            country = next((f for f in facets if (f.get("Name") or "").strip().lower() == "india"), None)
-            if country is None:
-                return []  # nothing open in India on this site
-            extra, checked = f",selectedLocationsFacet={country['Id']}", True
-            _save_facet(f"oracle:{site.key}", extra)
-        try:
-            total = collect(c, extra, max_jobs)
-        except DiscoveryError:
-            _india_facets.pop(f"oracle:{site.key}", None)
-            raise
-        if saved and total == 0:
-            _india_facets.pop(f"oracle:{site.key}", None)
+        search = _Search(c, site, what)
+        finder, was_saved = search.india() if india else ("", False)
+        if finder is None:
+            return []
+        total = _with_facet(f"oracle:{site.key}", was_saved, lambda: search.collect(finder, max_jobs))
         if total > max_jobs and terms:  # a big employer: search for your roles as well
             for q in terms.queries[:4]:
                 kw = re.sub(r"[^A-Za-z0-9+#. -]", " ", q).strip().replace(" ", "%20")
                 if kw:
-                    collect(c, f"{extra},keyword=%22{kw}%22", ORACLE_PAGE * 2)
-
-    def details_for(job_id: str) -> Callable[[], dict]:
-        def run() -> dict:
-            q = f"expand=all&onlyData=true&finder=ById;Id=%22{job_id}%22,siteNumber={site.site}"
-            with client() as c:
-                d = _json(c.get(f"{site.api}/recruitingCEJobRequisitionDetails?{q}"), what)
-            info = (d.get("items") or [{}])[0]
-            parts = (info.get(k) for k in ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
-            desc = "\n\n".join(t for t in (_text(p) for p in parts) if t)
-            locs = [info.get("PrimaryLocation"), *((x or {}).get("Name") for x in info.get("secondaryLocations") or [])]
-            return {"description": desc, "location": _join(locs, "; ") or None}
-
-        return run
-
-    out = []
-    for job_id, r in found.items():
-        locs = [r.get("PrimaryLocation"), *((x or {}).get("Name") for x in r.get("secondaryLocations") or [])]
-        out.append(
-            RawPosting(
-                source=f"oracle:{site.key}"[:60],
-                external_id=job_id,
-                url=site.job_url(job_id),
-                title=r.get("Title") or "",
-                company=name,
-                location=_join(locs, "; ") or None,
-                posted_at=_oracle_date(r.get("PostedDate")),
-                india_checked=checked,
-                details=details_for(job_id),
-            )
+                    search.collect(f"{finder},keyword=%22{kw}%22", ORACLE_PAGE * 2)
+    return [
+        RawPosting(
+            source=f"oracle:{site.key}"[:60],
+            external_id=job_id,
+            url=site.job_url(job_id),
+            title=r.get("Title") or "",
+            company=name,
+            location=_places(r),
+            posted_at=_oracle_date(r.get("PostedDate")),
+            india_checked=india,
+            details=partial(_details, site, what, job_id),
         )
-    return out
+        for job_id, r in search.found.items()
+    ]
 
 
+def _places(job: dict) -> str | None:
+    return _join([job.get("PrimaryLocation"), *((x or {}).get("Name") for x in job.get("secondaryLocations") or [])], "; ") or None
+
+
+def _details(site: OracleSite, what: str, job_id: str) -> dict:
+    q = f"expand=all&onlyData=true&finder=ById;Id=%22{job_id}%22,siteNumber={site.site}"
+    with client() as c:
+        d = _json(c.get(f"{site.api}/recruitingCEJobRequisitionDetails?{q}"), what)
+    info = (d.get("items") or [{}])[0]
+    parts = (info.get(k) for k in ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
+    return {"description": "\n\n".join(t for t in (_text(p) for p in parts) if t), "location": _places(info)}
