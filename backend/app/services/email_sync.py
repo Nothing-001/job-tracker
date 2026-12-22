@@ -17,21 +17,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import ai_models as M
 from .. import prompts as P
+from ..clock import utcnow
 from ..config import get_settings
 from ..db import must_get
 from ..llm import LLM, LLMError, complete_checked
-from ..models import (
-    Application,
-    Contact,
-    EmailMessage,
-    GmailAccount,
-    Outcome,
-    Round,
-    RoundType,
-    Status,
-    User,
-    utcnow,
-)
+from ..models import Application, Contact, EmailMessage, GmailAccount, Outcome, Round, RoundType, Status, User
 from ..pipeline import CLOSED, advance_to, guess_role_type, log_event, new_application, set_status
 from ..textutil import norm_company, parse_iso, tokens
 from .gmail import Gmail, GmailAuthError, GmailError, GmailQuotaError

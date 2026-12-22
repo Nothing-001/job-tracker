@@ -42,8 +42,9 @@ import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from ..clock import utcnow
 from ..config import get_settings
-from ..models import JobPosting, User, utcnow
+from ..models import JobPosting, User
 from ..textutil import norm_company
 from ..user_settings import preferences_of
 from .fetching import SourceResult

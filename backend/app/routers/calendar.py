@@ -17,8 +17,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..clock import utcnow
 from ..db import get_db
-from ..models import Application, Outcome, Round, RoundType, Status, User, utcnow
+from ..models import Application, Outcome, Round, RoundType, Status, User
 from ..public_link import link, public_origin
 from ..security import get_current_user
 from ..services import ical

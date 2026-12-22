@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from ..access import owned
+from ..clock import utcnow
 from ..db import get_db
-from ..models import Alert, PushSubscription, User, utcnow
+from ..models import Alert, PushSubscription, User
 from ..ratelimit import limiter
 from ..security import get_current_user
 from ..services import alerts, webpush
@@ -171,9 +173,7 @@ def save_settings(body: NotifySettings, db: Session = Depends(get_db), user: Use
 @router.post("/alerts/{alert_id}/dismiss", response_model=NotificationsOut)
 def dismiss_alert(alert_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Close an alert by hand (it reopens if the problem is still there at the next check)."""
-    a = db.get(Alert, alert_id)
-    if a is None or a.user_id != user.id:
-        raise HTTPException(404, "Alert not found")
+    a = owned(db, user, Alert, alert_id)
     if a.resolved_at is None:
         a.resolved_at = utcnow()
         db.commit()

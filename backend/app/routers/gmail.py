@@ -8,16 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import public_link
+from ..access import owned, referred
 from ..config import get_settings
 from ..crypto import decrypt, encrypt
 from ..db import get_db, must_get
 from ..llm import LLM, get_llm
 from ..models import Application, EmailMessage, GmailAccount, User
+from ..owner import use_ai
 from ..ratelimit import limiter
 from ..security import create_signed_state, get_current_user, read_signed_claims
 from ..services import gmail as G
 from ..services.email_sync import sync_account
-from .ai import use_ai
 
 router = APIRouter(prefix="/api", tags=["gmail"])
 
@@ -40,13 +41,6 @@ class GmailStatus(BaseModel):
 
 def _accounts(db: Session, user: User) -> list[GmailAccount]:
     return list(db.scalars(select(GmailAccount).where(GmailAccount.user_id == user.id).order_by(GmailAccount.id)))
-
-
-def _owned_account(db: Session, user: User, account_id: int) -> GmailAccount:
-    a = db.get(GmailAccount, account_id)
-    if a is None or a.user_id != user.id:
-        raise HTTPException(404, "Account not found")
-    return a
 
 
 @router.get("/gmail/status", response_model=GmailStatus)
@@ -137,7 +131,7 @@ class AccountUpdate(BaseModel):
 
 @router.patch("/gmail/accounts/{account_id}", response_model=AccountOut)
 def update_account(account_id: int, body: AccountUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    a = _owned_account(db, user, account_id)
+    a = owned(db, user, GmailAccount, account_id)
     if body.is_default_sender:
         for other in _accounts(db, user):
             other.is_default_sender = other.id == a.id
@@ -150,7 +144,7 @@ def update_account(account_id: int, body: AccountUpdate, db: Session = Depends(g
 @router.delete("/gmail/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_account(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Disconnect: revoke Google's grant and delete the stored tokens and that inbox's synced emails."""
-    a = _owned_account(db, user, account_id)
+    a = owned(db, user, GmailAccount, account_id)
     G.revoke(decrypt(a.refresh_token_enc))
     db.delete(a)
     db.commit()
@@ -160,7 +154,7 @@ def remove_account(account_id: int, db: Session = Depends(get_db), user: User = 
 def sync_now(
     account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)
 ):
-    a = _owned_account(db, user, account_id)
+    a = owned(db, user, GmailAccount, account_id)
     limiter.check(f"sync:{a.id}", 2, 30)
     # 60 full emails fit in one minute of Gmail's quota, so the button answers without waiting; the scheduled
     # sync (every 15 minutes) reads bigger backlogs at Gmail's pace.
@@ -228,16 +222,12 @@ class EmailUpdate(BaseModel):
 
 @router.patch("/emails/{email_id}", response_model=EmailOut)
 def update_email(email_id: int, body: EmailUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    em = db.get(EmailMessage, email_id)
-    if em is None or em.user_id != user.id:
-        raise HTTPException(404, "Email not found")
+    em = owned(db, user, EmailMessage, email_id)
     changes = body.model_dump(exclude_unset=True)
     if "application_id" in changes:
         app_id = changes["application_id"]
         if app_id is not None:
-            app = db.get(Application, app_id)
-            if app is None or app.user_id != user.id:
-                raise HTTPException(422, "application_id does not belong to you")
+            referred(db, user, Application, app_id, "application_id")
         em.application_id = app_id
         em.action = "Linked by you" if app_id else "Unlinked by you"
     if changes.get("ignored") is not None:

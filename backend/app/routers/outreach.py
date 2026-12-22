@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
+from ..access import owned, referred, require_ai_access
+from ..clock import utcnow
 from ..config import get_settings
 from ..db import get_db
-from ..llm import LLM, get_llm
+from ..llm import LLM, ask, get_llm
 from ..models import (
     Application,
     Contact,
@@ -27,7 +29,6 @@ from ..models import (
     RoundType,
     Status,
     User,
-    utcnow,
 )
 from ..pipeline import log_event
 from ..schemas import http_url
@@ -35,7 +36,6 @@ from ..security import get_current_user
 from ..services.gmail import Gmail, GmailAuthError, GmailError
 from ..textutil import norm_company
 from ..user_settings import profile_of
-from .ai import call_llm, require_ai_access
 
 router = APIRouter(prefix="/api", tags=["outreach"])
 
@@ -83,13 +83,6 @@ class ContactOut(BaseModel):
     created_at: datetime
 
 
-def _owned_contact(db: Session, user: User, cid: int) -> Contact:
-    c = db.get(Contact, cid)
-    if c is None or c.user_id != user.id:
-        raise HTTPException(404, "Contact not found")
-    return c
-
-
 def _check_email_free(db: Session, user: User, email: str, contact_id: int | None = None) -> None:
     """One contact per address. contact_id: the contact being edited, which may keep its own."""
     have = db.scalar(select(Contact.id).where(Contact.user_id == user.id, Contact.email == email))
@@ -114,7 +107,7 @@ def create_contact(body: ContactIn, db: Session = Depends(get_db), user: User = 
 
 @router.put("/contacts/{cid}", response_model=ContactOut)
 def update_contact(cid: int, body: ContactIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    c = _owned_contact(db, user, cid)
+    c = owned(db, user, Contact, cid)
     email = body.email.lower()
     _check_email_free(db, user, email, c.id)
     for k, v in {**body.model_dump(), "email": email}.items():
@@ -125,7 +118,7 @@ def update_contact(cid: int, body: ContactIn, db: Session = Depends(get_db), use
 
 @router.delete("/contacts/{cid}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_contact(cid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    db.delete(_owned_contact(db, user, cid))
+    db.delete(owned(db, user, Contact, cid))
     db.commit()
 
 
@@ -185,13 +178,6 @@ def _draft_out(db: Session, d: OutboundEmail) -> DraftOut:
     )
 
 
-def _owned_draft(db: Session, user: User, did: int) -> OutboundEmail:
-    d = db.get(OutboundEmail, did)
-    if d is None or d.user_id != user.id:
-        raise HTTPException(404, "Draft not found")
-    return d
-
-
 # ------------------------------------------------------------------ a draft's states
 # draft → sending → sent, or failed (which can be edited and sent again). "sending" is a claim taken in one database
 # step before Gmail is asked, so a second Send of the same draft (a double tap, another tab, a retried request)
@@ -238,10 +224,7 @@ def _check_account(db: Session, user: User, account_id: int | None) -> GmailAcco
         return db.scalar(
             select(GmailAccount).where(GmailAccount.user_id == user.id).order_by(GmailAccount.is_default_sender.desc(), GmailAccount.id)
         )
-    a = db.get(GmailAccount, account_id)
-    if a is None or a.user_id != user.id:
-        raise HTTPException(422, "account_id does not belong to you")
-    return a
+    return referred(db, user, GmailAccount, account_id, "account_id")
 
 
 @router.get("/outreach/drafts", response_model=list[DraftOut])
@@ -256,17 +239,10 @@ def list_drafts(status_: str = Query("draft", alias="status"), db: Session = Dep
 def create_draft(
     body: DraftCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)
 ):
-    contact = _owned_contact(db, user, body.contact_id) if body.contact_id else None
-    app = None
-    if body.application_id:
-        app = db.get(Application, body.application_id)
-        if app is None or app.user_id != user.id:
-            raise HTTPException(422, "application_id does not belong to you")
-    original = None
-    if body.reply_to_email_id:
-        original = db.get(EmailMessage, body.reply_to_email_id)
-        if original is None or original.user_id != user.id:
-            raise HTTPException(422, "reply_to_email_id does not belong to you")
+    contact = owned(db, user, Contact, body.contact_id) if body.contact_id else None
+    app = referred(db, user, Application, body.application_id, "application_id") if body.application_id else None
+    original = (referred(db, user, EmailMessage, body.reply_to_email_id, "reply_to_email_id")
+                if body.reply_to_email_id else None)
     to_email = (body.to_email or (contact.email if contact else None) or (original.from_email if original else None))
     if not to_email:
         raise HTTPException(422, "Who is this to? Give an email address or pick a contact.")
@@ -290,7 +266,7 @@ def create_draft(
             "job_description_excerpt": (app.jd_text or "")[:1500] if app else None,
             "email_being_replied_to": f"Subject: {original.subject}\n{original.snippet}" if original else None,
         }
-        out = call_llm(llm, P.BASE_SYSTEM, P.outreach_prompt(body.kind, sender, ctx, body.instructions), P.OUTREACH_SCHEMA, M.OutreachOut)
+        out = ask(llm, P.BASE_SYSTEM, P.outreach_prompt(body.kind, sender, ctx, body.instructions), P.OUTREACH_SCHEMA, M.OutreachOut)
         subject = subject or out["subject"]
         text = out["body"]
     if original and not subject:
@@ -309,7 +285,7 @@ def create_draft(
 
 @router.patch("/outreach/drafts/{did}", response_model=DraftOut)
 def update_draft(did: int, body: DraftUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    d = _owned_draft(db, user, did)
+    d = owned(db, user, OutboundEmail, did)
     _editable(d)
     changes = body.model_dump(exclude_unset=True)
     if "account_id" in changes:
@@ -324,7 +300,7 @@ def update_draft(did: int, body: DraftUpdate, db: Session = Depends(get_db), use
 
 @router.delete("/outreach/drafts/{did}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    d = _owned_draft(db, user, did)
+    d = owned(db, user, OutboundEmail, did)
     _editable(d)
     db.delete(d)
     db.commit()
@@ -344,7 +320,7 @@ def build_raw(from_email: str, from_name: str, d: OutboundEmail, in_reply_to: st
 
 @router.post("/outreach/drafts/{did}/send", response_model=DraftOut)
 def send_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    d = _owned_draft(db, user, did)
+    d = owned(db, user, OutboundEmail, did)
     _editable(d)
     account = _check_account(db, user, d.account_id)
     if account is None:

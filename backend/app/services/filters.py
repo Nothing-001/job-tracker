@@ -10,7 +10,8 @@ from functools import lru_cache
 
 from sqlalchemy import func
 
-from ..models import JobPosting, utcnow
+from ..clock import utcnow
+from ..models import JobPosting
 from ..user_settings import Preferences
 from .fit import non_tech, remote_open_to_india, too_senior
 from .sources import RawPosting, is_indian

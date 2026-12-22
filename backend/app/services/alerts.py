@@ -20,7 +20,8 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Alert, User, utcnow
+from ..clock import utcnow
+from ..models import Alert, User
 from ..user_settings import preferences_of
 from .notify import send_to_user
 

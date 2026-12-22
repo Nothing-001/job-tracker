@@ -1,5 +1,3 @@
-import shutil
-
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
@@ -18,6 +16,7 @@ from ..security import (
     password_problem,
     verify_password,
 )
+from ..services import files
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -112,7 +111,6 @@ def delete_account(body: AccountDelete, db: Session = Depends(get_db), user: Use
     """Deletes the account and everything in it: applications, resumes, emails, contacts, uploaded PDFs."""
     if not verify_password(body.password, user.password_hash):
         raise HTTPException(403, "Password is incorrect")
-    user_dir = get_settings().data_path / "users" / str(user.id)
     db.delete(user)
     db.commit()
-    shutil.rmtree(user_dir, ignore_errors=True)
+    files.delete_all(user.id)

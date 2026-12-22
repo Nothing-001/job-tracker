@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Annotated
 
 import httpx
@@ -7,10 +6,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..access import owned, require_ai_access
 from ..config import get_settings
 from ..db import get_db
 from ..llm import LLM, LLMError, get_llm
 from ..models import Application, JobPosting, Status, User
+from ..owner import use_ai
 from ..pipeline import guess_role_type, new_application
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, http_url
@@ -20,96 +21,17 @@ from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
 from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
-from ..services.filters import DROP_REASONS, origin_of, unverified_days
-from ..services.fit import over_level, stated_years
+from ..services.filters import DROP_REASONS
 from ..services.google_match import same_job_hits
-from ..services.matching import capped_ai, display_score, estimate_pay, place_penalty
+from ..services.matching import display_score, estimate_pay
+from ..services.posting_view import PostingOut, posting_out
 from ..services.postings import import_posting
 from ..services.registry import BOARDS, STATUSES, registry
-from ..services.source_labels import ALERT_PLATFORMS, alert_coverage, source_label
+from ..services.source_labels import ALERT_PLATFORMS, alert_coverage
 from ..services.sources import DiscoveryError
-from ..user_settings import Preferences, get_user_settings, preferences_of
-from .ai import require_ai_access, use_ai
+from ..user_settings import get_user_settings, preferences_of
 
 router = APIRouter(prefix="/api/jobs", tags=["discovery"])
-
-
-class PostingOut(BaseModel):
-    id: int
-    source: str
-    source_label: str
-    source_link: str | None
-    origin: str  # "company" (its own careers site), "alerts" (a job-alert email) or "boards" (a job board or feed)
-    url: str | None
-    title: str
-    company: str
-    location: str | None
-    description: str | None
-    posted_at: datetime | None
-    fetched_at: datetime
-    keyword_score: float
-    ai_score: int | None
-    ai_summary: str | None
-    ai_reasons: list
-    ai_gaps: list
-    # Pay range: {min, max, currency, period, source: posting|adzuna|ai, confidence, note}; None when unknown.
-    pay: dict | None = None
-    status: str
-    application_id: int | None
-    score: float
-    experience_years: int | None = None  # years of experience the description asks for, when it says
-    # False when description is only its opening (lists send that); GET /api/jobs/{id} has the whole text.
-    description_full: bool = True
-    # It asks for more experience than your level: the AI doesn't review it (its score would be capped anyway).
-    over_level: bool = False
-    label: int | None = None  # your rating on the Rate tab: 2 good, 1 maybe, 0 no
-    semantic_sim: float | None = None  # how close its meaning is to your resume (-1..1), when measured
-    # When the job was taken down: closed_by "check" (a check saw it go) or "you" (marked closed); see closing.py.
-    closed_at: datetime | None = None
-    closed_by: str | None = None
-    seen_at: datetime | None = None  # when a check last found it listed
-    unverified_days: int = 0  # days since a check last confirmed it was open (0 to a few when its site is being read)
-    outside_cities: bool = False  # tracking all of India: it's in a place that isn't one of your cities (scored lower)
-    twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
-
-
-_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "over_level", "description_full",
-             "unverified_days", "outside_cities"}
-PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
-
-
-def _out(p: JobPosting, prefs: Preferences, preview: bool = False) -> PostingOut:
-    """A posting as the UI shows it, scored for your settings (matching.display_score). preview sends only the
-    description's opening, which keeps the list small on a phone."""
-    label, link = source_label(p.source)
-    ai, gaps = capped_ai(p, prefs.level)
-    fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
-    fields.update(ai_score=ai, ai_gaps=gaps)
-    desc, full = p.description, True
-    if preview and desc and len(desc) > PREVIEW_CHARS:
-        cut = desc.rfind(" ", 0, PREVIEW_CHARS)
-        desc, full = desc[: cut if cut > PREVIEW_CHARS // 2 else PREVIEW_CHARS].rstrip() + "…", False
-    fields["description"] = desc
-    years = stated_years(p.description)
-    return PostingOut(
-        **fields,
-        score=display_score(p, prefs),
-        outside_cities=place_penalty(p, prefs) > 0,
-        source_label=label,
-        source_link=link,
-        origin=origin_of(p.source),
-        experience_years=years,
-        over_level=over_level(years, prefs.level),
-        description_full=full,
-        unverified_days=unverified_days(p),
-    )
-
-
-def _owned(db: Session, user: User, posting_id: int) -> JobPosting:
-    p = db.get(JobPosting, posting_id)
-    if p is None or p.user_id != user.id:
-        raise HTTPException(404, "Posting not found")
-    return p
 
 
 class PostingPage(BaseModel):
@@ -138,7 +60,7 @@ def list_postings(
     prefs = preferences_of(db, user)
     page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=min_score, group=group,
                            origin=origin, sort=sort, offset=offset, limit=limit)
-    return PostingPage(items=[_out(p, prefs, preview=True) for p, _ in page.rows], total=page.total, counts=page.counts,
+    return PostingPage(items=[posting_out(p, prefs, preview=True) for p, _ in page.rows], total=page.total, counts=page.counts,
                        waiting=page.waiting, reviewed_below=page.reviewed_below)
 
 
@@ -352,7 +274,7 @@ def import_job(body: ImportIn, db: Session = Depends(get_db), user: User = Depen
         p = import_posting(db, user, use_ai(db, user, llm), body.url, body.text, body.company)
     except DiscoveryError as e:
         raise HTTPException(422, str(e)) from e
-    return _out(p, preferences_of(db, user))
+    return posting_out(p, preferences_of(db, user))
 
 
 class PostingUpdate(BaseModel):
@@ -369,17 +291,17 @@ class PostingUpdate(BaseModel):
 @router.get("/{posting_id}", response_model=PostingOut)
 def get_posting(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """One posting with its whole description (lists send only the opening)."""
-    return _out(_owned(db, user, posting_id), preferences_of(db, user))
+    return posting_out(owned(db, user, JobPosting, posting_id), preferences_of(db, user))
 
 
 @router.patch("/{posting_id}", response_model=PostingOut)
 def update_posting(posting_id: int, body: PostingUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    p = _owned(db, user, posting_id)
+    p = owned(db, user, JobPosting, posting_id)
     if p.status == "added":
         raise HTTPException(422, "Already in your pipeline")
     p.status = body.status
     db.commit()
-    return _out(p, preferences_of(db, user))
+    return posting_out(p, preferences_of(db, user))
 
 
 class ClosedIn(BaseModel):
@@ -390,10 +312,10 @@ class ClosedIn(BaseModel):
 def mark_closed(posting_id: int, body: ClosedIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """You saw that the job no longer takes applications (closed), or that it still does (then checks don't close it
     again). Unlike Dismiss, this says nothing about whether you'd like the job, so the ranking doesn't learn from it."""
-    p = _owned(db, user, posting_id)
+    p = owned(db, user, JobPosting, posting_id)
     set_closed(p, body.closed)
     db.commit()
-    return _out(p, preferences_of(db, user))
+    return posting_out(p, preferences_of(db, user))
 
 
 class StillOpenOut(BaseModel):
@@ -407,10 +329,10 @@ def still_open_now(posting_id: int, db: Session = Depends(get_db), user: User = 
     """Ask the job's own site (or, for a job from an alert email, the same job on the company's site) whether it's
     still up, right now. Through the same polite client as the checks, so robots.txt and pacing apply."""
     limiter.check(f"still-open:{user.id}", 30, 3600)
-    p = _owned(db, user, posting_id)
+    p = owned(db, user, JobPosting, posting_id)
     answer, where = check_now(p)
     db.commit()
-    return StillOpenOut(answer=answer, where=where, posting=_out(p, preferences_of(db, user)))
+    return StillOpenOut(answer=answer, where=where, posting=posting_out(p, preferences_of(db, user)))
 
 
 class GoogleHit(BaseModel):
@@ -433,7 +355,7 @@ def google_check(posting_id: int, db: Session = Depends(get_db), user: User = De
     """Is this job listed on Google for Jobs, and where from? One JSearch search, only when you press the button.
     It changes nothing about the job: a miss on Google is weak evidence, so it never closes anything."""
     limiter.check(f"google-check:{user.id}", 20, 3600)
-    p = _owned(db, user, posting_id)
+    p = owned(db, user, JobPosting, posting_id)
     try:
         jobs = S.google_lookup(p.title, p.company or "", p.location)
     except S.DiscoveryError as e:
@@ -457,7 +379,7 @@ def _app_source(source: str) -> str:
 
 @router.post("/{posting_id}/add", response_model=ApplicationOut)
 def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    p = _owned(db, user, posting_id)
+    p = owned(db, user, JobPosting, posting_id)
     if p.application_id:
         app = db.get(Application, p.application_id)
         if app:
@@ -489,10 +411,10 @@ def estimate_posting_pay(
     llm: LLM = Depends(require_ai_access),
 ):
     """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced."""
-    p = _owned(db, user, posting_id)
+    p = owned(db, user, JobPosting, posting_id)
     prefs = preferences_of(db, user)
     if p.pay and p.pay.get("source") != "ai":
-        return _out(p, prefs)
+        return posting_out(p, prefs)
     try:
         found = estimate_pay(db, user, llm, p)
     except (LLMError, ValidationError):
@@ -500,4 +422,4 @@ def estimate_posting_pay(
     if not found:
         raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
     db.commit()
-    return _out(p, prefs)
+    return posting_out(p, prefs)

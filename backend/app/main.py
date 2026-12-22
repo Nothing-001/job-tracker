@@ -15,6 +15,7 @@ from . import (
 )
 from .config import DEV_SECRET, get_settings
 from .db import SessionLocal, engine
+from .errors import Problem
 from .migrate import run_migrations
 from .routers import (
     ai,
@@ -90,6 +91,13 @@ app.add_middleware(
 # guard below, so it sees whole responses (and can leave small ones alone) while the guard still sets headers.
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
+
+@app.exception_handler(Problem)
+def tell_the_problem(_: Request, problem: Problem) -> JSONResponse:
+    """What a service refused to do, or couldn't, in the shape of every other error answer."""
+    return JSONResponse({"detail": str(problem)}, status_code=problem.status)
+
+
 _UPLOAD_PATH = re.compile(r"^/api/resumes/\d+/pdf$")
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
@@ -134,7 +142,6 @@ async def guard(request: Request, call_next):
         # Built files carry a hash of their content in the name, so a browser can keep them for good.
         h["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
-
 
 
 for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, notifications,

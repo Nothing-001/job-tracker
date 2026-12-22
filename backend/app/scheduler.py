@@ -20,12 +20,12 @@ from sqlalchemy.orm import Session
 
 from . import alert_setup, backup, check_restore
 from . import llm as llm_module
+from .clock import utcnow
 from .config import get_settings
 from .db import SessionLocal, must_get
 from .llm import get_llm
-from .models import Alert, GmailAccount, PushSubscription, User, UserSettings, utcnow
-from .owner import get_owner
-from .routers.ai import use_ai
+from .models import Alert, GmailAccount, PushSubscription, User, UserSettings
+from .owner import get_owner, use_ai
 from .services import alerts, reminders
 from .services.discovery import DiscoveryBusy, run_discovery
 from .services.email_sync import sync_account
