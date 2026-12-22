@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import public_link
 from ..access import owned, referred
 from ..config import get_settings
-from ..crypto import decrypt, encrypt
+from ..crypto import decrypt
 from ..db import get_db, must_get
 from ..llm import LLM, get_llm
 from ..models import Application, EmailMessage, GmailAccount, User
@@ -104,25 +104,11 @@ def gmail_callback(
         return back("error", "The sign-in link expired. Try connecting again.")
     if error or not code:
         return back("error", "Google sign-in was cancelled." if error == "access_denied" else (error or "No code returned."))
-    callback = claims.get("ru")
     try:
-        tokens = G.exchange_code(code, callback if callback in G.redirect_uris() else None)
-        email = G.fetch_profile_email(tokens["access_token"])
+        account = G.connect(db, user, code, claims.get("ru"))
     except G.GmailError as e:
         return back("error", str(e))
-    scopes = set((tokens.get("scope") or "").split())
-    if scopes and not set(G.SCOPES) <= scopes:
-        return back("error", "Both Gmail permissions (read and send) are needed. Please connect again and allow both.")
-    account = db.scalar(select(GmailAccount).where(GmailAccount.user_id == user.id, GmailAccount.email == email))
-    if account is None:
-        if not tokens.get("refresh_token"):
-            return back("error", "Google didn't return a refresh token. Remove the app's access in your Google account and connect again.")
-        first = not _accounts(db, user)
-        account = GmailAccount(user_id=user.id, email=email, refresh_token_enc=encrypt(tokens["refresh_token"]), is_default_sender=first)
-        db.add(account)
-    G.store_tokens(account, tokens)
-    db.commit()
-    return back("connected", email)
+    return back("connected", account.email)
 
 
 class AccountUpdate(BaseModel):
@@ -205,14 +191,13 @@ def list_emails(
         stmt = stmt.where(EmailMessage.category != "other")
     if application_id is not None:
         stmt = stmt.where(EmailMessage.application_id == application_id)
-    out = []
-    for em, acct, company, role in db.execute(stmt).all():
-        d = EmailOut.model_validate(
-            {**{c: getattr(em, c) for c in EmailOut.model_fields if hasattr(em, c)}, "account_email": acct,
-             "application_label": f"{company} — {role}" if company else None}
-        )
-        out.append(d)
-    return out
+    return [_email_out(em, inbox, f"{company} — {role}" if company else None)
+            for em, inbox, company, role in db.execute(stmt).all()]
+
+
+def _email_out(em: EmailMessage, account_email: str, application_label: str | None) -> EmailOut:
+    stored = {name: getattr(em, name) for name in EmailOut.model_fields if hasattr(em, name)}
+    return EmailOut.model_validate({**stored, "account_email": account_email, "application_label": application_label})
 
 
 class EmailUpdate(BaseModel):
@@ -233,9 +218,6 @@ def update_email(email_id: int, body: EmailUpdate, db: Session = Depends(get_db)
     if changes.get("ignored") is not None:
         em.ignored = changes["ignored"]
     db.commit()
-    acct = must_get(db, GmailAccount, em.account_id)
+    inbox = must_get(db, GmailAccount, em.account_id)
     app = db.get(Application, em.application_id) if em.application_id else None
-    return EmailOut.model_validate(
-        {**{c: getattr(em, c) for c in EmailOut.model_fields if hasattr(em, c)}, "account_email": acct.email,
-         "application_label": f"{app.company} — {app.role}" if app else None}
-    )
+    return _email_out(em, inbox.email, f"{app.company} — {app.role}" if app else None)

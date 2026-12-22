@@ -34,6 +34,7 @@ from .routers import (
 )
 from .scheduler import scheduler_loop
 from .security import is_local
+from .services.outreach import recover_interrupted_sends
 
 log = logging.getLogger("uvicorn.error")
 
@@ -57,7 +58,7 @@ async def lifespan(_: FastAPI):
         log.warning("JWT_SECRET is the built-in development value. Set your own in backend/.env before sharing this app.")
     run_migrations(engine)  # bring the database up to date (a copy is made first when there's anything to apply)
     with SessionLocal() as db:
-        if n := outreach.recover_interrupted_sends(db):
+        if n := recover_interrupted_sends(db):
             log.warning("%d email(s) were being sent when the app last stopped; they're marked failed to check", n)
     stop = asyncio.Event()
     task = asyncio.create_task(scheduler_loop(stop)) if s.scheduler_enabled else None

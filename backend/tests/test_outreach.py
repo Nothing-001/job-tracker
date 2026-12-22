@@ -147,7 +147,7 @@ def test_sends_under_way_count_toward_the_daily_limit(client, google, db, settin
 
 def test_a_send_cut_off_by_a_stop_reopens_as_failed(client, google, db):
     from app.models import OutboundEmail
-    from app.routers.outreach import INTERRUPTED, recover_interrupted_sends
+    from app.services.outreach import INTERRUPTED, recover_interrupted_sends
 
     h = register(client)
     connect_gmail(client, h, google)

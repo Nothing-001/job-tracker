@@ -10,9 +10,8 @@ from ..access import owned, require_ai_access
 from ..config import get_settings
 from ..db import get_db
 from ..llm import LLM, LLMError, get_llm
-from ..models import Application, JobPosting, Status, User
+from ..models import JobPosting, User
 from ..owner import use_ai
-from ..pipeline import guess_role_type, new_application
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, http_url
 from ..security import get_current_user
@@ -23,9 +22,9 @@ from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery,
 from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
 from ..services.filters import DROP_REASONS
 from ..services.google_match import same_job_hits
-from ..services.matching import display_score, estimate_pay
+from ..services.matching import estimate_pay
 from ..services.posting_view import PostingOut, posting_out
-from ..services.postings import import_posting
+from ..services.postings import add_to_board, import_posting
 from ..services.registry import BOARDS, STATUSES, registry
 from ..services.source_labels import ALERT_PLATFORMS, alert_coverage
 from ..services.sources import DiscoveryError
@@ -364,45 +363,10 @@ def google_check(posting_id: int, db: Session = Depends(get_db), user: User = De
     return GoogleCheckOut(answer="listed" if hits else "not_listed", hits=hits)
 
 
-_APP_SOURCES = ("greenhouse", "lever", "workday", "linkedin", "naukri", "wellfound", "instahyre", "unstop", "email")
-
-
-def _app_source(source: str) -> str:
-    """The Board's "where from" for a posting: the platform when the Board names it, else "company_site" for any
-    company careers site and "discover" for the rest."""
-    kind, _, key = source.partition(":")
-    name = key if kind == "alert" else kind
-    if name in _APP_SOURCES:
-        return name
-    return "company_site" if kind in S.PLATFORMS else "discover"
-
-
 @router.post("/{posting_id}/add", response_model=ApplicationOut)
 def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     p = owned(db, user, JobPosting, posting_id)
-    if p.application_id:
-        app = db.get(Application, p.application_id)
-        if app:
-            return ApplicationOut.model_validate(app)
-    score = display_score(p, preferences_of(db, user))
-    app = new_application(
-        user.id, "created", "Added from Discover",
-        company=p.company or "Unknown company",
-        role=p.title,
-        role_type=guess_role_type(p.title),
-        location=p.location,
-        source=_app_source(p.source),
-        job_url=p.url,
-        jd_text=p.description,
-        status=Status.wishlist,
-        notes=f"Match {round(score)}/100. {p.ai_summary or ''}".strip(),
-    )
-    db.add(app)
-    db.flush()
-    p.status, p.application_id = "added", app.id
-    db.commit()
-    db.refresh(app)
-    return ApplicationOut.model_validate(app)
+    return ApplicationOut.model_validate(add_to_board(db, p, preferences_of(db, user)))
 
 
 @router.post("/{posting_id}/pay", response_model=PostingOut)

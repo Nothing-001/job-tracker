@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -91,15 +90,6 @@ def _status(db: Session, user: User) -> NotificationsOut:
     )
 
 
-def _valid_keys(keys: KeysIn) -> bool:
-    try:
-        point, secret = webpush.b64d(keys.p256dh), webpush.b64d(keys.auth)
-        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
-    except (ValueError, TypeError):
-        return False
-    return len(point) == 65 and len(secret) == 16
-
-
 @router.get("", response_model=NotificationsOut)
 def notifications(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return _status(db, user)
@@ -109,7 +99,7 @@ def notifications(db: Session = Depends(get_db), user: User = Depends(get_curren
 def subscribe(body: SubscriptionIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if not webpush.allowed_endpoint(body.endpoint):
         raise HTTPException(400, "This browser's notification service isn't supported. Try Chrome, Edge, Firefox or Safari.")
-    if not _valid_keys(body.keys):
+    if not webpush.valid_keys(body.keys.p256dh, body.keys.auth):
         raise HTTPException(400, "The browser sent unusable notification keys.")
     sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
     if sub is None:

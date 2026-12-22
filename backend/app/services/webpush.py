@@ -51,6 +51,16 @@ def allowed_endpoint(url: str) -> bool:
     return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
 
 
+def valid_keys(p256dh: str, auth: str) -> bool:
+    """What a browser sends to be written to: its public key (a point on P-256) and a 16-byte secret."""
+    try:
+        point, secret = b64d(p256dh), b64d(auth)
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    except (ValueError, TypeError):
+        return False
+    return len(point) == 65 and len(secret) == 16
+
+
 # ------------------------------------------------------------------ this server's key (VAPID)
 def server_key() -> ec.EllipticCurvePrivateKey:
     path = get_settings().data_path / KEY_FILE
