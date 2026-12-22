@@ -254,16 +254,23 @@ MATCH_SCHEMA = _obj(
 PAY_SCHEMA = _obj(dict(PAY_FIELDS))
 
 
+def reference_text(lines: list[str] | None) -> str:
+    """Pay that other postings state, for the AI to calibrate against (services/pay_reference.py)."""
+    if not lines:
+        return ""
+    return "\nPay stated in other postings (real figures, for comparison):\n" + "\n".join(f"- {x}" for x in lines)
+
+
 def pay_prompt(job: dict, level: str) -> str:
+    years = job.get("years")
+    header = f"{job['title']} at {job['company']} ({job.get('location') or 'location not stated'})"
+    if years is not None:
+        header += f"\nStated experience: {years}+ years"
     return "\n\n".join(
         [
             "Fill in the pay fields for this job. " + PAY_RULES,
             block("candidate_level", level),
-            block(
-                "job",
-                f"{job['title']} at {job['company']} ({job.get('location') or 'location not stated'})\n\n"
-                + (job.get("description") or "")[:2500],
-            ),
+            block("job", header + reference_text(job.get("reference")) + "\n\n" + (job.get("description") or "")[:2500]),
         ]
     )
 
@@ -295,6 +302,7 @@ def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
         header = f"{j['title']} at {j['company']} ({j.get('location') or 'location not stated'})"
         if years is not None:
             header += f"\nStated experience: {years}+ years"
+        header += reference_text(j.get("reference"))
         excerpt = job_excerpt(compact(j.get("description")), MATCH_EXCERPT, MATCH_EXCERPT_HEAD)
         parts.append(block(f"job id={j['id']}", f"{header}\n\n{excerpt}"))
     return "\n\n".join(parts)

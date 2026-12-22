@@ -8,6 +8,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import func, select
@@ -22,6 +23,7 @@ from ..user_settings import Preferences, preferences_of
 from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
 from .fit import over_level, stated_years
 from .pay import from_ai
+from .pay_reference import PayReference
 
 log = logging.getLogger("uvicorn.error")
 
@@ -148,9 +150,15 @@ def pref_text(prefs: Preferences) -> str:
     return f"Roles: {', '.join(prefs.roles)}\n{where}\nLevel: {prefs.level}"
 
 
-def job_for_ai(p: JobPosting) -> dict:
-    return {"id": str(p.id), "title": p.title, "company": p.company, "location": p.location, "description": p.description,
-            "years": stated_years(p.description)}
+def job_for_ai(p: JobPosting, reference: PayReference | None = None) -> dict:
+    """What the AI is told about one posting. `reference` adds pay other postings state, for a job with none of its own."""
+    job: dict[str, Any] = {"id": str(p.id), "title": p.title, "company": p.company, "location": p.location, "description": p.description,
+           "years": stated_years(p.description)}
+    if reference is not None and (not p.pay or p.pay.get("source") == "ai"):
+        lines = reference.lines(p)
+        if lines:
+            job["reference"] = lines
+    return job
 
 
 def _take_ai_pay(jp: JobPosting, item: M.PayFields) -> None:
@@ -200,6 +208,7 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
     if not resume.strip() or limit <= 0:
         return 0
     candidates = review_candidates(db, user, prefs, limit)
+    reference = PayReference(db, user.id)
     scored, i = 0, 0
     while i < len(candidates):
         if progress:
@@ -209,7 +218,7 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
         batch, i = candidates[i : i + size], i + size
         try:
             raw = complete_checked(llm, P.BASE_SYSTEM,
-                                   P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in batch]),
+                                   P.match_prompt(resume, pref_text(prefs), [job_for_ai(p, reference) for p in batch]),
                                    P.MATCH_SCHEMA, M.MatchOut.model_validate, task="match")
             result = M.MatchOut.model_validate(raw)
         except (LLMError, ValidationError) as e:
@@ -232,7 +241,7 @@ def ai_rerank_one(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
         return
     prefs = preferences_of(db, user)
     try:
-        raw = complete_checked(llm, P.BASE_SYSTEM, P.match_prompt(resume, pref_text(prefs), [job_for_ai(jp)]),
+        raw = complete_checked(llm, P.BASE_SYSTEM, P.match_prompt(resume, pref_text(prefs), [job_for_ai(jp, PayReference(db, user.id))]),
                                P.MATCH_SCHEMA, M.MatchOut.model_validate, task="match")
         items = M.MatchOut.model_validate(raw).jobs
     except (LLMError, ValidationError) as e:
@@ -247,11 +256,11 @@ def estimate_pay(db: Session, user: User, llm: LLM, jp: JobPosting) -> bool:
     if jp.pay and jp.pay.get("source") != "ai":
         return False
     level = preferences_of(db, user).level
-    job = {"title": jp.title, "company": jp.company, "location": jp.location, "description": jp.description}
+    job = job_for_ai(jp, PayReference(db, user.id))
     try:
         item = M.PayFields.model_validate(
             complete_checked(llm, P.BASE_SYSTEM, P.pay_prompt(job, level), P.PAY_SCHEMA, M.PayFields.model_validate,
-                             task="pay", tier="light")
+                             task="pay")
         )
     except (LLMError, ValidationError) as e:
         log.warning("AI pay estimate failed: %s", e)

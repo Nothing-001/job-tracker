@@ -76,3 +76,25 @@ def test_discover_lists_jobs_outside_your_cities_lower_and_marked(client, sessio
     # a minimum score above the lower one keeps only your city, so the lower job is reachable by lowering the filter
     strict = client.get("/api/jobs", params={"status": "new", "min_score": 65}, headers=h).json()
     assert [r["location"] for r in strict] == ["Noida, Uttar Pradesh, India"]
+
+
+def test_an_office_in_an_indian_city_that_allows_remote_is_kept_when_you_track_all_of_india():
+    all_india = ALL_INDIA.model_copy(update={"remote_ok": False})
+    ncr_only = NCR_ONLY.model_copy(update={"remote_ok": False})
+    for where in ("Bengaluru, India, Remote", "Bengaluru, Remote", "Hyderabad (Remote)", "Mumbai, MH, Remote"):
+        assert location_ok(where, all_india), where  # a job in India, with remote as an option
+        assert not location_ok(where, ncr_only), where  # not in your cities
+    for where in ("India (Remote)", "Remote - India", "India, Remote"):
+        assert not location_ok(where, all_india), where  # no office: a remote job, which you've turned off
+        assert location_ok(where, Preferences(locations=["India"], remote_ok=True)), where
+    assert location_ok("Gurugram, Remote", ncr_only)  # your city, as before
+
+
+def test_engineer_titles_written_in_short_form_are_not_dropped_as_other_departments():
+    from app.services.filters import filter_reason
+    from app.services.sources.base import RawPosting
+
+    for title in ("SDET", "Systems Engr I", "Application Engr II", "QNX / Linux Expert"):
+        p = RawPosting(source="workday:x", external_id="1", url="https://x.example/1", title=title, company="Acme",
+                       location="Noida, India", description="")
+        assert filter_reason(p, Preferences(locations=["Noida"], level="junior"), company=True) in (None, "level"), title
