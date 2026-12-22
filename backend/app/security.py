@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import User
+from .schemas import MAX_PASSWORD_BYTES
 
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -37,8 +38,16 @@ COMMON_PASSWORDS = {
 }
 
 
+MIN_PASSWORD_LENGTH = 8
+
+
 def password_problem(password: str, email: str | None = None) -> str | None:
-    """Return why a password is unacceptable, or None. Length limits are enforced by the schemas."""
+    """Why a password is unacceptable ("is too common"), or None. Every way of setting one asks this: signing up,
+    changing it in Settings, and the reset script."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"must be at least {MIN_PASSWORD_LENGTH} characters"
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        return f"must be at most {MAX_PASSWORD_BYTES} bytes"
     lowered = password.lower()
     if lowered in COMMON_PASSWORDS:
         return "is too common"
@@ -56,7 +65,7 @@ def hash_password(pw: str) -> str:
 def verify_password(pw: str, hashed: str | None) -> bool:
     # Registration caps passwords at 72 bytes, so anything longer can't match. Checking first also avoids
     # bcrypt>=5 raising ValueError (a 500) when someone types a very long password into the login form.
-    if len(pw.encode("utf-8")) > 72:
+    if len(pw.encode("utf-8")) > MAX_PASSWORD_BYTES:
         password_hash.verify("x", _DUMMY_HASH)
         return False
     try:

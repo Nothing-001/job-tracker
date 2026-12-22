@@ -4,6 +4,7 @@ by the API, and the Gmail return address."""
 
 import re
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import httpx
@@ -294,6 +295,55 @@ def test_website_rebuilds_only_when_its_source_changed(tmp_path):
     assert webui.stale(tmp_path)
 
 
+@pytest.fixture
+def frontend(tmp_path, monkeypatch):
+    """A website folder and a fake npm: `npm(...)` says which steps fail; `.steps` lists the ones that ran."""
+    from app import webui
+
+    class Npm:
+        steps: list[str] = []
+        fails: set[str] = set()
+
+    npm = Npm()
+    npm.steps, npm.fails = [], set()
+
+    def run(cmd, **kw):
+        npm.steps.append(cmd[1])
+        return SimpleNamespace(returncode=int(cmd[1] in npm.fails))
+
+    monkeypatch.setattr(webui.shutil, "which", lambda name: name)
+    monkeypatch.setattr(webui.subprocess, "run", run)
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "package.json").write_text('{"dependencies": {"react": "19"}}')
+    (tmp_path / "package-lock.json").write_text("{}")
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("built")
+    return tmp_path, npm
+
+
+def test_an_update_that_adds_a_website_package_installs_it_first(frontend):
+    from app import webui
+
+    folder, npm = frontend
+    assert webui.build(folder) and npm.steps == ["install", "run"]  # not known to be installed yet
+    assert webui.build(folder) and npm.steps[2:] == ["run"]  # installed: only the build
+    assert not webui.stale(folder)
+    (folder / "package.json").write_text('{"dependencies": {"react": "19", "new-package": "1"}}')
+    assert webui.stale(folder)
+    assert webui.build(folder) and npm.steps[3:] == ["install", "run"]
+
+
+def test_a_failed_install_is_tried_again_and_does_not_stop_the_build(frontend):
+    from app import webui
+
+    folder, npm = frontend
+    npm.fails = {"install"}  # offline
+    assert webui.build(folder) and npm.steps == ["install", "run"]  # built with the packages already here
+    assert webui.stale(folder)  # the next start tries the install again
+    (folder / "node_modules").rmdir()
+    assert not webui.build(folder) and npm.steps[2:] == ["install"]  # nothing to build with
+
+
 # ------------------------------------------------------------------ Gmail: back to where you started
 def test_gmail_returns_to_the_address_the_connection_started_from(client, google):
     h = register(client)
@@ -322,10 +372,11 @@ def test_reset_password_from_this_computer(client, monkeypatch, session_factory)
     h = register(client)
     monkeypatch.setattr(R, "SessionLocal", session_factory)
     out: list[str] = []
-    answers = iter(["short", "brand-new-pass-1", "brand-new-pass-1"])
+    answers = iter(["short", "password123", "brand-new-pass-1", "brand-new-pass-1"])
     assert R.run(ask=lambda _: "1", ask_secret=lambda _: next(answers), say=out.append) == 0
     text = "\n".join(out)
-    assert "kush@example.com" in text and "Use at least 8 characters." in text and "Done." in text
+    assert "kush@example.com" in text and "Done." in text
+    assert "must be at least 8 characters" in text and "is too common" in text  # the rules sign-up has
     assert client.get("/api/auth/me", headers=h).status_code == 401  # signed out everywhere
     r = client.post("/api/auth/login", data={"username": "kush@example.com", "password": "brand-new-pass-1"})
     if r.status_code == 422:  # JSON login

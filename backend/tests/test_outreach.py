@@ -18,6 +18,10 @@ def test_contacts_crud_and_validation(client):
     assert client.post("/api/contacts", json={"name": "A\r\nBcc: x@y.z", "email": "a@b.co"}, headers=h).status_code == 422
     cid = c.json()["id"]
     assert client.put(f"/api/contacts/{cid}", json={"name": "Priya S", "email": "priya@samsung.com", "relation": "referral"}, headers=h).json()["relation"] == "referral"
+    other = client.post("/api/contacts", json={"name": "Ravi", "email": "ravi@adobe.com"}, headers=h).json()
+    taken = client.put(f"/api/contacts/{cid}", json={"name": "Priya", "email": "Ravi@Adobe.com"}, headers=h)
+    assert taken.status_code == 409 and "already have a contact" in taken.json()["detail"]
+    assert client.put(f"/api/contacts/{other['id']}", json={"name": "Ravi K", "email": "ravi@adobe.com"}, headers=h).status_code == 200
     assert client.delete(f"/api/contacts/{cid}", headers=h).status_code == 204
 
 
