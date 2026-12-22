@@ -104,14 +104,15 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - **Commit before waiting.** SQLite lets one connection write at a time, and another save gives up after 30 seconds, so
   never leave flushed changes uncommitted while a site, the AI or a push service is being asked. A check
   commits after storing, after `closing.track` and after each AI batch (`tests/test_check_in_steps.py`).
-- **Website pages** load, poll and act with the hooks in `frontend/src/hooks.ts`: `useLoad` and `usePolling` drop answers that
-  arrive after you've moved on and keep one polling loop; `useAction` is what a button does (once however often it's
-  pressed, with what went wrong shown). `npm run lint` fails on an error toast written by hand. A settings form sends only what changed and hands what was saved back to the page.
-  Discover's lists are sorted, filtered and counted on the server (`services/listing.py`), a page at a time.
+- **Website pages** load, poll and act with the hooks in `frontend/src/hooks.ts`: `useLoad` and `usePolling` drop answers
+  that arrive after you've moved on and keep one polling loop; `useAction` is what a button does (once however often
+  it's pressed, with what went wrong shown). `npm run lint` fails on an error toast written by hand. A settings form
+  sends only what changed and hands what was saved back to the page. Discover's lists are sorted, filtered and counted
+  on the server (`services/listing.py`), a page at a time.
 - **Functions and files stay short.** Ruff fails a function with over 40 statements or a complexity above 14
-  (`pyproject.toml`), and oxlint a website file over 300 lines (`.oxlintrc.json`): split it, don't raise the limit. A page
-  keeps what's loaded and which tab is open; its parts are in `components/<page>/`. A long one that has to change anyway is best split first, and compared with the old one on
-  random input.
+  (`pyproject.toml`), and oxlint a website file over 300 lines (`.oxlintrc.json`): split it, don't raise the limit.
+  A page keeps what's loaded and which tab is open; its parts are in `components/<page>/`. When you split something,
+  compare the old and the new on random input (or, for a page, its HTML): that's how the 23 Dec splits were checked.
 - **The website's types follow the API.** `tests/test_website_types.py` reads every call in `frontend/src/api` and compares
   the type it expects with what the address sends, so change both together.
 - **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
@@ -127,9 +128,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   plan, wording), and the check, Settings, the Sources tab and `check_sources --boards` read it. A new one is that row,
   its reader, a `use_<id>` switch in Preferences (and in `frontend/src/api/settings.ts`) and, if it needs a key, a
   setting with its line in `.env.example`; `tests/test_one_row_per_source.py` names whatever is missing. Company
-  boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page and
-  listing kind ("full" or "search"), which also sets the closing rules. A new platform is one row there plus its
-  reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
+  boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page, what its
+  links look like, and its listing kind ("full" or "search"), which also sets the closing rules. A new platform is one
+  row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
 - **One job, many sources** (`postings.PostingIndex`): a job is stored once, by link (job-id query parameters kept)
   or company + title + place. Other sources that list it go in `also_on`; a closed job's same company + title coming
   back sets `repost_of`.
@@ -204,10 +205,13 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
      (785 employers). Relevant Indian jobs lost only to the 45-day age limit: 769 (321 of them 46-90 days old).
    **23 Dec, merged:** the bugs a review of the whole codebase confirmed: one way to store, show and add a job (PR #49), the
      site rules in the HTTP client itself (#50), a check that saves in steps and looks up only visible jobs (#51), and
-     Discover paged on the server, settings forms that keep what they save, and late answers dropped (#52). The review
-     also proposed a restructuring that Kush has not asked for: AI access and the ownership checks out of the routers;
-     one table per source (`check_sources.py` lacks 5 of the 11 `BOARDS`, and Settings has no Apify row); splitting
-     `closing.track`, `_sync_account`, `parse_pay` and `parse_source`; and CI limits on function size and layering.
+     Discover paged on the server, settings forms that keep what they save, and late answers dropped (#52). Then the
+     restructuring the review proposed, with no behaviour changed except where noted: access checks, the AI rule and
+     errors in one place each (#54); the routes' work in services (#55); one row per search source (#56); the longest
+     functions split, which uncovered two faults in the free AI backups (#57: good answers thrown away for saying
+     "context length", and an endless retry); one way to press a button on the website (#58: Save pressed twice made
+     two resumes, and some errors were never shown); a file for each part of a page (#59); and the website's types
+     checked against the API, with CI once per commit (#60). Nothing from the review is left to do.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
