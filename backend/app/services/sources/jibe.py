@@ -6,7 +6,7 @@ from typing import Any
 
 from ...textutil import parse_iso
 from .base import RawPosting, SearchTerms, _join, _json, _text, _title
-from .polite import _send, client
+from .polite import client
 
 # ------------------------------------------------------------------ Jibe careers sites (AMD and others)
 # Sites built on Jibe serve their job search from /api/jobs on the careers address itself, ten jobs a page, with
@@ -58,7 +58,7 @@ def fetch_jibe(key: str, company: str | None = None, terms: SearchTerms | None =
             params: dict[str, Any] = {"page": page, "sortBy": "posted_date", "descending": "true", "internal": "false"}
             if india:
                 params["location"] = "India"
-            data = _json(_send(c, "GET", f"https://{host}/api/jobs", params=params), what)
+            data = _json(c.get(f"https://{host}/api/jobs", params=params), what)
             jobs = data.get("jobs") or []
             for j in jobs:
                 d = (j or {}).get("data") or {}

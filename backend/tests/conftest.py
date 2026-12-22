@@ -48,6 +48,7 @@ def _polite_fetching_without_waits(monkeypatch):
     monkeypatch.setattr(S.polite, "WORKDAY_INTERVAL", 0.0)
     monkeypatch.setattr(S.polite, "WORKDAY_PAUSE", 0.0)
     monkeypatch.setattr(S.polite, "MAX_CRAWL_DELAY", 0.0)
+    monkeypatch.setattr(S.polite, "RETRY_429_DEFAULT", 0.0)
     S.reset_politeness()
     yield
     S.reset_politeness()

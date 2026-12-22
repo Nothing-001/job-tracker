@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .base import DiscoveryError, RawPosting, SearchTerms, _join, _json, _text, _title
-from .polite import _india_facets, _save_facet, _saved_facet, _send, client
+from .polite import _india_facets, _save_facet, _saved_facet, client
 
 # ------------------------------------------------------------------ Oracle Recruiting Cloud
 # Texas Instruments, JPMorgan Chase, Oracle and many others run their careers sites on Oracle's "Candidate
@@ -81,7 +81,7 @@ def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None
     def block(c: httpx.Client, finder: str) -> dict:
         # The finder's ; , = separators go unencoded, exactly as the careers page sends them.
         q = f"onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site.site}{finder}"
-        items = _json(_send(c, "GET", f"{url}?{q}"), what).get("items") or []
+        items = _json(c.get(f"{url}?{q}"), what).get("items") or []
         return items[0] if items else {}
 
     found: dict[str, dict] = {}
@@ -130,7 +130,7 @@ def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None
         def run() -> dict:
             q = f"expand=all&onlyData=true&finder=ById;Id=%22{job_id}%22,siteNumber={site.site}"
             with client() as c:
-                d = _json(_send(c, "GET", f"{site.api}/recruitingCEJobRequisitionDetails?{q}"), what)
+                d = _json(c.get(f"{site.api}/recruitingCEJobRequisitionDetails?{q}"), what)
             info = (d.get("items") or [{}])[0]
             parts = (info.get(k) for k in ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
             desc = "\n\n".join(t for t in (_text(p) for p in parts) if t)

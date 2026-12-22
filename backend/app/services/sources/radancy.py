@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .base import BoardNotFound, DiscoveryError, RawPosting, SearchTerms, _join, _text, _title, is_indian
-from .polite import _send, client
+from .polite import client
 
 RADANCY_HOSTS = {"careers.arm.com": "Arm", "careers.synopsys.com": "Synopsys"}  # links to these are read this way
 _HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
@@ -43,7 +43,7 @@ def _words(slug: str) -> str:
 
 
 def _locs(c, url: str, what: str) -> tuple[str, list[str]]:
-    r = _send(c, "GET", url, headers=_XML_HEADERS)
+    r = c.get(url, headers=_XML_HEADERS)
     if r.status_code == 404:
         raise BoardNotFound(f"{what}: its sitemap wasn't found (the site may have moved).")
     if r.status_code >= 300:
@@ -99,7 +99,7 @@ def ld_date(value: Any) -> datetime | None:
 def _details_for(url: str) -> Callable[[], dict]:
     def run() -> dict:
         with client() as c:
-            r = _send(c, "GET", url, headers=PAGE_HEADERS)
+            r = c.get(url, headers=PAGE_HEADERS)
         if r.status_code >= 300:
             return {}
         info = job_posting_ld(r.text) or {}

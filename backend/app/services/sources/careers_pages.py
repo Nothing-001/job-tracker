@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from urllib.parse import quote, quote_plus
 
 from .base import DiscoveryError, RawPosting, SearchTerms, _join, _text, is_indian
-from .polite import _send, client
+from .polite import client
 
 PAGE_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
 
@@ -30,7 +30,7 @@ class CareersPage:
 
 def _page(url: str, what: str, **kw) -> str:
     with client() as c:
-        r = _send(c, "GET", url, headers=PAGE_HEADERS, **kw)
+        r = c.get(url, headers=PAGE_HEADERS, **kw)
     if r.status_code == 404:
         raise DiscoveryError(f"{what}: its careers page wasn't found (the site may have moved).")
     if r.status_code >= 300:
@@ -123,7 +123,7 @@ _MMT = "https://careers.makemytrip.com"
 
 def _mmt_json(path: str, what: str) -> dict:
     with client() as c:
-        r = _send(c, "GET", f"{_MMT}{path}", headers={"Accept": "application/json"})
+        r = c.get(f"{_MMT}{path}", headers={"Accept": "application/json"})
     if r.status_code >= 300:
         raise DiscoveryError(f"{what}: its careers page returned {r.status_code}.")
     try:
@@ -186,7 +186,7 @@ def fetch_mediatek(key: str, terms: SearchTerms | None = None) -> list[RawPostin
             query = {"0": {"json": {"locales": "en_US", "page": page, "jobQueryInfo": {}, "sortBy": "publishedDate",
                                     "order": "DESC", "limit": _MTK_PAGE,
                                     "filters": {"categorys": [], "workExperiences": [], "locations": [], "programs": []}}}}
-            r = _send(c, "GET", f"{_MTK}/api/trpc/job.getJobs?batch=1&input={quote(json.dumps(query, separators=(',', ':')))}",
+            r = c.get(f"{_MTK}/api/trpc/job.getJobs?batch=1&input={quote(json.dumps(query, separators=(',', ':')))}",
                       headers={"Accept": "application/json"})
             if r.status_code >= 300:
                 raise DiscoveryError(f"{what}: its careers page returned {r.status_code}.")

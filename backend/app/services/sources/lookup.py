@@ -21,7 +21,7 @@ from ...models import utcnow
 from .base import DiscoveryError
 from .eightfold import eightfold_host
 from .oracle import oracle_site
-from .polite import _send, check_host, client, resting
+from .polite import check_host, client, resting
 from .radancy import PAGE_HEADERS, job_posting_ld, ld_date, radancy_host
 from .workday import workday_site
 
@@ -33,7 +33,7 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 def _get(url: str, **kw) -> httpx.Response:
     with client() as c:
-        return _send(c, "GET", url, **kw)
+        return c.get(url, **kw)
 
 
 def _greenhouse(board: str, url: str, external_id: str | None) -> bool | None:
@@ -165,11 +165,11 @@ def _eightfold(domain: str, url: str, _external_id: str | None) -> bool | None:
         return None
     pid, host = m.group(1), eightfold_host(domain)
     with client() as c:
-        old = _send(c, "GET", f"https://{host}/api/pcsx/position_details",
+        old = c.get(f"https://{host}/api/pcsx/position_details",
                     params={"position_id": pid, "domain": domain, "hl": "en"})
         if old.status_code == 200 and (old.json() or {}).get("data"):
             return True
-        new = _send(c, "GET", f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
+        new = c.get(f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
     if new.status_code == 200:
         return True if new.json() else None
     return False if old.status_code in GONE and new.status_code in GONE else None

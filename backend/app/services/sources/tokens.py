@@ -10,7 +10,7 @@ import httpx
 
 from .amazon import fetch_amazon
 from .ashby import fetch_ashby
-from .base import DiscoveryError, RawPosting, SearchTerms, _title, blocked_host
+from .base import DiscoveryError, RawPosting, RobotsUnavailable, SearchTerms, SlowDown, _title, blocked_host
 from .breezy import fetch_breezy
 from .careers_pages import SITES, fetch_google_careers, fetch_site
 from .eightfold import EIGHTFOLD_HOSTS, eightfold_host, fetch_eightfold
@@ -216,7 +216,9 @@ def fetch_token(token: str, company: str | None, terms: SearchTerms) -> list[Raw
 
 
 def detect(slug: str) -> str | None:
-    """Find which platform hosts a company's job board, given its name as it appears in careers links."""
+    """Find which platform hosts a company's job board, given its name as it appears in careers links. None means no
+    platform has one. When a platform was too busy to say, and no other has the board, that raises SlowDown instead:
+    the caller remembers None for a week."""
     s = slug.strip().lower()
     if not _SLUG.match(s):
         return None
@@ -225,6 +227,8 @@ def detect(slug: str) -> str | None:
     # A board only counts when it lists at least one opening: Workable answers any account name with an empty
     # list, and companies that moved on often leave an empty board behind on their old platform.
     def listed(r: httpx.Response, key: str | None) -> bool:
+        if r.status_code == 429:
+            raise SlowDown(r.request.url.host)
         if r.status_code != 200:
             return False
         data = r.json()
@@ -247,6 +251,8 @@ def detect(slug: str) -> str | None:
     def smartrecruiters(c: httpx.Client, v: str) -> str | None:
         for cid in dict.fromkeys([v, v.capitalize()]):
             r = c.get(f"https://api.smartrecruiters.com/v1/companies/{cid}/postings", params={"limit": 1})
+            if r.status_code == 429:
+                raise SlowDown(r.request.url.host)
             if r.status_code == 200 and int((r.json() or {}).get("totalFound") or 0) > 0:
                 return f"smartrecruiters:{cid}"
         return None
@@ -263,13 +269,18 @@ def detect(slug: str) -> str | None:
 
     # Network errors propagate (so a flaky connection isn't remembered as "no board found"). An odd response,
     # or a platform whose robots.txt says no, only rules out that one platform.
+    busy: DiscoveryError | None = None
     with client() as c:
         for v in variants:
             for probe in (greenhouse, lever, ashby, workable, smartrecruiters, recruitee, breezy, rippling):
                 try:
                     found = probe(c, v)
-                except (ValueError, TypeError, AttributeError, DiscoveryError):
+                except (ValueError, TypeError, AttributeError, DiscoveryError) as e:
+                    if isinstance(e, SlowDown) or (isinstance(e, RobotsUnavailable) and e.status == 429):
+                        busy = e
                     continue
                 if found:
                     return found
+    if busy:
+        raise busy
     return None

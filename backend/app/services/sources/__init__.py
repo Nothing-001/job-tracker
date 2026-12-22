@@ -12,9 +12,10 @@ Every fetcher returns RawPosting objects; filtering, scoring and storage live in
 Never fetched: LinkedIn, Naukri, Indeed, Glassdoor (NO_FETCH in app/blocked_sites.py; the HTTP client refuses them)
 and the other boards whose terms forbid automated access. Their job-alert emails reach the app through Gmail sync instead.
 
-Every request goes through `polite`: pages on careers websites are only read when the site's robots.txt
-allows it, requests to one host are spaced out (honouring Crawl-delay), and connections go only to public internet
-addresses.
+Every request goes through `polite.client()`, which keeps the rules itself: pages on careers websites are only read
+when the site's robots.txt allows it, requests to one host are spaced out (honouring Crawl-delay), a 429 is waited out
+once and then the site is left alone for a while, a bot check leaves it alone for hours, and connections go only to
+public internet addresses.
 
 The code is split by source: base (shared types and helpers), polite (robots.txt, pacing, the HTTP client), safe
 (fetching links you paste), one module per hiring platform, boards (job-search APIs and feeds), remote_boards
@@ -94,7 +95,6 @@ from .lookup import CHECKS, lookup_resting, still_open
 from .oracle import fetch_oracle
 from .personio import fetch_personio
 from .polite import (
-    RETRY_429_DEFAULT,
     facet_snapshot,
     load_facets,
     load_waits,
@@ -131,7 +131,7 @@ __all__ = [
     "platform_name",
     "workday_site",
     # politeness: robots.txt, pacing, India filters
-    "RETRY_429_DEFAULT", "facet_snapshot", "load_facets", "load_waits", "reset_politeness", "robots_rules",
+    "facet_snapshot", "load_facets", "load_waits", "reset_politeness", "robots_rules",
     "wait_snapshot",
     # fetching links you paste; is this job still open; title searches
     "safe_get", "CHECKS", "lookup_resting", "still_open", "SEARCHABLE", "find_by_title",

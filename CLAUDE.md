@@ -49,6 +49,8 @@ sites and Kush's own keys and data. In practice Claude Code:
   per-site pacing, a retry and cool-down on HTTP 429, and bot-check detection (`BotCheck`: that one site waits 6
   hours; once 3 companies on one Workday data centre have answered with one and none has worked in between, the whole
   data centre waits too, and a normal answer resets the count; these waits and rate-limit cool-downs are saved with each check, so a restart keeps them).
+  The HTTP client applies all of it itself (`_PoliteClient`), so a reader that calls `client().get(...)` can't skip it;
+  `tests/test_site_rules.py` runs every reader in the source tables against a bot check and a 429.
 - **Won't try to get past** a CAPTCHA, Cloudflare or any other bot check, and won't write code that does.
 - **Won't scrape or automate** LinkedIn, Naukri, Indeed or Glassdoor (`NO_FETCH` in `backend/app/blocked_sites.py`,
   the one list: the HTTP client in `sources/polite.py` refuses them, and so does form filling), or any site whose

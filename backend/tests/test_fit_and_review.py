@@ -189,6 +189,7 @@ def test_check_reports_why_openings_were_left_out(client, boards):  # noqa: F811
 
 def test_microsoft_retries_once_when_rate_limited_and_keeps_partial_results(monkeypatch):
     waits = []
+    monkeypatch.setattr(S.polite, "RETRY_429_DEFAULT", 6.0)
     monkeypatch.setattr(S.polite.time, "sleep", lambda s: waits.append(s))
     hits = {"n": 0}
 
@@ -206,7 +207,7 @@ def test_microsoft_retries_once_when_rate_limited_and_keeps_partial_results(monk
     _mock(monkeypatch, handler)
     with pytest.raises(S.PartialResults) as e:
         S.fetch_eightfold("microsoft.com", "Microsoft", TERMS)
-    assert waits == [3.0, S.RETRY_429_DEFAULT]  # each refusal waited for once
+    assert waits == [3.0, 6.0]  # each refusal waited for once; the second named no time
     assert len(e.value.raws) == 10 and "rate-limited part-way" in str(e.value) and "kept the 10 openings" in str(e.value)
 
     hits["n"] = 1  # now even the first page is refused twice: nothing to keep, so it's an error
