@@ -1,6 +1,7 @@
-"""Being a polite visitor: robots.txt, spacing requests per host, waiting when told to slow down, and the
-HTTP client every source uses. Its request hook enforces all of it and refuses the sites the app never reads
-(blocked_sites.NO_FETCH); its connections go only to public internet addresses (_PublicOnly)."""
+"""Being a polite visitor: robots.txt, spacing requests per host, waiting when told to slow down, stopping at a bot
+check, and the HTTP client every source uses. The client keeps all of these rules itself (_PoliteClient), so a reader
+that just calls client().get(...) keeps them too, and it refuses the sites the app never reads (blocked_sites.NO_FETCH).
+Its connections go only to public internet addresses (_PublicOnly)."""
 
 import ipaddress
 import logging
@@ -47,7 +48,8 @@ ROBOTS_TIMEOUT = 15.0
 
 
 def client() -> httpx.Client:
-    return httpx.Client(
+    """The HTTP client for reading any job source. It keeps the rules in _PoliteClient, whichever method you call."""
+    return _PoliteClient(
         timeout=httpx.Timeout(READ_TIMEOUT, connect=CONNECT_TIMEOUT),
         transport=_transport(),
         trust_env=False,  # a proxy from the environment would connect for us, around the public-address check
@@ -76,6 +78,9 @@ DOCUMENTED_APIS = (
     ("hn.algolia.com", "/api/"),
     ("api.apify.com", "/v2/acts/"),  # Apify, with the user's own token
 )
+# Search APIs that count every request against a plan of yours. Their 429 often means the plan is used up, and asking
+# again could cost another search, so they're never asked twice.
+METERED = ("api.adzuna.com", "jooble.org", "api.openwebninja.com", "serpapi.com", "api.apify.com")
 MIN_INTERVAL = 0.25  # seconds between two requests to the same host
 HOST_INTERVALS = {
     "api.lever.co": 1.0, "api.eu.lever.co": 1.0,  # api.lever.co/robots.txt asks for Crawl-delay: 1
@@ -97,6 +102,8 @@ COOLDOWN_MAX = 6 * 3600.0
 BOT_CHECK_WAIT = 6 * 3600.0  # a site that answered with a bot check is left alone this long
 BOT_CENTRE_LIMIT = 3  # companies on one Workday data centre that answer with a bot check, none succeeding between
 # What challenge pages carry: Cloudflare's "Just a moment..." and its challenge scripts, Imperva, PerimeterX, DataDome
+REFUSED = (403, 429, 503)  # the answers that can carry a challenge
+CHALLENGE_BYTES = 8000  # and how much of one is read to tell
 _CHALLENGE = re.compile(r"<title>\s*just a moment|__cf_chl_|challenges\.cloudflare\.com/|cf-chl-widget"
                         r"|_incapsula_resource|px-captcha|captcha-delivery\.com", re.I)
 _WD_CENTRE = re.compile(r"^(?:[a-z0-9-]+\.)?(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
@@ -192,8 +199,12 @@ def reset_politeness() -> None:
         _bot_centre_until.clear()
 
 
+def _on(host: str, site: str) -> bool:
+    return host == site or host.endswith("." + site)
+
+
 def _documented_api(host: str, path: str) -> bool:
-    return any((host == h or host.endswith("." + h)) and path.startswith(p) for h, p in DOCUMENTED_APIS)
+    return any(_on(host, h) and path.startswith(p) for h, p in DOCUMENTED_APIS)
 
 
 def _pace_key(host: str) -> tuple[str, float, str | None]:
@@ -250,14 +261,14 @@ def bot_check(r: httpx.Response) -> bool:
     """A challenge page instead of an answer: a 403, 429 or 503 that Cloudflare marks as a challenge, or an HTML page
     carrying a challenge's script. Not a rate limit: waiting a few seconds doesn't help, and it's about this one site,
     not every company on the same Workday data centre."""
-    if r.status_code not in (403, 429, 503):
+    if r.status_code not in REFUSED:
         return False
     if (r.headers.get("cf-mitigated") or "").lower() == "challenge":
         return True
     if "html" not in (r.headers.get("content-type") or "").lower():
         return False
     try:
-        head = r.content[:8000].decode("utf-8", "replace")
+        head = r.content[:CHALLENGE_BYTES].decode("utf-8", "replace")
     except httpx.ResponseNotRead:
         return False
     return bool(_CHALLENGE.search(head))
@@ -352,7 +363,7 @@ def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:
                         if len(body) >= R.MAX_BYTES:
                             break
                     return R.parse(body[: R.MAX_BYTES].decode("utf-8", "replace"), UA), r.status_code
-                if r.status_code in (403, 429, 503):
+                if r.status_code in REFUSED:
                     r.read()
                     if bot_check(r):
                         _bot_checked_by(at)
@@ -426,34 +437,57 @@ def _retry_after(value: str | None) -> float | None:
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
-def _send(c: httpx.Client, method: str, url: str, **kw: Any) -> httpx.Response:
-    """One request, retried once after a 429 ("too many requests") when the site asks for a short enough wait.
-    While waiting, every other request to that site waits too; if it's still refused, the site is left alone
-    for a while (see _cool_down)."""
-    r = c.request(method, url, **kw)
-    host = urlsplit(url).hostname or ""
-    if bot_check(r):
-        _bot_checked_by(host)
-        raise BotCheck(host)
-    if r.status_code != 429:
+def _start_of(r: httpx.Response) -> httpx.Response:
+    """A streamed answer as a read one, with only the start of its body: enough to tell a challenge from a plain
+    refusal. The rest is dropped, because a page behind a pasted link can be any length."""
+    head = b""
+    for chunk in r.iter_bytes():
+        head += chunk
+        if len(head) >= CHALLENGE_BYTES:
+            break
+    r.close()
+    as_sent = {"content-encoding", "content-length", "transfer-encoding"}  # about the whole body, still compressed
+    headers = [(k, v) for k, v in r.headers.multi_items() if k.lower() not in as_sent]
+    return httpx.Response(r.status_code, headers=headers, content=head, request=r.request)
+
+
+class _PoliteClient(httpx.Client):
+    """The client every source uses. Its rules hold whichever method a reader calls, so no reader can forget them.
+
+    Before a request goes out (_polite): blocked sites, sites being left alone, robots.txt, pacing. When the answer
+    comes back (here): a bot check raises BotCheck, and the site is left alone for hours. A 429 ("too many requests")
+    is waited out, with every other request to that site waiting too, and asked once more. If the site still says no,
+    or wants a longer wait than a check can hold for, it's left alone for a while (_cool_down), and the reader gets
+    the 429 to report in its own words. METERED search APIs aren't asked again."""
+
+    def send(self, request: httpx.Request, *, stream: bool = False, **kw: Any) -> httpx.Response:
+        host = request.url.host.lower()
+        r = self._ask(request, host, stream, **kw)
+        if r.status_code != 429:
+            return r
+        asked = _retry_after(r.headers.get("retry-after"))
+        wait = RETRY_429_DEFAULT if asked is None else asked
+        if wait <= RETRY_429_MAX and not any(_on(host, h) for h in METERED):
+            log.info("%s asked to slow down; retrying in %.0fs", host, wait)
+            _hold(host, wait)
+            time.sleep(wait)
+            r = self._ask(request, host, stream, **kw)
+            if r.status_code != 429:
+                return r
+        _cool_down(host, r.headers.get("retry-after"))
+        return r
+
+    def _ask(self, request: httpx.Request, host: str, stream: bool, **kw: Any) -> httpx.Response:
+        """One request and its answer, unless that is a bot check."""
+        r = super().send(request, stream=stream, **kw)
+        if stream and r.status_code in REFUSED:
+            r = _start_of(r)
+        if bot_check(r):
+            _bot_checked_by(host)
+            raise BotCheck(host)
         if r.status_code == 200:
             _bot_check_cleared(host)
         return r
-    wait = _retry_after(r.headers.get("retry-after"))
-    wait = RETRY_429_DEFAULT if wait is None else wait
-    if wait > RETRY_429_MAX:
-        _cool_down(host, r.headers.get("retry-after"))
-        return r
-    log.info("%s asked to slow down; retrying in %.0fs", host, wait)
-    _hold(host, wait)
-    time.sleep(wait)
-    r = c.request(method, url, **kw)
-    if bot_check(r):
-        _bot_checked_by(host)
-        raise BotCheck(host)
-    if r.status_code == 429:
-        _cool_down(host, r.headers.get("retry-after"))
-    return r
 
 
 _WD_HOST = re.compile(r"^[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com$")

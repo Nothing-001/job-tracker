@@ -16,7 +16,7 @@ from .base import (
     _title,
     is_indian,
 )
-from .polite import _send, client
+from .polite import client
 
 # ------------------------------------------------------------------ Eightfold (Microsoft's careers site)
 EIGHTFOLD_HOSTS = {
@@ -47,7 +47,7 @@ def fetch_eightfold(domain: str, company: str | None = None, terms: SearchTerms 
                 if india:
                     params["location"] = "India"
                 try:
-                    r = _send(c, "GET", f"https://{host}/api/pcsx/search", params=params)
+                    r = c.get(f"https://{host}/api/pcsx/search", params=params)
                     if r.status_code == 403 and not found and "not enabled" in r.text.lower():
                         older = True
                         break
@@ -73,7 +73,7 @@ def fetch_eightfold(domain: str, company: str | None = None, terms: SearchTerms 
     def details_for(pid: str) -> Callable[[], dict]:
         def run() -> dict:
             with client() as c:
-                r = _send(c, "GET", f"https://{host}/api/pcsx/position_details",
+                r = c.get(f"https://{host}/api/pcsx/position_details",
                           params={"position_id": pid, "domain": domain, "hl": "en"})
             if r.status_code != 200:
                 return {}
@@ -130,7 +130,7 @@ def _fetch_eightfold_v2(host: str, domain: str, company: str | None, terms: Sear
                 if india:
                     params["location"] = "India"
                 try:
-                    data = _json(_send(c, "GET", f"https://{host}/api/apply/v2/jobs", params=params), what)
+                    data = _json(c.get(f"https://{host}/api/apply/v2/jobs", params=params), what)
                 except DiscoveryError as e:
                     if not found:
                         raise
@@ -149,7 +149,7 @@ def _fetch_eightfold_v2(host: str, domain: str, company: str | None, terms: Sear
     def details_for(pid: str) -> Callable[[], dict]:
         def run() -> dict:
             with client() as c:
-                r = _send(c, "GET", f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
+                r = c.get(f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
             if r.status_code != 200:
                 return {}
             return {"description": _text((r.json() or {}).get("job_description") or "")}

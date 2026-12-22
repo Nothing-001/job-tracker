@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .base import DiscoveryError, RawPosting, RobotsDisallowed, SearchTerms, _join, _json, _text, _title, is_indian
-from .polite import _WD_HOST, _WD_SITE_HOST, _india_facets, _save_facet, _saved_facet, _send, client, robots_rules
+from .polite import _WD_HOST, _WD_SITE_HOST, _india_facets, _save_facet, _saved_facet, client, robots_rules
 
 # ------------------------------------------------------------------ Workday
 _WD_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
@@ -117,7 +117,7 @@ def fetch_workday(key: str, company: str | None = None, terms: SearchTerms | Non
 
     def search(c: httpx.Client, facets: dict, offset: int, text: str = "") -> dict:
         body = {"appliedFacets": facets, "limit": 20, "offset": offset, "searchText": text}
-        return _json(_send(c, "POST", f"{site.api}/jobs", json=body, headers=headers), what)
+        return _json(c.post(f"{site.api}/jobs", json=body, headers=headers), what)
 
     def collect(c: httpx.Client, facets: dict, text: str, limit: int, first: dict | None = None) -> int:
         first = first or search(c, facets, 0, text)
@@ -167,7 +167,7 @@ def fetch_workday(key: str, company: str | None = None, terms: SearchTerms | Non
     def details_for(path: str) -> Callable[[], dict]:
         def run() -> dict:
             with client() as c:
-                d = _json(_send(c, "GET", f"{site.api}{path}", headers=headers), what)
+                d = _json(c.get(f"{site.api}{path}", headers=headers), what)
             info = d.get("jobPostingInfo") or {}
             loc = _join([info.get("location"), *(info.get("additionalLocations") or [])], "; ")
             country = (info.get("country") or {}).get("descriptor")

@@ -11,7 +11,7 @@ import re
 from .base import DiscoveryError, RawPosting, _join, _json
 from .eightfold import eightfold_host
 from .oracle import oracle_site
-from .polite import _saved_facet, _send, client
+from .polite import _saved_facet, client
 from .workday import workday_site
 
 SEARCHABLE = ("workday", "eightfold", "oracle")
@@ -22,7 +22,7 @@ def _workday(key: str, company: str, title: str) -> list[RawPosting]:
     site = workday_site(key)
     facets = _saved_facet(f"workday:{site.key}") or {}  # the India filter the last check found, if any
     with client() as c:
-        r = _send(c, "POST", f"{site.api}/jobs", headers=_HEADERS,
+        r = c.post(f"{site.api}/jobs", headers=_HEADERS,
                   json={"appliedFacets": facets, "limit": 20, "offset": 0, "searchText": title})
     data = _json(r, f"{company} careers (Workday)")
     return [
@@ -35,7 +35,7 @@ def _workday(key: str, company: str, title: str) -> list[RawPosting]:
 def _eightfold(domain: str, company: str, title: str) -> list[RawPosting]:
     host = eightfold_host(domain)
     with client() as c:
-        r = _send(c, "GET", f"https://{host}/api/pcsx/search", params={"domain": domain, "query": title, "start": 0})
+        r = c.get(f"https://{host}/api/pcsx/search", params={"domain": domain, "query": title, "start": 0})
     if r.status_code == 403 and "not enabled" in r.text.lower():
         raise DiscoveryError(f"{company}'s careers site has no title search the app can use")
     out = []
@@ -60,7 +60,7 @@ def _oracle(key: str, company: str, title: str) -> list[RawPosting]:
     q = (f"onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site.site}{extra},"
          f"keyword=%22{kw}%22,limit=25,offset=0")
     with client() as c:
-        r = _send(c, "GET", f"{site.api}/recruitingCEJobRequisitions?{q}")
+        r = c.get(f"{site.api}/recruitingCEJobRequisitions?{q}")
     items = _json(r, f"{company} careers (Oracle)").get("items") or []
     reqs = (items[0] if items else {}).get("requisitionList") or []
     return [

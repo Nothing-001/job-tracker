@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from app.models import JobPosting, User, utcnow
-from app.services import sources as S
 from app.services.filters import UNVERIFIED_HIDE_DAYS, is_unverified, posting_visible, unverified_days
 from app.services.sources import BotCheck, polite
 from app.services.sources.lookup import closed_by_text
@@ -48,10 +47,9 @@ def test_a_paused_data_centre_is_asked_again_when_the_wait_is_over():
 def test_a_normal_answer_reaches_the_caller_and_resets_the_count(monkeypatch):
     polite._bot_checked_by("a.wd1.myworkdayjobs.com")
     polite._bot_checked_by("b.wd1.myworkdayjobs.com")
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={}))
-    monkeypatch.setattr(S.polite, "client", lambda: httpx.Client(transport=transport))
+    monkeypatch.setattr(polite, "transport", httpx.MockTransport(lambda request: httpx.Response(200, json={})))
     with polite.client() as c:
-        polite._send(c, "GET", "https://z.wd1.myworkdayjobs.com/wday/cxs/z/x/jobs")
+        assert c.get("https://z.wd1.myworkdayjobs.com/wday/cxs/z/x/jobs").json() == {}
     assert "wd1" not in polite._bot_centres
 
 
