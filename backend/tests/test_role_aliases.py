@@ -49,3 +49,14 @@ def test_every_alias_is_written_in_lower_case_words():
     for role, aliases in ROLE_ALIASES.items():
         assert role == " ".join(role.lower().split())
         assert all(a == " ".join(a.lower().split()) and tokens(a) for a in aliases), role
+
+
+@pytest.mark.parametrize(("title", "matches"), [("SDE 1", 1.0), ("Software Engineer II", 1.0), ("Account Lead", 0.0)])
+def test_the_learned_ranker_knows_the_same_names(title, matches):
+    from app.models import utcnow
+    from app.services.ranking import Context, features
+
+    p = JobPosting(title=title, company="Acme", description=DESCRIPTION, source="lever:acme", keyword_score=0,
+                   fetched_at=utcnow())
+    names_a_role = features(p, Context(Preferences(roles=["software engineer"]), None))[3]
+    assert names_a_role == matches

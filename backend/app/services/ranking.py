@@ -40,7 +40,7 @@ from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import semantic
 from .filters import canon_place, city_match, company_source
 from .fit import over_level, stated_years
-from .matching import AI_CAP_OVER_LEVEL, job_for_ai, pref_text, resume_text_for
+from .matching import AI_CAP_OVER_LEVEL, job_for_ai, pref_text, resume_text_for, role_token_sets
 
 log = logging.getLogger("uvicorn.error")
 GOOD, MAYBE, NO = 2, 1, 0
@@ -105,7 +105,7 @@ class Context:
 
     def __init__(self, prefs: Preferences, state: dict | None):
         self.prefs = prefs
-        self.roles = [set(tokens(r)) for r in prefs.roles]
+        self.roles = role_token_sets(prefs.roles)  # with their usual other names ("SDE"), as the keyword score has them
         self.places = [canon_place(x) for x in prefs.locations]
         self.scale = (state or {}).get("scale")
         self.now = utcnow()
@@ -337,14 +337,15 @@ def next_to_rate(db: Session, user: User, skip: set[int]) -> JobPosting | None:
     """An unrated posting, alternating between high, middle and low scores so your ratings cover the whole range
     (rating only the top would make every ranker look alike)."""
     done = db.scalar(select(func.count()).where(JobPosting.user_id == user.id, JobPosting.label.is_not(None))) or 0
-    rows = db.execute(select(JobPosting.id, JobPosting.keyword_score, JobPosting.rank_score).where(
+    score = func.coalesce(JobPosting.rank_score, JobPosting.keyword_score).label("score")  # a rank score of 0 counts
+    rows = db.execute(select(JobPosting.id, score).where(
         JobPosting.user_id == user.id, JobPosting.label.is_(None), JobPosting.status != "expired")).all()
     rows = [r for r in rows if r.id not in skip]
     if not rows:
         return None
-    bands = ([r for r in rows if (r.rank_score or r.keyword_score) >= 60],
-             [r for r in rows if 30 <= (r.rank_score or r.keyword_score) < 60],
-             [r for r in rows if (r.rank_score or r.keyword_score) < 30])
+    bands = ([r for r in rows if r.score >= 60],
+             [r for r in rows if 30 <= r.score < 60],
+             [r for r in rows if r.score < 30])
     for b in (bands[done % 3], *bands):
         if b:
             return db.get(JobPosting, random.choice(b).id)

@@ -10,7 +10,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import User
 from ..ratelimit import limiter
-from ..schemas import MAX_PASSWORD_BYTES, Token, UserCreate, UserOut
+from ..schemas import Token, UserCreate, UserOut
 from ..security import (
     create_access_token,
     get_current_user,
@@ -80,7 +80,7 @@ def me(user: User = Depends(get_current_user)):
 
 class PasswordChange(BaseModel):
     current_password: str = Field(max_length=200)
-    new_password: str = Field(min_length=8, max_length=200)
+    new_password: str = Field(max_length=200)  # security.password_problem has the rules
 
 
 @router.post("/change-password", response_model=Token)
@@ -88,8 +88,6 @@ def change_password(body: PasswordChange, db: Session = Depends(get_db), user: U
     limiter.check(f"pwchange:{user.id}", 10, 3600)
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(403, "Current password is incorrect")
-    if len(body.new_password.encode()) > MAX_PASSWORD_BYTES:
-        raise HTTPException(422, f"Password must be at most {MAX_PASSWORD_BYTES} bytes.")
     problem = password_problem(body.new_password, user.email)
     if problem:
         raise HTTPException(422, f"Password {problem}.")

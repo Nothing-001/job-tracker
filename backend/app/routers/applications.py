@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
 from ..models import Application, ResumeVersion, RoleType, Round, RoundType, Status, User
-from ..pipeline import EARLY, log_event, set_status
+from ..pipeline import EARLY, log_event, new_application, set_status
 from ..schemas import (
     ApplicationDetail,
     ApplicationIn,
@@ -85,8 +85,7 @@ def create_application(body: ApplicationIn, db: Session = Depends(get_db), user:
     _check_resume(db, user, body.resume_version_id)
     # A blank applied date stays blank: an application logged after the fact wasn't sent today. The form fills in
     # today's date where it's likely, and you can see and change it there.
-    app = Application(user_id=user.id, **body.model_dump())
-    log_event(app, "created", f"Added as {app.status.value}")
+    app = new_application(user.id, "created", f"Added as {body.status.value}", **body.model_dump())
     db.add(app)
     db.commit()
     db.refresh(app)

@@ -69,7 +69,7 @@ def next_to_rate(skip: str = Query("", max_length=4000), db: Session = Depends(g
     """A posting to rate next, or nothing when every posting is rated. skip: ids you passed over (comma-separated)."""
     ids = {int(x) for x in skip.split(",") if x.strip().isdigit()}
     p = ranking.next_to_rate(db, user, ids)
-    return _out(p, preferences_of(db, user).level) if p else None
+    return _out(p, preferences_of(db, user)) if p else None
 
 
 @router.post("/jobs/{posting_id}/label", response_model=PostingOut)
@@ -85,7 +85,7 @@ def label_posting(posting_id: int, body: LabelIn, db: Session = Depends(get_db),
     if prefs.ranker == "learned":
         ranking.rescore_all(db, user, prefs)  # your newest rating counts straight away
     db.commit()
-    return _out(p, prefs.level)
+    return _out(p, prefs)
 
 
 @router.put("/ranking/ranker", response_model=RankingOut)

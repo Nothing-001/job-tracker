@@ -66,8 +66,18 @@ class ContactIn(BaseModel):
         return http_url(v)
 
 
-class ContactOut(ContactIn):
+class ContactOut(BaseModel):
+    """A contact as stored, without ContactIn's checks: one saved from an email can break them (an odd address, a line
+    break in the name), and would take the whole list down with it."""
+
     id: int
+    name: str
+    email: str
+    company: str | None
+    title: str | None
+    relation: str
+    linkedin_url: str | None
+    notes: str | None
     source: str
     last_contacted_at: datetime | None
     created_at: datetime
@@ -80,6 +90,13 @@ def _owned_contact(db: Session, user: User, cid: int) -> Contact:
     return c
 
 
+def _check_email_free(db: Session, user: User, email: str, contact_id: int | None = None) -> None:
+    """One contact per address. contact_id: the contact being edited, which may keep its own."""
+    have = db.scalar(select(Contact.id).where(Contact.user_id == user.id, Contact.email == email))
+    if have is not None and have != contact_id:
+        raise HTTPException(409, "You already have a contact with this email")
+
+
 @router.get("/contacts", response_model=list[ContactOut])
 def list_contacts(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return db.scalars(select(Contact).where(Contact.user_id == user.id).order_by(Contact.name)).all()
@@ -88,8 +105,7 @@ def list_contacts(db: Session = Depends(get_db), user: User = Depends(get_curren
 @router.post("/contacts", response_model=ContactOut, status_code=status.HTTP_201_CREATED)
 def create_contact(body: ContactIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     email = body.email.lower()
-    if db.scalar(select(Contact).where(Contact.user_id == user.id, Contact.email == email)):
-        raise HTTPException(409, "You already have a contact with this email")
+    _check_email_free(db, user, email)
     c = Contact(user_id=user.id, **{**body.model_dump(), "email": email})
     db.add(c)
     db.commit()
@@ -99,7 +115,9 @@ def create_contact(body: ContactIn, db: Session = Depends(get_db), user: User = 
 @router.put("/contacts/{cid}", response_model=ContactOut)
 def update_contact(cid: int, body: ContactIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     c = _owned_contact(db, user, cid)
-    for k, v in {**body.model_dump(), "email": body.email.lower()}.items():
+    email = body.email.lower()
+    _check_email_free(db, user, email, c.id)
+    for k, v in {**body.model_dump(), "email": email}.items():
         setattr(c, k, v)
     db.commit()
     return c

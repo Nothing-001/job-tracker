@@ -4,10 +4,10 @@ arrive outside a check (job-alert emails and links or text you import)."""
 import logging
 import re
 from dataclasses import dataclass, field
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
@@ -47,6 +47,26 @@ def url_key(url: str | None) -> str | None:
     ids = sorted(f"{k.lower()}={v}" for k, v in parse_qsl(query) if k.lower() in _JOB_ID_PARAMS and v)
     key = re.sub(r"^https?://(www\.)?", "", base).rstrip("/").lower()
     return ((key + "?" + "&".join(ids)) if ids else key)[:500] or None
+
+
+# Parts of a link that only say where you came from.
+_TRACKING = re.compile(
+    r"^(?:utm_\w+|gclid|fbclid|msclkid|mc_[ce]id|_hs\w+|trk\w*|tracking\w*|ref(?:id|errer)?|src|source|gh_src|lever-\w+)$", re.I)
+
+
+def _whole_link(url: str) -> tuple[str, list[tuple[str, str]], str]:
+    parts = urlsplit(url)
+    page = f"{(parts.hostname or '').removeprefix('www.')}{parts.path}".rstrip("/").lower()
+    query = sorted((k.lower(), v) for k, v in parse_qsl(parts.query) if not _TRACKING.match(k))
+    inside = parts.fragment if re.search(r"[/\d]", parts.fragment) else ""  # "#/jobs/12" is a page, "#apply" a spot on one
+    return page, query, inside
+
+
+def same_link(a: str | None, b: str | None) -> bool:
+    """Whether two links open the same page, whatever tracking they carry. For links you paste, which can come from any
+    site: url_key keeps only the job-id parameters it knows, so two jobs on a site that names them another way (Taleo's
+    ?job=, a page after the #) would look like one."""
+    return bool(a and b) and _whole_link(a or "") == _whole_link(b or "")
 
 
 def role_key(company: str | None, title: str | None) -> tuple[str, str]:
@@ -208,9 +228,38 @@ def safe_fetch(url: str, max_bytes: int = 2_000_000) -> tuple[str, str]:
     return final, text
 
 
+def _have_already(db: Session, user: User, raw: RawPosting, key: str) -> JobPosting | None:
+    """The stored job an import is another copy of: the same link (or, for a job from an alert email, the same link on
+    the company's own site), else the same company, title and place."""
+    links = db.execute(select(JobPosting.id, JobPosting.url, JobPosting.twin_url).where(
+        JobPosting.user_id == user.id, or_(JobPosting.url.is_not(None), JobPosting.twin_url.is_not(None))
+    ).order_by(JobPosting.id.desc())) if raw.url else ()
+    for pid, url, twin in links:
+        if same_link(url, raw.url) or same_link(twin, raw.url):
+            return db.get(JobPosting, pid)
+    return db.scalar(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.dedupe_key == key))
+
+
+def _fill_in(jp: JobPosting, raw: RawPosting) -> bool:
+    """Give a stored job what an import of it has and it lacks: an alert email names a job without describing it.
+    Nothing it has is replaced, except an AI estimate of pay by the pay the job states. True when the description is
+    new, so the job is worth scoring again."""
+    described = bool(raw.description) and not (jp.description or "").strip()
+    if described:
+        jp.description = (raw.description or "")[:20000]
+    if raw.location and not jp.location:
+        jp.location = raw.location.strip()[:200]
+    pay = raw.pay or parse_pay(raw.description)
+    if pay and (not jp.pay or jp.pay.get("source") == "ai"):
+        jp.pay = pay.as_dict()
+    return described
+
+
 def import_posting(
     db: Session, user: User, llm: LLM | None, url: str | None, text: str | None, company_hint: str | None
 ) -> JobPosting:
+    """Store the job behind a link, or in text you paste. One you have already is brought back to New instead, with
+    whatever it was missing."""
     page_url = url
     if url:
         page_url, text = safe_fetch(url)
@@ -238,20 +287,18 @@ def import_posting(
     company = company or (company_hint or "").strip() or "Unknown company"
     raw = RawPosting(source="manual", title=title, company=company, location=location or None, url=page_url, description=description)
     key = dedupe_key(raw.company, raw.title, raw.location, raw.url)
-    existing = db.scalar(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.dedupe_key == key))
-    if existing:
-        if existing.status in ("dismissed", "expired"):
-            existing.status = "new"
-        db.commit()
-        return existing
-    jp = JobPosting(
-        user_id=user.id, source="manual", dedupe_key=key, url=raw.url, title=title[:300], company=company[:200],
-        location=raw.location, description=description, status="new",
-    )
-    db.add(jp)
+    jp = _have_already(db, user, raw, key)
+    if jp is None:
+        jp = store(db, user, raw, key, PostingIndex.load(db, user))
+    else:
+        if jp.status in ("dismissed", "expired"):
+            jp.status = "new"
+        if not _fill_in(jp, raw):
+            db.commit()
+            return jp
     score(db, user, preferences_of(db, user), [jp])
-    db.flush()
+    db.commit()  # stored before the AI is asked: its answer can take a while, and nothing else could be saved meanwhile
     if llm:
         ai_rerank_one(db, user, llm, jp)
-    db.commit()
+        db.commit()
     return jp

@@ -1,8 +1,9 @@
 """The website, served by the API process itself, so the whole app runs as one program at http://localhost:8000.
 
 `python -m app.webui` builds the website (frontend/dist) when it's missing or older than its source, which is what
-the start scripts run first. For working on the website itself, `npm run dev` in frontend/ still serves it on
-port 5173 with live reload, talking to this API.
+the start scripts run first. It installs the website's packages before that when their list changed since they were
+last installed, as deps.py does for the Python ones. For working on the website itself, `npm run dev` in frontend/
+still serves it on port 5173 with live reload, talking to this API.
 """
 
 import base64
@@ -86,9 +87,40 @@ def _newest(frontend: Path) -> float:
     return newest
 
 
+def _package_lists(frontend: Path) -> str:
+    """The website's package lists as they are now, as one hash."""
+    h = hashlib.sha256()
+    for name in ("package.json", "package-lock.json"):
+        f = frontend / name
+        h.update(name.encode() + b"\0" + (f.read_bytes() if f.is_file() else b""))
+    return h.hexdigest()
+
+
+def _installed(frontend: Path) -> Path:
+    """Where the hash of the lists last installed is kept: beside the packages, so it goes when they do."""
+    return frontend / "node_modules" / ".installed.sha256"
+
+
+def packages_changed(frontend: Path = FRONTEND) -> bool:
+    f = _installed(frontend)
+    return not f.is_file() or f.read_text().strip() != _package_lists(frontend)
+
+
 def stale(frontend: Path = FRONTEND) -> bool:
+    """The website needs building: never built, older than its source, or its packages aren't the ones it asks for.
+    (With no packages at all it was built somewhere else, so there's nothing here to compare.)"""
     index = frontend / "dist" / "index.html"
-    return not index.is_file() or _newest(frontend) > index.stat().st_mtime
+    if not index.is_file() or _newest(frontend) > index.stat().st_mtime:
+        return True
+    return (frontend / "node_modules").is_dir() and packages_changed(frontend)
+
+
+def install(npm: str, frontend: Path) -> bool:
+    if subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=frontend, check=False).returncode != 0:
+        return False
+    _installed(frontend).parent.mkdir(exist_ok=True)
+    _installed(frontend).write_text(_package_lists(frontend))  # after: npm may have tidied the lock file
+    return True
 
 
 def build(frontend: Path = FRONTEND) -> bool:
@@ -96,13 +128,13 @@ def build(frontend: Path = FRONTEND) -> bool:
     if not npm:
         print("Node.js isn't installed, so the website can't be built. Install it from https://nodejs.org and start again.")
         return False
-    steps = ([[npm, "install", "--no-audit", "--no-fund"]] if not (frontend / "node_modules").is_dir() else []) + [
-        [npm, "run", "build"]
-    ]
-    for step in steps:
-        if subprocess.run(step, cwd=frontend, check=False).returncode != 0:
-            print(f"'{' '.join(step[1:])}' failed (see above). The last working version of the website is still served.")
-            return False
+    if packages_changed(frontend) and not install(npm, frontend):
+        print("Installing the website's packages failed (is the internet reachable?). It's tried again on the next start.")
+        if not (frontend / "node_modules").is_dir():
+            return False  # nothing to build with; with the packages from last time, the build may still work
+    if subprocess.run([npm, "run", "build"], cwd=frontend, check=False).returncode != 0:
+        print("Building the website failed (see above). The last working version is still served.")
+        return False
     return True
 
 

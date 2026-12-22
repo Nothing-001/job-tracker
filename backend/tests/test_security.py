@@ -43,6 +43,17 @@ def test_weak_passwords_rejected(client):
         assert r.status_code == 422, pw
 
 
+def test_every_way_of_setting_a_password_has_the_same_rules(client):
+    from app.security import password_problem
+
+    h = register(client)
+    for pw in ("short", "x1" * 40, "password123", "aaaaaaaaaa", "Kush"):
+        assert password_problem(pw, "kush@example.com"), pw
+        body = {"current_password": PASSWORD, "new_password": pw}
+        assert client.post("/api/auth/change-password", json=body, headers=h).status_code == 422, pw
+    assert password_problem("a-decent-passphrase-9", "kush@example.com") is None
+
+
 def test_change_password_revokes_other_sessions(client):
     old = register(client)
     r = client.post("/api/auth/change-password", json={"current_password": "wrong", "new_password": "N3w-secret-pass"}, headers=old)
