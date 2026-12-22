@@ -62,7 +62,7 @@ Discover → **Rate** shows one job at a time; rate it **Good**, **Maybe** or **
 
 - **From the posting** (green): pay the employer states, read from the platform's salary fields (Lever, Ashby, Adzuna, Jooble, Himalayas) or from the description ("CTC 18-24 LPA", "₹50,000/month", "6-10 Lacs P.A.", "$120K–$160K"). Bonuses, insurance cover, funding and company figures aren't mistaken for pay.
 - **Adzuna estimate** (low confidence): Adzuna's own prediction when the ad states none.
-- **AI estimate** (≈, low or medium confidence, never high): when nothing is stated, the AI estimates from widely reported pay for that company, level, role and city, and says what it based that on. It comes with the AI ranking during a check; for any other posting, click **Estimate pay**. Stated pay always replaces an estimate.
+- **AI estimate** (≈, low or medium confidence, never high): when nothing is stated, the AI estimates from widely reported pay for that company, level, role and city, and says what it based that on. It prices the experience the posting asks for, and is shown the pay that other postings of yours really state: the same company's first, then similar titles in the same country (`services/pay_reference.py`). Only a stated figure counts as evidence, never another estimate. It comes with the AI ranking during a check; for any other posting, click **Estimate pay**. Stated pay always replaces an estimate.
 
 Glassdoor, LinkedIn and AmbitionBox salary data isn't used: none of them offers a public API, and their terms forbid automated collection. Sort by **Highest pay first** to compare (different currencies and monthly stipends are converted roughly to a yearly figure for sorting only).
 
@@ -244,7 +244,7 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 
 - **Email.** LinkedIn's account mail (connection requests, sign-in checks, billing, marketing) isn't read at all, and marketing that only matched the search on a word like "offer" is filed by the rules. Job-alert digests whose job links the rules can read (LinkedIn, Naukri, Indeed and others) are read by the rules. The AI sorts what's left, 8 emails per request.
 - **Job matching.** Jobs that ask for more experience than your level (3+ years for an intern, fresher or junior search) aren't sent: their score would be capped below the minimum anyway, so Discover shows them capped without a review. The rest go 6 per request, with the resume compacted and each job cut to its opening and requirements.
-- **Smaller model for extraction.** Job-alert digests the rules can't read, job pages you import and pay estimates use `CLAUDE_CODE_LIGHT_MODEL` (`haiku` by default; `ANTHROPIC_LIGHT_MODEL` with the API). Matching, email sorting and everything you ask for yourself use the main model. If your Claude Code doesn't offer the light model, the main one is used.
+- **Smaller model for extraction.** Job-alert digests the rules can't read and job pages you import use `CLAUDE_CODE_LIGHT_MODEL` (`haiku` by default; `ANTHROPIC_LIGHT_MODEL` with the API). Matching, email sorting and everything you ask for yourself use the main model. If your Claude Code doesn't offer the light model, the main one is used.
 
 **Settings → Connections** shows today's AI requests, and the server log has a line per request with its tokens.
 

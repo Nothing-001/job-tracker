@@ -19,7 +19,8 @@ from .sources.tokens import PLATFORMS
 TECH_TITLE = re.compile(
     r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|data|software|\bsde\b|\bswe\b|embedded|"
     r"firmware|research|intern|graduate|trainee|programmer|devops|\bsre\b|backend|frontend|full.?stack|quant|vlsi|"
-    r"hardware|asic|fpga|silicon|verification|validation|robotics|technical staff|\bmts\b|developer|architect",
+    r"hardware|asic|fpga|silicon|verification|validation|robotics|technical staff|\bmts\b|developer|architect|"
+    r"\bengr\b|\bsdet\b|\bdev\b|linux",
     re.I,
 )
 # Hiring platforms whose listings come straight from the company (their links go to the application itself).
@@ -61,7 +62,10 @@ def location_ok(location: str | None, prefs: Preferences, india_checked: bool = 
         return True  # country-level only: could be any city
     if "remote" in loc:
         if not prefs.remote_ok:
-            return any(w in loc for w in wanted if w != "india") or (india_checked and "india" in wanted)
+            # An office in an Indian city that also allows remote ("Bengaluru, India, Remote") is a job in India. Only
+            # "India (Remote)" or "Remote - India" names no office, so it still counts as remote.
+            in_a_city = "india" in wanted and is_indian(re.sub(r"\b(?:india|remote)\b", " ", location, flags=re.I))
+            return any(w in loc for w in wanted if w != "india") or in_a_city or (india_checked and "india" in wanted)
         return remote_open_to_india(location)
     for w in wanted:
         if w == "india" and (is_indian(location) or india_checked):
