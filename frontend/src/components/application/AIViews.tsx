@@ -1,7 +1,7 @@
-import type { PrepOutput, ResumeReview, TailorOutput } from '../api'
-import { label } from '../api'
-import { CopyButton, DownloadButton } from './CopyButton'
-import { resumeExt } from '../util'
+import { label } from '../../api'
+import type { PrepOutput, ResumeReview, TailorOutput } from '../../api'
+import { resumeExt } from '../../util'
+import { CopyButton, DownloadButton } from '../CopyButton'
 
 export function Score({ value, caption }: { value: number; caption?: string }) {
   const tone = value >= 75 ? 'good' : value >= 55 ? 'mid' : 'bad'
