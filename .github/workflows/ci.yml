@@ -1,4 +1,4 @@
-# Runs on every push: the backend's lint, type check and tests (on SQLite with the form-filling browser tests, and
+# Runs on every pull request, each time it changes, and on main: the backend's lint, type check and tests (on SQLite with the form-filling browser tests, and
 # again on Postgres), the website's lint and build, and the end-to-end tests of the built website in Chromium. Python packages are installed at the
 # versions pinned in backend/constraints.txt, the ones the laptop runs. A red cross on a commit means one of these
 # failed; the step's log says which. Nothing here touches your laptop or your data: each run starts from the code.
@@ -6,8 +6,14 @@ name: CI
 
 on:
   push:
+    branches: [main]  # a branch is checked through its pull request; listing it here too would run everything twice
   pull_request:
   workflow_dispatch:
+
+# A newer commit on the same pull request stops the run of the one before it. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,6 +21,7 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # a healthy run takes 2 to 4; a stuck download shouldn't hold it for hours
     defaults:
       run:
         working-directory: backend
@@ -41,6 +48,7 @@ jobs:
 
   backend-postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # a healthy run takes 2 to 4; a stuck download shouldn't hold it for hours
     services:
       postgres:
         image: postgres:17
@@ -74,6 +82,7 @@ jobs:
 
   website:
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # a healthy run takes 2 to 4; a stuck download shouldn't hold it for hours
     defaults:
       run:
         working-directory: frontend
@@ -97,6 +106,7 @@ jobs:
   end-to-end:
     needs: website
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # a healthy run takes 2 to 4; a stuck download shouldn't hold it for hours
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

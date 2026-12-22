@@ -9,8 +9,8 @@ to know before changing anything, and where the work stood when it moved to Clau
   SQLAlchemy backend in `backend/` (SQLite at `backend\jobtracker.db`) and a React + Vite + TypeScript site in
   `frontend/`, both served at http://localhost:8000. Tailscale gives it a phone address (the Public/Private link
   scripts).
-- **The code is on GitHub** in the private repo `Nothing-001/job-tracker`, branch `main`. Every push runs
-  `.github/workflows/ci.yml`: ruff, mypy, pytest on SQLite and again on Postgres 17 (with Chromium for the
+- **The code is on GitHub** in the private repo `Nothing-001/job-tracker`, branch `main`. Every pull request, and every
+  push to `main`, runs `.github/workflows/ci.yml` (a branch without a pull request runs nothing): ruff, mypy, pytest on SQLite and again on Postgres 17 (with Chromium for the
   form-filling tests), the website's lint and build, and the Playwright end-to-end tests.
 - Until 19 Dec the code was edited elsewhere and copied into this folder, so it may not be a git checkout yet. If
   `git status` fails here, connect it to GitHub without changing any file, then compare before taking GitHub's copy:
@@ -112,6 +112,10 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   (`pyproject.toml`), and oxlint a website file over 300 lines (`.oxlintrc.json`): split it, don't raise the limit. A page
   keeps what's loaded and which tab is open; its parts are in `components/<page>/`. A long one that has to change anyway is best split first, and compared with the old one on
   random input.
+- **The website's types follow the API.** `tests/test_website_types.py` reads every call in `frontend/src/api` and compares
+  the type it expects with what the address sends, so change both together.
+- **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
+  about requests, and site readers never touch the database. A service says what went wrong with `app/errors.py`.
 - **Tests come with every behaviour change.** Network calls in tests go through `httpx.MockTransport`.
 - **Words on screen and in docs:** plain, specific, second person, short sentences.
 

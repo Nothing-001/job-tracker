@@ -123,7 +123,7 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test` (in PowerShell; from Git Bash give the full Windows path). To skip downloading Chromium, set `PW_CHROME` to an installed Chrome or Edge, such as `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`. To test a build that isn't in `frontend\dist` (the running app serves that folder), set `FRONTEND_DIST` to its folder. They sign in and out, add an application, page through Discover, use the Rate tab, save settings, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
 
-**Continuous integration:** every push to GitHub runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests (with Chromium installed, so the form-filling browser tests run too), the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
+**Continuous integration:** every pull request on GitHub, and every change to `main`, runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests (with Chromium installed, so the form-filling browser tests run too), the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
 
 **Upgrading a Python package** on purpose: `.venv\Scripts\python -m pip install -U <package>`, run the tests, then `.venv\Scripts\python -m app.deps --freeze`, which writes the versions installed now into `constraints.txt`. Commit it, and the checks on GitHub test the same versions. A red cross next to a commit on GitHub means one failed; its log says which.
 
@@ -334,7 +334,7 @@ backend/app/
 backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations, ranking, alerts
 backend/e2e_server.py  a throwaway server for the end-to-end tests
 frontend/e2e/          Playwright end-to-end tests of the built website
-.github/workflows/     ci.yml: lint, types, tests, build and end-to-end tests on every push
+.github/workflows/     ci.yml: lint, types, tests, build and end-to-end tests on every pull request
 frontend/src/
   api/                 typed API client, one file per area (jobs, applications, gmail…); import it as `../api`
   pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
