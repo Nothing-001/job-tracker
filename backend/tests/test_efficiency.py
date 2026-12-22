@@ -301,8 +301,6 @@ def test_ai_status_reports_todays_usage(client, monkeypatch):
     monkeypatch.setattr(L, "USAGE", {date.today().isoformat(): {
         "match": {"calls": 2, "in": 9000, "out": 1500, "secs": 20.0},
         "email": {"calls": 1, "in": 3000, "out": 400, "secs": 5.0}}})
-    import app.routers.ai as ai_router
-    monkeypatch.setattr(ai_router, "USAGE", L.USAGE)
     app.dependency_overrides[get_llm] = lambda: FakeLLM()
     h = register(client)
     st = client.get("/api/ai/status", headers=h).json()

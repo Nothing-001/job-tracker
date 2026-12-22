@@ -33,8 +33,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .. import ai_models as M
 from .. import prompts as P
+from ..clock import utcnow
 from ..llm import LLM, LLMChain, LLMError, LLMLimitError
-from ..models import JobPosting, User, utcnow
+from ..models import JobPosting, User
 from ..textutil import tokens
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import semantic

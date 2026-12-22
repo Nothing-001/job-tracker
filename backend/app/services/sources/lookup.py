@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ...models import utcnow
+from ...clock import utcnow
 from .base import DiscoveryError
 from .eightfold import eightfold_host
 from .oracle import oracle_site

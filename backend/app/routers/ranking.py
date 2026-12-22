@@ -9,15 +9,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ..access import owned
+from ..clock import utcnow
 from ..db import SessionLocal, get_db
 from ..llm import LLM, get_llm
-from ..models import JobPosting, User, utcnow
+from ..models import JobPosting, User
+from ..owner import ai_for
 from ..ratelimit import limiter
 from ..security import get_current_user
 from ..services import ranking, semantic
+from ..services.posting_view import PostingOut, posting_out
 from ..user_settings import get_user_settings, preferences_of
-from .ai import ai_for
-from .jobs import PostingOut, _out
 
 router = APIRouter(prefix="/api", tags=["ranking"])
 
@@ -69,23 +71,21 @@ def next_to_rate(skip: str = Query("", max_length=4000), db: Session = Depends(g
     """A posting to rate next, or nothing when every posting is rated. skip: ids you passed over (comma-separated)."""
     ids = {int(x) for x in skip.split(",") if x.strip().isdigit()}
     p = ranking.next_to_rate(db, user, ids)
-    return _out(p, preferences_of(db, user)) if p else None
+    return posting_out(p, preferences_of(db, user)) if p else None
 
 
 @router.post("/jobs/{posting_id}/label", response_model=PostingOut)
 def label_posting(posting_id: int, body: LabelIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if body.label not in (None, ranking.GOOD, ranking.MAYBE, ranking.NO):
         raise HTTPException(422, "A rating is 2 (good), 1 (maybe), 0 (no) or empty.")
-    p = db.get(JobPosting, posting_id)
-    if p is None or p.user_id != user.id:
-        raise HTTPException(404, "Posting not found")
+    p = owned(db, user, JobPosting, posting_id)
     p.label, p.labeled_at = body.label, (utcnow() if body.label is not None else None)
     db.flush()
     prefs = preferences_of(db, user)
     if prefs.ranker == "learned":
         ranking.rescore_all(db, user, prefs)  # your newest rating counts straight away
     db.commit()
-    return _out(p, prefs)
+    return posting_out(p, prefs)
 
 
 @router.put("/ranking/ranker", response_model=RankingOut)

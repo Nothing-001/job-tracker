@@ -14,17 +14,17 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..access import owned
 from ..blocked_sites import blocked_host
 from ..config import get_settings
 from ..db import get_db
-from ..models import AIOutput, User
-from ..owner import require_owner
+from ..models import AIOutput, Application, ResumeVersion, User
+from ..owner import is_owner, require_owner
 from ..pipeline import log_event
 from ..ratelimit import limiter
 from ..security import get_current_user, is_local
+from ..services import files
 from ..user_settings import answers_of, profile_of
-from .applications import _owned_app
-from .resumes import get_owned_resume, pdf_file
 
 router = APIRouter(prefix="/api", tags=["apply"])
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -34,16 +34,8 @@ class AutofillIn(BaseModel):
     resume_id: int | None = None
 
 
-def _dir(user_id: int) -> Path:
-    d = get_settings().data_path / "users" / str(user_id) / "autofill"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 @router.get("/autofill/status")
 def autofill_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    from ..owner import is_owner
-
     s = get_settings()
     return {
         "enabled": s.autofill_enabled,
@@ -69,7 +61,7 @@ def start_autofill(
         )
     require_owner(db, user, "Form autofill")
     limiter.check(f"autofill:{user.id}", 20, 3600)
-    app = _owned_app(db, user, app_id)
+    app = owned(db, user, Application, app_id)
     if not app.job_url:
         raise HTTPException(422, "Add the job posting link to this application first (Edit → Job URL).")
     if blocked_host(urlsplit(app.job_url).hostname):
@@ -82,8 +74,8 @@ def start_autofill(
         raise HTTPException(422, "Playwright isn't installed: run  .venv\\Scripts\\python -m pip install playwright")
 
     warnings: list[str] = []
-    resume = get_owned_resume(db, user, body.resume_id) if body.resume_id else app.resume_version
-    pdf = pdf_file(resume) if resume else None
+    resume = owned(db, user, ResumeVersion, body.resume_id) if body.resume_id else app.resume_version
+    pdf = files.resume_pdf(resume) if resume else None
     if pdf is None:
         warnings.append("No resume PDF attached: upload or compile one on the Resumes page.")
     prof = profile_of(db, user)
@@ -97,7 +89,7 @@ def start_autofill(
         for o in outputs if o.kind == "screening_answer" and o.input.get("question") and o.output.get("answer")
     ]
 
-    d = _dir(user.id)
+    d = files.folder(user.id, "autofill")
     result_path = d / f"{app.id}-result.json"
     result_path.unlink(missing_ok=True)
     payload_path = d / f"{app.id}-{secrets.token_hex(6)}.json"
@@ -140,8 +132,8 @@ def start_autofill(
 
 @router.get("/applications/{app_id}/autofill")
 def autofill_result(app_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    app = _owned_app(db, user, app_id)
-    path = _dir(user.id) / f"{app.id}-result.json"
+    app = owned(db, user, Application, app_id)
+    path = files.folder(user.id, "autofill") / f"{app.id}-result.json"
     if not path.exists():
         return {"status": "none"}
     try:

@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 
 import httpx
 
+from ..clock import utcnow
 from ..config import get_settings
-from ..models import utcnow
 from ..user_settings import Preferences
 from . import catalog
 from . import sources as S

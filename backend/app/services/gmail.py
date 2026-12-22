@@ -19,9 +19,10 @@ from urllib.parse import urlencode
 
 import httpx
 
+from ..clock import utcnow
 from ..config import get_settings
 from ..crypto import decrypt, encrypt
-from ..models import GmailAccount, utcnow
+from ..models import GmailAccount
 
 log = logging.getLogger("uvicorn.error")
 

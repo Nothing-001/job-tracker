@@ -252,6 +252,7 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 
 - Passwords: bcrypt, common and repetitive passwords refused, 72-byte limit enforced. Login is rate-limited per IP and per email, with timing-safe checks.
 - Sessions: JWTs that can be revoked. **Change password** and **Log out everywhere** invalidate every other session.
+- Every route that names a row by its id goes through one check (`access.py`): another account's row gets the same answer as one that doesn't exist. `tests/test_access.py` tries every such route, new ones included, as a second account.
 - Rate limits on registration, login, AI, discovery, imports, form filling, LaTeX and sending email.
 - Fetching a link you paste: http(s) only, private and local addresses blocked, every redirect re-checked, 2 MB cap. Careers-site hosts are validated before anything is fetched.
 - Every request the job sources make connects only to a public internet address, and to the very address that was checked. A site name can't answer a public address to the check and this laptop's address to the connection (DNS rebinding). Proxy and certificate settings from the environment (`HTTP_PROXY`, `SSL_CERT_FILE`) aren't used for these requests: a proxy would connect around the check, and certificates are checked against the bundled list.
@@ -275,7 +276,11 @@ backend/app/
   models.py            users, applications, rounds, resumes, AI outputs, settings, Gmail, emails, postings, contacts
   migrate.py           applies database migrations on start (Alembic), after a copy; completes pre-migration databases
   migrations/          Alembic environment and versions/0001_baseline.py, 0002…, one file per schema change
-  security.py / ratelimit.py / crypto.py / owner.py
+  security.py / ratelimit.py / crypto.py
+  access.py            "is this row yours?" and which AI your data may go to, for every route
+  owner.py             the owner's account, and what only it may use
+  errors.py            reasons a request can't be done; services raise them, main.py turns them into answers
+  clock.py             the time as the database keeps it (UTC)
   llm.py / prompts.py / ai_models.py
   pipeline.py          new applications and status rules, shared by the API and email sync
   scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup, morning summary, alerts
@@ -307,6 +312,7 @@ backend/app/
     filters.py         whether a posting fits your search: title, level, department, age, place
     matching.py        the keyword score, the AI's review, the score Discover shows
     listing.py         which jobs are on each Discover tab, their order, one page of them, and the counts
+    posting_view.py    a posting as the website shows it
     postings.py        storing postings: one job from many sources, reposts, pay refills, alert-email jobs, imports
     source_labels.py   names for where a posting came from (alert senders, sources)
     closing.py         which stored jobs were taken down: listings, lookups, brakes, alert jobs' twins
@@ -314,11 +320,12 @@ backend/app/
     semantic.py        the meaning model: download, read, encode · wordpiece.py  its tokenizer, in plain Python
     alerts.py          alerts when something stops working · reminders.py  morning summary, no-reply prompt
     gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
-    latex.py           LaTeX → PDF
+    files.py           files kept per account: resume PDFs, form-filling hand-overs · latex.py  LaTeX → PDF
     ical.py            calendar files (.ics) · webpush.py / notify.py  encrypted notifications to your devices
   autofill/            planner (pure logic) and the Playwright runner
   routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar,
-                       notifications, ranking
+                       notifications, ranking. Routes read the request and shape the answer; the work is in services/,
+                       which know nothing about requests (tests/test_layers.py checks both)
 backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations, ranking, alerts
 backend/e2e_server.py  a throwaway server for the end-to-end tests
 frontend/e2e/          Playwright end-to-end tests of the built website

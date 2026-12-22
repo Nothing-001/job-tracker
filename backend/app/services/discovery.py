@@ -31,9 +31,10 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..clock import utcnow
 from ..config import get_settings
 from ..llm import LLM
-from ..models import JobPosting, User, utcnow
+from ..models import JobPosting, User
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import closing, postings
 from . import sources as S

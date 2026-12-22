@@ -3,7 +3,7 @@
 `claude_code` (default) shells out to the Claude Code CLI in headless mode, so it uses whatever account
 you're logged into with `claude`, with no API key. It's for running the app on your own machine, for yourself:
 Anthropic's terms don't allow routing other people's requests through a Free/Pro/Max login, so the AI
-endpoints only serve the owner account in this mode (see routers/ai.py).
+endpoints only serve the owner account in this mode (see owner.py).
 
 `anthropic_api` calls the Messages API with ANTHROPIC_API_KEY. Use it when other people use your deployment.
 
@@ -31,8 +31,10 @@ from typing import Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
+from pydantic import BaseModel, ValidationError
 
 from .config import get_settings
+from .errors import NoAnswer
 
 log = logging.getLogger("uvicorn.error")
 
@@ -106,6 +108,17 @@ def record_usage(task: str, model: str, tokens_in: int, tokens_out: int, secs: f
         for old in sorted(USAGE)[:-7]:  # a week is plenty
             USAGE.pop(old, None)
     log.info("AI %s (%s): %d tokens in, %d out, %.1fs", task or "request", model, tokens_in, tokens_out, secs)
+
+
+def usage_today() -> str:
+    """A one-line summary of today's AI use since the app started (the server log has every request)."""
+    day = USAGE.get(date.today().isoformat()) or {}
+    calls = sum(int(t["calls"]) for t in day.values())
+    if not calls:
+        return ""
+    tokens = sum(int(t["in"]) + int(t["out"]) for t in day.values())
+    parts = ", ".join(f"{task} {int(t['calls'])}" for task, t in sorted(day.items(), key=lambda kv: -kv[1]["calls"]))
+    return f"Today: {calls} AI request{'' if calls == 1 else 's'}, about {max(1, round(tokens / 1000))}k tokens ({parts})."
 
 
 # Flags that make the headless run lean and isolated but aren't essential. If an older Claude Code
@@ -662,6 +675,20 @@ def complete_checked(llm: LLM, system: str, prompt: str, schema: dict, check: Ca
         raise
     record_outcome(llm.name, True)
     return out
+
+
+def ask(llm: LLM, system: str, prompt: str, schema: dict, model: type[BaseModel]) -> dict:
+    """An answer you're waiting for, in the shape of `model`. When the AI can't give one, NoAnswer says why."""
+    try:
+        raw = complete_checked(llm, system, prompt, schema, model.model_validate,
+                               task=model.__name__.removesuffix("Out").lower())
+    except LLMError as e:
+        raise NoAnswer(str(e)) from e
+    try:
+        return model.model_validate(raw).model_dump()
+    except ValidationError as e:
+        where = ", ".join(".".join(str(p) for p in err["loc"]) for err in e.errors()[:3])
+        raise NoAnswer(f"The AI returned an incomplete response ({where}). Please try again.") from e
 
 
 def backups(s) -> list[OpenAICompatLLM]:

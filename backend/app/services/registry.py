@@ -19,8 +19,9 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..clock import utcnow
 from ..config import Settings
-from ..models import JobPosting, SourceStat, User, utcnow
+from ..models import JobPosting, SourceStat, User
 from ..user_settings import Preferences
 from . import sources as S
 from .sources import RawPosting, SearchTerms
