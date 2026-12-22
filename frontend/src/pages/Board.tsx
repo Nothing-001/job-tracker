@@ -8,7 +8,8 @@ import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { PageHeader } from '../components/ui'
-import { daysUntil, fmtDateTime, relDays } from '../util'
+import { useLoad, useSettled } from '../hooks'
+import { daysUntil, fmtDateTime, relDays, utcTime } from '../util'
 
 const TRACKING = new Set(['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection'])
 
@@ -18,12 +19,12 @@ interface Summary {
   next: { text: string; to: string; when: string } | null
 }
 
+const NONE: Application[] = []
 const ACTIVE: Status[] = ['wishlist', 'applied', 'oa', 'interviewing', 'offer']
 const CLOSED: Status[] = ['rejected', 'withdrawn', 'ghosted']
 
 export default function Board() {
   const toast = useToast()
-  const [apps, setApps] = useState<Application[]>([])
   const [summary, setSummary] = useState<Summary>({ matches: null, updates: null, next: null })
   const [resumes, setResumes] = useState<Resume[]>([])
   const [q, setQ] = useState('')
@@ -35,17 +36,10 @@ export default function Board() {
   const [quiet, setQuiet] = useState<QuietApplication[]>([])
   const [reviewing, setReviewing] = useState(false)
 
-  const load = useCallback(() => {
-    api
-      .listApplications({ q, role_type: roleType })
-      .then(setApps)
-      .catch((e) => setError(e.message))
-  }, [q, roleType])
-
-  useEffect(() => {
-    const t = setTimeout(load, 200)
-    return () => clearTimeout(t)
-  }, [load])
+  const search = useSettled(q)
+  const ask = useCallback(() => api.listApplications({ q: search, role_type: roleType }), [search, roleType])
+  const { data, setData: setApps, reload: load } = useLoad(ask, setError)
+  const apps = data ?? NONE
 
   useEffect(() => {
     api.quietApplications().then(setQuiet).catch(() => {})
@@ -81,7 +75,7 @@ export default function Board() {
         matches: jobs.status === 'fulfilled' ? jobs.value.strong : null,
         updates:
           mails.status === 'fulfilled'
-            ? mails.value.filter((m) => TRACKING.has(m.category) && new Date(m.received_at + 'Z').getTime() > weekAgo).length
+            ? mails.value.filter((m) => TRACKING.has(m.category) && utcTime(m.received_at) > weekAgo).length
             : null,
         next: next
           ? { text: `${next.title || label(next.round_type)} · ${next.company}`, to: `/applications/${next.application_id}`, when: fmtDateTime(next.scheduled_at) }
@@ -99,7 +93,7 @@ export default function Board() {
 
   const move = async (id: number, status: Status) => {
     const prev = apps
-    setApps((xs) => xs.map((a) => (a.id === id ? { ...a, status } : a)))
+    setApps((xs) => xs && xs.map((a) => (a.id === id ? { ...a, status } : a)))
     try {
       await api.updateApplication(id, { status })
       load()
@@ -255,7 +249,7 @@ export default function Board() {
         {ACTIVE.map((s) => column(s, label(s), byStatus[s] ?? [], s))}
         {showClosed && column('rejected', 'Closed', closed, 'rejected')}
       </div>
-      {apps.length === 0 && !q && !roleType && (
+      {data?.length === 0 && !q && !roleType && (
         <p className="muted hint">
           No applications yet. Add your first one, then drag cards between columns as things move. Adding an interview round
           moves a card forward on its own.

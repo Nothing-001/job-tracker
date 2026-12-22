@@ -67,6 +67,21 @@ def make_pay(lo, hi, currency, period, source="posting", confidence="high", note
     return Pay(None if upto else round(lo), round(hi), currency, period, source, confidence, (note or "")[:200])
 
 
+# Rough figures, only to put pay in different currencies and periods in one order.
+_RUPEES = {"INR": 1, "USD": 85, "EUR": 92, "GBP": 108, "SGD": 64, "AED": 23}
+_IN_A_YEAR = {"year": 1, "month": 12, "week": 52, "day": 260, "hour": 2080}
+
+
+def yearly_inr(pay: dict | None) -> float:
+    """Stored pay as a yearly amount in rupees, roughly, for sorting: the middle of its range, or its top when that's
+    all it states. 0 when there's none, or none in a currency known here."""
+    if not pay:
+        return 0.0
+    lo, hi = pay.get("min"), pay.get("max")
+    middle = (hi or 0) if lo is None else (lo + (lo if hi is None else hi)) / 2
+    return float(middle) * _IN_A_YEAR.get(pay.get("period") or "", 1) * _RUPEES.get(pay.get("currency") or "", 0)
+
+
 def period_from(text: str | None) -> str | None:
     """'per-year-salary', '1 YEAR', 'annual', 'monthly', 'hourly'... -> year | month | week | day | hour."""
     t = (text or "").lower()

@@ -86,8 +86,8 @@ def test_unverified_jobs_have_their_own_list(client, session_factory):
             p.url = f"https://x.example/{age}"
             db.add(p)
         db.commit()
-    new = client.get("/api/jobs", params={"status": "new"}, headers=h).json()
-    old = client.get("/api/jobs", params={"status": "unverified"}, headers=h).json()
+    new = client.get("/api/jobs", params={"status": "new"}, headers=h).json()["items"]
+    old = client.get("/api/jobs", params={"status": "unverified"}, headers=h).json()["items"]
     assert [p["unverified_days"] for p in new] == [1]
     assert [p["unverified_days"] for p in old] == [12]
     assert client.get("/api/jobs/count", headers=h).json()["new"] == 1

@@ -198,7 +198,7 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
         client.post("/api/resumes", json={"name": "base", "content": "Python C++ PyTorch"}, headers=h)
         _prefs(client, h, use_adzuna=False, lever_sites=[], roles=["software engineer", "machine learning engineer"])
         _refresh(client, h)
-        jobs = {j["title"]: j for j in client.get("/api/jobs", headers=h).json()}
+        jobs = {j["title"]: j for j in client.get("/api/jobs", headers=h).json()["items"]}
         stated = jobs["Software Engineer, New Grad"]["pay"]
         assert (stated["min"], stated["max"], stated["source"]) == (18 * L, 24 * L, "posting")  # the AI never overrides it
         est = jobs["Machine Learning Engineer"]["pay"]

@@ -3,7 +3,7 @@ import { api } from '../api'
 import type { AIOutput, ApplicationDetail, Resume } from '../api'
 import { PrepView, TailorView } from './AIViews'
 import { CopyButton } from './CopyButton'
-import { fmtDateTime } from '../util'
+import { fmtUtc } from '../util'
 
 type Tab = 'tailor' | 'cover_letter' | 'screening_answer' | 'prep'
 const TABS: { k: Tab; t: string }[] = [
@@ -60,7 +60,11 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
   }
 
   const remove = async (id: number) => {
-    await api.deleteAIOutput(id)
+    try {
+      await api.deleteAIOutput(id)
+    } catch (e) {
+      setError((e as Error).message)
+    }
     loadOutputs()
   }
 
@@ -149,7 +153,7 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
             <div className="ai-item-head" onClick={() => setOpenId(openId === o.id ? null : o.id)}>
               <span>{openId === o.id ? '▾' : '▸'}</span>
               <span className="grow">{summary(o)}</span>
-              <span className="muted small-text">{fmtDateTime(o.created_at + 'Z')}</span>
+              <span className="muted small-text">{fmtUtc(o.created_at)}</span>
               <button
                 className="ghost small danger"
                 onClick={(e) => {

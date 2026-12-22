@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../../api'
 import type { GoogleCheck, Pay, Posting, StillOpen } from '../../api'
-import { fmtDate, fmtDateTime, formatPay, openExternal, safeHref } from '../../util'
+import { fmtDate, fmtUtc, formatPay, openExternal, safeHref } from '../../util'
 import Icon from '../Icon'
 import { ScorePill, Spinner } from '../ui'
 import type { View } from './types'
@@ -115,8 +115,8 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
           )}
           {p.closed_at && (
             <span className="tag closed-tag"
-              title={p.closed_by === 'you' ? `You marked it closed (${fmtDateTime(p.closed_at + 'Z')})`
-                : `Taken down from the company's site: a check noticed on ${fmtDateTime(p.closed_at + 'Z')}`}>
+              title={p.closed_by === 'you' ? `You marked it closed (${fmtUtc(p.closed_at)})`
+                : `Taken down from the company's site: a check noticed on ${fmtUtc(p.closed_at)}`}>
               Closed
             </span>
           )}

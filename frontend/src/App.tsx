@@ -183,7 +183,7 @@ function GmailState({ status }: { status: GmailStatus }) {
       ? ['off', 'Gmail not connected', status.configured ? 'Connect an inbox in Settings → Connections' : 'Gmail isn\'t set up yet: see Settings → Connections']
       : broken.length > 0
         ? ['warn', 'Gmail: reconnect needed', broken.map((a) => `${a.email}: ${a.last_error || 'needs reconnecting'}`).join('\n')]
-        : ['on', last ? `Gmail synced ${ago(last + 'Z')}` : 'Gmail connected', status.accounts.map((a) => a.email).join(', ')]
+        : ['on', last ? `Gmail synced ${ago(last)}` : 'Gmail connected', status.accounts.map((a) => a.email).join(', ')]
   return (
     <Link to="/settings?tab=connections" className={`ai-status ${cls}`} title={title}>
       {text}

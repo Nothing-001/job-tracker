@@ -1,22 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import type { Posting, RefreshStatus, SourcesData } from '../api'
+import type { Posting, PostingQuery, RefreshStatus, SourcesData } from '../api'
 import { ImportModal } from '../components/discover/ImportModal'
 import { PostingRow } from '../components/discover/PostingRow'
 import { SourcesView } from '../components/discover/SourcesView'
 import type { From, View } from '../components/discover/types'
+import { PAGE, useJobPages } from '../components/discover/useJobPages'
+import type { JobPages } from '../components/discover/useJobPages'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import RateJobs from '../components/RateJobs'
 import { EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
-import { ago, annualInr, fmtDateTime } from '../util'
+import { usePolling, useSettled } from '../hooks'
+import { ago, fmtUtc, utcTime } from '../util'
+
+const VIEWS: { k: View; label: string }[] = [
+  { k: 'new', label: 'New' },
+  { k: 'saved', label: 'Saved' },
+  { k: 'added', label: 'In pipeline' },
+  { k: 'dismissed', label: 'Dismissed' },
+  { k: 'closed', label: 'Closed' },
+  { k: 'unverified', label: 'Unverified' },
+  { k: 'sources', label: 'Sources' },
+  { k: 'rate', label: 'Rate' },
+]
 
 export default function Discover() {
   const toast = useToast()
   const nav = useNavigate()
-  const [view, setView] = useState<View>('new')
-  const [items, setItems] = useState<Posting[] | null>(null)
+  const [params] = useSearchParams()
+  // An alert about the sources links straight to their tab (/discover?view=sources).
+  const [view, setView] = useState<View>(() => VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
   const [sources, setSources] = useState<SourcesData | null>(null)
   const [minScore, setMinScore] = useState<number | null>(null)
   const [q, setQ] = useState('')
@@ -29,28 +44,46 @@ export default function Discover() {
   const [aiPerRun, setAiPerRun] = useState(12)
   const [estimating, setEstimating] = useState<number | null>(null)
   const [showWaiting, setShowWaiting] = useState(false)
-  const poll = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [stale, setStale] = useState(false) // last check over a day ago: the app wasn't running
 
-  const load = useCallback(() => {
-    if (view === 'sources' || view === 'rate') return
-    api.postings(view, q).then(setItems).catch((e) => toast.error(e.message))
-  }, [view, q, toast])
-  const [stale, setStale] = useState(false)  // last check over a day ago: the app wasn't running
+  // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
+  const search = useSettled(q)
+  const min = useSettled(minScore) ?? minScore // null until your settings have loaded
+  const query = useMemo<PostingQuery | null>(() => {
+    if (view === 'sources' || view === 'rate' || (view === 'new' && min === null)) return null
+    return { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 0) : undefined }
+  }, [view, search, from, sort, min])
+  // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
+  // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
+  // more experience than your level, which the AI doesn't review (their score would be capped below it anyway).
+  const waitingQuery = useMemo<PostingQuery | null>(
+    () => (query && view === 'new' && showWaiting ? { ...query, group: aiReady ? 'waiting' : 'below' } : null),
+    [query, view, showWaiting, aiReady],
+  )
+  const matches = useJobPages(query)
+  const waiting = useJobPages(waitingQuery)
+  const reload = () => {
+    matches.reload()
+    waiting.reload()
+  }
+  const leaves = (p: Posting) => {
+    matches.drop(p)
+    waiting.drop(p)
+  }
+  const changes = (p: Posting) => {
+    matches.change(p)
+    waiting.change(p)
+  }
+
   const loadSources = useCallback(() => {
     api
       .jobSources()
       .then((s) => {
         setSources(s)
-        const ran = s.last_run?.ran_at
-        setStale(!!ran && Date.now() - new Date(ran + 'Z').getTime() > 24 * 3600_000)
+        setStale(!!s.last_run?.ran_at && Date.now() - utcTime(s.last_run.ran_at) > 24 * 3600_000)
       })
       .catch((e) => toast.error(e.message))
   }, [toast])
-
-  useEffect(() => {
-    const t = setTimeout(load, 200)
-    return () => clearTimeout(t)
-  }, [load])
   useEffect(() => {
     loadSources()
     api
@@ -60,100 +93,89 @@ export default function Discover() {
         setAiPerRun(s.preferences.ai_per_run)
         setGoogleReady(s.features.jsearch)
       })
-      .catch(() => {})
+      .catch(() => setMinScore((m) => m ?? 0)) // list everything rather than nothing
     api.aiStatus().then((s) => setAiReady(s.available)).catch(() => {})
   }, [loadSources])
 
-  // A check runs in the background on the server; poll its progress (also picks up one started elsewhere).
-  const watch = useCallback(() => {
-    const tick = async () => {
-      try {
-        const st = await api.refreshStatus()
-        setRun(st)
-        if (st.state === 'running') {
-          poll.current = setTimeout(tick, 1500)
-          return
-        }
-        const r = st.result
-        if (st.state === 'done' && r && r.kind === 'review') {
-          const n = r.ai_scored
-          toast.success(n ? `The AI reviewed ${n} posting${n === 1 ? '' : 's'}` : 'Nothing was waiting for a review')
-        } else if (st.state === 'done' && r && r.kind !== 'review') {
-          toast.success(`Checked ${r.sources.length} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
-          const failed = r.sources.filter((s) => !s.ok && !s.skipped).length
-          if (failed) toast.info(`${failed} source${failed === 1 ? '' : 's'} couldn't be read. See the Sources tab.`)
-        } else if (st.state === 'error') {
-          toast.error(st.error ?? 'The check failed.')
-        }
-        load()
-        loadSources()
-      } catch (e) {
-        toast.error((e as Error).message)
+  // ---- a check or a review, which runs in the background on the server
+  const { start: watch } = usePolling({
+    ask: api.refreshStatus,
+    every: 1500,
+    settled: (st) => {
+      setRun(st)
+      if (st.state === 'running') return false
+      const r = st.result
+      if (st.state === 'done' && r && r.kind === 'review') {
+        const n = r.ai_scored
+        toast.success(n ? `The AI reviewed ${n} posting${n === 1 ? '' : 's'}` : 'Nothing was waiting for a review')
+      } else if (st.state === 'done' && r && r.kind !== 'review') {
+        toast.success(`Checked ${r.sources.length} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
+        const failed = r.sources.filter((s) => !s.ok && !s.skipped).length
+        if (failed) toast.info(`${failed} source${failed === 1 ? '' : 's'} couldn't be read. See the Sources tab.`)
+      } else if (st.state === 'error') {
+        toast.error(st.error ?? 'The check failed.')
       }
-    }
-    tick()
-  }, [load, loadSources, toast])
-
+      reload()
+      loadSources()
+      return true
+    },
+    failed: (message) => {
+      setRun(null)
+      toast.error(message)
+    },
+  })
   useEffect(() => {
+    // one started elsewhere: on another device, or by the schedule
     api.refreshStatus().then((st) => st.state === 'running' && watch()).catch(() => {})
-    return () => {
-      if (poll.current) clearTimeout(poll.current)
-    }
   }, [watch])
 
-  const refresh = async () => {
+  const begin = async (what: () => Promise<RefreshStatus>) => {
     try {
-      setRun(await api.refreshJobs())
+      setRun(await what())
       watch()
     } catch (e) {
       toast.error((e as Error).message)
     }
   }
+  const refresh = () => begin(api.refreshJobs)
+  const reviewNow = () => begin(() => api.reviewJobs(12))
 
-  const reviewNow = async () => {
-    try {
-      setRun(await api.reviewJobs(12))
-      watch()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
-
+  // ---- what you do to one job
   const act = async (p: Posting, status: 'saved' | 'dismissed' | 'new') => {
-    setItems((xs) => xs?.filter((x) => x.id !== p.id) ?? null)
+    leaves(p)
     try {
       await api.setPostingStatus(p.id, status)
     } catch (e) {
       toast.error((e as Error).message)
-      load()
+      reload()
     }
   }
 
   // Closed jobs leave New, and Not closed takes one off the Closed list; anywhere else the row just updates.
   const markClosed = async (p: Posting, closed: boolean) => {
-    const leaves = (view === 'new' && closed) || (view === 'closed' && !closed)
-    if (leaves) setItems((xs) => xs?.filter((x) => x.id !== p.id) ?? null)
+    const gone = (view === 'new' && closed) || (view === 'closed' && !closed)
+    if (gone) leaves(p)
     try {
       const updated = await api.setPostingClosed(p.id, closed)
-      if (!leaves) setItems((xs) => xs?.map((x) => (x.id === updated.id ? updated : x)) ?? null)
+      if (!gone) changes(updated)
     } catch (e) {
       toast.error((e as Error).message)
-      load()
+      reload()
     }
   }
 
   // a "Still open?" answer: the row shows the job as it stands now; one that turned out open leaves the Closed tab
   const checked = (updated: Posting) => {
-    const leaves = view === 'closed' && !updated.closed_at
-    setItems((xs) => (leaves ? xs?.filter((x) => x.id !== updated.id) : xs?.map((x) => (x.id === updated.id ? updated : x))) ?? null)
-    if (leaves) toast.success('Still open, so it is back in your lists.')
+    if (view === 'closed' && !updated.closed_at) {
+      leaves(updated)
+      toast.success('Still open, so it is back in your lists.')
+    } else changes(updated)
   }
 
   const estimate = async (p: Posting) => {
     setEstimating(p.id)
     try {
-      const updated = await api.estimatePay(p.id)
-      setItems((xs) => xs?.map((x) => (x.id === p.id ? updated : x)) ?? null)
+      changes(await api.estimatePay(p.id))
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -172,25 +194,14 @@ export default function Discover() {
   }
 
   const running = run?.state === 'running'
-  const order = (a: Posting, b: Posting) =>
-    sort === 'pay'
-      ? annualInr(b.pay) - annualInr(a.pay)
-      : sort === 'newest'
-        ? (b.posted_at ?? b.fetched_at).localeCompare(a.posted_at ?? a.fetched_at)
-        : 0
-  const inFrom = (items ?? []).filter((p) => from === 'all' || p.origin === from)
-  const min = minScore ?? 0
-  const shown = inFrom.filter((p) => view !== 'new' || p.score >= min).sort(order)
-  const below = view === 'new' ? inFrom.filter((p) => p.score < min) : []
-  // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
-  // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
-  // more experience than your level, which the AI doesn't review (their score would be capped below it anyway).
-  const waiting = aiReady ? below.filter((p) => p.ai_score === null && !p.over_level) : below
-  const reviewedBelow = aiReady ? below.length - waiting.length : 0
-  const lastRan = sources?.last_run?.ran_at ? sources.last_run.ran_at + 'Z' : null
-  const counts = (items ?? []).reduce<Record<From, number>>(
-    (acc, p) => ({ ...acc, [p.origin]: acc[p.origin] + 1 }),
-    { all: items?.length ?? 0, company: 0, alerts: 0, boards: 0 },
+  const lastRan = sources?.last_run?.ran_at ?? null
+  const page = matches.page
+  const counts = page?.counts ?? { all: 0, company: 0, alerts: 0, boards: 0 }
+  const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
+  const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
+  const row = (p: Posting) => (
+    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={estimating === p.id}
+      onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
   )
   const noSources = sources !== null && sources.planned === 0
 
@@ -201,7 +212,7 @@ export default function Discover() {
         subtitle={
           <>
             Openings from {sources ? `${sources.planned} sources` : 'your sources'}, matched to your resume.
-            {sources?.last_run?.ran_at && <> Last checked {fmtDateTime(sources.last_run.ran_at + 'Z')}.</>}
+            {lastRan && <> Last checked {fmtUtc(lastRan)}.</>}
           </>
         }
         actions={
@@ -241,20 +252,7 @@ export default function Discover() {
           </p>
         </div>
       )}
-      <Tabs
-        value={view}
-        onChange={setView}
-        tabs={[
-          { k: 'new', label: 'New' },
-          { k: 'saved', label: 'Saved' },
-          { k: 'added', label: 'In pipeline' },
-          { k: 'dismissed', label: 'Dismissed' },
-          { k: 'closed', label: 'Closed' },
-          { k: 'unverified', label: 'Unverified' },
-          { k: 'sources', label: 'Sources' },
-          { k: 'rate', label: 'Rate' },
-        ]}
-      />
+      <Tabs value={view} onChange={setView} tabs={VIEWS} />
       {view === 'rate' ? (
         <RateJobs />
       ) : view === 'sources' ? (
@@ -285,9 +283,9 @@ export default function Discover() {
               </label>
             )}
           </div>
-          {items === null ? (
+          {page === null ? (
             <Skeleton rows={4} />
-          ) : shown.length === 0 && waiting.length === 0 ? (
+          ) : page.items.length === 0 && inWaiting === 0 ? (
             view === 'new' && noSources ? (
               <EmptyState icon="compass" title="Choose where to look" action={<button className="primary" onClick={() => nav('/settings?tab=search')}>Set up job search</button>}>
                 Pick companies, careers sites and job boards in Settings. Job-alert emails from LinkedIn, Naukri, Internshala and
@@ -296,7 +294,7 @@ export default function Discover() {
             ) : (
               <EmptyState icon="compass" title={view === 'new' ? 'Nothing new right now' : 'Nothing here'}>
                 {view === 'new' && reviewedBelow > 0
-                  ? `${reviewedBelow} posting${reviewedBelow === 1 ? '' : 's'} scored below ${min}. Lower the minimum score to see them.`
+                  ? `${reviewedBelow} posting${reviewedBelow === 1 ? '' : 's'} scored below ${minScore}. Lower the minimum score to see them.`
                   : view === 'new'
                     ? 'Press Check now, or import a job you found yourself.'
                     : view === 'closed'
@@ -308,29 +306,23 @@ export default function Discover() {
             )
           ) : (
             <>
-              {shown.length > 0 && (
-                <div className="list">
-                  {shown.map((p) => (
-                    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={estimating === p.id}
-                      onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
-                  ))}
-                </div>
-              )}
-              {shown.length > 0 && reviewedBelow > 0 && (
+              {page.items.length > 0 && <div className="list">{page.items.map(row)}</div>}
+              <ShowMore list={matches} />
+              {page.items.length > 0 && reviewedBelow > 0 && (
                 <p className="muted small-text">
-                  {reviewedBelow} more posting{reviewedBelow === 1 ? '' : 's'} scored below {min}. Lower the minimum score to see them.
+                  {reviewedBelow} more posting{reviewedBelow === 1 ? '' : 's'} scored below {minScore}. Lower the minimum score to see them.
                 </p>
               )}
-              {waiting.length > 0 && (
+              {inWaiting > 0 && (
                 <div className="card waiting">
                   <div className="row wrap">
                     <div className="grow">
                       <b>
-                        {waiting.length} {aiReady ? 'not reviewed yet' : `below your minimum score of ${min}`}
+                        {inWaiting} {aiReady ? 'not reviewed yet' : `below your minimum score of ${minScore}`}
                       </b>
                       <div className="muted small-text">
                         {aiReady
-                          ? `The AI reviews ${aiPerRun} per check, best keyword matches first. Until then these are ranked by keywords only, which rarely reach ${min}.`
+                          ? `The AI reviews ${aiPerRun} per check, best keyword matches first. Until then these are ranked by keywords only, which rarely reach ${minScore}.`
                           : 'Ranked by how many of their keywords your resume covers.'}
                       </div>
                     </div>
@@ -343,14 +335,15 @@ export default function Discover() {
                       {showWaiting ? 'Hide them' : 'Show them'}
                     </button>
                   </div>
-                  {showWaiting && (
-                    <div className="list" style={{ marginTop: 12 }}>
-                      {[...waiting].sort((a, b) => order(a, b) || b.score - a.score).map((p) => (
-                        <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={estimating === p.id}
-                          onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
-                      ))}
-                    </div>
-                  )}
+                  {showWaiting &&
+                    (waiting.page === null ? (
+                      <Skeleton rows={2} />
+                    ) : (
+                      <>
+                        <div className="list" style={{ marginTop: 12 }}>{waiting.page.items.map(row)}</div>
+                        <ShowMore list={waiting} />
+                      </>
+                    ))}
                 </div>
               )}
             </>
@@ -363,11 +356,23 @@ export default function Discover() {
           onDone={(p) => {
             setImporting(false)
             toast.success(`Imported "${p.title}"${p.company ? ` at ${p.company}` : ''}`)
-            setView('new')
-            load()
+            // A job you had already may sit on another tab.
+            setView(p.closed_at ? 'closed' : p.status === 'new' ? 'new' : p.status === 'saved' ? 'saved' : 'added')
+            reload()
           }}
         />
       )}
     </div>
+  )
+}
+
+/** The next page of a list, when there is one. */
+function ShowMore({ list }: { list: JobPages }) {
+  const left = list.page ? list.page.total - list.page.items.length : 0
+  if (left <= 0) return null
+  return (
+    <button className="show-more" onClick={list.more} disabled={list.loadingMore}>
+      {list.loadingMore && <Spinner />} Show {Math.min(PAGE, left)} more <span className="muted">({left} left)</span>
+    </button>
   )
 }

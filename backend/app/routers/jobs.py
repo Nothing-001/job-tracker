@@ -1,10 +1,10 @@
 from datetime import datetime
+from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import get_settings
@@ -15,12 +15,12 @@ from ..pipeline import guess_role_type, new_application
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, http_url
 from ..security import get_current_user
-from ..services import catalog
+from ..services import catalog, listing
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
 from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
-from ..services.filters import DROP_REASONS, fits_settings, is_unverified, origin_of, posting_visible, unverified_days
+from ..services.filters import DROP_REASONS, origin_of, unverified_days
 from ..services.fit import over_level, stated_years
 from ..services.google_match import same_job_hits
 from ..services.matching import capped_ai, display_score, estimate_pay, place_penalty
@@ -112,48 +112,42 @@ def _owned(db: Session, user: User, posting_id: int) -> JobPosting:
     return p
 
 
-@router.get("", response_model=list[PostingOut])
+class PostingPage(BaseModel):
+    """One page of a Discover tab. The numbers count every job on the tab, not just this page (services/listing.py)."""
+
+    items: list[PostingOut]
+    total: int
+    counts: dict[str, int]
+    waiting: int
+    reviewed_below: int
+
+
+@router.get("", response_model=PostingPage)
 def list_postings(
     status: str = "new",
-    min_score: float = 0,
     q: str | None = None,
-    source: str | None = Query(None, max_length=60, description="Only postings whose source starts with this, e.g. 'alert' or 'workday'"),
-    limit: int = Query(200, le=500),
+    origin: listing.Origin | None = None,
+    sort: listing.Sort = "match",
+    min_score: float = 0,
+    group: listing.Group = "matches",
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    stmt = select(JobPosting).where(JobPosting.user_id == user.id)
-    if status == "closed":  # taken down, wherever you'd put them, except ones you dismissed
-        stmt = stmt.where(JobPosting.closed_at.is_not(None), JobPosting.status.not_in(("dismissed", "expired")))
-    elif status != "all":
-        stmt = stmt.where(JobPosting.status == ("new" if status == "unverified" else status))
-        if status in ("new", "unverified"):
-            stmt = stmt.where(JobPosting.closed_at.is_(None))
-    if q:
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(JobPosting.title.ilike(like) | JobPosting.company.ilike(like) | JobPosting.location.ilike(like))
-    if source:
-        stmt = stmt.where(JobPosting.source.startswith(source.strip(), autoescape=True))
-    rows = list(db.scalars(stmt.order_by(JobPosting.fetched_at.desc()).limit(2000)))
     prefs = preferences_of(db, user)
-    if status == "new":  # follow your current settings: postings that no longer fit them (or went stale) drop off
-        rows = [p for p in rows if posting_visible(p, prefs)]
-    elif status == "unverified":  # fit your settings, but no check has confirmed them lately (their site isn't read)
-        rows = [p for p in rows if fits_settings(p, prefs) and is_unverified(p)]
-    scored = [(p, display_score(p, prefs)) for p in rows]
-    scored = [(p, sc) for p, sc in scored if sc >= min_score]
-    scored.sort(key=lambda x: (-x[1], x[0].id))
-    return [_out(p, prefs, preview=True) for p, _ in scored[:limit]]
+    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=min_score, group=group,
+                           origin=origin, sort=sort, offset=offset, limit=limit)
+    return PostingPage(items=[_out(p, prefs, preview=True) for p, _ in page.rows], total=page.total, counts=page.counts,
+                       waiting=page.waiting, reviewed_below=page.reviewed_below)
 
 
 @router.get("/count")
 def count_postings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """The sidebar badge: new postings that fit your settings, and how many reach your minimum score."""
+    """The sidebar badge: how many jobs Discover's New tab has, and how many of them reach your minimum score."""
     prefs = preferences_of(db, user)
-    rows = db.scalars(select(JobPosting).where(
-        JobPosting.user_id == user.id, JobPosting.status == "new", JobPosting.closed_at.is_(None)))
-    visible = [p for p in rows if posting_visible(p, prefs)]
-    return {"new": len(visible), "strong": sum(display_score(p, prefs) >= prefs.min_score for p in visible)}
+    rows = listing.on_tab(db, user, prefs)
+    return {"new": len(rows), "strong": sum(score >= prefs.min_score for _, score in rows)}
 
 
 # ------------------------------------------------------------------ checking for new openings

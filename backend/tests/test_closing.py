@@ -388,11 +388,11 @@ def test_the_api_keeps_closed_jobs_out_of_new_and_lists_them_under_closed(client
         ids = (_posting(db, u, GH, GH_URL.format(1)).id, _posting(db, u, GH, GH_URL.format(2), title="Data Engineer").id)
     r = client.put(f"/api/jobs/{ids[0]}/closed", json={"closed": True}, headers=h)
     assert r.status_code == 200 and r.json()["closed_by"] == "you" and r.json()["status"] == "new"
-    assert [p["id"] for p in client.get("/api/jobs?status=new", headers=h).json()] == [ids[1]]
-    assert [p["id"] for p in client.get("/api/jobs?status=closed", headers=h).json()] == [ids[0]]
+    assert [p["id"] for p in client.get("/api/jobs?status=new", headers=h).json()["items"]] == [ids[1]]
+    assert [p["id"] for p in client.get("/api/jobs?status=closed", headers=h).json()["items"]] == [ids[0]]
     assert client.get("/api/jobs/count", headers=h).json()["new"] == 1
     client.put(f"/api/jobs/{ids[0]}/closed", json={"closed": False}, headers=h)
-    assert len(client.get("/api/jobs?status=new", headers=h).json()) == 2
+    assert len(client.get("/api/jobs?status=new", headers=h).json()["items"]) == 2
 
 
 # ------------------------------------------------------------------ the lookups themselves

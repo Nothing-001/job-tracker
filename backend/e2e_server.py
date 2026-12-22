@@ -1,6 +1,6 @@
 """A throwaway Job Tracker for the website's end-to-end tests (frontend/e2e): its own database and data folder in a
-temporary directory, no scheduler and no AI, one account and a few job postings. Serves the built website
-(frontend/dist), so build it first.
+temporary directory, no scheduler and no AI, one account and enough job postings for a few pages of Discover. Serves
+the built website, so build it first: frontend/dist, or the folder FRONTEND_DIST names.
 
     python e2e_server.py --port 8765
 """
@@ -18,7 +18,7 @@ tmp = tempfile.mkdtemp(prefix="jobtracker-e2e-")
 os.environ.update(
     DATABASE_URL=f"sqlite:///{tmp}/e2e.db", DATA_DIR=f"{tmp}/data", SCHEDULER_ENABLED="false", BACKUP_MIRROR_DIR="",
     LLM_PROVIDER="anthropic_api", ANTHROPIC_API_KEY="", AI_BACKUPS="", ALLOW_REGISTRATION="false",
-    JWT_SECRET="e2e-only-" + "s" * 48,
+    JWT_SECRET="e2e-only-" + "s" * 48, LOGIN_ATTEMPTS_PER_MINUTE="200",  # every test signs in
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -45,6 +45,13 @@ with SessionLocal() as db:
             location="Noida, India", fetched_at=utcnow() - timedelta(days=i % 4),
             description=("Build ML systems in Python and PyTorch. " * 40) if good else "Cold calling and quotas. " * 5,
             keyword_score=70 - i if good else 30 - i,
+        ))
+    # Three pages of matches, best first by company number. The worst match of them all is the newest.
+    for i in range(110):
+        db.add(JobPosting(
+            user_id=user.id, source="greenhouse:paged", dedupe_key=f"e2e-page-{i}", title="Backend Engineer", company=f"Paged {i}",
+            location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=20 - (i == 109) * 20, minutes=i),
+            description="Build backend services in Python.", keyword_score=59 - i * 0.05,
         ))
     db.commit()
 

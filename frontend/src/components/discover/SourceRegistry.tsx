@@ -18,7 +18,7 @@ function stats(e: RegistryEntry): string {
     e.sources > 1 ? `${e.sources} in use` : '',
     e.jobs ? `${e.jobs} jobs found` : '',
     e.also_listed ? `${e.also_listed} also listed here` : '',
-    e.last_ok_at ? `worked ${ago(e.last_ok_at + 'Z')}` : '',
+    e.last_ok_at ? `worked ${ago(e.last_ok_at)}` : '',
     e.error_rate !== null && e.error_rate > 0 ? `${Math.round(e.error_rate * 100)}% of recent checks failed` : '',
   ]
   return parts.filter(Boolean).join(' · ')

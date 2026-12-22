@@ -129,7 +129,7 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     # the requirements reach the AI even when they sit deep in a long description
     assert "Stated experience: 2+ years" in prompt and "2+ years of software engineering experience" in prompt
     assert senior.title not in prompt  # 5+ years for a fresher: its score would be capped anyway, so no AI review
-    jobs = {j["title"]: j for j in client.get("/api/jobs?status=all", headers=h).json()}
+    jobs = {j["title"]: j for j in client.get("/api/jobs?status=all", headers=h).json()["items"]}
     assert jobs[mid.title]["ai_score"] == 90
     skipped = jobs[senior.title]
     assert skipped["ai_score"] is None and skipped["over_level"] and skipped["score"] <= 35
@@ -153,12 +153,12 @@ def test_new_list_follows_current_settings(client, db):
     _posting(db, me, "Data Scientist", posted_at=datetime.now() - timedelta(days=90))
     _posting(db, me, "Payroll Specialist", source="manual")  # imported by you: always shown
     _posting(db, me, "Backend Engineer", location="Bengaluru", source="alert:linkedin")  # your own alert: location not re-checked
-    titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()}
+    titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()["items"]}
     assert titles == {"Software Engineer", "Payroll Specialist", "Backend Engineer"}
     _prefs(client, h, locations=["Noida"], level="any", greenhouse_boards=[], lever_sites=[], use_adzuna=False, max_age_days=120)
-    titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()}
+    titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()["items"]}
     assert {"Machine Learning Engineer 3", "Data Scientist"} <= titles and "Sales Engineer" not in titles
-    assert len(client.get("/api/jobs?status=all", headers=h).json()) == 7  # nothing is deleted
+    assert len(client.get("/api/jobs?status=all", headers=h).json()["items"]) == 7  # nothing is deleted
 
 
 def test_scores_reviewed_before_the_cap_are_shown_capped(client, db):
@@ -167,10 +167,10 @@ def test_scores_reviewed_before_the_cap_are_shown_capped(client, db):
     _prefs(client, h, locations=["Noida"], level="fresher", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
     _posting(db, me, "AI/ML Engineer, Associate", description="5+ years of software engineering experience.", ai_score=55,
              ai_gaps=["No cloud experience shown"])
-    [j] = client.get("/api/jobs", headers=h).json()
+    [j] = client.get("/api/jobs", headers=h).json()["items"]
     assert j["ai_score"] == 35 and j["score"] == 35 and j["ai_gaps"][0] == "Asks for 5+ years of experience"
     _prefs(client, h, locations=["Noida"], level="any", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
-    [j] = client.get("/api/jobs", headers=h).json()
+    [j] = client.get("/api/jobs", headers=h).json()["items"]
     assert j["ai_score"] == 55 and j["ai_gaps"] == ["No cloud experience shown"]  # stored as the AI said it
 
 

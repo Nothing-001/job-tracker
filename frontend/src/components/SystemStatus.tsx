@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import type { AlertInfo, BackupStatus } from '../api'
-import { fmtDateTime } from '../util'
+import { fmtDateTime, fmtUtc } from '../util'
 import { useToast } from './Feedback'
 import Icon from './Icon'
 
@@ -34,7 +34,7 @@ export function Problems() {
           <div className="grow">
             <div className="row-title warn-text">{a.title}</div>
             <div className="muted small-text">
-              {a.detail} · since {fmtDateTime(a.first_at + 'Z')}
+              {a.detail} · since {fmtUtc(a.first_at)}
             </div>
           </div>
           <div className="head-actions">

@@ -142,7 +142,7 @@ def test_a_job_has_the_same_score_wherever_it_is_shown(client, me, db):
     app.dependency_overrides[get_llm] = lambda: PayAI()
     _prefs(client, h, locations=["Noida", "India"], level="fresher")
     p = _store(db, uid, location="Chennai, India", description="Python. 5+ years of experience.")
-    shown = client.get("/api/jobs", headers=h).json()[0]
+    shown = client.get("/api/jobs", headers=h).json()["items"][0]
     assert (shown["score"], shown["outside_cities"], shown["over_level"]) == (25.0, True, True)
 
     def same(job):
