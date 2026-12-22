@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import type { AlertInfo, BackupStatus } from '../api'
+import { useAction } from '../hooks'
 import { fmtDateTime, fmtUtc } from '../util'
-import { useToast } from './Feedback'
 import Icon from './Icon'
 
 // The open alerts: Gmail needs reconnecting, a backup failed, the AI or a job check failed. Each closes by
 // itself once things work again; Dismiss closes it now (it comes back if the problem is still there).
 export function Problems() {
-  const toast = useToast()
+  const { run } = useAction()
   const nav = useNavigate()
   const [alerts, setAlerts] = useState<AlertInfo[]>([])
 
@@ -19,13 +19,7 @@ export function Problems() {
   }, [])
 
   if (alerts.length === 0) return null
-  const dismiss = async (id: number) => {
-    try {
-      setAlerts((await api.dismissAlert(id)).alerts)
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
+  const dismiss = (id: number) => run(async () => setAlerts((await api.dismissAlert(id)).alerts), id)
   return (
     <div className="card problems">
       <h2>Needs attention</h2>

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../../api'
-import type { RegistryEntry, RegistryStatus, SourceRegistry as Registry } from '../../api'
+import type { RegistryEntry, RegistryStatus } from '../../api'
+import { useLoad } from '../../hooks'
 import { ago, safeHref } from '../../util'
 import Icon from '../Icon'
 import { Skeleton } from '../ui'
@@ -26,12 +27,9 @@ function stats(e: RegistryEntry): string {
 
 /** Every source the app knows of, read or not: how it's read, its status and numbers, cost, and why some aren't read. */
 export function SourceRegistry() {
-  const [data, setData] = useState<Registry | null>(null)
   const [error, setError] = useState('')
+  const { data } = useLoad(api.sourceRegistry, setError)
   const [group, setGroup] = useState<string>('all')
-  useEffect(() => {
-    api.sourceRegistry().then(setData).catch((e: Error) => setError(e.message))
-  }, [])
   if (error) return <div className="card"><h2>Every source</h2><p className="fail-text">{error}</p></div>
   if (!data) return <div className="card"><Skeleton rows={4} /></div>
   const shown = data.entries.filter((e) => group === 'all' || e.group === group)

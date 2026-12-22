@@ -11,7 +11,7 @@ import Modal from '../components/Modal'
 import RoundEditor from '../components/RoundEditor'
 import type { RoundDraft } from '../components/RoundEditor'
 import { Spinner } from '../components/ui'
-import { useLoad, usePolling } from '../hooks'
+import { useAction, useLoad, usePolling } from '../hooks'
 import { fmtDate, fmtDateTime, fmtUtc, safeHref } from '../util'
 import { ExternalLink } from '../components/ExternalLink'
 
@@ -34,6 +34,7 @@ function Details({ id }: { id: number }) {
   const nav = useNavigate()
   const toast = useToast()
   const confirm = useConfirm()
+  const { run, isBusy } = useAction()
   const [resumes, setResumes] = useState<Resume[]>([])
   const [emails, setEmails] = useState<InboxEmail[]>([])
   const [autofill, setAutofill] = useState<AutofillStatus | null>(null)
@@ -72,20 +73,7 @@ function Details({ id }: { id: number }) {
       </div>
     )
 
-  const run = async <T,>(fn: () => Promise<T>, ok?: string) => {
-    try {
-      const r = await fn()
-      if (ok) toast.success(ok)
-      return r
-    } catch (e) {
-      toast.error((e as Error).message)
-      return undefined
-    }
-  }
-  const setStatus = async (status: Status) => {
-    const updated = await run(() => api.updateApplication(id, { status }))
-    if (updated) setApp(updated)
-  }
+  const setStatus = (status: Status) => run(async () => setApp(await api.updateApplication(id, { status })), 'status')
   const save = async (v: ApplicationFields) => {
     setApp(await api.updateApplication(id, v))
     setEditing(false)
@@ -99,13 +87,11 @@ function Details({ id }: { id: number }) {
       danger: true,
     })
     if (!ok) return
-    try {
+    run(async () => {
       await api.deleteApplication(id)
       toast.success('Application deleted')
       nav('/')
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
+    }, 'delete')
   }
   const addRound = async (d: RoundDraft) => {
     await api.addRound(id, d)
@@ -137,14 +123,14 @@ function Details({ id }: { id: number }) {
             ? 'Add the job link (Edit) first.'
             : ''
 
-  const startFill = async () => {
-    const r = await run(() => api.autofill(id, app.resume_version_id))
-    if (!r) return
-    setFill({ message: r.message, warnings: r.warnings, result: null, waiting: true })
-    setFilledSince(Date.now())
-    load()
-    filling.start()
-  }
+  const startFill = () =>
+    run(async () => {
+      const r = await api.autofill(id, app.resume_version_id)
+      setFill({ message: r.message, warnings: r.warnings, result: null, waiting: true })
+      setFilledSince(Date.now())
+      load()
+      filling.start()
+    }, 'fill')
 
   return (
     <div className="detail">
@@ -172,7 +158,7 @@ function Details({ id }: { id: number }) {
               <Icon name="check" size={15} /> Mark applied
             </button>
           )}
-          <button className="primary" onClick={startFill} disabled={!canFill || !app.job_url} title={fillBlocked || 'Open the form in a browser and fill it in'}>
+          <button className="primary" onClick={startFill} disabled={!canFill || !app.job_url || isBusy('fill')} title={fillBlocked || 'Open the form in a browser and fill it in'}>
             <Icon name="bolt" size={15} /> Fill application
           </button>
           <button onClick={() => nav(`/outreach?compose=1&application=${id}&kind=${app.status === 'wishlist' ? 'referral_request' : 'follow_up'}`)}>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, syncSummary, tokenStore } from '../api'
-import type { AIStatus, AutofillStatus, GmailStatus, Profile, SavedAnswer, SettingsData } from '../api'
+import type { AIStatus, AutofillStatus, Profile, SavedAnswer, SettingsData } from '../api'
 import { useAuth } from '../auth'
 import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
@@ -10,7 +10,7 @@ import JobSearchSettings from '../components/JobSearchSettings'
 import PhoneSettings from '../components/PhoneSettings'
 import { Backups, Problems } from '../components/SystemStatus'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
-import { useLoad } from '../hooks'
+import { useAction, useLoad } from '../hooks'
 import { setTheme, storedTheme } from '../theme'
 import type { ThemeChoice } from '../theme'
 import { fmtUtc } from '../util'
@@ -67,7 +67,7 @@ export default function Settings() {
 function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (p: Profile) => void }) {
   const toast = useToast()
   const [p, setP] = useState(initial)
-  const [busy, setBusy] = useState(false)
+  const { submit, busy } = useAction()
   const text = (k: keyof Profile, labelText: string, placeholder = '', type = 'text') => (
     <label>
       {labelText}
@@ -84,22 +84,14 @@ function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (p: Prof
       </select>
     </label>
   )
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      const kept = await api.saveProfile(p)
-      setP(kept)
-      onSaved(kept)
-      toast.success('Profile saved')
-    } catch (err) {
-      toast.error((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
+  const save = async () => {
+    const kept = await api.saveProfile(p)
+    setP(kept)
+    onSaved(kept)
+    toast.success('Profile saved')
   }
   return (
-    <form className="card form-grid" onSubmit={submit}>
+    <form className="card form-grid" onSubmit={submit(save)}>
       <p className="muted span2" style={{ margin: 0 }}>
         Used to fill application forms. Fields you leave empty are left for you to fill on the form.
       </p>
@@ -151,21 +143,15 @@ function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (p: Prof
 function AnswersForm({ initial, onSaved }: { initial: SavedAnswer[]; onSaved: (items: SavedAnswer[]) => void }) {
   const toast = useToast()
   const [items, setItems] = useState<SavedAnswer[]>(initial.length ? initial : [{ question: '', answer: '' }])
-  const [busy, setBusy] = useState(false)
+  const { run, busy } = useAction()
   const update = (i: number, k: keyof SavedAnswer, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
-  const save = async () => {
-    setBusy(true)
-    try {
+  const save = () =>
+    run(async () => {
       const kept = await api.saveAnswers(items.filter((x) => x.question.trim() && x.answer.trim()))
       setItems(kept)
       onSaved(kept)
       toast.success('Answers saved')
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
   return (
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>
@@ -213,26 +199,23 @@ function StatusRow({ title, ok, children, action }: { title: string; ok: boolean
 function Connections({ data }: { data: SettingsData }) {
   const toast = useToast()
   const confirm = useConfirm()
-  const [gmail, setGmail] = useState<GmailStatus | null>(null)
+  const { data: gmail, reload: load } = useLoad(api.gmailStatus)
   const [ai, setAi] = useState<AIStatus | null>(null)
   const [autofill, setAutofill] = useState<AutofillStatus | null>(null)
   const [latex, setLatex] = useState<{ available: boolean; compiler: string | null } | null>(null)
-  const [busy, setBusy] = useState<number | 'connect' | null>(null)
+  const { run, isBusy } = useAction()
 
-  const load = () => api.gmailStatus().then(setGmail).catch((e) => toast.error(e.message))
   useEffect(() => {
-    load()
     api.aiStatus().then(setAi).catch(() => {})
     api.autofillStatus().then(setAutofill).catch(() => {})
     api.latexStatus().then(setLatex).catch(() => {})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Google sends you back to the site you started on: the laptop, or Job Tracker's Tailscale address while the link
   // is on. Anywhere else (another proxy, the link just turned off) it couldn't come back to this page.
   const onLaptop = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   const callbackHere = `${window.location.origin}/api/gmail/callback`
-  const connect = async () => {
+  const connect = () => {
     if (gmail && !onLaptop && !gmail.redirect_uris.includes(callbackHere)) {
       toast.error(
         "Google can't send you back to this address. Connect from the laptop (http://localhost:8000), or open Job " +
@@ -240,27 +223,21 @@ function Connections({ data }: { data: SettingsData }) {
       )
       return
     }
-    setBusy('connect')
-    try {
-      window.location.href = (await api.gmailConnect()).url
-    } catch (e) {
-      toast.error((e as Error).message)
-      setBusy(null)
-    }
+    // Google's page takes over from here.
+    run(async () => (window.location.href = (await api.gmailConnect()).url), 'connect')
   }
-  const sync = async (id: number) => {
-    setBusy(id)
-    try {
+  const sync = (id: number) =>
+    run(async () => {
       const r = await api.gmailSync(id)
       toast.success(syncSummary(r))
       r.errors.forEach((e) => toast.error(e))
       load()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
+    }, id)
+  const sendFrom = (id: number) =>
+    run(async () => {
+      await api.gmailSetDefault(id)
+      load()
+    }, id)
   const disconnect = async (id: number, email: string) => {
     const ok = await confirm({
       title: `Disconnect ${email}?`,
@@ -269,8 +246,10 @@ function Connections({ data }: { data: SettingsData }) {
       danger: true,
     })
     if (!ok) return
-    await api.gmailDisconnect(id).catch((e) => toast.error(e.message))
-    load()
+    run(async () => {
+      await api.gmailDisconnect(id)
+      load()
+    }, id)
   }
 
   return (
@@ -280,7 +259,7 @@ function Connections({ data }: { data: SettingsData }) {
         <div className="section-head">
           <h2>Gmail</h2>
           {gmail?.configured && (
-            <button className="primary small" onClick={connect} disabled={busy === 'connect'}>
+            <button className="primary small" onClick={connect} disabled={isBusy('connect')}>
               <Icon name="plus" size={14} /> Connect {gmail.accounts.length ? 'another' : 'an'} inbox
             </button>
           )}
@@ -342,12 +321,12 @@ function Connections({ data }: { data: SettingsData }) {
                     Reconnect
                   </button>
                 ) : (
-                  <button className="small" onClick={() => sync(a.id)} disabled={busy === a.id}>
-                    {busy === a.id ? <Spinner /> : <Icon name="refresh" size={14} />} Sync
+                  <button className="small" onClick={() => sync(a.id)} disabled={isBusy(a.id)}>
+                    {isBusy(a.id) ? <Spinner /> : <Icon name="refresh" size={14} />} Sync
                   </button>
                 )}
                 {!a.is_default_sender && (
-                  <button className="ghost small" onClick={() => api.gmailSetDefault(a.id).then(load).catch((e) => toast.error(e.message))}>
+                  <button className="ghost small" onClick={() => sendFrom(a.id)}>
                     Send from this
                   </button>
                 )}
@@ -413,18 +392,14 @@ function Account() {
   const [next, setNext] = useState('')
   const [delPw, setDelPw] = useState('')
   const [theme, setThemeChoice] = useState<ThemeChoice>(storedTheme())
+  const { run, submit, busy } = useAction()
 
-  const change = async (e: FormEvent) => {
-    e.preventDefault()
-    try {
-      const { access_token } = await api.changePassword(current, next)
-      tokenStore.set(access_token)
-      setCurrent('')
-      setNext('')
-      toast.success('Password changed. Other devices have been logged out.')
-    } catch (err) {
-      toast.error((err as Error).message)
-    }
+  const change = async () => {
+    const { access_token } = await api.changePassword(current, next)
+    tokenStore.set(access_token)
+    setCurrent('')
+    setNext('')
+    toast.success('Password changed. Other devices have been logged out.')
   }
   const everywhere = async () => {
     if (!(await confirm({ title: 'Log out everywhere?', message: 'Every browser, including this one, will need to log in again.', confirmLabel: 'Log out everywhere' }))) return
@@ -439,12 +414,10 @@ function Account() {
       danger: true,
     })
     if (!ok) return
-    try {
+    run(async () => {
       await api.deleteAccount(delPw)
       logout()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
+    })
   }
 
   return (
@@ -466,7 +439,7 @@ function Account() {
           ))}
         </div>
       </div>
-      <form className="card form-grid" onSubmit={change}>
+      <form className="card form-grid" onSubmit={submit(change)}>
         <h2 className="span2" style={{ margin: 0 }}>
           Change password
         </h2>
@@ -482,7 +455,9 @@ function Account() {
           <button className="ghost" type="button" style={{ marginRight: 'auto' }} onClick={everywhere}>
             Log out everywhere
           </button>
-          <button className="primary">Change password</button>
+          <button className="primary" disabled={busy}>
+            Change password
+          </button>
         </div>
       </form>
       <div className="card danger-zone">
@@ -493,7 +468,7 @@ function Account() {
         </p>
         <div className="row wrap">
           <input type="password" placeholder="Your password" value={delPw} onChange={(e) => setDelPw(e.target.value)} style={{ maxWidth: 260 }} />
-          <button className="danger-solid" onClick={remove} disabled={!delPw}>
+          <button className="danger-solid" onClick={remove} disabled={!delPw || busy}>
             Delete my account
           </button>
         </div>

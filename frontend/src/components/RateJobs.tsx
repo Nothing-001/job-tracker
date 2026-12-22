@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { Posting, Ranker, RankingInfo } from '../api'
+import { useAction, useLoad } from '../hooks'
 import { safeHref } from '../util'
 import { useToast } from './Feedback'
 import Icon from './Icon'
@@ -24,30 +25,19 @@ const num = (x: number | null | undefined) => (x === null || x === undefined ? '
 
 export default function RateJobs() {
   const toast = useToast()
-  const [info, setInfo] = useState<RankingInfo | null>(null)
+  const { data: info, setData: setInfo, reload: refresh } = useLoad(api.ranking)
   const [job, setJob] = useState<Posting | null | undefined>(undefined)
-  const [busy, setBusy] = useState<string | null>(null)
+  const { run, busy } = useAction()
   const [more, setMore] = useState(false)
   const skipped = useRef<number[]>([])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const refresh = useCallback(() => api.ranking().then(setInfo).catch((e) => toast.error(e.message)), [toast])
-  const next = useCallback(
-    () =>
-      api
-        .nextToRate(skipped.current)
-        .then((j) => {
-          setMore(false)
-          setJob(j)
-        })
-        .catch((e) => toast.error(e.message)),
-    [toast],
-  )
-
-  useEffect(() => {
-    refresh()
-    next()
-  }, [refresh, next])
+  const next = useCallback(async () => {
+    const j = await api.nextToRate(skipped.current)
+    setMore(false)
+    setJob(j)
+  }, [])
+  useEffect(() => void run(next), [run, next])
 
   // While the model downloads or providers are compared, check back every few seconds.
   useEffect(() => {
@@ -59,20 +49,17 @@ export default function RateJobs() {
   }, [info, refresh])
 
   const rate = useCallback(
-    async (v: number | null) => {
-      if (!job || busy) return
-      setBusy('rate')
-      try {
+    (v: number | null) =>
+      job &&
+      run(async () => {
         if (v === null) skipped.current.push(job.id)
-        else await api.ratePosting(job.id, v)
-        await Promise.all([next(), v === null ? null : refresh()])
-      } catch (e) {
-        toast.error((e as Error).message)
-      } finally {
-        setBusy(null)
-      }
-    },
-    [job, busy, next, refresh, toast],
+        else {
+          await api.ratePosting(job.id, v)
+          refresh()
+        }
+        await next()
+      }),
+    [job, run, next, refresh],
   )
 
   useEffect(() => {
@@ -86,17 +73,11 @@ export default function RateJobs() {
     return () => window.removeEventListener('keydown', onKey)
   }, [rate])
 
-  const act = async (name: string, f: () => Promise<RankingInfo>, done?: string) => {
-    setBusy(name)
-    try {
+  const act = (f: () => Promise<RankingInfo>, done?: string) =>
+    run(async () => {
       setInfo(await f())
       if (done) toast.success(done)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
+    })
 
   const rated = info ? info.labels.good + info.labels.maybe + info.labels.no : 0
   const desc = job?.description ?? ''
@@ -147,11 +128,11 @@ export default function RateJobs() {
             </p>
             <div className="head-actions">
               {RATINGS.map((r) => (
-                <button key={r.v} className={r.v === 2 ? 'primary' : ''} onClick={() => rate(r.v)} disabled={!!busy}>
+                <button key={r.v} className={r.v === 2 ? 'primary' : ''} onClick={() => rate(r.v)} disabled={busy}>
                   {r.label} <kbd>{r.key}</kbd>
                 </button>
               ))}
-              <button className="ghost" onClick={() => rate(null)} disabled={!!busy}>
+              <button className="ghost" onClick={() => rate(null)} disabled={busy}>
                 Skip <kbd>S</kbd>
               </button>
             </div>
@@ -207,8 +188,8 @@ export default function RateJobs() {
                   type="radio"
                   name="ranker"
                   checked={info.ranker === r.k}
-                  disabled={!!busy || (!!blocked && info.ranker !== r.k)}
-                  onChange={() => act('ranker', () => api.chooseRanker(r.k), `Jobs are now ranked by ${r.label.toLowerCase()}.`)}
+                  disabled={busy || (!!blocked && info.ranker !== r.k)}
+                  onChange={() => act(() => api.chooseRanker(r.k), `Jobs are now ranked by ${r.label.toLowerCase()}.`)}
                 />
                 <span>
                   <b>{r.label}</b> <span className="muted small-text">{blocked ?? r.help}</span>
@@ -217,7 +198,7 @@ export default function RateJobs() {
             )
           })}
           {(info.meaning.state === 'missing' || info.meaning.state === 'error') && (
-            <button className="small" onClick={() => act('meaning', api.prepareMeaning)} disabled={!!busy}>
+            <button className="small" onClick={() => act(api.prepareMeaning)} disabled={busy}>
               <Icon name="download" size={14} /> Get the meaning model (about 30 MB, once)
             </button>
           )}
@@ -236,7 +217,7 @@ export default function RateJobs() {
             Scores 6 of your rated jobs with each AI provider (Claude Code and the free backups), to see how far apart
             they land and how each matches your ratings. Uses some AI; the free backups can take a few minutes.
           </p>
-          <button className="small" onClick={() => act('compare', api.compareProviders)} disabled={!!busy || info.compare?.state === 'running' || rated < 3}>
+          <button className="small" onClick={() => act(api.compareProviders)} disabled={busy || info.compare?.state === 'running' || rated < 3}>
             {info.compare?.state === 'running' ? <Spinner /> : <Icon name="sparkle" size={14} />} Compare providers
           </button>
           {info.compare?.state === 'error' && <p className="error-text small-text">{info.compare.detail}</p>}

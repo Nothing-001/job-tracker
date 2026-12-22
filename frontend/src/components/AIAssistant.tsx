@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { AIOutput, ApplicationDetail, Resume } from '../api'
 import { PrepView, TailorView } from './AIViews'
 import { CopyButton } from './CopyButton'
+import { useAction } from '../hooks'
 import { fmtUtc } from '../util'
 
 type Tab = 'tailor' | 'cover_letter' | 'screening_answer' | 'prep'
@@ -22,8 +23,8 @@ interface Props {
 export default function AIAssistant({ app, resumes, onChanged }: Props) {
   const [tab, setTab] = useState<Tab>('tailor')
   const [outputs, setOutputs] = useState<AIOutput[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { run, isBusy, error } = useAction('inline')
+  const busy = isBusy('write')
   const [openId, setOpenId] = useState<number | null>(null)
 
   // Base versions are the sensible source for tailoring; any version with content works for the rest.
@@ -40,10 +41,8 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
   }, [app.id])
   useEffect(loadOutputs, [loadOutputs])
 
-  const run = async () => {
-    setBusy(true)
-    setError(null)
-    try {
+  const write = () =>
+    run(async () => {
       let out: AIOutput
       if (tab === 'tailor') out = (await api.tailor(app.id, effectiveId!)).output
       else if (tab === 'cover_letter') out = await api.coverLetter(app.id, { resume_id: effectiveId, tone, max_words: words })
@@ -52,19 +51,9 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
       setOpenId(out.id)
       loadOutputs()
       onChanged()
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
+    }, 'write')
   const remove = async (id: number) => {
-    try {
-      await api.deleteAIOutput(id)
-    } catch (e) {
-      setError((e as Error).message)
-    }
+    await run(() => api.deleteAIOutput(id), id)
     loadOutputs()
   }
 
@@ -132,7 +121,7 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
           <button
             className="primary"
             disabled={busy || needsJD || effectiveId === null || (tab === 'screening_answer' && question.trim().length < 3)}
-            onClick={run}
+            onClick={write}
           >
             {busy ? 'Working… (up to a minute)' : 'Generate'}
           </button>

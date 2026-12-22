@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ROLE_TYPES, api, label } from '../api'
 import type { Resume } from '../api'
@@ -9,6 +8,7 @@ import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
+import { useAction, useLoad } from '../hooks'
 import { resumeExt, safeHref } from '../util'
 import { ExternalLink } from '../components/ExternalLink'
 
@@ -20,20 +20,19 @@ const blank: Draft = { name: '', description: '', link: '', content: '' }
 export default function Resumes() {
   const toast = useToast()
   const confirm = useConfirm()
-  const [items, setItems] = useState<Resume[] | null>(null)
+  const pdf = useAction()
+  const review = useAction('inline')
+  const { run } = useAction()
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const { data: items, reload: load } = useLoad(api.listResumes, setLoadError)
   const [latex, setLatex] = useState<{ available: boolean; compiler: string | null } | null>(null)
-  const [pdfBusy, setPdfBusy] = useState<number | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFor = useRef<number | null>(null)
   const [editing, setEditing] = useState<Resume | 'new' | null>(null)
-  const [reviewing, setReviewing] = useState<number | null>(null)
   const [openReview, setOpenReview] = useState<number | null>(null)
   const [target, setTarget] = useState('')
-  const [error, setError] = useState<string | null>(null)
 
-  const load = () => api.listResumes().then(setItems).catch((e) => setError(e.message))
   useEffect(() => {
-    load()
     api.latexStatus().then(setLatex).catch(() => {})
   }, [])
 
@@ -49,61 +48,40 @@ export default function Resumes() {
       danger: true,
     })
     if (!ok) return
-    try {
+    run(async () => {
       await api.deleteResume(r.id)
       toast.success('Resume deleted')
       load()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
+    }, r.id)
   }
 
   const pickPdf = (r: Resume) => {
     uploadFor.current = r.id
     fileInput.current?.click()
   }
-  const uploadPdf = async (file: File | undefined) => {
+  const uploadPdf = (file: File | undefined) => {
     const id = uploadFor.current
     if (!file || id === null) return
     if (file.size > 5_000_000) return toast.error('That PDF is over 5 MB.')
-    setPdfBusy(id)
-    try {
+    pdf.run(async () => {
       await api.uploadPdf(id, file)
       toast.success('PDF attached: it will be uploaded when you fill applications')
       load()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setPdfBusy(null)
-      if (fileInput.current) fileInput.current.value = ''
-    }
+    }, id)
   }
-  const compile = async (r: Resume) => {
-    setPdfBusy(r.id)
-    try {
+  const compile = (r: Resume) =>
+    pdf.run(async () => {
       await api.compilePdf(r.id)
       toast.success('Compiled to PDF')
       load()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setPdfBusy(null)
-    }
-  }
+    }, r.id)
 
-  const review = async (r: Resume) => {
-    setReviewing(r.id)
-    setError(null)
-    try {
+  const startReview = (r: Resume) =>
+    review.run(async () => {
       await api.reviewResume(r.id, { target_role_type: target || null })
       setOpenReview(r.id)
       load()
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setReviewing(null)
-    }
-  }
+    }, r.id)
 
   const row = (r: Resume, child = false) => (
     <li key={r.id} className={`card resume ${child ? 'child' : ''}`}>
@@ -131,8 +109,8 @@ export default function Resumes() {
           )}
           {r.content && <CopyButton text={r.content} />}
           {r.content && <DownloadButton text={r.content} filename={`${r.name.replace(/\W+/g, '-')}.${resumeExt(r.content)}`} />}
-          <button className="small" disabled={!r.content || reviewing !== null} onClick={() => review(r)}>
-            {reviewing === r.id ? <Spinner /> : <Icon name="sparkle" size={14} />} {reviewing === r.id ? 'Reviewing…' : r.review ? 'Re-review' : 'Review'}
+          <button className="small" disabled={!r.content || review.busy} onClick={() => startReview(r)}>
+            {review.isBusy(r.id) ? <Spinner /> : <Icon name="sparkle" size={14} />} {review.isBusy(r.id) ? 'Reviewing…' : r.review ? 'Re-review' : 'Review'}
           </button>
           <button className="ghost small" onClick={() => setEditing(r)} aria-label={`Edit ${r.name}`}>
             <Icon name="edit" size={14} />
@@ -147,7 +125,7 @@ export default function Resumes() {
         {r.pdf_path ? (
           <>
             <span>PDF attached</span>
-            <button className="link small-text" onClick={() => api.downloadPdf(r.id, `${r.name.replace(/\W+/g, '-')}.pdf`).catch((e) => toast.error(e.message))}>
+            <button className="link small-text" onClick={() => pdf.run(() => api.downloadPdf(r.id, `${r.name.replace(/\W+/g, '-')}.pdf`), r.id)}>
               Download
             </button>
           </>
@@ -155,13 +133,13 @@ export default function Resumes() {
           <span className="muted">No PDF yet: application forms need one to upload.</span>
         )}
         <span className="grow" />
-        {pdfBusy === r.id && <Spinner />}
+        {pdf.isBusy(r.id) && <Spinner />}
         {isLatex(r.content) && latex?.available && (
-          <button className="ghost small" disabled={pdfBusy !== null} onClick={() => compile(r)} title={`Compile with ${latex.compiler}`}>
+          <button className="ghost small" disabled={pdf.busy} onClick={() => compile(r)} title={`Compile with ${latex.compiler}`}>
             <Icon name="bolt" size={14} /> Compile LaTeX
           </button>
         )}
-        <button className="ghost small" disabled={pdfBusy !== null} onClick={() => pickPdf(r)}>
+        <button className="ghost small" disabled={pdf.busy} onClick={() => pickPdf(r)}>
           <Icon name="upload" size={14} /> {r.pdf_path ? 'Replace PDF' : 'Upload PDF'}
         </button>
       </div>
@@ -180,7 +158,11 @@ export default function Resumes() {
           </button>
         }
       />
-      <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => uploadPdf(e.target.files?.[0])} />
+      <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden
+        onChange={(e) => {
+          uploadPdf(e.target.files?.[0])
+          e.target.value = '' // so the same file can be picked again
+        }} />
       <div className="toolbar">
         <label className="check">
           Review for
@@ -194,7 +176,7 @@ export default function Resumes() {
           </select>
         </label>
       </div>
-      {error && <div className="error">{error}</div>}
+      {(loadError ?? review.error) && <div className="error">{loadError ?? review.error}</div>}
       {items === null ? (
         <Skeleton rows={3} />
       ) : bases.length === 0 ? (
@@ -226,18 +208,10 @@ export default function Resumes() {
 
 function ResumeForm({ initial, onSubmit, onCancel }: { initial: Draft; onSubmit: (d: Draft) => Promise<void>; onCancel: () => void }) {
   const [d, setD] = useState(initial)
-  const [error, setError] = useState<string | null>(null)
+  const { submit, busy, error } = useAction('inline')
   const set = (k: keyof Draft) => (e: { target: { value: string } }) => setD((p) => ({ ...p, [k]: e.target.value }))
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    try {
-      await onSubmit(d)
-    } catch (err) {
-      setError((err as Error).message)
-    }
-  }
   return (
-    <form className="form-grid" onSubmit={submit}>
+    <form className="form-grid" onSubmit={submit(() => onSubmit(d))}>
       <label>
         Name *
         <input value={d.name} onChange={set('name')} placeholder="ML — RL + CNN" required autoFocus />
@@ -259,7 +233,9 @@ function ResumeForm({ initial, onSubmit, onCancel }: { initial: Draft; onSubmit:
         <button type="button" className="ghost" onClick={onCancel}>
           Cancel
         </button>
-        <button className="primary">Save</button>
+        <button className="primary" disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </button>
       </div>
     </form>
   )

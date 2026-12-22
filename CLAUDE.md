@@ -104,8 +104,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - **Commit before waiting.** SQLite lets one connection write at a time, and another save gives up after 30 seconds, so
   never leave flushed changes uncommitted while a site, the AI or a push service is being asked. A check
   commits after storing, after `closing.track` and after each AI batch (`tests/test_check_in_steps.py`).
-- **Website pages** load and poll with the hooks in `frontend/src/hooks.ts`, which drop answers that arrive after you've
-  moved on and keep one polling loop. A settings form sends only what changed and hands what was saved back to the page.
+- **Website pages** load, poll and act with the hooks in `frontend/src/hooks.ts`: `useLoad` and `usePolling` drop answers that
+  arrive after you've moved on and keep one polling loop; `useAction` is what a button does (once however often it's
+  pressed, with what went wrong shown). `npm run lint` fails on an error toast written by hand. A settings form sends only what changed and hands what was saved back to the page.
   Discover's lists are sorted, filtered and counted on the server (`services/listing.py`), a page at a time.
 - **Functions stay short.** Ruff fails one with over 40 statements or a complexity above 14 (`pyproject.toml`): split it,
   don't raise the limit. A long one that has to change anyway is best split first, and compared with the old one on

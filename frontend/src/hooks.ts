@@ -1,6 +1,8 @@
-// Loading and polling, written once for every page. They guard against an answer that arrives after you've moved on (to
-// another tab, another search) and lands on what you're looking at now, and against two polling loops at once.
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+// Loading, polling and what happens when you press a button, written once for every page. They guard against an answer
+// that arrives after you've moved on (to another tab, another search) and lands on what you're looking at now, against
+// two polling loops at once, and against a button pressed twice.
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useToast } from './components/Feedback'
 
 /**
@@ -24,6 +26,55 @@ export function useLoad<T>(ask: () => Promise<T>, onError?: (message: string) =>
     }
   }, [ask, failed, turn])
   return { data, setData, reload: useCallback(() => setTurn((n) => n + 1), []) }
+}
+
+type Key = string | number
+
+/**
+ * Something you press a button for: saving, sending, deleting. run(work) does it once however often it's pressed, `busy`
+ * says it's under way, and what goes wrong is shown as a toast, as `error` for a form with a place for it ('inline'), or
+ * both. What should happen afterwards goes inside `work`; run() answers whether it all went through.
+ * Give a key where several can be under way at once (a row's id): each is held to one at a time, and isBusy(key) is
+ * about that one.
+ */
+export function useAction(show: 'toast' | 'inline' | 'both' = 'toast') {
+  const toast = useToast()
+  const [running, setRunning] = useState<readonly Key[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const underWay = useRef<Set<Key>>(new Set())
+  const run = useCallback(
+    async (work: () => Promise<unknown>, key: Key = ''): Promise<boolean> => {
+      if (underWay.current.has(key)) return false
+      underWay.current.add(key)
+      setRunning([...underWay.current])
+      setError(null)
+      try {
+        await work()
+        return true
+      } catch (e) {
+        const message = (e as Error).message
+        if (show !== 'toast') setError(message)
+        if (show !== 'inline') toast.error(message)
+        return false
+      } finally {
+        underWay.current.delete(key)
+        setRunning([...underWay.current])
+      }
+    },
+    [show, toast],
+  )
+  return {
+    run,
+    /** For a form: <form onSubmit={submit(async () => …)}> */
+    submit: (work: () => Promise<unknown>) => (e: FormEvent) => {
+      e.preventDefault()
+      void run(work)
+    },
+    busy: running.length > 0,
+    isBusy: (key: Key) => running.includes(key),
+    error,
+    clearError: useCallback(() => setError(null), []),
+  }
 }
 
 /** Follows `value` once it has stopped changing for a moment: for a search box or a slider you're still moving. */

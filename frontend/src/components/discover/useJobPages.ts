@@ -1,10 +1,9 @@
 // One group of jobs on a Discover tab, a page at a time. The server sorts, filters and counts (it sees every job); this
 // keeps the pages you've opened, and follows what you do to a job in them.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { api } from '../../api'
 import type { Posting, PostingPage, PostingQuery } from '../../api'
-import { useLoad } from '../../hooks'
-import { useToast } from '../Feedback'
+import { useAction, useLoad } from '../../hooks'
 
 export const PAGE = 50
 const MOST = 500 // the most the server sends at once
@@ -23,8 +22,7 @@ export interface JobPages {
 
 /** query: what to list, or null for nothing. Keep its identity (useMemo) while it asks for the same thing. */
 export function useJobPages(query: PostingQuery | null): JobPages {
-  const toast = useToast()
-  const [loadingMore, setLoadingMore] = useState(false)
+  const { run, busy: loadingMore } = useAction()
   const shown = useRef<{ query: PostingQuery | null; count: number }>({ query: null, count: 0 })
 
   const ask = useCallback(async () => {
@@ -41,21 +39,16 @@ export function useJobPages(query: PostingQuery | null): JobPages {
   // Another tab's jobs are never shown under this one, not even for the moment until its own arrive.
   const page = held && held.query.status === query?.status && held.query.group === query.group ? held.page : null
 
-  const more = async () => {
-    if (!page || !held || loadingMore) return
-    setLoadingMore(true)
-    try {
+  const more = () => {
+    if (!page || !held) return
+    run(async () => {
       const next = await api.postings({ ...held.query, offset: page.items.length, limit: PAGE })
       setHeld((h) => {
         if (!h || h.query !== held.query) return h // you've searched for something else meanwhile
         const have = new Set(h.page.items.map((p) => p.id)) // a check can move jobs from one page to the next
         return { query: h.query, page: { ...next, items: [...h.page.items, ...next.items.filter((p) => !have.has(p.id))] } }
       })
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setLoadingMore(false)
-    }
+    })
   }
 
   const change = (p: Posting) =>
