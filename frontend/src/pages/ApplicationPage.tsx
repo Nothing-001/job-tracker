@@ -1,28 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { STATUSES, api, label } from '../api'
-import type { ApplicationFields, AutofillResult, AutofillStatus, InboxEmail, Resume, Status } from '../api'
-import AIAssistant from '../components/AIAssistant'
-import ApplicationForm from '../components/ApplicationForm'
+import { api, label, STATUSES } from '../api'
+import type { ApplicationFields, InboxEmail, Resume, Status } from '../api'
+import AIAssistant from '../components/application/AIAssistant'
+import ApplicationForm from '../components/application/ApplicationForm'
+import { FillCard } from '../components/application/FillCard'
+import { Rounds } from '../components/application/Rounds'
+import { useFormFilling } from '../components/application/useFormFilling'
+import { ExternalLink } from '../components/ExternalLink'
 import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
-import RoundEditor from '../components/RoundEditor'
-import type { RoundDraft } from '../components/RoundEditor'
 import { Spinner } from '../components/ui'
-import { useAction, useLoad, usePolling } from '../hooks'
-import { fmtDate, fmtDateTime, fmtUtc, safeHref } from '../util'
-import { ExternalLink } from '../components/ExternalLink'
-
-const FILL_WAIT = 3 * 60_000 // how long the page waits for the browser to finish filling a form
-
-interface FillState {
-  message: string
-  warnings: string[]
-  result: AutofillResult | null
-  waiting: boolean
-}
+import { useAction, useLoad } from '../hooks'
+import { fmtDate, fmtUtc, safeHref } from '../util'
 
 /** A page of its own per application (the key), so nothing of the last one, or on its way for it, shows on the next. */
 export default function ApplicationPage() {
@@ -34,36 +26,19 @@ function Details({ id }: { id: number }) {
   const nav = useNavigate()
   const toast = useToast()
   const confirm = useConfirm()
-  const { run, isBusy } = useAction()
+  const { run } = useAction()
   const [resumes, setResumes] = useState<Resume[]>([])
   const [emails, setEmails] = useState<InboxEmail[]>([])
-  const [autofill, setAutofill] = useState<AutofillStatus | null>(null)
-  const [fill, setFill] = useState<FillState | null>(null)
-  const [filledSince, setFilledSince] = useState(0)
   const [editing, setEditing] = useState(false)
-  const [addingRound, setAddingRound] = useState(false)
-  const [editingRound, setEditingRound] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const ask = useCallback(() => api.getApplication(id), [id])
   const { data: app, setData: setApp, reload: load } = useLoad(ask, setError)
+  const filling = useFormFilling(app, load)
 
   useEffect(() => {
     api.listResumes().then(setResumes).catch(() => {})
     api.emails({ application_id: id, include_other: true }).then(setEmails).catch(() => {})
-    api.autofillStatus().then(setAutofill).catch(() => {})
   }, [id])
-
-  const filling = usePolling({
-    ask: () => api.autofillResult(id),
-    every: 3000,
-    settled: (r) => {
-      const done = r.status === 'done'
-      const over = done || Date.now() - filledSince > FILL_WAIT
-      if (over) setFill((f) => f && { ...f, result: done ? r : f.result, waiting: false })
-      return over
-    },
-    failed: () => setFill((f) => f && { ...f, waiting: false }),
-  })
 
   if (error && !app) return <div className="error">{error}</div>
   if (!app)
@@ -93,45 +68,6 @@ function Details({ id }: { id: number }) {
       nav('/')
     }, 'delete')
   }
-  const addRound = async (d: RoundDraft) => {
-    await api.addRound(id, d)
-    setAddingRound(false)
-    load()
-  }
-  const saveRound = (roundId: number) => async (d: RoundDraft) => {
-    await api.updateRound(roundId, d)
-    setEditingRound(null)
-    load()
-  }
-  const deleteRound = (roundId: number) => async () => {
-    if (!(await confirm({ title: 'Delete this round?', confirmLabel: 'Delete', danger: true }))) return
-    await run(() => api.deleteRound(roundId))
-    setEditingRound(null)
-    load()
-  }
-
-  const canFill = !!autofill && autofill.enabled && autofill.playwright_installed && autofill.is_owner
-  const fillBlocked = !autofill
-    ? 'Checking…'
-    : !autofill.enabled
-      ? 'Form filling is turned off on this server.'
-      : !autofill.is_owner
-        ? "Form filling works only for this computer's owner account."
-        : !autofill.playwright_installed
-          ? 'Install Playwright first (see Settings → Connections).'
-          : !app.job_url
-            ? 'Add the job link (Edit) first.'
-            : ''
-
-  const startFill = () =>
-    run(async () => {
-      const r = await api.autofill(id, app.resume_version_id)
-      setFill({ message: r.message, warnings: r.warnings, result: null, waiting: true })
-      setFilledSince(Date.now())
-      load()
-      filling.start()
-    }, 'fill')
-
   return (
     <div className="detail">
       <Link to="/" className="back">
@@ -158,7 +94,7 @@ function Details({ id }: { id: number }) {
               <Icon name="check" size={15} /> Mark applied
             </button>
           )}
-          <button className="primary" onClick={startFill} disabled={!canFill || !app.job_url || isBusy('fill')} title={fillBlocked || 'Open the form in a browser and fill it in'}>
+          <button className="primary" onClick={filling.start} disabled={!!filling.blocked || filling.busy} title={filling.blocked || 'Open the form in a browser and fill it in'}>
             <Icon name="bolt" size={15} /> Fill application
           </button>
           <button onClick={() => nav(`/outreach?compose=1&application=${id}&kind=${app.status === 'wishlist' ? 'referral_request' : 'follow_up'}`)}>
@@ -173,58 +109,8 @@ function Details({ id }: { id: number }) {
         </div>
       </div>
 
-      {fill && (
-        <div className="card autofill-card" role="status">
-          <div className="section-head">
-            <h2>
-              <Icon name="bolt" size={16} /> Application form
-            </h2>
-            <button className="icon-btn" onClick={() => setFill(null)} aria-label="Close">
-              <Icon name="x" size={14} />
-            </button>
-          </div>
-          <p style={{ marginTop: 0 }}>{fill.message}</p>
-          {fill.warnings.map((w) => (
-            <div key={w} className="warn-box">
-              {w}
-            </div>
-          ))}
-          {fill.waiting && <Spinner label="Waiting for the browser to finish filling…" />}
-          {fill.result && (
-            <div className="facts">
-              {fill.result.error ? (
-                <div className="error">{fill.result.error}</div>
-              ) : (
-                <div className="info-box">
-                  Filled {fill.result.filled ?? 0} field{fill.result.filled === 1 ? '' : 's'} so far. While the browser window is open
-                  it fills each new step as it appears. Review everything, then click Next and Submit yourself.
-                </div>
-              )}
-              {!!fill.result.needs_input?.length && (
-                <div>
-                  <b>Needs you</b> (outlined in orange):
-                  <ul className="plain">
-                    {fill.result.needs_input.map((n) => (
-                      <li key={n}>{n}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {!!fill.result.left_alone?.length && (
-                <div className="muted small-text">
-                  <Icon name="shield" size={13} /> Left for you on purpose: {fill.result.left_alone.join(', ')}
-                </div>
-              )}
-              {app.status === 'wishlist' && (
-                <div className="actions" style={{ justifyContent: 'flex-start' }}>
-                  <button className="primary small" onClick={() => setStatus('applied')}>
-                    I submitted it: mark as Applied
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      {filling.fill && (
+        <FillCard fill={filling.fill} onClose={filling.close} onSubmitted={app.status === 'wishlist' ? () => setStatus('applied') : undefined} />
       )}
 
       <div className="detail-grid">
@@ -293,55 +179,7 @@ function Details({ id }: { id: number }) {
           </div>
         </div>
 
-        <div className="card">
-          <div className="section-head">
-            <h2>Rounds</h2>
-            {!addingRound && (
-              <button className="primary small" onClick={() => setAddingRound(true)}>
-                <Icon name="plus" size={14} /> Add round
-              </button>
-            )}
-          </div>
-          {addingRound && <RoundEditor onSave={addRound} onCancel={() => setAddingRound(false)} />}
-          {app.rounds.length === 0 && !addingRound && (
-            <p className="muted">No rounds yet. Log the OA or first interview here; the status moves forward on its own.</p>
-          )}
-          <ol className="rounds">
-            {app.rounds.map((r) =>
-              editingRound === r.id ? (
-                <li key={r.id}>
-                  <RoundEditor initial={r} onSave={saveRound(r.id)} onCancel={() => setEditingRound(null)} onDelete={deleteRound(r.id)} />
-                </li>
-              ) : (
-                <li
-                  key={r.id}
-                  className="round"
-                  tabIndex={0}
-                  onClick={() => setEditingRound(r.id)}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setEditingRound(r.id))}
-                >
-                  <div className="round-top">
-                    <strong>{r.title || label(r.round_type)}</strong>
-                    {r.title && <span className="tag">{label(r.round_type)}</span>}
-                    <span className={`tag o-${r.outcome}`}>{label(r.outcome)}</span>
-                    <span className="muted right">{fmtDateTime(r.scheduled_at)}</span>
-                  </div>
-                  {r.struggled_topics.length > 0 && (
-                    <div className="topics">
-                      {r.struggled_topics.map((t) => (
-                        <span key={t} className="topic">
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {r.questions && <pre className="questions">{r.questions}</pre>}
-                  {r.notes && <p className="muted small-text">{r.notes}</p>}
-                </li>
-              ),
-            )}
-          </ol>
-        </div>
+        <Rounds app={app} onChanged={load} />
 
         <div className="card">
           <h2>Timeline</h2>

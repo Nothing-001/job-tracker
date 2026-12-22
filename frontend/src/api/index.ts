@@ -12,6 +12,7 @@ import { outreachApi } from './outreach'
 import { rankingApi } from './ranking'
 import { resumesApi } from './resumes'
 import { settingsApi } from './settings'
+import { sourcesApi } from './sources'
 
 export * from './ai'
 export * from './applications'
@@ -26,6 +27,7 @@ export * from './outreach'
 export * from './ranking'
 export * from './resumes'
 export * from './settings'
+export * from './sources'
 
 export const api = {
   ...authApi,
@@ -35,6 +37,7 @@ export const api = {
   ...settingsApi,
   ...gmailApi,
   ...jobsApi,
+  ...sourcesApi,
   ...rankingApi,
   ...outreachApi,
   ...autofillApi,

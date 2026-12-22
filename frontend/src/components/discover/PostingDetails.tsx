@@ -1,0 +1,156 @@
+import { useState } from 'react'
+import { api } from '../../api'
+import type { GoogleCheck, Posting, StillOpen } from '../../api'
+import { useAction } from '../../hooks'
+import { ExternalLink } from '../ExternalLink'
+import Icon from '../Icon'
+import { Spinner } from '../ui'
+import { PayBadge } from './PayLabels'
+import { SEP } from './types'
+
+/** What a "Still open?" answer says, in a sentence. */
+function stillOpenText(r: StillOpen, p: Posting): string {
+  const where = r.where ?? 'Its site'
+  if (r.answer === 'open') return `Yes: ${where} still has it (checked just now).`
+  if (r.answer === 'gone') {
+    return `${where} says it's gone. Press Closed if you agree; otherwise checks close it once its site says so again on another day.`
+  }
+  if (r.answer === 'unclear') return `${where} didn't answer clearly (busy, or refusing the app). Try again later.`
+  return p.source.startsWith('alert:') || p.source === 'email'
+    ? "Alert sites like LinkedIn aren't read. Checks look for this job on the company's own site and follow it once found."
+    : "Its site can't be asked about one job. Checks notice when it leaves the site's listing."
+}
+
+interface Props {
+  p: Posting
+  aiReady: boolean
+  googleReady: boolean
+  /** Its site can be asked whether the job is still up. */
+  checkable: boolean
+  estimating: boolean
+  onChecked: (updated: Posting) => void
+  onEstimate: (p: Posting) => void
+}
+
+/** What opens under a posting's row: the AI's reasons and gaps, its pay, two ways to ask whether it's still up, and its text. */
+export function PostingDetails({ p, aiReady, googleReady, checkable, estimating, onChecked, onEstimate }: Props) {
+  return (
+    <div className="item-details">
+      {p.ai_summary && <div className="item-body">{p.ai_summary}</div>}
+      {(p.ai_reasons.length > 0 || p.ai_gaps.length > 0) && (
+        <div className="chips">
+          {p.ai_reasons.map((r) => (
+            <span key={r} className="chip">
+              {r}
+            </span>
+          ))}
+          {p.ai_gaps.map((g) => (
+            <span key={g} className="chip gap">
+              {g}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="pay-row">
+        {p.pay ? (
+          <PayBadge pay={p.pay} />
+        ) : aiReady && p.status !== 'expired' ? (
+          <button className="link small-text" onClick={() => onEstimate(p)} disabled={estimating}>
+            {estimating ? <Spinner /> : <Icon name="sparkle" size={13} />} Estimate pay
+          </button>
+        ) : (
+          <span className="muted small-text">Pay not stated</span>
+        )}
+      </div>
+      {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} />}
+      {p.description && <Description p={p} />}
+    </div>
+  )
+}
+
+/** "Still open?" asks the job's own site; "Check on Google" searches Google for Jobs. Both only when you press them. */
+function Asks({ p, googleReady, onChecked }: Pick<Props, 'p' | 'googleReady' | 'onChecked'>) {
+  const still = useAction('inline')
+  const [answer, setAnswer] = useState<StillOpen | null>(null)
+  const askStillOpen = () => {
+    setAnswer(null)
+    still.run(async () => {
+      const r = await api.checkStillOpen(p.id)
+      setAnswer(r)
+      onChecked(r.posting)
+    })
+  }
+  const google = useAction('inline')
+  const [listing, setListing] = useState<GoogleCheck | null>(null)
+  const askGoogle = () => {
+    setListing(null)
+    google.run(async () => setListing(await api.googleCheck(p.id)))
+  }
+  return (
+    <>
+      <div className="pay-row">
+        <button className="link small-text" onClick={askStillOpen} disabled={still.busy}
+          title="Ask the job's own site right now whether it still has it">
+          {still.busy ? <Spinner /> : <Icon name="refresh" size={13} />} Still open?
+        </button>
+        {answer && (
+          <span className={`small-text ${answer.answer === 'open' ? 'ok-text' : answer.answer === 'gone' ? 'bad-text' : 'muted'}`}>
+            {stillOpenText(answer, p)}
+          </span>
+        )}
+        {still.error && <span className="small-text muted">{still.error}</span>}
+        {googleReady && (
+          <button className="link small-text" onClick={askGoogle} disabled={google.busy}
+            title="Search Google for Jobs for this job (uses one JSearch search)">
+            {google.busy ? <Spinner /> : <Icon name="search" size={13} />} Check on Google
+          </button>
+        )}
+      </div>
+      {google.error && <div className="small-text muted" style={{ marginBottom: 6 }}>{google.error}</div>}
+      {listing && (
+        <div className="small-text" style={{ marginBottom: 6 }}>
+          {listing.answer === 'listed' ? (
+            <>
+              <span className="ok-text">Listed on Google for Jobs:</span>{' '}
+              {listing.hits.map((h, i) => (
+                <span key={i}>
+                  {i > 0 && SEP}
+                  {h.link ? (
+                    <ExternalLink href={h.link}>{h.publisher ?? 'link'}{h.direct ? ' (employer)' : ''}</ExternalLink>
+                  ) : (
+                    h.publisher
+                  )}
+                </span>
+              ))}
+            </>
+          ) : (
+            <span className="muted">
+              Not found on Google for Jobs. That can mean it's gone, or only that Google doesn't list it; nothing was closed.
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Description({ p }: { p: Posting }) {
+  const [fullText, setFullText] = useState(false)
+  // Lists carry only the description's opening; the rest loads the first time you ask for it.
+  const [whole, setWhole] = useState<string | null>(null)
+  const text = useAction()
+  const toggleFullText = async () => {
+    const missing = !fullText && p.description_full === false && whole === null
+    if (!missing || (await text.run(async () => setWhole((await api.posting(p.id)).description)))) setFullText(!fullText)
+  }
+  return (
+    <div className="item-body">
+      <p className={fullText ? 'letter' : 'muted clamp'} style={{ margin: 0 }}>
+        {fullText ? (whole ?? p.description) : p.description}
+      </p>
+      <button className="link small-text" onClick={toggleFullText} disabled={text.busy}>
+        {text.busy ? <Spinner /> : fullText ? 'Show less' : 'Show full description'}
+      </button>
+    </div>
+  )
+}

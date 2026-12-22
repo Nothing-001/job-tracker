@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ROLE_TYPES, SOURCES, STATUSES, label } from '../api'
-import type { ApplicationFields, Resume } from '../api'
-import { useAction } from '../hooks'
+import { label, ROLE_TYPES, SOURCES, STATUSES } from '../../api'
+import type { ApplicationFields, Resume } from '../../api'
+import { useAction } from '../../hooks'
 
 const EMPTY: ApplicationFields = {
   company: '',

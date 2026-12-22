@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
-import type { AIOutput, ApplicationDetail, Resume } from '../api'
+import { api } from '../../api'
+import type { AIOutput, ApplicationDetail, Resume } from '../../api'
+import { useAction } from '../../hooks'
+import { fmtUtc } from '../../util'
+import { CopyButton } from '../CopyButton'
 import { PrepView, TailorView } from './AIViews'
-import { CopyButton } from './CopyButton'
-import { useAction } from '../hooks'
-import { fmtUtc } from '../util'
 
 type Tab = 'tailor' | 'cover_letter' | 'screening_answer' | 'prep'
 const TABS: { k: Tab; t: string }[] = [

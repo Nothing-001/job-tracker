@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ROLE_TYPES, api, label } from '../api'
+import { api, label, ROLE_TYPES } from '../api'
 import type { Resume } from '../api'
-import { ReviewView, Score } from '../components/AIViews'
+import { ReviewView, Score } from '../components/application/AIViews'
 import { CopyButton, DownloadButton } from '../components/CopyButton'
+import { ExternalLink } from '../components/ExternalLink'
 import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
 import { resumeExt, safeHref } from '../util'
-import { ExternalLink } from '../components/ExternalLink'
 
 const isLatex = (s: string | null) => !!s && /\\documentclass|\\begin\{document\}/.test(s)
 

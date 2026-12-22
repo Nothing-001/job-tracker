@@ -73,3 +73,7 @@ export function formatPay(p: { min: number | null; max: number | null; currency:
   const unit = lakhs ? ' LPA' : p.period === 'year' ? '/yr' : p.period === 'hour' ? '/hr' : `/${p.period}`
   return `${p.min === null ? 'up to ' : ''}${sym}${range}${unit}`
 }
+
+/** The names this computer has for itself: the app opened on the laptop it runs on. */
+export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+export const onLaptop = () => LOCAL_HOSTS.includes(window.location.hostname)

@@ -1,23 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { ROLE_TYPES, api, label } from '../api'
-import type { Application, ApplicationFields, QuietApplication, Resume, Status } from '../api'
-import ApplicationForm from '../components/ApplicationForm'
+import { api, label, ROLE_TYPES } from '../api'
+import type { Application, ApplicationFields, Resume, Status } from '../api'
+import ApplicationForm from '../components/application/ApplicationForm'
+import { AppCard } from '../components/board/AppCard'
+import { QuietApplications } from '../components/board/QuietApplications'
+import { SummaryStrip } from '../components/board/SummaryStrip'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { PageHeader } from '../components/ui'
 import { useAction, useLoad, useSettled } from '../hooks'
-import { daysUntil, fmtDateTime, relDays, utcTime } from '../util'
-
-const TRACKING = new Set(['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection'])
-
-interface Summary {
-  matches: number | null
-  updates: number | null
-  next: { text: string; to: string; when: string } | null
-}
 
 const NONE: Application[] = []
 const ACTIVE: Status[] = ['wishlist', 'applied', 'oa', 'interviewing', 'offer']
@@ -26,7 +19,6 @@ const CLOSED: Status[] = ['rejected', 'withdrawn', 'ghosted']
 export default function Board() {
   const toast = useToast()
   const { run } = useAction()
-  const [summary, setSummary] = useState<Summary>({ matches: null, updates: null, next: null })
   const [resumes, setResumes] = useState<Resume[]>([])
   const [q, setQ] = useState('')
   const [roleType, setRoleType] = useState('')
@@ -34,8 +26,6 @@ export default function Board() {
   const [adding, setAdding] = useState(false)
   const [dragOver, setDragOver] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [quiet, setQuiet] = useState<QuietApplication[]>([])
-  const [reviewing, setReviewing] = useState(false)
 
   const search = useSettled(q)
   const ask = useCallback(() => api.listApplications({ q: search, role_type: roleType }), [search, roleType])
@@ -43,43 +33,7 @@ export default function Board() {
   const apps = data ?? NONE
 
   useEffect(() => {
-    api.quietApplications().then(setQuiet).catch(() => {})
-  }, [apps])
-
-  // "Looks ghosted?": mark it, or "Not yet" (asked again in two weeks).
-  const settleQuiet = (id: number, ghosted: boolean) =>
-    run(async () => {
-      if (ghosted) await api.markGhosted(id)
-      else await api.snoozeQuiet(id)
-      const left = quiet.filter((q) => q.id !== id)
-      setQuiet(left)
-      if (left.length === 0) setReviewing(false)
-      if (ghosted) load()
-    }, `quiet${id}`)
-
-  useEffect(() => {
     api.listResumes().then(setResumes).catch(() => {})
-    // The strip above the board: new matches, recent inbox updates, and the next scheduled round.
-    Promise.allSettled([api.jobCount(), api.emails({}), api.listRounds()]).then(([jobs, mails, rounds]) => {
-      const weekAgo = Date.now() - 7 * 86400_000
-      const now = Date.now()
-      const next =
-        rounds.status === 'fulfilled'
-          ? rounds.value
-              .filter((r) => r.scheduled_at && r.outcome === 'pending' && new Date(r.scheduled_at).getTime() > now - 3600_000)
-              .sort((a, b) => (a.scheduled_at ?? '').localeCompare(b.scheduled_at ?? ''))[0]
-          : undefined
-      setSummary({
-        matches: jobs.status === 'fulfilled' ? jobs.value.strong : null,
-        updates:
-          mails.status === 'fulfilled'
-            ? mails.value.filter((m) => TRACKING.has(m.category) && utcTime(m.received_at) > weekAgo).length
-            : null,
-        next: next
-          ? { text: `${next.title || label(next.round_type)} · ${next.company}`, to: `/applications/${next.application_id}`, when: fmtDateTime(next.scheduled_at) }
-          : null,
-      })
-    })
   }, [])
 
   const byStatus = useMemo(() => {
@@ -135,9 +89,6 @@ export default function Board() {
     toast.success(`Added ${v.company}`)
     load()
   }
-  const active = apps.filter((a) => ['applied', 'oa', 'interviewing'].includes(a.status)).length
-  const offers = apps.filter((a) => a.status === 'offer').length
-
   return (
     <div>
       <PageHeader
@@ -148,74 +99,8 @@ export default function Board() {
           </button>
         }
       />
-      <div className="summary">
-        <div className="card">
-          <span className="label">
-            <Icon name="board" size={14} /> In progress
-          </span>
-          <span className="summary-v">{active}</span>
-          <span className="muted small-text">{offers ? `${offers} offer${offers > 1 ? 's' : ''} received` : `${apps.filter((a) => a.status === 'wishlist').length} on the wishlist`}</span>
-        </div>
-        <Link className="card" to="/discover">
-          <span className="label">
-            <Icon name="compass" size={14} /> New matches
-          </span>
-          <span className="summary-v">{summary.matches ?? '—'}</span>
-          <span className="muted small-text">in Discover</span>
-        </Link>
-        <Link className="card" to="/inbox">
-          <span className="label">
-            <Icon name="inbox" size={14} /> Inbox updates
-          </span>
-          <span className="summary-v">{summary.updates ?? '—'}</span>
-          <span className="muted small-text">in the last 7 days</span>
-        </Link>
-        <Link className="card" to={summary.next?.to ?? '/upcoming'}>
-          <span className="label">
-            <Icon name="calendar" size={14} /> Next up
-          </span>
-          <span className="next-up">{summary.next?.text ?? 'Nothing scheduled'}</span>
-          <span className="muted small-text">{summary.next?.when ?? 'Rounds with a date show here'}</span>
-        </Link>
-      </div>
-      {quiet.length > 0 && (
-        <div className="quiet-strip">
-          <span>
-            {quiet.length === 1 ? '1 application has' : `${quiet.length} applications have`} had no reply for{' '}
-            {Math.min(...quiet.map((q) => q.days))}+ days.
-          </span>
-          <button className="small" onClick={() => setReviewing(true)}>
-            Review
-          </button>
-        </div>
-      )}
-      {reviewing && (
-        <Modal title="No reply for a while" onClose={() => setReviewing(false)}>
-          <p className="muted small-text" style={{ marginTop: 0 }}>
-            Still waiting on these. Mark one ghosted to move it to Closed, or press Not yet to be asked again in two weeks.
-          </p>
-          {quiet.map((q) => (
-            <div className="setting-row" key={q.id}>
-              <div className="grow">
-                <div className="row-title">
-                  <Link to={`/applications/${q.id}`}>{q.company}</Link> · {q.role}
-                </div>
-                <div className="muted small-text">
-                  {label(q.status)} · last news {q.days} days ago
-                </div>
-              </div>
-              <div className="head-actions">
-                <button className="small" onClick={() => settleQuiet(q.id, true)}>
-                  Mark ghosted
-                </button>
-                <button className="ghost small" onClick={() => settleQuiet(q.id, false)}>
-                  Not yet
-                </button>
-              </div>
-            </div>
-          ))}
-        </Modal>
-      )}
+      <SummaryStrip apps={apps} />
+      <QuietApplications apps={apps} onGhosted={load} />
       <div className="toolbar">
         <div className="input-icon">
           <Icon name="search" />
@@ -254,36 +139,5 @@ export default function Board() {
         </Modal>
       )}
     </div>
-  )
-}
-
-function AppCard({ app }: { app: Application }) {
-  const due = [
-    app.deadline && { what: 'Deadline', n: daysUntil(app.deadline) },
-    app.follow_up_on && { what: 'Follow up', n: daysUntil(app.follow_up_on) },
-  ].filter(Boolean) as { what: string; n: number }[]
-  const urgent = due.filter((d) => d.n <= 3 && d.n >= -7)
-
-  return (
-    <Link
-      to={`/applications/${app.id}`}
-      className="app-card"
-      draggable
-      onDragStart={(e) => e.dataTransfer.setData('text/plain', String(app.id))}
-    >
-      <div className="company">{app.company}</div>
-      <div className="role">{app.role}</div>
-      <div className="meta">
-        <span className={`tag rt-${app.role_type}`}>{label(app.role_type)}</span>
-        {app.location && <span className="muted">{app.location}</span>}
-        {app.round_count > 0 && <span className="muted">{app.round_count} round{app.round_count > 1 ? 's' : ''}</span>}
-        {CLOSED.includes(app.status) && <span className="tag">{label(app.status)}</span>}
-      </div>
-      {urgent.map((d) => (
-        <div key={d.what} className={`due ${d.n < 0 ? 'late' : ''}`}>
-          {d.what} {relDays(d.n)}
-        </div>
-      ))}
-    </Link>
   )
 }

@@ -2,16 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Posting, PostingQuery, RefreshStatus } from '../api'
+import { CheckProgress } from '../components/discover/CheckProgress'
 import { ImportModal } from '../components/discover/ImportModal'
+import { NothingHere } from '../components/discover/NothingHere'
 import { PostingRow } from '../components/discover/PostingRow'
+import { RateJobs } from '../components/discover/RateJobs'
+import { ShowMore } from '../components/discover/ShowMore'
 import { SourcesView } from '../components/discover/SourcesView'
 import type { From, View } from '../components/discover/types'
-import { PAGE, useJobPages } from '../components/discover/useJobPages'
-import type { JobPages } from '../components/discover/useJobPages'
+import { useJobPages } from '../components/discover/useJobPages'
+import { WaitingGroup } from '../components/discover/WaitingGroup'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
-import RateJobs from '../components/RateJobs'
-import { EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
+import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
 import { useAction, useLoad, usePolling, useSettled } from '../hooks'
 import { ago, fmtUtc, utcTime } from '../util'
 
@@ -206,27 +209,7 @@ export default function Discover() {
           Last checked {ago(lastRan)}. Job Tracker only looks for new openings while it's running, so press Check now to catch up.
         </div>
       )}
-      {running && (
-        <div className="card progress-card" role="status">
-          <div className="row">
-            <Spinner />
-            <span className="grow">{check?.phase ?? 'Checking'}…</span>
-            {!!check?.total && (
-              <span className="muted small-text">
-                {check.done}/{check.total}
-              </span>
-            )}
-          </div>
-          {!!check?.total && (
-            <div className="progress">
-              <div style={{ width: `${Math.round(((check.done ?? 0) / check.total) * 100)}%` }} />
-            </div>
-          )}
-          <p className="muted small-text" style={{ margin: '8px 0 0' }}>
-            You can leave this page; the check keeps running.
-          </p>
-        </div>
-      )}
+      {running && check && <CheckProgress check={check} />}
       <Tabs value={view} onChange={setView} tabs={VIEWS} />
       {view === 'rate' ? (
         <RateJobs />
@@ -261,24 +244,7 @@ export default function Discover() {
           {page === null ? (
             <Skeleton rows={4} />
           ) : page.items.length === 0 && inWaiting === 0 ? (
-            view === 'new' && noSources ? (
-              <EmptyState icon="compass" title="Choose where to look" action={<button className="primary" onClick={() => nav('/settings?tab=search')}>Set up job search</button>}>
-                Pick companies, careers sites and job boards in Settings. Job-alert emails from LinkedIn, Naukri, Internshala and
-                others also land here once Gmail is connected.
-              </EmptyState>
-            ) : (
-              <EmptyState icon="compass" title={view === 'new' ? 'Nothing new right now' : 'Nothing here'}>
-                {view === 'new' && reviewedBelow > 0
-                  ? `${reviewedBelow} posting${reviewedBelow === 1 ? '' : 's'} scored below ${minScore}. Lower the minimum score to see them.`
-                  : view === 'new'
-                    ? 'Press Check now, or import a job you found yourself.'
-                    : view === 'closed'
-                      ? "Jobs taken down from the company's own site land here, and so do ones you mark Closed."
-                      : view === 'unverified'
-                        ? 'Jobs no check has confirmed for 10 days land here. That happens when their site refuses the app. They return to New when a check finds them again.'
-                        : ''}
-              </EmptyState>
-            )
+            <NothingHere view={view} noSources={noSources} minScore={minScore} reviewedBelow={reviewedBelow} />
           ) : (
             <>
               {page.items.length > 0 && <div className="list">{page.items.map(row)}</div>}
@@ -289,37 +255,8 @@ export default function Discover() {
                 </p>
               )}
               {inWaiting > 0 && (
-                <div className="card waiting">
-                  <div className="row wrap">
-                    <div className="grow">
-                      <b>
-                        {inWaiting} {aiReady ? 'not reviewed yet' : `below your minimum score of ${minScore}`}
-                      </b>
-                      <div className="muted small-text">
-                        {aiReady
-                          ? `The AI reviews ${aiPerRun} per check, best keyword matches first. Until then these are ranked by keywords only, which rarely reach ${minScore}.`
-                          : 'Ranked by how many of their keywords your resume covers.'}
-                      </div>
-                    </div>
-                    {aiReady && (
-                      <button onClick={reviewNow} disabled={running}>
-                        <Icon name="sparkle" size={14} /> Review 12 now
-                      </button>
-                    )}
-                    <button className="ghost" onClick={() => setShowWaiting(!showWaiting)} aria-expanded={showWaiting}>
-                      {showWaiting ? 'Hide them' : 'Show them'}
-                    </button>
-                  </div>
-                  {showWaiting &&
-                    (waiting.page === null ? (
-                      <Skeleton rows={2} />
-                    ) : (
-                      <>
-                        <div className="list" style={{ marginTop: 12 }}>{waiting.page.items.map(row)}</div>
-                        <ShowMore list={waiting} />
-                      </>
-                    ))}
-                </div>
+                <WaitingGroup count={inWaiting} list={waiting} row={row} aiReady={aiReady} aiPerRun={aiPerRun} minScore={minScore} running={running}
+                  shown={showWaiting} onToggle={() => setShowWaiting(!showWaiting)} onReview={reviewNow} />
               )}
             </>
           )}
@@ -338,16 +275,5 @@ export default function Discover() {
         />
       )}
     </div>
-  )
-}
-
-/** The next page of a list, when there is one. */
-function ShowMore({ list }: { list: JobPages }) {
-  const left = list.page ? list.page.total - list.page.items.length : 0
-  if (left <= 0) return null
-  return (
-    <button className="show-more" onClick={list.more} disabled={list.loadingMore}>
-      {list.loadingMore && <Spinner />} Show {Math.min(PAGE, left)} more <span className="muted">({left} left)</span>
-    </button>
   )
 }

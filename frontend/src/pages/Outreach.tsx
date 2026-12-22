@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, label } from '../api'
-import type { Application, Contact, ContactInput, Draft, DraftCreate, GmailAccount } from '../api'
-import { useConfirm, useToast } from '../components/Feedback'
+import { api } from '../api'
+import type { Application, Contact, GmailAccount } from '../api'
+import { useConfirm } from '../components/Feedback'
 import Icon from '../components/Icon'
-import Modal from '../components/Modal'
-import { EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
+import { ComposeModal } from '../components/outreach/ComposeModal'
+import type { ComposeSeed } from '../components/outreach/ComposeModal'
+import { ContactModal } from '../components/outreach/ContactModal'
+import { ContactTable } from '../components/outreach/ContactTable'
+import { DraftList } from '../components/outreach/DraftList'
+import { SuggestionList } from '../components/outreach/SuggestionList'
+import { EmptyState, PageHeader, Tabs } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
-import { fmtUtc } from '../util'
 
 type View = 'suggestions' | 'drafts' | 'sent' | 'contacts'
-type ComposeSeed = DraftCreate & { draft?: Draft }
 
 function seedFrom(params: URLSearchParams): ComposeSeed | null {
   const num = (k: string) => (params.get(k) ? Number(params.get(k)) : null)
@@ -50,8 +52,8 @@ export default function Outreach() {
     if (params.get('reply') || params.get('compose')) setParams({}, { replace: true })
   }, [params, setParams])
 
-  const open = drafts?.filter((d) => d.status === 'draft') ?? []
-  const sent = drafts?.filter((d) => d.status !== 'draft') ?? []
+  const open = drafts && drafts.filter((d) => d.status === 'draft')
+  const sent = drafts && drafts.filter((d) => d.status !== 'draft')
 
   const removeContact = async (c: Contact) => {
     if (!(await confirm({ title: `Delete ${c.name}?`, message: 'Drafts addressed to them are kept.', confirmLabel: 'Delete', danger: true }))) return
@@ -83,130 +85,24 @@ export default function Outreach() {
         onChange={setView}
         tabs={[
           { k: 'suggestions', label: `Suggestions${suggestions?.length ? ` (${suggestions.length})` : ''}` },
-          { k: 'drafts', label: `Drafts${open.length ? ` (${open.length})` : ''}` },
+          { k: 'drafts', label: `Drafts${open?.length ? ` (${open.length})` : ''}` },
           { k: 'sent', label: 'Sent' },
           { k: 'contacts', label: `Contacts${contacts?.length ? ` (${contacts.length})` : ''}` },
         ]}
       />
 
-      {view === 'suggestions' &&
-        (suggestions === null ? (
-          <Skeleton />
-        ) : suggestions.length === 0 ? (
-          <EmptyState icon="send" title="No follow-ups due">
-            Suggestions appear when an application has been quiet for 10+ days, or right after an interview.
-          </EmptyState>
-        ) : (
-          <div className="list">
-            {suggestions.map((s) => (
-              <div key={`${s.kind}-${s.application_id}`} className="card item">
-                <div className="item-main">
-                  <div className="item-title">
-                    <span className={`tag k-${s.kind}`}>{label(s.kind)}</span>
-                    <Link to={`/applications/${s.application_id}`}>
-                      {s.company} — {s.role}
-                    </Link>
-                  </div>
-                  <div className="item-sub">
-                    {s.reason}
-                    {s.contact_name ? ` Contact: ${s.contact_name}.` : ' No contact saved for this company yet.'}
-                  </div>
-                </div>
-                <div className="item-actions">
-                  <button className="primary small" onClick={() => setCompose({ kind: s.kind, application_id: s.application_id, contact_id: s.contact_id })}>
-                    <Icon name="sparkle" size={14} /> Draft {label(s.kind).toLowerCase()}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        ))}
-
-      {view === 'drafts' &&
-        (drafts === null ? (
-          <Skeleton />
-        ) : open.length === 0 ? (
-          <EmptyState icon="edit" title="No drafts" />
-        ) : (
-          <div className="list">
-            {open.map((d) => (
-              <DraftRow key={d.id} d={d} onOpen={() => setCompose({ draft: d })} />
-            ))}
-          </div>
-        ))}
-
-      {view === 'sent' &&
-        (drafts === null ? (
-          <Skeleton />
-        ) : sent.length === 0 ? (
-          <EmptyState icon="send" title="Nothing sent yet" />
-        ) : (
-          <div className="list">
-            {sent.map((d) => (
-              <DraftRow key={d.id} d={d} onOpen={() => (d.status === 'failed' ? setCompose({ draft: d }) : undefined)} />
-            ))}
-          </div>
-        ))}
-
-      {view === 'contacts' &&
-        (contacts === null ? (
-          <Skeleton />
-        ) : (
-          <div className="card">
-            <div className="section-head">
-              <h2>Contacts</h2>
-              <button className="small" onClick={() => setEditingContact('new')}>
-                <Icon name="plus" size={14} /> Add contact
-              </button>
-            </div>
-            {contacts.length === 0 ? (
-              <EmptyState icon="users" title="No contacts yet">
-                Recruiters who email you are added here automatically. Add referrers and alumni yourself.
-              </EmptyState>
-            ) : (
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Company</th>
-                    <th>Relation</th>
-                    <th>Last contacted</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {contacts.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <b>{c.name}</b>
-                        <div className="muted small-text">{c.email}</div>
-                      </td>
-                      <td>
-                        {c.company ?? '—'}
-                        {c.title && <div className="muted small-text">{c.title}</div>}
-                      </td>
-                      <td>
-                        <span className="tag">{label(c.relation)}</span>
-                      </td>
-                      <td className="muted">{c.last_contacted_at ? fmtUtc(c.last_contacted_at) : '—'}</td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button className="ghost small" onClick={() => setCompose({ kind: c.relation === 'referral' || c.relation === 'alumni' ? 'referral_request' : 'custom', contact_id: c.id })}>
-                          <Icon name="mail" size={14} /> Email
-                        </button>
-                        <button className="ghost small" onClick={() => setEditingContact(c)} aria-label={`Edit ${c.name}`}>
-                          <Icon name="edit" size={14} />
-                        </button>
-                        <button className="ghost small danger" onClick={() => removeContact(c)} aria-label={`Delete ${c.name}`}>
-                          <Icon name="trash" size={14} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        ))}
+      {view === 'suggestions' && <SuggestionList suggestions={suggestions} onCompose={setCompose} />}
+      {view === 'drafts' && (
+        <DraftList drafts={open} empty={<EmptyState icon="edit" title="No drafts" />} onOpen={(d) => setCompose({ draft: d })} />
+      )}
+      {view === 'sent' && (
+        <DraftList
+          drafts={sent}
+          empty={<EmptyState icon="send" title="Nothing sent yet" />}
+          onOpen={(d) => d.status === 'failed' && setCompose({ draft: d })}
+        />
+      )}
+      {view === 'contacts' && <ContactTable contacts={contacts} onEdit={setEditingContact} onDelete={removeContact} onCompose={setCompose} />}
 
       {compose && (
         <ComposeModal
@@ -235,268 +131,5 @@ export default function Outreach() {
         />
       )}
     </div>
-  )
-}
-
-function DraftRow({ d, onOpen }: { d: Draft; onOpen: () => void }) {
-  return (
-    <div className="card item" onClick={onOpen} style={{ cursor: d.status === 'sent' ? 'default' : 'pointer' }}>
-      <div className="item-main">
-        <div className="item-title">
-          <span className={`tag st-${d.status}`}>{d.status === 'draft' ? label(d.kind) : d.status}</span>
-          {d.subject}
-        </div>
-        <div className="item-sub">
-          <span>To {d.to_name ? `${d.to_name} <${d.to_email}>` : d.to_email}</span>
-          {d.account_email && <span>· from {d.account_email}</span>}
-          {d.application_label && <span>· {d.application_label}</span>}
-          <span>· {fmtUtc((d.sent_at ?? d.created_at))}</span>
-        </div>
-        <div className="item-body muted clamp">{d.body}</div>
-        {d.error && <div className="fail-text small-text">{d.error}</div>}
-      </div>
-    </div>
-  )
-}
-
-function ComposeModal({
-  seed, accounts, apps, contacts, onClose, onChanged,
-}: {
-  seed: ComposeSeed
-  accounts: GmailAccount[]
-  apps: Application[]
-  contacts: Contact[]
-  onClose: () => void
-  onChanged: (sent: boolean) => void
-}) {
-  const toast = useToast()
-  const confirm = useConfirm()
-  const d0 = seed.draft
-  const contact0 = contacts.find((c) => c.id === (d0?.contact_id ?? seed.contact_id))
-  const [draft, setDraft] = useState<Draft | undefined>(d0)
-  const [kind, setKind] = useState(d0?.kind ?? seed.kind ?? 'custom')
-  const [to, setTo] = useState(d0?.to_email ?? contact0?.email ?? '')
-  const [toName, setToName] = useState(d0?.to_name ?? contact0?.name ?? '')
-  const [subject, setSubject] = useState(d0?.subject ?? '')
-  const [body, setBody] = useState(d0?.body ?? '')
-  const [appId, setAppId] = useState<number | null>(d0?.application_id ?? seed.application_id ?? null)
-  const [chosenAccount, setAccountId] = useState<number | null>(d0?.account_id ?? null)
-  // Accounts may still be loading when the composer opens from a link: fall back to the default sender.
-  const accountId = chosenAccount ?? accounts.find((a) => a.is_default_sender)?.id ?? accounts[0]?.id ?? null
-  const [instructions, setInstructions] = useState('')
-  const { run, busy, isBusy } = useAction()
-  const replyTo = d0?.reply_to_email_id ?? seed.reply_to_email_id ?? null
-  const isReply = !!replyTo
-
-  const base = (): DraftCreate => ({
-    kind, to_email: to || null, to_name: toName || null, application_id: appId, account_id: accountId,
-    contact_id: d0?.contact_id ?? seed.contact_id ?? null, reply_to_email_id: replyTo,
-  })
-
-  const generate = () =>
-    run(async () => {
-      const fresh = await api.createDraft({ ...base(), generate: true, instructions: instructions || null })
-      if (draft) await api.deleteDraft(draft.id).catch(() => {})
-      setDraft(fresh)
-      setTo(fresh.to_email)
-      setToName(fresh.to_name ?? '')
-      setSubject(fresh.subject)
-      setBody(fresh.body)
-      onChanged(false)
-    }, 'ai')
-
-  const save = async (): Promise<Draft> => {
-    const d = draft
-      ? await api.updateDraft(draft.id, { to_email: to, to_name: toName || null, subject, body, account_id: accountId })
-      : await api.createDraft({ ...base(), subject, body })
-    setDraft(d)
-    onChanged(false)
-    return d
-  }
-
-  const sendNow = async () => {
-    const from = accounts.find((a) => a.id === accountId)?.email
-    if (!from) return toast.error('Connect a Gmail account first (Settings → Connections).')
-    const ok = await confirm({
-      title: 'Send this email?',
-      message: (
-        <>
-          From <b>{from}</b> to <b>{toName ? `${toName} <${to}>` : to}</b>: “{subject}”. Check for any [bracketed] placeholders first.
-        </>
-      ),
-      confirmLabel: 'Send',
-    })
-    if (!ok) return
-    run(async () => {
-      await api.sendDraft((await save()).id)
-      toast.success(`Sent to ${to}`)
-      onChanged(true)
-    }, 'send')
-  }
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    run(async () => {
-      await save()
-      toast.success('Draft saved')
-    }, 'save')
-  }
-  const remove = async (d: Draft) => {
-    if (!(await confirm({ title: 'Delete this draft?', confirmLabel: 'Delete', danger: true }))) return
-    run(async () => {
-      await api.deleteDraft(d.id)
-      onChanged(false)
-      onClose()
-    }, 'delete')
-  }
-
-  const placeholders = /\[[^\]]{2,40}\]/.test(body)
-  return (
-    <Modal title={isReply ? 'Reply' : draft ? 'Edit draft' : 'New email'} onClose={onClose}>
-      <form className="form-grid" onSubmit={submit}>
-        <label>
-          Type
-          <select value={kind} onChange={(e) => setKind(e.target.value)} disabled={isReply}>
-            {['custom', 'follow_up', 'thank_you', 'referral_request', 'reply'].map((k) => (
-              <option key={k} value={k}>
-                {label(k)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          About application
-          <select value={appId ?? ''} onChange={(e) => setAppId(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">— None —</option>
-            {apps.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.company} — {a.role}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          To (email)
-          <input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={isReply ? 'Filled from the email' : 'name@company.com'} />
-        </label>
-        <label>
-          To (name)
-          <input value={toName} onChange={(e) => setToName(e.target.value)} />
-        </label>
-        <label className="span2">
-          From
-          <select value={accountId ?? ''} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}>
-            {accounts.length === 0 && <option value="">No Gmail connected</option>}
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.email}
-                {a.status !== 'ok' ? ' (needs reconnecting)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="span2 info-box" style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <label className="grow" style={{ color: 'inherit' }}>
-            Anything the AI should mention? (optional)
-            <input value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. mention my RL project; keep it to 3 lines" />
-          </label>
-          <button type="button" className="primary" onClick={generate} disabled={busy || (!to && !isReply && !seed.contact_id)}>
-            {isBusy('ai') ? <Spinner /> : <Icon name="sparkle" />} {draft ? 'Rewrite with AI' : 'Write with AI'}
-          </button>
-        </div>
-        <label className="span2">
-          Subject
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} required />
-        </label>
-        <label className="span2">
-          Message
-          <textarea rows={10} value={body} onChange={(e) => setBody(e.target.value)} required />
-        </label>
-        {placeholders && <div className="warn-box span2">Fill in the [bracketed] placeholders before sending.</div>}
-        <div className="actions span2">
-          {draft && (
-            <button
-              type="button"
-              className="ghost danger"
-              style={{ marginRight: 'auto' }}
-              onClick={() => remove(draft)}
-            >
-              Delete draft
-            </button>
-          )}
-          <button type="button" className="ghost" onClick={onClose}>
-            Close
-          </button>
-          <button disabled={busy || !subject || !body || !to}>{isBusy('save') ? 'Saving…' : 'Save draft'}</button>
-          <button type="button" className="primary" onClick={sendNow} disabled={busy || !subject || !body || !to || placeholders}>
-            {isBusy('send') ? <Spinner /> : <Icon name="send" />} Send
-          </button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
-
-const EMPTY_CONTACT: ContactInput = { name: '', email: '', company: null, title: null, relation: 'recruiter', linkedin_url: null, notes: null }
-
-function ContactModal({ contact, onClose, onSaved }: { contact: Contact | null; onClose: () => void; onSaved: () => void }) {
-  const toast = useToast()
-  const [c, setC] = useState<ContactInput>(contact ? { ...contact } : EMPTY_CONTACT)
-  const { submit, busy, error } = useAction('inline')
-  const set = (k: keyof ContactInput) => (e: { target: { value: string } }) => setC((p) => ({ ...p, [k]: e.target.value || (k === 'name' || k === 'email' || k === 'relation' ? '' : null) }))
-  const save = async () => {
-    if (contact) await api.updateContact(contact.id, c)
-    else await api.createContact(c)
-    toast.success(contact ? 'Contact updated' : 'Contact added')
-    onSaved()
-  }
-  return (
-    <Modal title={contact ? `Edit ${contact.name}` : 'Add contact'} onClose={onClose}>
-      <form className="form-grid" onSubmit={submit(save)}>
-        <label>
-          Name *
-          <input value={c.name} onChange={set('name')} required autoFocus />
-        </label>
-        <label>
-          Email *
-          <input type="email" value={c.email} onChange={set('email')} required />
-        </label>
-        <label>
-          Company
-          <input value={c.company ?? ''} onChange={set('company')} />
-        </label>
-        <label>
-          Title
-          <input value={c.title ?? ''} onChange={set('title')} placeholder="Recruiter, SDE II, …" />
-        </label>
-        <label>
-          Relation
-          <select value={c.relation} onChange={set('relation')}>
-            {['recruiter', 'referral', 'alumni', 'hiring_manager', 'other'].map((r) => (
-              <option key={r} value={r}>
-                {label(r)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          LinkedIn
-          <input type="url" value={c.linkedin_url ?? ''} onChange={set('linkedin_url')} placeholder="https://linkedin.com/in/…" />
-        </label>
-        <label className="span2">
-          Notes
-          <textarea rows={3} value={c.notes ?? ''} onChange={set('notes')} />
-        </label>
-        {error && <div className="error span2">{error}</div>}
-        <div className="actions span2">
-          <button type="button" className="ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </form>
-    </Modal>
   )
 }
