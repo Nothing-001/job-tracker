@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { STATUSES, api, label } from '../api'
-import type { ApplicationDetail, ApplicationFields, AutofillResult, AutofillStatus, InboxEmail, Resume, Status } from '../api'
+import type { ApplicationFields, AutofillResult, AutofillStatus, InboxEmail, Resume, Status } from '../api'
 import AIAssistant from '../components/AIAssistant'
 import ApplicationForm from '../components/ApplicationForm'
 import { useConfirm, useToast } from '../components/Feedback'
@@ -11,8 +11,11 @@ import Modal from '../components/Modal'
 import RoundEditor from '../components/RoundEditor'
 import type { RoundDraft } from '../components/RoundEditor'
 import { Spinner } from '../components/ui'
-import { fmtDate, fmtDateTime, safeHref } from '../util'
+import { useLoad, usePolling } from '../hooks'
+import { fmtDate, fmtDateTime, fmtUtc, safeHref } from '../util'
 import { ExternalLink } from '../components/ExternalLink'
+
+const FILL_WAIT = 3 * 60_000 // how long the page waits for the browser to finish filling a form
 
 interface FillState {
   message: string
@@ -21,38 +24,45 @@ interface FillState {
   waiting: boolean
 }
 
+/** A page of its own per application (the key), so nothing of the last one, or on its way for it, shows on the next. */
 export default function ApplicationPage() {
   const id = Number(useParams().id)
+  return <Details key={id} id={id} />
+}
+
+function Details({ id }: { id: number }) {
   const nav = useNavigate()
   const toast = useToast()
   const confirm = useConfirm()
-  const [app, setApp] = useState<ApplicationDetail | null>(null)
   const [resumes, setResumes] = useState<Resume[]>([])
   const [emails, setEmails] = useState<InboxEmail[]>([])
   const [autofill, setAutofill] = useState<AutofillStatus | null>(null)
   const [fill, setFill] = useState<FillState | null>(null)
+  const [filledSince, setFilledSince] = useState(0)
   const [editing, setEditing] = useState(false)
   const [addingRound, setAddingRound] = useState(false)
   const [editingRound, setEditingRound] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const load = useCallback(() => {
-    api
-      .getApplication(id)
-      .then(setApp)
-      .catch((e) => setError(e.message))
-  }, [id])
+  const ask = useCallback(() => api.getApplication(id), [id])
+  const { data: app, setData: setApp, reload: load } = useLoad(ask, setError)
 
   useEffect(() => {
-    load()
     api.listResumes().then(setResumes).catch(() => {})
     api.emails({ application_id: id, include_other: true }).then(setEmails).catch(() => {})
     api.autofillStatus().then(setAutofill).catch(() => {})
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [id, load])
+  }, [id])
+
+  const filling = usePolling({
+    ask: () => api.autofillResult(id),
+    every: 3000,
+    settled: (r) => {
+      const done = r.status === 'done'
+      const over = done || Date.now() - filledSince > FILL_WAIT
+      if (over) setFill((f) => f && { ...f, result: done ? r : f.result, waiting: false })
+      return over
+    },
+    failed: () => setFill((f) => f && { ...f, waiting: false }),
+  })
 
   if (error && !app) return <div className="error">{error}</div>
   if (!app)
@@ -131,23 +141,9 @@ export default function ApplicationPage() {
     const r = await run(() => api.autofill(id, app.resume_version_id))
     if (!r) return
     setFill({ message: r.message, warnings: r.warnings, result: null, waiting: true })
+    setFilledSince(Date.now())
     load()
-    let tries = 0
-    const tick = async () => {
-      tries += 1
-      try {
-        const res = await api.autofillResult(id)
-        if (res.status === 'done') {
-          setFill((f) => (f ? { ...f, result: res, waiting: false } : f))
-          return
-        }
-      } catch {
-        /* keep polling */
-      }
-      if (tries < 60) timer.current = setTimeout(tick, 3000)
-      else setFill((f) => (f ? { ...f, waiting: false } : f))
-    }
-    timer.current = setTimeout(tick, 3000)
+    filling.start()
   }
 
   return (
@@ -301,7 +297,7 @@ export default function ApplicationPage() {
                     <span className="grow">
                       {e.subject || '(no subject)'}
                       <span className="muted small-text" style={{ display: 'block' }}>
-                        {e.from_name || e.from_email} · {fmtDateTime(e.received_at + 'Z')}
+                        {e.from_name || e.from_email} · {fmtUtc(e.received_at)}
                       </span>
                     </span>
                   </li>
@@ -366,7 +362,7 @@ export default function ApplicationPage() {
           <ul className="timeline">
             {[...app.events].reverse().map((e) => (
               <li key={e.id}>
-                <span className="muted">{fmtDateTime(e.created_at + 'Z')}</span> {e.detail}
+                <span className="muted">{fmtUtc(e.created_at)}</span> {e.detail}
               </li>
             ))}
           </ul>

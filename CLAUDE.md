@@ -86,9 +86,13 @@ In Git Bash, use forward slashes (`.venv/Scripts/python`). From `backend`:
 - One source: `.venv\Scripts\python -m app.check_sources`; the AI chain: `.venv\Scripts\python -m app.check_ai`
 - The app's log: `backend\data\logs\api.log`
 
-From `frontend`: `npm run lint` (also checks that every link to another site uses `ExternalLink` or `openExternal`),
-`npx tsc -b`, `npm run build`. End-to-end tests: see README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set to Edge saves
-downloading Chromium).
+From `frontend`: `npx tsc -b` and `npm run lint` (oxlint, then `scripts/check-rules.mjs`: links to other sites go through
+`ExternalLink` or `openExternal`, and the server's times, which are UTC, through `ago`, `fmtUtc` or `utcTime`).
+
+**Don't run `npm run build` in this folder while the app is running.** The app serves `frontend/dist` straight from
+here, so a build shows at once, on top of whatever server code is still loaded. Build somewhere else (`npx vite build
+--outDir <folder> --emptyOutDir`) and give the end-to-end tests that folder as `FRONTEND_DIST`. The rest is in the
+README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set to Edge saves downloading Chromium).
 
 ## Conventions
 
@@ -100,6 +104,9 @@ downloading Chromium).
 - **Commit before waiting.** SQLite lets one connection write at a time, and another save gives up after 30 seconds, so
   never leave flushed changes uncommitted while a site, the AI or a push service is being asked. A check
   commits after storing, after `closing.track` and after each AI batch (`tests/test_check_in_steps.py`).
+- **Website pages** load and poll with the hooks in `frontend/src/hooks.ts`, which drop answers that arrive after you've
+  moved on and keep one polling loop. A settings form sends only what changed and hands what was saved back to the page.
+  Discover's lists are sorted, filtered and counted on the server (`services/listing.py`), a page at a time.
 - **Tests come with every behaviour change.** Network calls in tests go through `httpx.MockTransport`.
 - **Words on screen and in docs:** plain, specific, second person, short sentences.
 

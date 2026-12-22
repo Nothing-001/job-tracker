@@ -5,7 +5,8 @@ import type { Application, GmailStatus, InboxEmail } from '../api'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
-import { fmtDateTime, safeHref } from '../util'
+import { useLoad } from '../hooks'
+import { fmtUtc, safeHref } from '../util'
 import { ExternalLink } from '../components/ExternalLink'
 
 const FILTERS = ['all', 'application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection', 'recruiter', 'job_alert'] as const
@@ -13,17 +14,14 @@ const FILTERS = ['all', 'application_received', 'oa_invite', 'interview_invite',
 export default function Inbox() {
   const toast = useToast()
   const nav = useNavigate()
-  const [emails, setEmails] = useState<InboxEmail[] | null>(null)
   const [gmail, setGmail] = useState<GmailStatus | null>(null)
   const [apps, setApps] = useState<Application[]>([])
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all')
   const [syncing, setSyncing] = useState(false)
   const [linking, setLinking] = useState<number | null>(null)
 
-  const load = useCallback(() => {
-    api.emails(filter === 'all' ? {} : { category: filter }).then(setEmails).catch((e) => toast.error(e.message))
-  }, [filter, toast])
-  useEffect(load, [load])
+  const ask = useCallback(() => api.emails(filter === 'all' ? {} : { category: filter }), [filter])
+  const { data: emails, setData: setEmails, reload: load } = useLoad(ask)
   useEffect(() => {
     api.gmailStatus().then(setGmail).catch(() => {})
     api.listApplications().then(setApps).catch(() => {})
@@ -115,7 +113,7 @@ export default function Inbox() {
                       <span>
                         {em.from_name || em.from_email}
                         {'\u00a0· '}
-                        {fmtDateTime(em.received_at + 'Z')}
+                        {fmtUtc(em.received_at)}
                         {'\u00a0· '}
                         {em.account_email}
                       </span>

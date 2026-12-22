@@ -256,7 +256,7 @@ def test_job_alert_digest_without_ai_feeds_discover(client, google, db):
     assert (got["Software Engineer"].company, got["Software Engineer"].location) == ("Adobe", "Noida, Uttar Pradesh, India")
     assert (got["Machine Learning Engineer"].company, got["Machine Learning Engineer"].location) == ("Sarvam AI", "Bengaluru, Karnataka, India")
     assert got["Software Engineer"].source == "alert:linkedin"
-    job = next(j for j in client.get("/api/jobs", headers=h).json() if j["title"] == "Software Engineer")
+    job = next(j for j in client.get("/api/jobs", headers=h).json()["items"] if j["title"] == "Software Engineer")
     assert job["source_label"] == "LinkedIn alert"
 
 

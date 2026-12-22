@@ -391,6 +391,7 @@ pre.code { white-space: pre-wrap; background: var(--surface-2); border: 1px soli
 .bad-text { color: var(--bad); }
 .closed-tag { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
 .waiting { padding: 14px 16px; margin-top: 12px; }
+.show-more { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px auto 0; }
 .dropped { margin-top: 2px; color: var(--muted); }
 .filter-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .filter { padding: 5px 13px; min-height: 30px; border-radius: 99px; font-size: 12.5px; box-shadow: none; }

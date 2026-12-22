@@ -1,15 +1,19 @@
-// Part of `npm run lint`: every link to another site goes through ExternalLink, and every new tab through
-// openExternal (util.ts), so only http(s) addresses ever become something you can click. Pages inside the app use
-// react-router's <Link>, so a raw <a> or window.open anywhere else is a mistake.
+// Part of `npm run lint`: rules of this website that a general linter doesn't know.
+// - Every link to another site goes through ExternalLink, and every new tab through openExternal (util.ts), so only
+//   http(s) addresses ever become something you can click. Pages inside the app use react-router's <Link>, so a raw <a>
+//   or window.open anywhere else is a mistake.
+// - The server's times are UTC and don't say so. util.ts reads them (ago, fmtUtc, utcTime); adding the "Z" by hand works
+//   until one page forgets it and shows a time hours off.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const src = fileURLToPath(new URL('../src', import.meta.url))
-const allowed = { '<a': 'components/ExternalLink.tsx', 'window.open(': 'util.ts' }
+const allowed = { '<a': 'components/ExternalLink.tsx', 'window.open(': 'util.ts', Z: 'util.ts' }
 const rules = [
   [/<a[\s>]/g, '<a', 'use <ExternalLink href=...> (components/ExternalLink.tsx) instead of a raw <a>'],
   [/window\.open\(/g, 'window.open(', 'use openExternal(url) from util.ts instead of window.open'],
+  [/\+ ?['"`]Z['"`]|\}Z`/g, 'Z', 'use ago(), fmtUtc() or utcTime() from util.ts to read a time from the server'],
 ]
 
 const files = (dir) =>
@@ -33,4 +37,4 @@ if (problems.length) {
   console.error(problems.join('\n'))
   process.exit(1)
 }
-console.log('check-links: every external link goes through ExternalLink or openExternal')
+console.log('check-rules: links to other sites and times from the server are handled in one place each')

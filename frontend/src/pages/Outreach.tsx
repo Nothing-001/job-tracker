@@ -7,7 +7,7 @@ import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
-import { fmtDateTime } from '../util'
+import { fmtUtc } from '../util'
 
 type View = 'suggestions' | 'drafts' | 'sent' | 'contacts'
 type ComposeSeed = DraftCreate & { draft?: Draft }
@@ -184,7 +184,7 @@ export default function Outreach() {
                       <td>
                         <span className="tag">{label(c.relation)}</span>
                       </td>
-                      <td className="muted">{c.last_contacted_at ? fmtDateTime(c.last_contacted_at + 'Z') : '—'}</td>
+                      <td className="muted">{c.last_contacted_at ? fmtUtc(c.last_contacted_at) : '—'}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button className="ghost small" onClick={() => setCompose({ kind: c.relation === 'referral' || c.relation === 'alumni' ? 'referral_request' : 'custom', contact_id: c.id })}>
                           <Icon name="mail" size={14} /> Email
@@ -246,7 +246,7 @@ function DraftRow({ d, onOpen }: { d: Draft; onOpen: () => void }) {
           <span>To {d.to_name ? `${d.to_name} <${d.to_email}>` : d.to_email}</span>
           {d.account_email && <span>· from {d.account_email}</span>}
           {d.application_label && <span>· {d.application_label}</span>}
-          <span>· {fmtDateTime((d.sent_at ?? d.created_at) + 'Z')}</span>
+          <span>· {fmtUtc((d.sent_at ?? d.created_at))}</span>
         </div>
         <div className="item-body muted clamp">{d.body}</div>
         {d.error && <div className="fail-text small-text">{d.error}</div>}

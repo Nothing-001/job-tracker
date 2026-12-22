@@ -1,4 +1,7 @@
-// Date helpers. Dates from the API are 'YYYY-MM-DD'; datetimes are naive local ISO strings.
+// Date helpers. Dates from the API are 'YYYY-MM-DD'. Times come without a zone and are one of two things: a time you
+// typed in or your computer's own clock (a round, a backup), shown as it is by fmtDateTime; or when something happened,
+// which the server keeps in UTC (a sync, an email), shown in your own time by fmtUtc and ago. Read a UTC one as it is
+// and it's hours off, 5.5 in India.
 
 export const daysUntil = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
@@ -14,19 +17,20 @@ export const fmtDate = (iso: string | null) => {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export const fmtDateTime = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString(undefined, {
-        day: 'numeric',
-        month: 'short',
-        hour: 'numeric',
-        minute: '2-digit',
-      })
-    : '—'
+const dateTime = (d: Date) => d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-/** "just now", "4 min ago", "3 h ago", "2 d ago". */
+/** A time you typed in, or this computer's own: "23 Dec, 4:30 pm". */
+export const fmtDateTime = (iso: string | null) => (iso ? dateTime(new Date(iso)) : '—')
+
+/** When something happened on the server, as milliseconds. */
+export const utcTime = (iso: string) => new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : `${iso}Z`).getTime()
+
+/** When something happened on the server, in your own time. */
+export const fmtUtc = (iso: string | null) => (iso ? dateTime(new Date(utcTime(iso))) : '—')
+
+/** How long ago something happened on the server: "just now", "4 min ago", "3 h ago", "2 d ago". */
 export const ago = (iso: string) => {
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))
+  const min = Math.max(0, Math.round((Date.now() - utcTime(iso)) / 60_000))
   return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 48 * 60 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} d ago`
 }
 
@@ -51,9 +55,6 @@ export const openExternal = (url: string | null | undefined) => {
 
 // ---------------------------------------------------------------- pay
 const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', SGD: 'S$' }
-// Rough rates, only to order postings in different currencies when sorting by pay.
-const TO_INR: Record<string, number> = { INR: 1, USD: 85, EUR: 92, GBP: 108, SGD: 64, AED: 23 }
-const PER_YEAR: Record<string, number> = { year: 1, month: 12, week: 52, day: 260, hour: 2080 }
 
 const trim = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ''))
 
@@ -71,11 +72,4 @@ export function formatPay(p: { min: number | null; max: number | null; currency:
   const range = p.min === null || p.min === p.max ? one(p.max ?? p.min ?? 0) : `${one(p.min)}–${one(p.max ?? p.min)}`
   const unit = lakhs ? ' LPA' : p.period === 'year' ? '/yr' : p.period === 'hour' ? '/hr' : `/${p.period}`
   return `${p.min === null ? 'up to ' : ''}${sym}${range}${unit}`
-}
-
-/** Yearly pay in rupees (roughly), for sorting; 0 when unknown. */
-export function annualInr(p: { min: number | null; max: number | null; currency: string; period: string } | null): number {
-  if (!p) return 0
-  const mid = p.min === null ? (p.max ?? 0) : (p.min + (p.max ?? p.min)) / 2
-  return mid * (PER_YEAR[p.period] ?? 1) * (TO_INR[p.currency] ?? 0)
 }

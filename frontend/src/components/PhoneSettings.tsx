@@ -14,7 +14,7 @@ import {
   pushSupported,
   subscribe,
 } from '../pwa'
-import { fmtDateTime, openExternal } from '../util'
+import { fmtUtc, openExternal } from '../util'
 import { CopyButton } from './CopyButton'
 import { useConfirm, useToast } from './Feedback'
 import Icon from './Icon'
@@ -175,7 +175,7 @@ function AppAndNotifications() {
           <div className="grow">
             <div className="row-title">{d.label || 'Another device'}</div>
             <div className="muted small-text">
-              {d.last_sent_at ? `Last notified ${fmtDateTime(d.last_sent_at + 'Z')}` : `On since ${fmtDateTime(d.created_at + 'Z')}`}
+              {d.last_sent_at ? `Last notified ${fmtUtc(d.last_sent_at)}` : `On since ${fmtUtc(d.created_at)}`}
               {d.last_error && ` · ${d.last_error}`}
             </div>
           </div>

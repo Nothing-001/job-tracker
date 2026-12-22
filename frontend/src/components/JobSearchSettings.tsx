@@ -18,6 +18,11 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean)
 
+/** The settings that differ from the ones saved last. Only these are sent, so saving this form can't undo what another
+ * page or device changed since it was opened: notifications, the ranking, a company ticked on the phone. */
+const changed = (now: Preferences, saved: Preferences) =>
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof Preferences]))) as Partial<Preferences>
+
 function Section({ title, children, hint }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <section className="card">
@@ -28,7 +33,8 @@ function Section({ title, children, hint }: { title: string; hint?: ReactNode; c
   )
 }
 
-export default function JobSearchSettings({ initial }: { initial: Preferences }) {
+/** initial: the settings as last saved. */
+export default function JobSearchSettings({ initial, onSaved }: { initial: Preferences; onSaved: (p: Preferences) => void }) {
   const toast = useToast()
   const [p, setP] = useState(initial)
   const [text, setText] = useState({
@@ -71,7 +77,7 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
     setBusy(true)
     setError(null)
     try {
-      const saved = await api.savePreferences({
+      const now = {
         ...p,
         roles: splitList(text.roles),
         locations: splitList(text.locations),
@@ -79,7 +85,9 @@ export default function JobSearchSettings({ initial }: { initial: Preferences })
         career_sites: lines(text.sites),
         rss_feeds: lines(text.feeds),
         companies: [...chosen],
-      })
+      }
+      const saved = await api.savePreferences(changed(now, initial))
+      onSaved(saved)
       setP(saved)
       setChosen(new Set(saved.companies))
       setText({

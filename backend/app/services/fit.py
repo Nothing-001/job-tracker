@@ -76,7 +76,9 @@ _EXP_WORD = re.compile(r"experience|\bexp\b|\byoe\b", re.I)
 MAX_STATED_YEARS = 15  # above this it's company history ("with 20+ years of experience serving clients")
 
 
-@lru_cache(maxsize=1024)  # asked several times per posting on every list load; the answer only depends on the text
+# Asked several times per posting on every list load; the answer only depends on the text. Large enough for every job on
+# a tab: a smaller one would have forgotten each by the time the list is loaded again.
+@lru_cache(maxsize=4096)
 def stated_years(text: str | None) -> int | None:
     """The years of experience a job description asks for, or None when it states none.
 

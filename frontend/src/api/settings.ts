@@ -77,5 +77,6 @@ export const settingsApi = {
   settings: () => request<SettingsData>('/api/settings'),
   saveProfile: (p: Profile) => request<Profile>('/api/settings/profile', { method: 'PUT', body: json(p) }),
   saveAnswers: (items: SavedAnswer[]) => request<SavedAnswer[]>('/api/settings/answers', { method: 'PUT', body: json({ items }) }),
-  savePreferences: (p: Preferences) => request<Preferences>('/api/settings/preferences', { method: 'PUT', body: json(p) }),
+  /** Send only what changed: fields left out keep their saved values, which another page or device may have set. */
+  savePreferences: (p: Partial<Preferences>) => request<Preferences>('/api/settings/preferences', { method: 'PUT', body: json(p) }),
 }

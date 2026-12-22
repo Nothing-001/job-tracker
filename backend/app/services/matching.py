@@ -184,12 +184,16 @@ def _apply_ai(p: JobPosting, item: M.MatchItem, level: str) -> None:
     _take_ai_pay(p, item)
 
 
-def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -> list[JobPosting]:
-    """Postings waiting for an AI review that still fit your settings, most promising (by keyword score) first.
+def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
+    """The AI hasn't reviewed this job, and would. A job that asks for more experience than your level (3+ years for an
+    intern, fresher or junior search) is left out: whatever the AI said, its score would be capped below the minimum
+    (AI_CAP_OVER_LEVEL), so a review would spend AI usage without changing what you see."""
+    return p.ai_score is None and not over_level(stated_years(p.description), prefs.level)
 
-    A job that asks for more experience than your level (3+ years for an intern, fresher or junior search) is left
-    out: whatever the AI said, its score would be capped below the minimum (AI_CAP_OVER_LEVEL), so a review would
-    spend AI usage without changing what you see. Ones you saved are still reviewed."""
+
+def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -> list[JobPosting]:
+    """Postings waiting for an AI review that still fit your settings, most promising (by keyword score) first. Ones
+    you saved are reviewed even when they ask for more experience than your level."""
     rows = db.scalars(
         select(JobPosting)
         .where(JobPosting.user_id == user.id, JobPosting.status.in_(["new", "saved"]), JobPosting.ai_score.is_(None),
@@ -199,7 +203,7 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -
     ).all()
     return [
         p for p in rows
-        if p.status == "saved" or (posting_visible(p, prefs) and not over_level(stated_years(p.description), prefs.level))
+        if p.status == "saved" or (posting_visible(p, prefs) and awaits_review(p, prefs))
     ][:limit]
 
 

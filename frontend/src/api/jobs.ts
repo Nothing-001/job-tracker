@@ -79,6 +79,30 @@ export interface Pay {
   confidence: 'low' | 'medium' | 'high'
   note: string
 }
+/** What to list on a Discover tab. The server sorts, filters and counts over every job on it. */
+export interface PostingQuery {
+  /** the tab: a stored status, or 'closed' or 'unverified' */
+  status: string
+  q?: string
+  origin?: Origin
+  sort?: 'match' | 'pay' | 'newest'
+  min_score?: number
+  /** the jobs reaching min_score (the default), the ones below it the AI hasn't reviewed yet, or all the ones below it */
+  group?: 'matches' | 'waiting' | 'below'
+  offset?: number
+  limit?: number
+}
+export interface PostingPage {
+  items: Posting[]
+  /** jobs in the group, on every page together */
+  total: number
+  /** jobs on the tab by where they came from, whichever `origin` was asked for */
+  counts: Record<'all' | Origin, number>
+  /** below min_score, and the AI hasn't reviewed them yet */
+  waiting: number
+  /** below min_score for good: reviewed, or asking for more experience than your level */
+  reviewed_below: number
+}
 export interface SourceReport {
   token: string
   label: string
@@ -252,11 +276,9 @@ export const jobsApi = {
   estimatePay: (postingId: number) => request<Posting>(`/api/jobs/${postingId}/pay`, { method: 'POST' }),
 
   // discovery
-  postings: (status = 'new', q = '', source = '') => {
-    const qs = new URLSearchParams({ status })
-    if (q) qs.set('q', q)
-    if (source) qs.set('source', source)
-    return request<Posting[]>(`/api/jobs?${qs}`)
+  postings: (query: PostingQuery) => {
+    const asked = Object.entries(query).filter(([, v]) => v !== undefined && v !== '')
+    return request<PostingPage>(`/api/jobs?${new URLSearchParams(asked.map(([k, v]) => [k, String(v)]))}`)
   },
   posting: (id: number) => request<Posting>(`/api/jobs/${id}`),
   jobCount: () => request<{ new: number; strong: number }>('/api/jobs/count'),

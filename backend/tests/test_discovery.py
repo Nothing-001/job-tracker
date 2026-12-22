@@ -83,7 +83,7 @@ def test_refresh_filters_dedupes_and_scores(client, boards):
     assert prefs["career_sites"] == ["greenhouse:acme", "lever:beta"] and "greenhouse_boards" not in prefs
     r = _refresh(client, h)
     assert r["errors"] == [] and r["added"] == 3  # new-grad SWE (Noida), ML intern (Bengaluru), Paytm (Adzuna)
-    jobs = client.get("/api/jobs", headers=h).json()
+    jobs = client.get("/api/jobs", headers=h).json()["items"]
     titles = [j["title"] for j in jobs]
     assert "Account Executive" not in titles and "Senior Software Engineer" not in titles
     assert all(j["location"] != "Berlin, Germany" for j in jobs)
@@ -107,13 +107,13 @@ def test_ai_rerank_and_add_to_pipeline(client, boards):
     _prefs(client, h)
     r = _refresh(client, h)
     assert r["ai_scored"] == 3
-    top = client.get("/api/jobs", headers=h).json()[0]
+    top = client.get("/api/jobs", headers=h).json()["items"][0]
     assert top["ai_score"] == 91 and top["score"] == 91 and top["ai_reasons"] == ["Python"]
     app_ = client.post(f"/api/jobs/{top['id']}/add", headers=h).json()
     detail = client.get(f"/api/applications/{app_['id']}", headers=h).json()
     assert detail["status"] == "wishlist" and detail["job_url"] == top["url"] and detail["jd_text"]
-    assert client.get("/api/jobs?status=added", headers=h).json()[0]["application_id"] == app_["id"]
-    other = client.get("/api/jobs", headers=h).json()[0]
+    assert client.get("/api/jobs?status=added", headers=h).json()["items"][0]["application_id"] == app_["id"]
+    other = client.get("/api/jobs", headers=h).json()["items"][0]
     assert client.patch(f"/api/jobs/{other['id']}", json={"status": "dismissed"}, headers=h).json()["status"] == "dismissed"
 
 
@@ -475,7 +475,7 @@ def test_catalog_companies_and_auto_detection(client, monkeypatch, settings):
     _prefs(client, h, greenhouse_boards=[], lever_sites=[], companies=["razorpay", "databricks", "apple", "nope"])
     r = _refresh(client, h)
     assert r["added"] == 2, r
-    jobs = {j["company"]: j for j in client.get("/api/jobs", headers=h).json()}
+    jobs = {j["company"]: j for j in client.get("/api/jobs", headers=h).json()["items"]}
     assert jobs["Razorpay"]["source"] == "lever:razorpay" and jobs["Databricks"]["source_label"] == "Greenhouse"
     detected = len(lever_calls)
     src = client.get("/api/jobs/sources", headers=h).json()

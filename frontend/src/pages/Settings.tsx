@@ -10,9 +10,10 @@ import JobSearchSettings from '../components/JobSearchSettings'
 import PhoneSettings from '../components/PhoneSettings'
 import { Backups, Problems } from '../components/SystemStatus'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
+import { useLoad } from '../hooks'
 import { setTheme, storedTheme } from '../theme'
 import type { ThemeChoice } from '../theme'
-import { fmtDateTime } from '../util'
+import { fmtUtc } from '../util'
 
 type Tab = 'profile' | 'answers' | 'search' | 'connections' | 'account'
 const TABS: { k: Tab; label: string }[] = [
@@ -27,11 +28,10 @@ export default function Settings() {
   const toast = useToast()
   const [params, setParams] = useSearchParams()
   const tab = (TABS.find((t) => t.k === params.get('tab'))?.k ?? 'profile') as Tab
-  const [data, setData] = useState<SettingsData | null>(null)
-
-  useEffect(() => {
-    api.settings().then(setData).catch((e) => toast.error(e.message))
-  }, [toast])
+  const { data, setData } = useLoad(api.settings)
+  // Each tab's form starts from `data` when you open it, so what a form saves has to come back here. Otherwise the tab
+  // would show the old values the next time, and saving it again would put them back.
+  const saved = (part: Partial<SettingsData>) => setData((d) => d && { ...d, ...part })
 
   // Coming back from Google's consent screen.
   useEffect(() => {
@@ -49,11 +49,11 @@ export default function Settings() {
       {!data ? (
         <Skeleton rows={4} />
       ) : tab === 'profile' ? (
-        <ProfileForm initial={data.profile} />
+        <ProfileForm initial={data.profile} onSaved={(profile) => saved({ profile })} />
       ) : tab === 'answers' ? (
-        <AnswersForm initial={data.answers} />
+        <AnswersForm initial={data.answers} onSaved={(answers) => saved({ answers })} />
       ) : tab === 'search' ? (
-        <JobSearchSettings initial={data.preferences} />
+        <JobSearchSettings initial={data.preferences} onSaved={(preferences) => saved({ preferences })} />
       ) : tab === 'connections' ? (
         <Connections data={data} />
       ) : (
@@ -64,7 +64,7 @@ export default function Settings() {
 }
 
 // ------------------------------------------------------------------ profile
-function ProfileForm({ initial }: { initial: Profile }) {
+function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (p: Profile) => void }) {
   const toast = useToast()
   const [p, setP] = useState(initial)
   const [busy, setBusy] = useState(false)
@@ -88,7 +88,9 @@ function ProfileForm({ initial }: { initial: Profile }) {
     e.preventDefault()
     setBusy(true)
     try {
-      setP(await api.saveProfile(p))
+      const kept = await api.saveProfile(p)
+      setP(kept)
+      onSaved(kept)
       toast.success('Profile saved')
     } catch (err) {
       toast.error((err as Error).message)
@@ -146,7 +148,7 @@ function ProfileForm({ initial }: { initial: Profile }) {
 }
 
 // ------------------------------------------------------------------ answers
-function AnswersForm({ initial }: { initial: SavedAnswer[] }) {
+function AnswersForm({ initial, onSaved }: { initial: SavedAnswer[]; onSaved: (items: SavedAnswer[]) => void }) {
   const toast = useToast()
   const [items, setItems] = useState<SavedAnswer[]>(initial.length ? initial : [{ question: '', answer: '' }])
   const [busy, setBusy] = useState(false)
@@ -154,8 +156,9 @@ function AnswersForm({ initial }: { initial: SavedAnswer[] }) {
   const save = async () => {
     setBusy(true)
     try {
-      const kept = items.filter((x) => x.question.trim() && x.answer.trim())
-      setItems(await api.saveAnswers(kept))
+      const kept = await api.saveAnswers(items.filter((x) => x.question.trim() && x.answer.trim()))
+      setItems(kept)
+      onSaved(kept)
       toast.success('Answers saved')
     } catch (e) {
       toast.error((e as Error).message)
@@ -329,7 +332,7 @@ function Connections({ data }: { data: SettingsData }) {
                   {a.is_default_sender && <span className="tag">Sends by default</span>}
                 </div>
                 <div className="muted small-text">
-                  {a.last_synced_at ? `Last synced ${fmtDateTime(a.last_synced_at + 'Z')}` : 'Not synced yet'}
+                  {a.last_synced_at ? `Last synced ${fmtUtc(a.last_synced_at)}` : 'Not synced yet'}
                   {a.last_error && a.status !== 'ok' && ` · ${a.last_error}`}
                 </div>
               </div>
@@ -344,7 +347,7 @@ function Connections({ data }: { data: SettingsData }) {
                   </button>
                 )}
                 {!a.is_default_sender && (
-                  <button className="ghost small" onClick={() => api.gmailSetDefault(a.id).then(load)}>
+                  <button className="ghost small" onClick={() => api.gmailSetDefault(a.id).then(load).catch((e) => toast.error(e.message))}>
                     Send from this
                   </button>
                 )}

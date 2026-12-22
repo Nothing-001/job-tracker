@@ -69,11 +69,11 @@ def test_discover_lists_jobs_outside_your_cities_lower_and_marked(client, sessio
         uid = db.query(User).one().id
         db.add_all([_job("Noida, Uttar Pradesh, India", user_id=uid), _job("Bengaluru, Karnataka, India", user_id=uid)])
         db.commit()
-    rows = client.get("/api/jobs", params={"status": "new"}, headers=h).json()
+    rows = client.get("/api/jobs", params={"status": "new"}, headers=h).json()["items"]
     assert [(r["location"], r["score"], r["outside_cities"]) for r in rows] == [
         ("Noida, Uttar Pradesh, India", 70.0, False), ("Bengaluru, Karnataka, India", 60.0, True)]
     # a minimum score above the lower one keeps only your city, so the lower job is reachable by lowering the filter
-    strict = client.get("/api/jobs", params={"status": "new", "min_score": 65}, headers=h).json()
+    strict = client.get("/api/jobs", params={"status": "new", "min_score": 65}, headers=h).json()["items"]
     assert [r["location"] for r in strict] == ["Noida, Uttar Pradesh, India"]
 
 

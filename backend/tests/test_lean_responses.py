@@ -19,7 +19,7 @@ def _postings(client, db):
 
 def test_lists_send_a_preview_and_one_posting_has_it_all(client, db):
     h = _postings(client, db)
-    jobs = client.get("/api/jobs", headers=h).json()
+    jobs = client.get("/api/jobs", headers=h).json()["items"]
     assert len(jobs) == 2
     first = jobs[0]
     assert first["description_full"] is False and first["description"].endswith("…")
