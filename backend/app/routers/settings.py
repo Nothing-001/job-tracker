@@ -11,6 +11,7 @@ from ..models import User
 from ..owner import is_owner
 from ..security import get_current_user
 from ..services import alerts
+from ..services.registry import BOARDS
 from ..user_settings import (
     Answer,
     Answers,
@@ -25,6 +26,16 @@ from ..user_settings import (
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
+class KeyedSource(BaseModel):
+    """A search API that needs a key in backend/.env, and whether it has one."""
+
+    id: str
+    name: str
+    ready: bool
+    about: str
+    key_from: str
+
+
 class SettingsOut(BaseModel):
     profile: Profile
     answers: list[Answer]
@@ -32,6 +43,7 @@ class SettingsOut(BaseModel):
     discovery_ran_at: datetime | None
     is_owner: bool
     features: dict[str, bool]
+    keyed_sources: list[KeyedSource]
 
 
 @router.get("", response_model=SettingsOut)
@@ -47,13 +59,12 @@ def read_settings(db: Session = Depends(get_db), user: User = Depends(get_curren
         is_owner=is_owner(db, user),
         features={
             "gmail": s.gmail_configured,
-            "adzuna": bool(s.adzuna_app_id and s.adzuna_app_key),
-            "jooble": bool(s.jooble_api_key),
-            "jsearch": bool(s.jsearch_api_key),
-            "serpapi": bool(s.serpapi_api_key),
+            "google_check": bool(s.jsearch_api_key),  # Check on Google, in a job's details
             "autofill": s.autofill_enabled,
             "scheduler": s.scheduler_enabled,
         },
+        keyed_sources=[KeyedSource(id=b.id, name=b.name, ready=b.configured(s), about=b.about, key_from=b.key_from)
+                       for b in BOARDS if b.keys],
     )
 
 

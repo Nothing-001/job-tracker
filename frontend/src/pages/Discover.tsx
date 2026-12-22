@@ -91,7 +91,7 @@ export default function Discover() {
       .then((s) => {
         setMinScore((m) => m ?? s.preferences.min_score)
         setAiPerRun(s.preferences.ai_per_run)
-        setGoogleReady(s.features.jsearch)
+        setGoogleReady(s.features.google_check)
       })
       .catch(() => setMinScore((m) => m ?? 0)) // list everything rather than nothing
     api.aiStatus().then((s) => setAiReady(s.available)).catch(() => {})

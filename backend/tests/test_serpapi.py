@@ -22,8 +22,8 @@ JOB = {
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch, tmp_path):
-    monkeypatch.setattr(S.boards, "_serpapi_usage_path", lambda: tmp_path / "serpapi-usage.json")
+def fresh_budget(monkeypatch, settings, tmp_path):
+    settings(data_dir=str(tmp_path))  # an unused month
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 

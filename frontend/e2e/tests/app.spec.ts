@@ -205,3 +205,16 @@ test('no page breaks its Content-Security-Policy', async ({ page }) => {
   }
   expect(refused).toEqual([])
 })
+
+test('settings lists every search source that needs a key, from the server', async ({ page }) => {
+  await logIn(page)
+  await page.goto('/settings?tab=connections')
+  const row = (name: string) => page.locator('.setting-row', { hasText: name })
+  await expect(row('SerpApi (Google Jobs)')).toContainText('Not set up')
+  await expect(row('SerpApi (Google Jobs)')).toContainText('SERPAPI_API_KEY')
+  await expect(row('Apify: company careers sites')).toContainText('paid per job')
+  await page.goto('/settings?tab=search')
+  const remote = page.locator('label.setting-row', { hasText: 'Jobicy (remote jobs)' })
+  await expect(remote).toContainText('Only used when remote roles are allowed.')
+  await expect(remote.getByRole('checkbox')).toBeChecked()
+})

@@ -288,7 +288,7 @@ export default function JobSearchSettings({ initial, onSaved }: { initial: Prefe
             <span className="grow">
               <span style={{ fontWeight: 600 }}>{b.name}</span>
               <span className="muted small-text" style={{ display: 'block' }}>
-                {b.configured ? b.setup : `Needs setup: ${b.setup}`}
+                {b.about} {!b.configured && b.key_from} {b.remote_only && 'Only used when remote roles are allowed.'}
               </span>
             </span>
           </label>

@@ -282,8 +282,8 @@ def test_a_bot_check_on_robots_txt_is_a_bot_check(monkeypatch):
 
 
 def test_a_check_reports_bot_checks_among_its_failures(client, monkeypatch):
-    from app.routers.jobs import _last_run
-    run = _last_run({"ran_at": "x", "sources": [
+    from app.services.source_status import last_run
+    run = last_run({"ran_at": "x", "sources": [
         {"ok": False, "error": "intel.wd1.myworkdayjobs.com answered with a bot check instead of its jobs."},
         {"ok": False, "error": "timed out"}, {"ok": True}]})
     assert run["failed"] == 2 and run["bot_checks"] == 1 and run["read"] == 1

@@ -209,7 +209,7 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
               <div style={{ fontWeight: 600 }}>{b.name}</div>
               <div className="muted small-text">
                 {!b.configured
-                  ? b.setup
+                  ? b.key_from
                   : !b.enabled
                     ? 'Turned off in Settings.'
                     : b.error ??

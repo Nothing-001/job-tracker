@@ -19,8 +19,8 @@ JOB = {
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch, tmp_path):
-    monkeypatch.setattr(S.boards, "_usage_path", lambda: tmp_path / "jsearch-usage.json")
+def fresh_budget(monkeypatch, settings, tmp_path):
+    settings(data_dir=str(tmp_path))  # an unused month
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 
@@ -71,9 +71,9 @@ def test_the_plan_is_counted_by_the_month_and_kept_over_a_restart(monkeypatch, s
     S.fetch_jsearch(TERMS)  # automatic checks stop at 130 so the button keeps its searches
     assert calls == []
     usage.write_text(json.dumps({"month": month, "used": 190}))
-    assert S.boards._spend_jsearch(automatic=False) is None  # all 190 used
+    assert S.plans.JSEARCH.spend(automatic=False) is None  # all 190 used
     usage.write_text(json.dumps({"month": "2020-01", "used": 190}))  # an old month starts again
-    assert S.boards._spend_jsearch(automatic=False) == 1
+    assert S.plans.JSEARCH.spend(automatic=False) == 1
     assert json.loads(usage.read_text())["used"] == 1
 
 

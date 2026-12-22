@@ -28,16 +28,13 @@ READERS = {
     "rss": lambda: S.fetch_rss("https://feeds.example.org/jobs.rss"),
     "a pasted link": lambda: S.safe_get("https://jobs.example.org/1", ("html",)),
 }
-PAID_BY_THE_SEARCH = {"adzuna", "jooble", "jsearch", "serpapi", "apify"}
+COUNTED = {b.id for b in BOARDS if b.keys}  # each request counts against a plan of yours
 
 
 @pytest.fixture(autouse=True)
 def keys_and_budgets(monkeypatch, settings, tmp_path):
     """Every keyed source has a key and a fresh month; links resolve to a public address."""
-    settings(**{k: "x" for b in BOARDS for k in b.keys})
-    monkeypatch.setattr(S.boards, "_usage_path", lambda: tmp_path / "jsearch.json")
-    monkeypatch.setattr(S.boards, "_serpapi_usage_path", lambda: tmp_path / "serpapi.json")
-    monkeypatch.setattr(S.apify, "_usage_path", lambda: tmp_path / "apify.json")
+    settings(data_dir=str(tmp_path), **{k: "x" for b in BOARDS for k in b.keys})
     monkeypatch.setattr(S.boards, "_jooble_host", None)
     monkeypatch.setattr(polite, "_resolve", lambda host: ["93.184.216.34"])
 
@@ -80,7 +77,7 @@ def test_every_reader_slows_down_when_a_site_says_so(site, name):
     asked, waits = site(429, headers={"Retry-After": "7"})
     with pytest.raises(S.DiscoveryError):
         READERS[name]()
-    if name in PAID_BY_THE_SEARCH:
+    if name in COUNTED:
         assert len(asked) == 1 and 7.0 not in waits
     else:
         assert asked == [asked[0]] * 2 and waits.count(7.0) == 1

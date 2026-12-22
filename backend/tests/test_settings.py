@@ -6,7 +6,7 @@ def test_defaults_come_from_account(client):
     s = client.get("/api/settings", headers=h).json()
     assert s["profile"]["email"] == "kush@example.com" and s["profile"]["first_name"] == "Kush"
     assert s["preferences"]["level"] == "fresher" and s["is_owner"] is True
-    assert set(s["features"]) == {"gmail", "adzuna", "jooble", "jsearch", "serpapi", "autofill", "scheduler"}
+    assert set(s["features"]) == {"gmail", "google_check", "autofill", "scheduler"}
 
 
 def test_profile_validation_and_save(client):

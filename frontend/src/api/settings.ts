@@ -69,7 +69,18 @@ export interface SettingsData {
   preferences: Preferences
   discovery_ran_at: string | null
   is_owner: boolean
-  features: { gmail: boolean; adzuna: boolean; jooble: boolean; jsearch: boolean; serpapi: boolean; autofill: boolean; scheduler: boolean }
+  features: { gmail: boolean; google_check: boolean; autofill: boolean; scheduler: boolean }
+  keyed_sources: KeyedSource[]
+}
+/** A search API that needs a key in backend/.env, and whether it has one. */
+export interface KeyedSource {
+  id: string
+  name: string
+  ready: boolean
+  /** what it finds, and how much of its plan the checks use */
+  about: string
+  /** where its key comes from, and where it goes */
+  key_from: string
 }
 
 export const settingsApi = {

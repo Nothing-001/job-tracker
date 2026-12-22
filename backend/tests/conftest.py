@@ -23,7 +23,8 @@ os.environ["LLM_PROVIDER"] = "anthropic_api"
 os.environ["ANTHROPIC_API_KEY"] = ""
 # A key in your .env never reaches a test (and never spends a search): every job source that needs a key starts
 # without one, and a test that wants one sets it with the `settings` fixture.
-for _name in ("JSEARCH_API_KEY", "SERPAPI_API_KEY", "JOOBLE_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", "APIFY_TOKEN"):
+SOURCE_KEYS = ("JSEARCH_API_KEY", "SERPAPI_API_KEY", "JOOBLE_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", "APIFY_TOKEN")
+for _name in SOURCE_KEYS:
     os.environ[_name] = ""
 os.environ["AI_BACKUPS"] = ""  # ...nor a real free backup (Groq, OpenRouter, Cloudflare), whatever .env says
 PASSWORD = "Tr4cker-test-pass"

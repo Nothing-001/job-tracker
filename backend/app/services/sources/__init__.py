@@ -19,7 +19,7 @@ public internet addresses.
 
 The code is split by source: base (shared types and helpers), polite (robots.txt, pacing, the HTTP client), safe
 (fetching links you paste), one module per hiring platform, boards (job-search APIs and feeds), remote_boards
-(remote-job feeds), apify, tokens (the platform table; naming and fetching a source), lookup ("is this job still
+(remote-job feeds), apify, plans (how much of a search API's monthly plan is left), tokens (the platform table; naming and fetching a source), lookup ("is this job still
 open?") and find (title searches).
 
 This package exports the public API below. Anything with a leading underscore is private to its module: import
@@ -43,6 +43,7 @@ from . import (
     lookup,
     oracle,
     personio,
+    plans,
     polite,
     radancy,
     recruitee,
@@ -116,7 +117,7 @@ from .workday import fetch_workday, workday_site
 __all__ = [
     # modules
     "amazon", "apify", "ashby", "base", "boards", "breezy", "eightfold", "find", "greenhouse", "jibe", "lever", "lookup",
-    "careers_pages", "oracle", "personio", "polite", "radancy", "recruitee", "remote_boards", "rippling", "safe", "smartrecruiters",
+    "careers_pages", "oracle", "personio", "plans", "polite", "radancy", "recruitee", "remote_boards", "rippling", "safe", "smartrecruiters",
     "teamtailor", "tokens", "workable", "workday", "zohorecruit",
     # shared types, errors and rules
     "NO_FETCH", "UA", "BoardNotFound", "BotCheck", "DiscoveryError", "PartialResults", "RawPosting",
