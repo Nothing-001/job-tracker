@@ -196,7 +196,7 @@ export default function Discover() {
   const running = run?.state === 'running'
   const lastRan = sources?.last_run?.ran_at ?? null
   const page = matches.page
-  const counts = page?.counts ?? { all: 0, company: 0, alerts: 0, boards: 0 }
+  const count = (k: From) => (page ? ` (${page.counts[k]})` : '')
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
   const row = (p: Posting) => (
@@ -265,10 +265,10 @@ export default function Discover() {
               <input placeholder="Search title, company, location" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <select value={from} onChange={(e) => setFrom(e.target.value as From)} aria-label="Where from">
-              <option value="all">All sources ({counts.all})</option>
-              <option value="company">Company careers sites ({counts.company})</option>
-              <option value="alerts">Job-alert emails ({counts.alerts})</option>
-              <option value="boards">Job boards &amp; feeds ({counts.boards})</option>
+              <option value="all">All sources{count('all')}</option>
+              <option value="company">Company careers sites{count('company')}</option>
+              <option value="alerts">Job-alert emails{count('alerts')}</option>
+              <option value="boards">Job boards &amp; feeds{count('boards')}</option>
             </select>
             <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort">
               <option value="match">Best match first</option>

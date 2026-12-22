@@ -63,7 +63,7 @@ export function useJobPages(query: PostingQuery | null): JobPages {
 
   const drop = (p: Posting) =>
     setHeld((h) => {
-      if (!h) return h
+      if (!h || h.query.status !== query?.status) return h // it was on the tab you've left since
       const { counts, items, total, waiting, reviewed_below } = h.page
       const left = items.filter((x) => x.id !== p.id)
       const mine = left.length < items.length
