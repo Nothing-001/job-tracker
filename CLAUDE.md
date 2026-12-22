@@ -60,6 +60,19 @@ sites and Kush's own keys and data. In practice Claude Code:
 
 Everything else here, merging included, Claude Code follows as written.
 
+## Moving to a newer Claude model
+
+Anthropic's migration guides (platform.claude.com/docs/en/about-claude/models/migration-guide) decide what a request may
+contain. Read the guide for the target model before changing a model id, then check `AnthropicAPILLM` in `llm.py`
+against it. For the 5.x models (`current_generation` in `llm.py`) that means: no `temperature`, `top_p` or `top_k`;
+no forced `tool_choice` (`auto`, with the prompt asking for the tool); no prefill; no thinking budget or disabling
+(thinking is adaptive, `output_config.effort` sets how much: `low` for quick extraction); read content blocks by `type`
+(a `thinking` block can come first); allow `max_tokens` for thinking; handle `stop_reason: "refusal"`; and don't ask the
+model to write its reasoning in tags. Older ids keep the old request shape. `tests/test_api_model_rules.py` covers both.
+The Claude Code route (`claude -p`) uses the aliases `sonnet` and `haiku`, which the installed CLI maps to a model by its
+own version: update the CLI (`claude update`) to move it. Model names live in `config.py`, the README and
+`backend/.env.example`.
+
 ## Commands (PowerShell)
 
 In Git Bash, use forward slashes (`.venv/Scripts/python`). From `backend`:

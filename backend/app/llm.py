@@ -301,16 +301,23 @@ class AnthropicAPILLM:
             raise LLMError("ANTHROPIC_API_KEY is not set.")
         model = (self.light_model if tier == "light" else None) or self.model
         started = time.monotonic()
-        # Forcing a single tool call is a reliable way to get schema-shaped JSON back.
-        body = {
+        tool = {"name": "respond", "description": "Return the result.", "input_schema": schema}
+        body: dict = {
             "model": model,
-            "max_tokens": 16000,  # a tailored LaTeX resume plus notes can run to several thousand tokens
-            "temperature": 0,
+            "max_tokens": 16000,  # a tailored LaTeX resume plus notes can run to several thousand tokens; thinking counts too
             "system": system,
             "messages": [{"role": "user", "content": prompt}],
-            "tools": [{"name": "respond", "description": "Return the result.", "input_schema": schema}],
-            "tool_choice": {"type": "tool", "name": "respond"},
+            "tools": [tool],
         }
+        if current_generation(model):
+            # The 5.x models answer 400 to temperature and to a forced tool choice, and think adaptively: effort says how
+            # much (quick extraction low, matching and writing at the default), and the prompt says to use the tool.
+            body["tool_choice"] = {"type": "auto"}
+            body["output_config"] = {"effort": "low" if tier == "light" else "medium"}
+            body["system"] = system + "\n\nReturn your answer by calling the respond tool, and only that."
+        else:
+            body["temperature"] = 0  # the same question gets the same answer, run after run
+            body["tool_choice"] = {"type": "tool", "name": "respond"}  # a reliable way to get schema-shaped JSON back
         headers = {"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
         try:
             r = httpx.post(self.URL, json=body, headers=headers, timeout=self.timeout_s)
@@ -319,15 +326,36 @@ class AnthropicAPILLM:
         if r.status_code != 200:
             raise LLMError(f"Anthropic API error {r.status_code}: {r.text[:300]}")
         data = r.json()
-        if data.get("stop_reason") == "max_tokens":
+        stop = data.get("stop_reason")
+        if stop == "max_tokens":
             raise LLMError("The AI response was cut off (too long). Try a shorter resume or job description.")
+        if stop == "refusal":
+            raise LLMError("The AI declined this request.")
         u = data.get("usage") or {}
         record_usage(task, model, int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
                      int(u.get("output_tokens") or 0), time.monotonic() - started)
-        for block in data.get("content", []):
-            if block.get("type") == "tool_use":
+        blocks = [b for b in data.get("content", []) if isinstance(b, dict)]  # a thinking block can come first
+        for block in blocks:
+            if block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
                 return block["input"]
+        for block in reversed(blocks):  # answered in text instead of calling the tool
+            if block.get("type") == "text":
+                try:
+                    out = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", (block.get("text") or "").strip()))
+                except ValueError:
+                    break
+                if isinstance(out, dict):
+                    return out
         raise LLMError("Anthropic API returned no structured output.")
+
+
+_CURRENT_MODEL = re.compile(r"^claude-(?:sonnet|opus|haiku|fable|mythos)-[5-9](?:-\d+)?$")
+
+
+def current_generation(model: str) -> bool:
+    """Whether `model` is a 5.x or later Claude (claude-sonnet-5-6, claude-haiku-5-5): the ones whose API rules differ
+    (docs: platform.claude.com/docs/en/models/sonnet-5-6/migration-guide). Older ids keep the old request shape."""
+    return bool(_CURRENT_MODEL.match((model or "").strip().lower()))
 
 
 # --------------------------------------------------------------------------------------------- limits and backups
