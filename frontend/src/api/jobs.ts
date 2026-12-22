@@ -1,5 +1,6 @@
 import type { Application } from './applications'
 import { json, request } from './client'
+import type { Preferences } from './settings'
 
 export interface StillOpen {
   answer: 'open' | 'gone' | 'unclear' | 'unsupported'
@@ -177,13 +178,17 @@ export interface CatalogCompany {
   new: boolean
   sources: SourceStatus[]
 }
-export type BoardId = 'adzuna' | 'jooble' | 'jsearch' | 'serpapi' | 'apify' | 'himalayas' | 'remoteok' | 'jobicy' | 'wwr' | 'arbeitnow' | 'hn'
+/** The search APIs and feeds, by the name of their switch: use_adzuna is adzuna's. */
+export type BoardId = keyof Preferences extends infer K ? (K extends `use_${infer Id}` ? Id : never) : never
 export interface BoardStatus {
   id: BoardId
   name: string
   enabled: boolean
   configured: boolean
-  setup: string
+  /** what it finds, and how much of its plan the checks use */
+  about: string
+  /** where its key comes from, and where it goes; empty when it needs none */
+  key_from: string
   /** only read when remote roles are allowed */
   remote_only: boolean
   ok: boolean | null

@@ -87,14 +87,9 @@ def source_label(source: str) -> tuple[str, str | None]:
         name = ALERT_NAMES.get(key) or {"google": "Google Careers", "microsoft": "Microsoft Careers"}.get(key)
         return (f"{name} alert" if name else "Job-alert email"), None
     if board := BOARDS_BY_ID.get(kind):
-        return SHORT_NAMES.get(kind, board.name), board.credit
+        return board.on_jobs or board.name, board.credit
     return {
         "email": ("Job-alert email", None),
         "manual": ("Imported", None),
         "rss": (f"Feed · {key}", None),
     }.get(kind, (kind.title() or "Unknown", None))
-
-
-# Shorter names for the job list than the Settings ones.
-SHORT_NAMES = {"himalayas": "Himalayas", "hn": "HN: Who is hiring?", "remoteok": "Remote OK", "jobicy": "Jobicy",
-               "arbeitnow": "Arbeitnow", "apify": "Apify (careers sites)"}

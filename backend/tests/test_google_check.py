@@ -27,8 +27,8 @@ def test_the_same_job_is_matched_by_company_and_title_not_by_a_loose_word():
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch, tmp_path):
-    monkeypatch.setattr(S.boards, "_usage_path", lambda: tmp_path / "jsearch-usage.json")
+def fresh_budget(monkeypatch, settings, tmp_path):
+    settings(data_dir=str(tmp_path))  # an unused month
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 

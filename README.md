@@ -299,14 +299,15 @@ backend/app/
     sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,
                        recruitee, personio, breezy, teamtailor, rippling, workday, eightfold, oracle, jibe, amazon,
                        radancy; boards (Adzuna, Jooble, JSearch, Himalayas, Hacker News, RSS); remote_boards (Remote
-                       OK, Jobicy, We Work Remotely, Arbeitnow); apify; polite (robots.txt, pacing, rate limits,
+                       OK, Jobicy, We Work Remotely, Arbeitnow); apify; plans (searches left this month); polite (robots.txt, pacing, rate limits,
                        bot checks, blocked sites, public addresses only: the HTTP client); lookup (is one job still up); find (a job by its title, on
                        a company's own site); safe (pasted links); tokens (the platform table, naming a source,
                        detecting a company's board); base (shared types)
     catalog.py         the built-in employer list · catalog_boards.py  the "More employers" boards, from public lists
     catalog_yc.py      the "Y Combinator startups" group
-    registry.py        every source, read or not, with its status; the search APIs and feeds a check reads;
-                       per-source counts after each check
+    registry.py        every source, read or not, with its status and counts. A search API or feed is one BOARDS row:
+                       its reader, key, plan and wording, used by the check, Settings and the Sources tab alike
+    source_status.py   the Sources tab: how each source did on the last check, and trying out a careers link
     discovery.py       one check, step by step, and running checks and AI reviews in the background
     fetching.py        which sources a check reads, reading each in parallel, fetching full descriptions
     filters.py         whether a posting fits your search: title, level, department, age, place

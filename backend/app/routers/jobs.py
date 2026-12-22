@@ -1,6 +1,5 @@
 from typing import Annotated
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -15,18 +14,16 @@ from ..owner import use_ai
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, http_url
 from ..security import get_current_user
-from ..services import catalog, listing
+from ..services import listing, source_status
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
-from ..services.fetching import DETECT_VERSION, plan_sources, search_terms
-from ..services.filters import DROP_REASONS
+from ..services.fetching import plan_sources
 from ..services.google_match import same_job_hits
 from ..services.matching import estimate_pay
 from ..services.posting_view import PostingOut, posting_out
 from ..services.postings import add_to_board, import_posting
-from ..services.registry import BOARDS, STATUSES, registry
-from ..services.source_labels import ALERT_PLATFORMS, alert_coverage
+from ..services.registry import STATUSES, registry
 from ..services.sources import DiscoveryError
 from ..user_settings import get_user_settings, preferences_of
 
@@ -124,68 +121,7 @@ def refresh_status(db: Session = Depends(get_db), user: User = Depends(get_curre
 # ------------------------------------------------------------------ where jobs come from
 @router.get("/sources")
 def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    s = get_settings()
-    prefs = preferences_of(db, user)
-    report = get_user_settings(db, user).discovery_report or {}
-    resolved = report.get("resolved") or {}
-    by_token = {r.get("token"): r for r in report.get("sources") or []}
-    selected = set(prefs.companies)
-
-    def status_of(tokens: list[str], portal: str | None = None) -> list[dict]:
-        out = []
-        for t in tokens:
-            r = by_token.get(t) or {}
-            entry = resolved.get(t) or {}
-            found = entry.get("to") if t.startswith("auto:") and entry.get("v") == DETECT_VERSION else None
-            out.append({
-                "token": t, "platform": S.platform_name(found or t), "board": S.board_label(found or t),
-                "careers_url": S.careers_page(found or t) or portal,
-                "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"), "error": r.get("error"),
-                "skipped": r.get("skipped"), "resolved": found, "note": r.get("note"), "dropped": r.get("dropped") or {},
-                "unreachable": bool(r.get("unreachable")),
-            })
-        return out
-
-    companies = []
-    for c in catalog.CATALOG:
-        portal = catalog.portal_of(c)
-        companies.append({
-            "id": c.id, "name": c.name, "group": c.group, "hubs": list(c.hubs), "automatic": bool(c.sources),
-            "portal": portal, "note": c.note, "default": c.default, "selected": c.id in selected, "new": catalog.is_new(c),
-            "sources": status_of(list(c.sources), portal),
-        })
-    custom = []
-    for t in prefs.career_sites:
-        comp = catalog.BY_TOKEN.get(t)
-        custom.append({"label": comp.name if comp else t.split(":", 1)[-1], **status_of([t])[0]})
-    boards = []
-    for b in BOARDS:
-        r = by_token.get(b.id) or {}
-        boards.append({
-            "id": b.id, "name": b.name, "enabled": b.enabled(prefs), "configured": b.configured(s), "setup": b.setup,
-            "remote_only": b.remote_only, "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"),
-            "error": r.get("error"), "dropped": r.get("dropped") or {},
-        })
-    feeds = []
-    for url in prefs.rss_feeds:
-        r = by_token.get(f"rss:{url}") or {}
-        feeds.append({"url": url, "ok": r.get("ok"), "fetched": r.get("fetched"), "kept": r.get("kept"), "error": r.get("error"),
-                      "skipped": r.get("skipped")})
-    coverage = alert_coverage(db, user.id)
-    return {
-        "groups": [{"id": g, "name": n} for g, n in catalog.GROUPS],
-        "companies": companies,
-        "custom": custom,
-        "boards": boards,
-        "feeds": feeds,
-        "alerts": [
-            {"id": pid, "name": name, "setup_url": url, **{"emails": 0, "jobs": 0, "last_email": None, **coverage.get(pid, {})}}
-            for pid, name, _, url in ALERT_PLATFORMS
-        ],
-        "last_run": _last_run(report),
-        "planned": len(plan_sources(prefs)),
-        "drop_reasons": DROP_REASONS,
-    }
+    return source_status.overview(db, user)
 
 
 @router.get("/sources/registry")
@@ -193,22 +129,6 @@ def source_registry(db: Session = Depends(get_db), user: User = Depends(get_curr
     """Every source the app knows of, readable or not: how it's read, its status, cost, restrictions and numbers."""
     prefs = preferences_of(db, user)
     return {**registry(db, user, prefs, get_settings(), [p.token for p in plan_sources(prefs)]), "statuses": STATUSES}
-
-
-def _last_run(report: dict) -> dict | None:
-    """The last check in numbers. Companies with no public job feed aren't counted as read or as failed."""
-    if not report:
-        return None
-    runs = report.get("sources") or []
-    out = {k: report.get(k) for k in ("ran_at", "seconds", "fetched", "added", "ai_scored", "closing")}
-    out.update(
-        read=sum(1 for r in runs if r.get("ok")),
-        no_feed=sum(1 for r in runs if r.get("skipped") == "no_feed"),
-        opted_out=sum(1 for r in runs if r.get("skipped") == "robots"),
-        failed=sum(1 for r in runs if not r.get("ok") and not r.get("skipped")),
-        bot_checks=sum(1 for r in runs if not r.get("ok") and "answered with a bot check" in (r.get("error") or "")),
-    )
-    return out
 
 
 class CheckIn(BaseModel):
@@ -219,37 +139,7 @@ class CheckIn(BaseModel):
 def check_source(body: CheckIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Try a careers link or company name right away: which platform it is and what it lists today."""
     limiter.check(f"source-check:{user.id}", 20, 3600)
-    try:
-        token = S.parse_source(body.source)
-    except ValueError as e:
-        raise HTTPException(422, str(e)) from e
-    try:
-        found = S.detect(token.split(":", 1)[1]) if token.startswith("auto:") else token
-        if found:
-            comp = catalog.BY_TOKEN.get(found)
-            raws = S.fetch_token(found, comp.name if comp else None, search_terms(preferences_of(db, user)))
-    except DiscoveryError as e:  # includes "the site's robots.txt says no"
-        raise HTTPException(422, str(e)) from e
-    except httpx.HTTPError:
-        raise HTTPException(502, "Couldn't reach that careers site right now.") from None
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise HTTPException(502, "That careers site answered with data in an unexpected format.") from None
-    if not found:
-        raise HTTPException(
-            404, "Couldn't find that company on Greenhouse, Lever, Ashby, Workable or SmartRecruiters. Paste a link to "
-            "one of its job postings instead."
-        )
-    india = [r for r in raws if S.is_indian(r.location) or r.india_checked]
-    return {
-        "token": token,
-        "resolved": found if found != token else None,
-        "platform": S.platform_name(found),
-        "company": (raws[0].company if raws else None),
-        "careers_url": S.careers_page(found),
-        "fetched": len(raws),
-        "in_india": len(india),
-        "sample": [{"title": r.title, "location": r.location} for r in (india or raws)[:5]],
-    }
+    return source_status.try_source(body.source, preferences_of(db, user))
 
 
 # ------------------------------------------------------------------ manual import

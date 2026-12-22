@@ -4,7 +4,7 @@ is doing. Nothing is left out silently: a source the app can't or won't read is 
 Two tables live here:
 
 - BOARDS: the search APIs and feeds a check reads (not company boards, which come from the catalog and your own
-  careers links). Each has a `use_<id>` switch in your settings; some need a key in backend/.env.
+  careers links), with everything there is to say about each.
 - REGISTRY: one entry per source, readable or not, for the registry view (GET /api/jobs/sources/registry).
 
 `record_checks` keeps per-source counts after each check (models.SourceStat): last success, last error, and the
@@ -30,13 +30,29 @@ from .sources import RawPosting, SearchTerms
 # ------------------------------------------------------------------ search APIs and feeds a check reads
 @dataclass(frozen=True)
 class Board:
+    """All there is to say about one search API or feed: the check reads it from here, and so do its switch and key in
+    Settings, the Sources tab, the registry below and `check_sources --boards`."""
+
     id: str  # the source token, and the `use_<id>` switch in Preferences
     name: str
     fetch: Callable[[SearchTerms], list[RawPosting]]
-    setup: str  # shown in Settings: how to turn it on, or what it covers
+    about: str  # what it finds, and how much of a plan the checks use
+    method: str  # how it's read
+    rules: str = ""  # the source's own rules the app keeps to
+    group: str = "search"  # a key of GROUPS
+    cost: str = "Free"
     keys: tuple[str, ...] = ()  # Settings fields that must be set for it to work
+    key_from: str = ""  # where the key comes from, and where it goes
+    paid: bool = False  # each job it returns costs money
     remote_only: bool = False  # only read when you allow remote roles
     credit: str | None = None  # link shown next to its jobs, where its terms ask for one
+    url: str | None = None
+    on_jobs: str = ""  # what its jobs say they're from, when the name is too long for that
+    in_registry: str = ""  # its name in the registry, when there's more to say there
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} (remote jobs)" if self.remote_only else self.name
 
     def configured(self, s: Settings) -> bool:
         return all(getattr(s, k, None) for k in self.keys)
@@ -48,39 +64,51 @@ class Board:
         return self.enabled(prefs) and self.configured(s) and (prefs.remote_ok or not self.remote_only)
 
 
+_JS, _SA = S.plans.JSEARCH, S.plans.SERPAPI
+
 BOARDS: tuple[Board, ...] = (
-    Board("adzuna", "Adzuna", S.fetch_adzuna,
-          "Free key from developer.adzuna.com → ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env",
-          keys=("adzuna_app_id", "adzuna_app_key")),
-    Board("jooble", "Jooble", S.fetch_jooble,
-          "Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env", keys=("jooble_api_key",)),
+    Board("adzuna", "Adzuna", S.fetch_adzuna, "Job listings in India.",
+          "Official API (your key)", "Attribution to Adzuna.", cost="Free key",
+          keys=("adzuna_app_id", "adzuna_app_key"),
+          key_from="Free key from developer.adzuna.com → ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env."),
+    Board("jooble", "Jooble", S.fetch_jooble, "Job listings in India.",
+          "Official API (your key)", "Keys are per country.", cost="Free key, daily limit",
+          keys=("jooble_api_key",), key_from="Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env."),
     Board("jsearch", "JSearch (Google for Jobs)", S.fetch_jsearch,
-          "Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env. The free plan is 200 searches a "
-          "month: checks use one each (up to 130 a month) and Check on Google the rest.", keys=("jsearch_api_key",)),
+          f"What Google for Jobs lists. The free plan is {_JS.a_month} searches a month: checks use one each (up to "
+          f"{_JS.for_checks} a month) and Check on Google the rest.",
+          "Licensed API (your key)", f"The app stops at {_JS.stop_at} a month.", cost=f"Free: {_JS.a_month} searches a month",
+          keys=("jsearch_api_key",), key_from="Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env.",
+          in_registry="JSearch: Google for Jobs (LinkedIn, Indeed, Glassdoor and company listings)"),
     Board("serpapi", "SerpApi (Google Jobs)", S.fetch_serpapi,
-          "Free key from serpapi.com → SERPAPI_API_KEY in backend/.env. The free plan is 250 searches a month: checks "
-          "use one each, up to 4 a day and 240 a month.", keys=("serpapi_api_key",)),
+          f"What Google Jobs lists in India. The free plan is {_SA.a_month} searches a month: checks use one each, up to "
+          f"{_SA.checks_a_day} a day and {_SA.for_checks} a month.",
+          "Licensed API (your key)", f"The app stops at {_SA.stop_at} a month and {_SA.checks_a_day} a day.",
+          cost=f"Free: {_SA.a_month} searches a month",
+          keys=("serpapi_api_key",), key_from="Free key from serpapi.com → SERPAPI_API_KEY in backend/.env.",
+          url="https://serpapi.com/google-jobs-api",
+          in_registry="SerpApi: Google Jobs (company careers pages, including ones that refuse the app)"),
     Board("apify", "Apify: company careers sites", S.fetch_apify,
-          "Paid per job ($0.012 a job on Apify's free plan). Token from console.apify.com → APIFY_TOKEN in "
-          "backend/.env. Reads jobs in India from companies' own hiring systems, once a day, up to "
-          "APIFY_MONTHLY_JOBS (350) a month, about $4.50, inside Apify's $5 free monthly credit.",
-          keys=("apify_token",)),
-    Board("himalayas", "Himalayas (remote jobs)", S.fetch_himalayas, "Only used when remote roles are allowed.",
-          remote_only=True, credit="https://himalayas.app"),
-    Board("remoteok", "Remote OK (remote jobs)", S.fetch_remoteok,
-          "Remote jobs open to people in Asia or anywhere. Only used when remote roles are allowed.",
-          remote_only=True, credit="https://remoteok.com"),
-    Board("jobicy", "Jobicy (remote jobs)", S.fetch_jobicy,
-          "Remote jobs open to people in India. Only used when remote roles are allowed.",
-          remote_only=True, credit="https://jobicy.com"),
-    Board("wwr", "We Work Remotely", S.fetch_wwr,
-          "Its programming feed, jobs open anywhere. Only used when remote roles are allowed.",
-          remote_only=True, credit="https://weworkremotely.com"),
-    Board("arbeitnow", "Arbeitnow (remote jobs)", S.fetch_arbeitnow,
-          "Its remote jobs (most of its other jobs are in Germany). Only used when remote roles are allowed.",
-          remote_only=True, credit="https://www.arbeitnow.com"),
+          "Jobs in India from companies' own hiring systems, once a day, up to APIFY_MONTHLY_JOBS (350) a month: about "
+          "$4.50, inside Apify's $5 free monthly credit.",
+          "Paid data API (your token)", "Pay per job; one run a day.",
+          cost="$0.012 a job and $0.01 a run on the free plan; capped at 350 jobs a month (about $4.50)", paid=True,
+          keys=("apify_token",), key_from="Optional, paid per job. Token from console.apify.com → APIFY_TOKEN in backend/.env.",
+          url="https://apify.com/fantastic-jobs/career-site-job-listing-api", on_jobs="Apify (careers sites)",
+          in_registry="Apify: Career Site Job Listing API"),
+    Board("himalayas", "Himalayas", S.fetch_himalayas, "Jobs open to people in India.",
+          "Public API", "Credit and link back.", "remote", remote_only=True, credit="https://himalayas.app"),
+    Board("remoteok", "Remote OK", S.fetch_remoteok, "Jobs open to people in Asia or anywhere.",
+          "Public JSON feed", "Credit Remote OK and link to its listing.", "remote", remote_only=True, credit="https://remoteok.com"),
+    Board("jobicy", "Jobicy", S.fetch_jobicy, "Jobs open to people in India.",
+          "Public API", "Credit Jobicy and link to its listing.", "remote", remote_only=True, credit="https://jobicy.com"),
+    Board("wwr", "We Work Remotely", S.fetch_wwr, "Its programming feed: jobs open anywhere.",
+          "RSS feed", "Link to its listing.", "remote", remote_only=True, credit="https://weworkremotely.com"),
+    Board("arbeitnow", "Arbeitnow", S.fetch_arbeitnow, "Its remote jobs (most of the others are in Germany).",
+          "Public API", "Link back to Arbeitnow.", "remote", remote_only=True, credit="https://www.arbeitnow.com"),
     Board("hn", "Hacker News: Who is hiring?", S.fetch_hn, "The monthly thread, filtered to India and remote-friendly posts.",
-          credit="https://news.ycombinator.com/submitted?id=whoishiring"),
+          "Official API (Algolia)", group="other", credit="https://news.ycombinator.com/submitted?id=whoishiring",
+          on_jobs="HN: Who is hiring?"),
 )
 BOARDS_BY_ID = {b.id: b for b in BOARDS}
 
@@ -169,15 +197,7 @@ REGISTRY: tuple[Entry, ...] = (
           url="https://www.whatsapp.com/legal/terms-of-service",
           reason="WhatsApp has no way to read groups or channels: its terms forbid automated access, and its business "
           "API only sends messages. Groups are private. Open the group yourself and use Import a job in Discover for the ones you like (paste the link or the text)."),
-    # Search APIs and feeds the app reads (BOARDS)
-    Entry("adzuna", "Adzuna", "search", "Official API (your key)", "Free key", "Attribution to Adzuna.", kinds=("adzuna",)),
-    Entry("jooble", "Jooble", "search", "Official API (your key)", "Free key, daily limit", "Keys are per country.",
-          kinds=("jooble",)),
-    Entry("jsearch", "JSearch: Google for Jobs (LinkedIn, Indeed, Glassdoor and company listings)", "search",
-          "Licensed API (your key)", "Free: 200 searches a month", "The app stops at 190 a month.", kinds=("jsearch",)),
-    Entry("serpapi", "SerpApi: Google Jobs (company careers pages, including ones that refuse the app)", "search",
-          "Licensed API (your key)", "Free: 250 searches a month", "The app stops at 240 a month and 4 a day.",
-          kinds=("serpapi",), url="https://serpapi.com/google-jobs-api"),
+    *(Entry(b.id, b.in_registry or b.name, b.group, b.method, b.cost, b.rules, kinds=(b.id,), url=b.url) for b in BOARDS),
     Entry("theirstack", "TheirStack job search API", "search", "Not read", "Free: 200 job credits a month",
           "One credit per job returned.", url="https://theirstack.com/",
           reason="Its free plan returns at most 200 jobs a month, too few to search with."),
@@ -190,22 +210,11 @@ REGISTRY: tuple[Entry, ...] = (
                  "revenue share; they ban building an independent job database or search index from its data, and "
                  "they need a declared fixed IP address, which a laptop at home doesn't have. India isn't confirmed "
                  "on its pages, and every request needs the viewer's IP, browser string and Referer."),
-    Entry("apify", "Apify: Career Site Job Listing API", "search", "Paid data API (your token)",
-          "$0.012 a job and $0.01 a run on the free plan; capped at 350 jobs a month (about $4.50)",
-          "Pay per job; one run a day.", kinds=("apify",),
-          url="https://apify.com/fantastic-jobs/career-site-job-listing-api"),
     Entry("apify_scrapers", "Apify scrapers for LinkedIn, Indeed, Glassdoor", "search", "Not read",
           "$0.04 to $5 per 1,000 jobs", "They scrape sites whose terms forbid it, through rotating proxies.",
           url="https://apify.com/store",
           reason="They read LinkedIn, Indeed and Glassdoor through rotating proxies, which those sites' terms forbid. "
           "No Apify actor was found for Naukri, Wellfound, Instahyre, Cutshort or YC."),
-    Entry("himalayas", "Himalayas", "remote", "Public API", _FREE, "Credit and link back.", kinds=("himalayas",)),
-    Entry("remoteok", "Remote OK", "remote", "Public JSON feed", _FREE, "Credit Remote OK and link to its listing.",
-          kinds=("remoteok",)),
-    Entry("jobicy", "Jobicy", "remote", "Public API", _FREE, "Credit Jobicy and link to its listing.", kinds=("jobicy",)),
-    Entry("wwr", "We Work Remotely", "remote", "RSS feed", _FREE, "Link to its listing.", kinds=("wwr",)),
-    Entry("arbeitnow", "Arbeitnow", "remote", "Public API", _FREE, "Link back to Arbeitnow.", kinds=("arbeitnow",)),
-    Entry("hn", "Hacker News: Who is hiring?", "other", "Official API (Algolia)", _FREE, "", kinds=("hn",)),
     Entry("rss", "Your RSS and Atom feeds", "other", "RSS / Atom", _FREE, "", kinds=("rss",)),
     # Hiring platforms: read from each company's public job board
     *(Entry(k, p.name if p.name != "Careers site" else f"Careers site ({k})", "ats",
@@ -332,7 +341,7 @@ def _status(e: Entry, prefs: Preferences, s: Settings, planned: dict[str, int], 
     if not e.kinds:
         return ("alerts", e.reason) if e.alert else ("unsupported", e.reason)
     if board and not board.configured(s):
-        return "needs_key", board.setup
+        return "needs_key", f"{board.about} {board.key_from}"
     if board and not board.enabled(prefs):
         return "off", "Turned off in Settings → Job search."
     if board and board.remote_only and not prefs.remote_ok:

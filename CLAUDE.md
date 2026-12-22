@@ -114,7 +114,10 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 
 - **Sources** (`services/registry.py`): `REGISTRY` lists every source, read or not, with how it's read, cost,
   restrictions and the reason for any that isn't (Discover → Sources → Every source; `docs/source-coverage.md` is the
-  report). `BOARDS` are the search APIs and feeds a check reads, each switched by `use_<id>` in Preferences. Company
+  report). `BOARDS` are the search APIs and feeds a check reads: one row holds all there is to say about one (reader, key,
+  plan, wording), and the check, Settings, the Sources tab and `check_sources --boards` read it. A new one is that row,
+  its reader, a `use_<id>` switch in Preferences (and in `frontend/src/api/settings.ts`) and, if it needs a key, a
+  setting with its line in `.env.example`; `tests/test_one_row_per_source.py` names whatever is missing. Company
   boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page and
   listing kind ("full" or "search"), which also sets the closing rules. A new platform is one row there plus its
   reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).

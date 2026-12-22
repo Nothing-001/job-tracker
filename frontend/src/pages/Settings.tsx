@@ -377,18 +377,11 @@ function Connections({ data }: { data: SettingsData }) {
           {ai ? `${ai.provider === 'claude_code' ? 'Claude Code' : 'Anthropic API'} · ${ai.detail}` : 'Checking…'}
           {ai?.usage && <div className="muted small-text">{ai.usage}</div>}
         </StatusRow>
-        <StatusRow title="Adzuna job search" ok={data.features.adzuna}>
-          {data.features.adzuna ? 'Searching Indian job listings.' : 'Free key from developer.adzuna.com → ADZUNA_APP_ID / ADZUNA_APP_KEY in backend/.env.'}
-        </StatusRow>
-        <StatusRow title="Jooble job search" ok={data.features.jooble}>
-          {data.features.jooble ? 'Searching Jooble India.' : 'Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env.'}
-        </StatusRow>
-        <StatusRow title="JSearch job search (optional)" ok={data.features.jsearch}>
-          {data.features.jsearch ? 'Searching Google for Jobs, within the free 200 searches a month.' : 'Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env.'}
-        </StatusRow>
-        <StatusRow title="SerpApi Google Jobs search (optional)" ok={data.features.serpapi}>
-          {data.features.serpapi ? 'Searching Google Jobs, within the free 250 searches a month.' : 'Free key from serpapi.com → SERPAPI_API_KEY in backend/.env.'}
-        </StatusRow>
+        {data.keyed_sources.map((k) => (
+          <StatusRow key={k.id} title={k.name} ok={k.ready}>
+            {k.about} {!k.ready && k.key_from}
+          </StatusRow>
+        ))}
         <StatusRow title="Form autofill" ok={autofill ? autofill.enabled && autofill.playwright_installed && autofill.is_owner : null}>
           {!autofill
             ? 'Checking…'

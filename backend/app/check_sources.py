@@ -3,7 +3,7 @@
     python -m app.check_sources                      # every company in the built-in list
     python -m app.check_sources --company adobe nvidia
     python -m app.check_sources --source https://jobs.lever.co/cred razorpay
-    python -m app.check_sources --boards             # Adzuna, Jooble, Himalayas, Hacker News
+    python -m app.check_sources --boards             # also the search APIs and feeds (one search of each plan)
     python -m app.check_sources --json report.json   # also save the full results
 
 Nothing is stored in the database. Use it after changing the company list, or when Discover's Sources tab
@@ -20,6 +20,7 @@ from .config import get_settings
 from .services import catalog
 from .services import sources as S
 from .services.fetching import PlannedSource, fetch_one, search_terms
+from .services.registry import BOARDS
 from .textutil import console_safe
 from .user_settings import Preferences
 
@@ -29,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Check job sources live.")
     ap.add_argument("--company", nargs="*", default=None, help="catalog ids (default: all companies with sources)")
     ap.add_argument("--source", nargs="*", default=None, help="careers links, platform:name tokens or company names")
-    ap.add_argument("--boards", action="store_true", help="also check Adzuna, Jooble, Himalayas and Hacker News")
+    ap.add_argument("--boards", action="store_true", help="also check the search APIs and feeds; ones with a monthly plan use one search")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--json", help="write the full results to this file")
     args = ap.parse_args(argv)
@@ -55,24 +56,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"info  {comp.name}: no automatic source; careers page {catalog.portal_of(comp)}")
             plan += [PlannedSource(t, comp.name, comp.id, comp.name) for t in comp.sources]
     if args.boards:
-        cfg = get_settings()
-        if cfg.adzuna_app_id and cfg.adzuna_app_key:
-            plan.append(PlannedSource("adzuna", "Adzuna"))
-        else:
-            print("skip  Adzuna: no ADZUNA_APP_ID / ADZUNA_APP_KEY in backend/.env")
-        if cfg.jooble_api_key:
-            plan.append(PlannedSource("jooble", "Jooble"))
-        else:
-            print("skip  Jooble: no JOOBLE_API_KEY in backend/.env")
-        if cfg.jsearch_api_key:
-            plan.append(PlannedSource("jsearch", "JSearch"))
-        else:
-            print("skip  JSearch: no JSEARCH_API_KEY in backend/.env")
-        if cfg.serpapi_api_key:
-            plan.append(PlannedSource("serpapi", "SerpApi"))
-        else:
-            print("skip  SerpApi: no SERPAPI_API_KEY in backend/.env")
-        plan += [PlannedSource("himalayas", "Himalayas"), PlannedSource("hn", "Hacker News")]
+        for b in BOARDS:
+            if not b.configured(get_settings()):
+                print(f"skip  {b.name}: no key. {b.key_from}")
+            elif b.paid:
+                print(f"skip  {b.name}: every job it returns costs money, so only a check reads it")
+            else:
+                plan.append(PlannedSource(b.id, b.name))
 
     terms = search_terms(Preferences())
     print(f"Checking {len(plan)} sources (roles: {', '.join(terms.queries)}; India only: {terms.india})…\n")

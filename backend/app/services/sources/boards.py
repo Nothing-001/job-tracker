@@ -1,10 +1,8 @@
 """Job-search APIs and feeds: Adzuna, Jooble, JSearch, SerpApi, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
 
-import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -15,6 +13,7 @@ from ...config import get_settings
 from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay
 from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, feed_date, is_indian, parse_xml
+from .plans import JSEARCH, SERPAPI
 from .polite import client
 from .safe import safe_get
 
@@ -117,47 +116,6 @@ def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
 
 
 # ------------------------------------------------------------------ JSearch (Google for Jobs, via OpenWeb Ninja)
-_JSEARCH_MONTHLY_CAP = 190  # the free plan gives 200 searches a month; this leaves a few spare
-_JSEARCH_AUTO_LIMIT = 130  # automatic checks stop here, so the last 60 searches stay for Check on Google
-_JSEARCH_AUTO_PER_DAY = 3  # and make one search per check, at most 3 checks a day
-
-
-def _usage_path() -> Path:
-    return get_settings().data_path / "jsearch-usage.json"
-
-
-def _spend(path: Path, cap: int, auto_limit: int, auto_per_day: int, automatic: bool) -> int | None:
-    """Count one search against this month's plan, kept in a small file so a restart doesn't forget it.
-    Returns how many searches have been made this month (this one included), or None when none is left for this
-    use: automatic checks stop early so the button still has searches left."""
-    now = datetime.now(UTC)
-    month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
-    used = auto_today = 0
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        if saved.get("month") == month:
-            used = int(saved.get("used", 0))
-            if saved.get("day") == day:
-                auto_today = int(saved.get("auto_today", 0))
-    except (OSError, ValueError, TypeError):
-        pass
-    if used >= (auto_limit if automatic else cap):
-        return None
-    if automatic and auto_today >= auto_per_day:
-        return None
-    used += 1
-    auto_today += 1 if automatic else 0
-    try:
-        path.write_text(json.dumps({"month": month, "used": used, "day": day, "auto_today": auto_today}), encoding="utf-8")
-    except OSError:
-        pass
-    return used
-
-
-def _spend_jsearch(automatic: bool) -> int | None:
-    return _spend(_usage_path(), _JSEARCH_MONTHLY_CAP, _JSEARCH_AUTO_LIMIT, _JSEARCH_AUTO_PER_DAY, automatic)
-
-
 def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     s = get_settings()
     if not s.jsearch_api_key:
@@ -165,7 +123,7 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     place = (terms.places or [""])[0]
     roles = terms.queries[:3]
     out: list[RawPosting] = []
-    spent = _spend_jsearch(automatic=True)  # one search per check; the role changes from one check to the next
+    spent = JSEARCH.spend()  # one search per check; the role changes from one check to the next
     if spent is None or not roles:
         return out
     # Every second search looks for one company the app can't read (the next one each time); the others search by role.
@@ -220,8 +178,8 @@ def google_lookup(title: str, company: str, location: str | None) -> list[dict[s
     s = get_settings()
     if not s.jsearch_api_key:
         raise DiscoveryError("Add a JSearch key (JSEARCH_API_KEY in backend/.env) to check jobs on Google.")
-    if _spend_jsearch(automatic=False) is None:
-        raise DiscoveryError("This month's 200 JSearch searches are used up; they start again on the 1st.")
+    if JSEARCH.spend(automatic=False) is None:
+        raise DiscoveryError(f"This month's {JSEARCH.a_month} JSearch searches are used up; they start again on the 1st.")
     where = (location or "").split(",")[0].strip()
     query = f"{title} at {company}" + (f" in {where}" if where else " in India")
     with client() as c:
@@ -239,18 +197,8 @@ def google_lookup(title: str, company: str, location: str | None) -> list[dict[s
 
 
 # ------------------------------------------------------------------ SerpApi (Google Jobs, free plan)
-_SERPAPI_MONTHLY_CAP = 240  # the free plan gives 250 searches a month (cached and failed ones don't count)
-_SERPAPI_AUTO_PER_DAY = 4  # one search per check, at most 4 checks a day: about 120 a month, the rest stay spare
 _AGO = re.compile(r"(\d+)\+?\s*(hour|day|week|month)s?\s+ago", re.I)
 _AGO_UNIT = {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}
-
-
-def _serpapi_usage_path() -> Path:
-    return get_settings().data_path / "serpapi-usage.json"
-
-
-def _spend_serpapi() -> int | None:
-    return _spend(_serpapi_usage_path(), _SERPAPI_MONTHLY_CAP, _SERPAPI_MONTHLY_CAP, _SERPAPI_AUTO_PER_DAY, True)
 
 
 def _posted_ago(text: Any) -> datetime | None:
@@ -281,7 +229,7 @@ def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
     roles = terms.queries[:3]
     if not roles:
         return []
-    spent = _spend_serpapi()
+    spent = SERPAPI.spend()
     if spent is None:
         return []
     place = (terms.places or [""])[0]
