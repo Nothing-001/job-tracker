@@ -153,6 +153,13 @@ downloading Chromium).
      Flipkart, Meta (terms), KPIT (reCAPTCHA), ZS (its job site shows "Application Maintenance" and `noindex`), Zerodha
      (2 legal roles), Info Edge sites. Unused code was removed with vulture and knip (PR #38); the website's own 4 days tags
      an unverified job, so `UNVERIFIED_TAG_DAYS` is gone from the backend.
+   **22 Dec vet:** a crawl of all 763 sources returned 60,068 postings; 80 sources returned nothing (67 `auto:` startups
+     with no public feed, 9 Workday sites on `wd1`/`wd5`, AMD and Schneider, 2 others). With Kush's saved settings
+     (Noida, Gurugram, Delhi; fresher; 45 days) 316 of them pass the filters; with "India" added, 1,909 do. Most of the
+     rest are other countries (location), senior titles (level) or older than 45 days (age: about 2,000 Indian jobs).
+     Pay: 261 of 308 priced jobs in the 21 Dec backup were AI estimates, 47 stated. The AI is now shown stated pay
+     from the same company and similar titles (`services/pay_reference.py`, PR #43). Adzuna has no keys set, so its
+     salary histogram is not used; a free key would add a market anchor.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
