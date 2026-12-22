@@ -190,6 +190,12 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
      A probe of 239 more names on the platforms the app reads found boards for 56, and 8 with India engineering jobs
      (Freecharge, Lendingkart, Unacademy, AbhiBus, Continental, JFrog, Clearwater Analytics, Vonage); they are added
      (785 employers). Relevant Indian jobs lost only to the 45-day age limit: 769 (321 of them 46-90 days old).
+   **23 Dec, merged:** the bugs a review of the whole codebase confirmed: one way to store, show and add a job (PR #49), the
+     site rules in the HTTP client itself (#50), a check that saves in steps and looks up only visible jobs (#51), and
+     Discover paged on the server, settings forms that keep what they save, and late answers dropped (#52). The review
+     also proposed a restructuring that Kush has not asked for: AI access and the ownership checks out of the routers;
+     one table per source (`check_sources.py` lacks 5 of the 11 `BOARDS`, and Settings has no Apify row); splitting
+     `closing.track`, `_sync_account`, `parse_pay` and `parse_source`; and CI limits on function size and layering.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
@@ -213,5 +219,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    platforms are still unchecked on live sites.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 20 Dec, up to and including
-   the hardening PR after #22 (sources and groups, the five fixes, blocked sites and public addresses, ExternalLink).
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #52.
