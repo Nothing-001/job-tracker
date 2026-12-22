@@ -373,7 +373,7 @@ class OutboundEmail(Base):
     subject: Mapped[str] = mapped_column(String(300))
     body: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(30), default="custom")  # follow_up | thank_you | referral_request | reply | custom
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | sending | sent | failed (routers/outreach.py)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | sending | sent | failed (services/outreach.py)
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)
     gmail_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     gmail_thread_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

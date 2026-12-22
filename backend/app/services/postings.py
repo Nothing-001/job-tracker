@@ -1,5 +1,5 @@
-"""Storing postings: how duplicates are recognised, filling in pay a later check finds, and the two ways postings
-arrive outside a check (job-alert emails and links or text you import)."""
+"""Storing postings: how duplicates are recognised, filling in pay a later check finds, the two ways postings arrive
+outside a check (job-alert emails and links or text you import), and adding one to the Board."""
 
 import logging
 import re
@@ -13,12 +13,13 @@ from sqlalchemy.orm import Session
 from .. import ai_models as M
 from .. import prompts as P
 from ..llm import LLM, LLMError, complete_checked
-from ..models import JobPosting, User
+from ..models import Application, JobPosting, Status, User
+from ..pipeline import guess_role_type, new_application
 from ..textutil import html_to_text, norm_company, norm_text
 from ..user_settings import Preferences, preferences_of
 from . import sources as S
 from .filters import company_source, passes_filters
-from .matching import ai_rerank_one, keyword_scores, resume_text_for
+from .matching import ai_rerank_one, display_score, keyword_scores, resume_text_for
 from .pay import parse_pay
 from .ranking import score_new
 from .sources import DiscoveryError, RawPosting
@@ -302,3 +303,41 @@ def import_posting(
         ai_rerank_one(db, user, llm, jp)
         db.commit()
     return jp
+
+
+# ------------------------------------------------------------------ from Discover to the Board
+# Sources the Board has a name for. Any other careers site is "company_site" there, and the rest is "discover".
+_NAMED_ON_BOARD = ("greenhouse", "lever", "workday", "linkedin", "naukri", "wellfound", "instahyre", "unstop", "email")
+
+
+def _board_source(source: str) -> str:
+    kind, _, key = source.partition(":")
+    name = key if kind == "alert" else kind
+    if name in _NAMED_ON_BOARD:
+        return name
+    return "company_site" if kind in S.PLATFORMS else "discover"
+
+
+def add_to_board(db: Session, p: JobPosting, prefs: Preferences) -> Application:
+    """The posting as an application on your wishlist, or the application it already became."""
+    app = db.get(Application, p.application_id) if p.application_id else None
+    if app is not None:
+        return app
+    app = new_application(
+        p.user_id, "created", "Added from Discover",
+        company=p.company or "Unknown company",
+        role=p.title,
+        role_type=guess_role_type(p.title),
+        location=p.location,
+        source=_board_source(p.source),
+        job_url=p.url,
+        jd_text=p.description,
+        status=Status.wishlist,
+        notes=f"Match {round(display_score(p, prefs))}/100. {p.ai_summary or ''}".strip(),
+    )
+    db.add(app)
+    db.flush()
+    p.status, p.application_id = "added", app.id
+    db.commit()
+    db.refresh(app)
+    return app

@@ -3,7 +3,9 @@ anything about HTTP; main.py answers with the status and the message."""
 
 
 class Problem(Exception):
-    status = 400
+    """The app couldn't do it, for a reason worth showing. The kinds below say whose move it is."""
+
+    status = 500
 
 
 class NotAllowed(Problem):

@@ -68,3 +68,11 @@ def test_the_site_readers_never_touch_the_database():
     assert len(readers) > 15
     for off_limits in ("sqlalchemy", "app.db", "app.models"):
         assert _using(off_limits, readers) == {}
+
+
+def test_the_routes_leave_the_work_to_the_services():
+    """A route reads the request and shapes the answer. Asking the AI and starting programs happen in a service, where
+    they can be used, and tested, without a request."""
+    routes = [m for m in MODULES if m.startswith("app.routers.")]
+    for work in ("app.prompts", "app.ai_models", "subprocess", "smtplib"):
+        assert _using(work, routes) == {}

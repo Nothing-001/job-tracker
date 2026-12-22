@@ -320,9 +320,13 @@ backend/app/
     semantic.py        the meaning model: download, read, encode · wordpiece.py  its tokenizer, in plain Python
     alerts.py          alerts when something stops working · reminders.py  morning summary, no-reply prompt
     gmail.py / mail.py / email_sync.py     OAuth, Gmail API, classification, pipeline updates
+    outreach.py        writing and sending your emails (each once, with a daily limit), who to write to next
+    assistant.py       what you ask the AI for: resume reviews, tailoring, letters, answers, prep sheets
+    analytics.py       the Analytics page's numbers
     files.py           files kept per account: resume PDFs, form-filling hand-overs · latex.py  LaTeX → PDF
-    ical.py            calendar files (.ics) · webpush.py / notify.py  encrypted notifications to your devices
-  autofill/            planner (pure logic) and the Playwright runner
+    calendar_feed.py   your rounds and deadlines as calendar events · ical.py  calendar files (.ics)
+     webpush.py / notify.py  encrypted notifications to your devices
+  autofill/            launch (opens the browser in its own process), planner (pure logic), runner (Playwright)
   routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar,
                        notifications, ranking. Routes read the request and shape the answer; the work is in services/,
                        which know nothing about requests (tests/test_layers.py checks both)

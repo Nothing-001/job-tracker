@@ -264,6 +264,17 @@ class Analytics(BaseModel):
     top_struggled_topics: list[TopicRow]
 
 
+# ---------- outreach ----------
+class Suggestion(BaseModel):
+    kind: str
+    application_id: int
+    company: str
+    role: str
+    reason: str
+    contact_id: int | None
+    contact_name: str | None
+
+
 # ---------- AI ----------
 class AIStatus(BaseModel):
     provider: str

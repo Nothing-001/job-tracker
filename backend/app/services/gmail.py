@@ -18,11 +18,13 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..clock import utcnow
 from ..config import get_settings
 from ..crypto import decrypt, encrypt
-from ..models import GmailAccount
+from ..models import GmailAccount, User
 
 log = logging.getLogger("uvicorn.error")
 
@@ -216,6 +218,27 @@ def store_tokens(account: GmailAccount, tokens: dict) -> None:
         account.refresh_token_enc = encrypt(tokens["refresh_token"])
     account.status = "ok"
     account.last_error = None
+
+
+def connect(db: Session, user: User, code: str, callback: str | None) -> GmailAccount:
+    """Finish connecting an inbox: trade Google's sign-in code for tokens and store them. The first inbox you connect
+    is the one your emails leave from."""
+    tokens = exchange_code(code, callback if callback in redirect_uris() else None)
+    email = fetch_profile_email(tokens["access_token"])
+    allowed = set((tokens.get("scope") or "").split())
+    if allowed and not set(SCOPES) <= allowed:
+        raise GmailError("Both Gmail permissions (read and send) are needed. Please connect again and allow both.")
+    account = db.scalar(select(GmailAccount).where(GmailAccount.user_id == user.id, GmailAccount.email == email))
+    if account is None:
+        if not tokens.get("refresh_token"):
+            raise GmailError("Google didn't return a refresh token. Remove the app's access in your Google account and connect again.")
+        first = db.scalar(select(GmailAccount.id).where(GmailAccount.user_id == user.id).limit(1)) is None
+        account = GmailAccount(user_id=user.id, email=email, refresh_token_enc=encrypt(tokens["refresh_token"]),
+                               is_default_sender=first)
+        db.add(account)
+    store_tokens(account, tokens)
+    db.commit()
+    return account
 
 
 class Gmail:

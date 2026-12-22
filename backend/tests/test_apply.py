@@ -62,7 +62,7 @@ def popen(monkeypatch):
         def __init__(self, args, **kw):
             calls.append((args, kw))
 
-    monkeypatch.setattr("app.routers.apply.subprocess.Popen", FakePopen)
+    monkeypatch.setattr("app.autofill.launch.subprocess.Popen", FakePopen)
     return calls
 
 
@@ -71,7 +71,7 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     from app.main import app
 
     app.dependency_overrides[get_llm] = lambda: FakeLLM()
-    monkeypatch.setattr("app.routers.apply.importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("app.autofill.launch.installed", lambda: True)
     h = register(client)
     client.put("/api/settings/profile", json={"first_name": "Kush", "phone": "+91 1", "work_authorized": True}, headers=h)
     r = client.post("/api/resumes", json={"name": "base", "content": "x"}, headers=h).json()
@@ -95,7 +95,7 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
 
 
 def test_autofill_guards(client, popen, monkeypatch, settings):
-    monkeypatch.setattr("app.routers.apply.importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("app.autofill.launch.installed", lambda: True)
     owner = register(client)
     friend = register(client, "friend@example.com")
     a = client.post("/api/applications", json={"company": "X", "role": "Y"}, headers=owner).json()

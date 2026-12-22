@@ -1,41 +1,20 @@
 """Contacts and outgoing email. Drafts are only ever sent by an explicit POST .../send from the user."""
 
-import base64
 import re
-from datetime import datetime, timedelta
-from email.message import EmailMessage as MimeMessage
-from email.utils import formataddr
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import ai_models as M
-from .. import prompts as P
 from ..access import owned, referred, require_ai_access
-from ..clock import utcnow
-from ..config import get_settings
 from ..db import get_db
-from ..llm import LLM, ask, get_llm
-from ..models import (
-    Application,
-    Contact,
-    EmailMessage,
-    GmailAccount,
-    OutboundEmail,
-    Outcome,
-    Round,
-    RoundType,
-    Status,
-    User,
-)
-from ..pipeline import log_event
-from ..schemas import http_url
+from ..llm import LLM, get_llm
+from ..models import Application, Contact, EmailMessage, GmailAccount, OutboundEmail, User
+from ..schemas import Suggestion, http_url
 from ..security import get_current_user
-from ..services.gmail import Gmail, GmailAuthError, GmailError
-from ..textutil import norm_company
-from ..user_settings import profile_of
+from ..services import outreach
 
 router = APIRouter(prefix="/api", tags=["outreach"])
 
@@ -178,52 +157,10 @@ def _draft_out(db: Session, d: OutboundEmail) -> DraftOut:
     )
 
 
-# ------------------------------------------------------------------ a draft's states
-# draft → sending → sent, or failed (which can be edited and sent again). "sending" is a claim taken in one database
-# step before Gmail is asked, so a second Send of the same draft (a double tap, another tab, a retried request)
-# finds it taken and sends nothing. Sent and sending drafts can't be edited or deleted.
-SENDABLE = ("draft", "failed")
-LOCKED = {"sent": "This email was already sent.", "sending": "This email is being sent right now."}
-INTERRUPTED = "The app stopped while sending this. Check your Gmail Sent folder before sending it again."
-
-
-def _rows(result: object) -> int:
-    """How many rows an UPDATE changed (Session.execute returns a CursorResult for one)."""
-    assert isinstance(result, CursorResult)
-    return result.rowcount
-
-
-def _editable(d: OutboundEmail) -> None:
-    if d.status in LOCKED:
-        raise HTTPException(409, LOCKED[d.status])
-
-
-def _claim(db: Session, d: OutboundEmail) -> str:
-    """Take the draft for sending, or refuse if it's already sent or being sent. Returns the state it had."""
-    before = d.status
-    claim = update(OutboundEmail).where(OutboundEmail.id == d.id, OutboundEmail.status.in_(SENDABLE))
-    taken = _rows(db.execute(claim.values(status="sending").execution_options(synchronize_session=False)))
-    db.commit()
-    db.refresh(d)
-    if not taken:
-        raise HTTPException(409, LOCKED.get(d.status, "This email can't be sent right now."))
-    return before
-
-
-def recover_interrupted_sends(db: Session) -> int:
-    """At start: a send the app was in the middle of when it stopped is shown as failed, with a note to check Gmail
-    first (it may or may not have gone out). Only one Job Tracker runs, so any "sending" left is such a one."""
-    n = _rows(db.execute(update(OutboundEmail).where(OutboundEmail.status == "sending")
-                         .values(status="failed", error=INTERRUPTED)))
-    db.commit()
-    return n
-
-
-def _check_account(db: Session, user: User, account_id: int | None) -> GmailAccount | None:
+def _account(db: Session, user: User, account_id: int | None) -> GmailAccount | None:
+    """The inbox to send from: the one picked, else your default one."""
     if account_id is None:
-        return db.scalar(
-            select(GmailAccount).where(GmailAccount.user_id == user.id).order_by(GmailAccount.is_default_sender.desc(), GmailAccount.id)
-        )
+        return outreach.default_account(db, user)
     return referred(db, user, GmailAccount, account_id, "account_id")
 
 
@@ -247,30 +184,14 @@ def create_draft(
     if not to_email:
         raise HTTPException(422, "Who is this to? Give an email address or pick a contact.")
     to_name = body.to_name or (contact.name if contact else None) or (original.from_name if original else None)
-    account = _check_account(db, user, body.account_id)
+    account = _account(db, user, body.account_id)
     subject, text = body.subject, body.body
     if body.generate:
         llm = require_ai_access(db, user, llm)
-        prof = profile_of(db, user)
-        sender = {
-            "name": f"{prof.first_name} {prof.last_name}".strip() or user.name,
-            "college": prof.college, "degree": prof.degree, "graduation_year": prof.graduation_year,
-            "phone": prof.phone, "linkedin": prof.linkedin_url,
-        }
-        ctx = {
-            "to_name": to_name, "to_title": contact.title if contact else None, "relation": contact.relation if contact else None,
-            "company": (app.company if app else None) or (contact.company if contact else None) or (original.company if original else None),
-            "role": app.role if app else None,
-            "application_status": app.status.value if app else None,
-            "applied_on": app.applied_on.isoformat() if app and app.applied_on else None,
-            "job_description_excerpt": (app.jd_text or "")[:1500] if app else None,
-            "email_being_replied_to": f"Subject: {original.subject}\n{original.snippet}" if original else None,
-        }
-        out = ask(llm, P.BASE_SYSTEM, P.outreach_prompt(body.kind, sender, ctx, body.instructions), P.OUTREACH_SCHEMA, M.OutreachOut)
-        subject = subject or out["subject"]
-        text = out["body"]
+        written = outreach.write(db, user, llm, body.kind, body.instructions, to_name, contact, app, original)
+        subject, text = subject or written["subject"], written["body"]
     if original and not subject:
-        subject = original.subject if original.subject.lower().startswith("re:") else f"Re: {original.subject}"
+        subject = outreach.reply_subject(original)
     if not subject or not text:
         raise HTTPException(422, "A draft needs a subject and a body (or set generate: true).")
     d = OutboundEmail(
@@ -286,10 +207,10 @@ def create_draft(
 @router.patch("/outreach/drafts/{did}", response_model=DraftOut)
 def update_draft(did: int, body: DraftUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = owned(db, user, OutboundEmail, did)
-    _editable(d)
+    outreach.require_editable(d)
     changes = body.model_dump(exclude_unset=True)
     if "account_id" in changes:
-        _check_account(db, user, changes["account_id"])
+        _account(db, user, changes["account_id"])
     for k, v in changes.items():
         if v is not None:
             setattr(d, k, v.lower() if k == "to_email" else v)
@@ -301,122 +222,19 @@ def update_draft(did: int, body: DraftUpdate, db: Session = Depends(get_db), use
 @router.delete("/outreach/drafts/{did}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = owned(db, user, OutboundEmail, did)
-    _editable(d)
+    outreach.require_editable(d)
     db.delete(d)
     db.commit()
-
-
-def build_raw(from_email: str, from_name: str, d: OutboundEmail, in_reply_to: str | None) -> str:
-    msg = MimeMessage()
-    msg["From"] = formataddr((from_name, from_email))
-    msg["To"] = formataddr((d.to_name or "", d.to_email))
-    msg["Subject"] = d.subject
-    if in_reply_to:
-        msg["In-Reply-To"] = in_reply_to
-        msg["References"] = in_reply_to
-    msg.set_content(d.body)
-    return base64.urlsafe_b64encode(msg.as_bytes()).decode()
 
 
 @router.post("/outreach/drafts/{did}/send", response_model=DraftOut)
 def send_draft(did: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = owned(db, user, OutboundEmail, did)
-    _editable(d)
-    account = _check_account(db, user, d.account_id)
-    if account is None:
-        raise HTTPException(422, "Connect a Gmail account first (Settings → Connections).")
-    if account.status == "reauth":
-        raise HTTPException(422, f"{account.email} needs to be reconnected before it can send.")
-    before = _claim(db, d)
-    # Counted with the claim held: emails sent in the last day plus others being sent now, so two Sends at once
-    # can't both slip under the limit.
-    others = db.scalar(select(func.count(OutboundEmail.id)).where(
-        OutboundEmail.user_id == user.id, OutboundEmail.id != d.id,
-        ((OutboundEmail.status == "sent") & (OutboundEmail.sent_at >= utcnow() - timedelta(days=1)))
-        | (OutboundEmail.status == "sending"),
-    )) or 0
-    limit = get_settings().outreach_daily_limit
-    if others >= limit:
-        d.status = before
-        db.commit()
-        raise HTTPException(429, f"Daily limit reached ({limit} emails in 24 hours). This protects your inbox's reputation.")
-    try:
-        original = db.get(EmailMessage, d.reply_to_email_id) if d.reply_to_email_id else None
-        in_reply_to = (original.details or {}).get("message_id") if original else None
-        raw = build_raw(account.email, user.name, d, in_reply_to)
-        res = Gmail(account).send(raw, thread_id=original.thread_id if original else None)
-    except (GmailAuthError, GmailError) as e:
-        d.status, d.error = "failed", str(e)[:500]
-        db.commit()
-        raise HTTPException(502, f"Gmail didn't send it: {e}") from e
-    except Exception:
-        db.rollback()
-        d.status, d.error = "failed", "Sending failed unexpectedly. Check your Gmail Sent folder before trying again."
-        db.commit()
-        raise
-    d.status, d.sent_at, d.error = "sent", utcnow(), None
-    d.gmail_message_id, d.gmail_thread_id = res.get("id"), res.get("threadId")
-    d.account_id = account.id
-    if d.contact_id:
-        c = db.get(Contact, d.contact_id)
-        if c:
-            c.last_contacted_at = d.sent_at
-    if d.application_id:
-        app = db.get(Application, d.application_id)
-        if app:
-            log_event(app, "email", f"Emailed {d.to_name or d.to_email}: {d.subject[:150]}")
-    db.commit()
+    outreach.send(db, user, d, _account(db, user, d.account_id))
     return _draft_out(db, d)
 
 
 # ------------------------------------------------------------------ suggestions
-class Suggestion(BaseModel):
-    kind: str
-    application_id: int
-    company: str
-    role: str
-    reason: str
-    contact_id: int | None
-    contact_name: str | None
-
-
 @router.get("/outreach/suggestions", response_model=list[Suggestion])
 def suggestions(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    now = utcnow()
-    apps = db.scalars(select(Application).where(Application.user_id == user.id)).all()
-    contacts = db.scalars(select(Contact).where(Contact.user_id == user.id)).all()
-    by_company: dict[str, Contact] = {}
-    for c in contacts:
-        if c.company:
-            by_company.setdefault(norm_company(c.company), c)
-    out: list[Suggestion] = []
-    for a in apps:
-        contact = by_company.get(norm_company(a.company))
-        recent_out = db.scalar(
-            select(func.max(OutboundEmail.created_at)).where(OutboundEmail.application_id == a.id)
-        )
-        recent_in = db.scalar(select(func.max(EmailMessage.received_at)).where(EmailMessage.application_id == a.id))
-        quiet_since = max([d for d in (recent_out, recent_in) if d] or [datetime.min])
-        if a.status == Status.applied and a.applied_on:
-            days = (now.date() - a.applied_on).days
-            if days >= 10 and (now - quiet_since).days >= 10:
-                out.append(Suggestion(
-                    kind="follow_up", application_id=a.id, company=a.company, role=a.role,
-                    reason=f"Applied {days} days ago with no reply yet.",
-                    contact_id=contact.id if contact else None, contact_name=contact.name if contact else None,
-                ))
-        recent_round = db.scalar(
-            select(Round).where(Round.application_id == a.id, Round.scheduled_at.is_not(None), Round.scheduled_at <= now,
-                                Round.scheduled_at >= now - timedelta(days=2), Round.round_type != RoundType.oa)
-            .order_by(Round.scheduled_at.desc()).limit(1)
-        )
-        thanked = db.scalar(select(func.count(OutboundEmail.id)).where(
-            OutboundEmail.application_id == a.id, OutboundEmail.kind == "thank_you",
-            OutboundEmail.created_at >= now - timedelta(days=3)))
-        if recent_round and not thanked and recent_round.outcome != Outcome.failed:
-            out.append(Suggestion(
-                kind="thank_you", application_id=a.id, company=a.company, role=a.role,
-                reason=f"Interview on {recent_round.scheduled_at:%d %b}. A short thank-you helps.",
-                contact_id=contact.id if contact else None, contact_name=contact.name if contact else None,
-            ))
-    return out
+    return outreach.suggestions(db, user)
