@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, label } from '../api'
-import type { Application, Contact, ContactInput, Draft, DraftCreate, GmailAccount, Suggestion } from '../api'
+import type { Application, Contact, ContactInput, Draft, DraftCreate, GmailAccount } from '../api'
 import { useConfirm, useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
+import { useAction, useLoad } from '../hooks'
 import { fmtUtc } from '../util'
 
 type View = 'suggestions' | 'drafts' | 'sent' | 'contacts'
@@ -19,29 +20,30 @@ function seedFrom(params: URLSearchParams): ComposeSeed | null {
   return null
 }
 
+const allDrafts = () => api.drafts('all')
+
 export default function Outreach() {
-  const toast = useToast()
+  const { run } = useAction()
   const confirm = useConfirm()
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<View>('suggestions')
-  const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null)
-  const [drafts, setDrafts] = useState<Draft[] | null>(null)
-  const [contacts, setContacts] = useState<Contact[] | null>(null)
+  const { data: suggestions, reload: loadSuggestions } = useLoad(api.suggestions)
+  const { data: drafts, reload: loadDrafts } = useLoad(allDrafts)
+  const { data: contacts, reload: loadContacts } = useLoad(api.contacts)
   const [accounts, setAccounts] = useState<GmailAccount[]>([])
   const [apps, setApps] = useState<Application[]>([])
   const [compose, setCompose] = useState<ComposeSeed | null>(() => seedFrom(params))
   const [editingContact, setEditingContact] = useState<Contact | 'new' | null>(null)
 
-  const load = useCallback(() => {
-    api.suggestions().then(setSuggestions).catch((e) => toast.error(e.message))
-    api.drafts('all').then(setDrafts).catch((e) => toast.error(e.message))
-    api.contacts().then(setContacts).catch((e) => toast.error(e.message))
-  }, [toast])
+  const load = () => {
+    loadSuggestions()
+    loadDrafts()
+    loadContacts()
+  }
   useEffect(() => {
-    load()
     api.gmailStatus().then((g) => setAccounts(g.accounts)).catch(() => {})
     api.listApplications().then(setApps).catch(() => {})
-  }, [load])
+  }, [])
 
   // Deep links (/outreach?reply=<emailId> or ?compose=1&application=..&kind=..&contact=..) open the composer once.
   useEffect(() => {
@@ -53,8 +55,10 @@ export default function Outreach() {
 
   const removeContact = async (c: Contact) => {
     if (!(await confirm({ title: `Delete ${c.name}?`, message: 'Drafts addressed to them are kept.', confirmLabel: 'Delete', danger: true }))) return
-    await api.deleteContact(c.id).catch((e) => toast.error(e.message))
-    load()
+    run(async () => {
+      await api.deleteContact(c.id)
+      load()
+    }, c.id)
   }
 
   return (
@@ -280,7 +284,7 @@ function ComposeModal({
   // Accounts may still be loading when the composer opens from a link: fall back to the default sender.
   const accountId = chosenAccount ?? accounts.find((a) => a.is_default_sender)?.id ?? accounts[0]?.id ?? null
   const [instructions, setInstructions] = useState('')
-  const [busy, setBusy] = useState<'' | 'ai' | 'save' | 'send'>('')
+  const { run, busy, isBusy } = useAction()
   const replyTo = d0?.reply_to_email_id ?? seed.reply_to_email_id ?? null
   const isReply = !!replyTo
 
@@ -289,9 +293,8 @@ function ComposeModal({
     contact_id: d0?.contact_id ?? seed.contact_id ?? null, reply_to_email_id: replyTo,
   })
 
-  const generate = async () => {
-    setBusy('ai')
-    try {
+  const generate = () =>
+    run(async () => {
       const fresh = await api.createDraft({ ...base(), generate: true, instructions: instructions || null })
       if (draft) await api.deleteDraft(draft.id).catch(() => {})
       setDraft(fresh)
@@ -300,25 +303,15 @@ function ComposeModal({
       setSubject(fresh.subject)
       setBody(fresh.body)
       onChanged(false)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy('')
-    }
-  }
+    }, 'ai')
 
-  const save = async (): Promise<Draft | null> => {
-    try {
-      const d = draft
-        ? await api.updateDraft(draft.id, { to_email: to, to_name: toName || null, subject, body, account_id: accountId })
-        : await api.createDraft({ ...base(), subject, body })
-      setDraft(d)
-      onChanged(false)
-      return d
-    } catch (e) {
-      toast.error((e as Error).message)
-      return null
-    }
+  const save = async (): Promise<Draft> => {
+    const d = draft
+      ? await api.updateDraft(draft.id, { to_email: to, to_name: toName || null, subject, body, account_id: accountId })
+      : await api.createDraft({ ...base(), subject, body })
+    setDraft(d)
+    onChanged(false)
+    return d
   }
 
   const sendNow = async () => {
@@ -334,25 +327,27 @@ function ComposeModal({
       confirmLabel: 'Send',
     })
     if (!ok) return
-    setBusy('send')
-    const d = await save()
-    if (d) {
-      try {
-        await api.sendDraft(d.id)
-        toast.success(`Sent to ${to}`)
-        onChanged(true)
-      } catch (e) {
-        toast.error((e as Error).message)
-      }
-    }
-    setBusy('')
+    run(async () => {
+      await api.sendDraft((await save()).id)
+      toast.success(`Sent to ${to}`)
+      onChanged(true)
+    }, 'send')
   }
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault()
-    setBusy('save')
-    if (await save()) toast.success('Draft saved')
-    setBusy('')
+    run(async () => {
+      await save()
+      toast.success('Draft saved')
+    }, 'save')
+  }
+  const remove = async (d: Draft) => {
+    if (!(await confirm({ title: 'Delete this draft?', confirmLabel: 'Delete', danger: true }))) return
+    run(async () => {
+      await api.deleteDraft(d.id)
+      onChanged(false)
+      onClose()
+    }, 'delete')
   }
 
   const placeholders = /\[[^\]]{2,40}\]/.test(body)
@@ -405,8 +400,8 @@ function ComposeModal({
             Anything the AI should mention? (optional)
             <input value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. mention my RL project; keep it to 3 lines" />
           </label>
-          <button type="button" className="primary" onClick={generate} disabled={!!busy || (!to && !isReply && !seed.contact_id)}>
-            {busy === 'ai' ? <Spinner /> : <Icon name="sparkle" />} {draft ? 'Rewrite with AI' : 'Write with AI'}
+          <button type="button" className="primary" onClick={generate} disabled={busy || (!to && !isReply && !seed.contact_id)}>
+            {isBusy('ai') ? <Spinner /> : <Icon name="sparkle" />} {draft ? 'Rewrite with AI' : 'Write with AI'}
           </button>
         </div>
         <label className="span2">
@@ -424,13 +419,7 @@ function ComposeModal({
               type="button"
               className="ghost danger"
               style={{ marginRight: 'auto' }}
-              onClick={async () => {
-                if (await confirm({ title: 'Delete this draft?', confirmLabel: 'Delete', danger: true })) {
-                  await api.deleteDraft(draft.id).catch((e) => toast.error(e.message))
-                  onChanged(false)
-                  onClose()
-                }
-              }}
+              onClick={() => remove(draft)}
             >
               Delete draft
             </button>
@@ -438,9 +427,9 @@ function ComposeModal({
           <button type="button" className="ghost" onClick={onClose}>
             Close
           </button>
-          <button disabled={!!busy || !subject || !body || !to}>{busy === 'save' ? 'Saving…' : 'Save draft'}</button>
-          <button type="button" className="primary" onClick={sendNow} disabled={!!busy || !subject || !body || !to || placeholders}>
-            {busy === 'send' ? <Spinner /> : <Icon name="send" />} Send
+          <button disabled={busy || !subject || !body || !to}>{isBusy('save') ? 'Saving…' : 'Save draft'}</button>
+          <button type="button" className="primary" onClick={sendNow} disabled={busy || !subject || !body || !to || placeholders}>
+            {isBusy('send') ? <Spinner /> : <Icon name="send" />} Send
           </button>
         </div>
       </form>
@@ -453,22 +442,17 @@ const EMPTY_CONTACT: ContactInput = { name: '', email: '', company: null, title:
 function ContactModal({ contact, onClose, onSaved }: { contact: Contact | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast()
   const [c, setC] = useState<ContactInput>(contact ? { ...contact } : EMPTY_CONTACT)
-  const [error, setError] = useState<string | null>(null)
+  const { submit, busy, error } = useAction('inline')
   const set = (k: keyof ContactInput) => (e: { target: { value: string } }) => setC((p) => ({ ...p, [k]: e.target.value || (k === 'name' || k === 'email' || k === 'relation' ? '' : null) }))
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    try {
-      if (contact) await api.updateContact(contact.id, c)
-      else await api.createContact(c)
-      toast.success(contact ? 'Contact updated' : 'Contact added')
-      onSaved()
-    } catch (err) {
-      setError((err as Error).message)
-    }
+  const save = async () => {
+    if (contact) await api.updateContact(contact.id, c)
+    else await api.createContact(c)
+    toast.success(contact ? 'Contact updated' : 'Contact added')
+    onSaved()
   }
   return (
     <Modal title={contact ? `Edit ${contact.name}` : 'Add contact'} onClose={onClose}>
-      <form className="form-grid" onSubmit={submit}>
+      <form className="form-grid" onSubmit={submit(save)}>
         <label>
           Name *
           <input value={c.name} onChange={set('name')} required autoFocus />
@@ -508,7 +492,9 @@ function ContactModal({ contact, onClose, onSaved }: { contact: Contact | null; 
           <button type="button" className="ghost" onClick={onClose}>
             Cancel
           </button>
-          <button className="primary">Save</button>
+          <button className="primary" disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>
         </div>
       </form>
     </Modal>

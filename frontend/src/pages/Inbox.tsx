@@ -5,7 +5,7 @@ import type { Application, GmailStatus, InboxEmail } from '../api'
 import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
-import { useLoad } from '../hooks'
+import { useAction, useLoad } from '../hooks'
 import { fmtUtc, safeHref } from '../util'
 import { ExternalLink } from '../components/ExternalLink'
 
@@ -17,7 +17,8 @@ export default function Inbox() {
   const [gmail, setGmail] = useState<GmailStatus | null>(null)
   const [apps, setApps] = useState<Application[]>([])
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all')
-  const [syncing, setSyncing] = useState(false)
+  const { run, isBusy } = useAction()
+  const syncing = isBusy('sync')
   const [linking, setLinking] = useState<number | null>(null)
 
   const ask = useCallback(() => api.emails(filter === 'all' ? {} : { category: filter }), [filter])
@@ -27,34 +28,29 @@ export default function Inbox() {
     api.listApplications().then(setApps).catch(() => {})
   }, [])
 
-  const syncAll = async () => {
-    if (!gmail) return
-    setSyncing(true)
-    try {
-      for (const a of gmail.accounts.filter((x) => x.status !== 'reauth')) {
+  const syncAll = () =>
+    run(async () => {
+      for (const a of gmail?.accounts.filter((x) => x.status !== 'reauth') ?? []) {
         const r = await api.gmailSync(a.id)
         toast.success(syncSummary(r))
         r.errors.forEach((e) => toast.error(e))
       }
       load()
       setGmail(await api.gmailStatus())
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setSyncing(false)
-    }
-  }
+    }, 'sync')
 
-  const relink = async (em: InboxEmail, appId: number | null) => {
-    try {
+  const relink = (em: InboxEmail, appId: number | null) =>
+    run(async () => {
       const updated = await api.updateEmail(em.id, { application_id: appId })
       setEmails((xs) => xs?.map((x) => (x.id === em.id ? updated : x)) ?? null)
       setLinking(null)
       toast.success(appId ? 'Linked' : 'Unlinked')
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
+    }, em.id)
+  const hide = (em: InboxEmail) =>
+    run(async () => {
+      await api.updateEmail(em.id, { ignored: !em.ignored })
+      load()
+    }, em.id)
 
   const connected = (gmail?.accounts.length ?? 0) > 0
   const needsReauth = gmail?.accounts.filter((a) => a.status === 'reauth') ?? []
@@ -167,10 +163,7 @@ export default function Inbox() {
                     >
                       <Icon name="send" size={14} /> Reply
                     </button>
-                    <button
-                      className="ghost small"
-                      onClick={() => api.updateEmail(em.id, { ignored: !em.ignored }).then(load).catch((e) => toast.error(e.message))}
-                    >
+                    <button className="ghost small" onClick={() => hide(em)}>
                       {em.ignored ? 'Unhide' : 'Hide'}
                     </button>
                   </div>

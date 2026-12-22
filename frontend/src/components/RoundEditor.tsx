@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { OUTCOMES, ROUND_TYPES, label } from '../api'
 import type { Outcome, Round, RoundType } from '../api'
+import { useAction } from '../hooks'
 import { toLocalInput } from '../util'
 
 export interface RoundDraft {
@@ -34,30 +34,13 @@ interface Props {
 export default function RoundEditor({ initial, onSave, onCancel, onDelete }: Props) {
   const [d, setD] = useState<RoundDraft>(initial ? { ...blank, ...initial } : blank)
   const [topics, setTopics] = useState((initial?.struggled_topics ?? []).join(', '))
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { submit, busy, error } = useAction('inline')
   const set = <K extends keyof RoundDraft>(k: K, v: RoundDraft[K]) => setD((p) => ({ ...p, [k]: v }))
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      await onSave({
-        ...d,
-        struggled_topics: topics
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean),
-      })
-    } catch (err) {
-      setError((err as Error).message)
-      setBusy(false)
-    }
-  }
+  const save = () => onSave({ ...d, struggled_topics: topics.split(',').map((t) => t.trim()).filter(Boolean) })
 
   return (
-    <form className="form-grid round-editor" onSubmit={submit}>
+    <form className="form-grid round-editor" onSubmit={submit(save)}>
       <label>
         Round type
         <select value={d.round_type} onChange={(e) => set('round_type', e.target.value as RoundType)}>

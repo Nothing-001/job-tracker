@@ -8,7 +8,7 @@ import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { PageHeader } from '../components/ui'
-import { useLoad, useSettled } from '../hooks'
+import { useAction, useLoad, useSettled } from '../hooks'
 import { daysUntil, fmtDateTime, relDays, utcTime } from '../util'
 
 const TRACKING = new Set(['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection'])
@@ -25,6 +25,7 @@ const CLOSED: Status[] = ['rejected', 'withdrawn', 'ghosted']
 
 export default function Board() {
   const toast = useToast()
+  const { run } = useAction()
   const [summary, setSummary] = useState<Summary>({ matches: null, updates: null, next: null })
   const [resumes, setResumes] = useState<Resume[]>([])
   const [q, setQ] = useState('')
@@ -46,18 +47,15 @@ export default function Board() {
   }, [apps])
 
   // "Looks ghosted?": mark it, or "Not yet" (asked again in two weeks).
-  const settleQuiet = async (id: number, ghosted: boolean) => {
-    try {
+  const settleQuiet = (id: number, ghosted: boolean) =>
+    run(async () => {
       if (ghosted) await api.markGhosted(id)
       else await api.snoozeQuiet(id)
       const left = quiet.filter((q) => q.id !== id)
       setQuiet(left)
       if (left.length === 0) setReviewing(false)
       if (ghosted) load()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
+    }, `quiet${id}`)
 
   useEffect(() => {
     api.listResumes().then(setResumes).catch(() => {})
@@ -94,13 +92,8 @@ export default function Board() {
   const move = async (id: number, status: Status) => {
     const prev = apps
     setApps((xs) => xs && xs.map((a) => (a.id === id ? { ...a, status } : a)))
-    try {
-      await api.updateApplication(id, { status })
-      load()
-    } catch (e) {
-      setApps(prev)
-      toast.error((e as Error).message)
-    }
+    if (await run(() => api.updateApplication(id, { status }), `${id} ${status}`)) load()
+    else setApps(prev)
   }
 
   const onDrop = (status: Status) => (e: DragEvent) => {

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
+import { useAction } from '../hooks'
 
 const FEATURES = [
   ['board', 'One board for every application, round and deadline'],
@@ -18,8 +18,7 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { submit, busy, error, clearError } = useAction('inline')
   const [forgot, setForgot] = useState(false)
   // Sign-ups close once the owner's account exists (ALLOW_REGISTRATION opens them), so a public link shows no sign-up.
   const [canRegister, setCanRegister] = useState(false)
@@ -28,19 +27,7 @@ export default function Login() {
     api.authOptions().then((o) => setCanRegister(o.registration_open)).catch(() => setCanRegister(true))
   }, [])
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setBusy(true)
-    try {
-      if (mode === 'login') await login(email, password)
-      else await register(email, name, password)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const enter = () => (mode === 'login' ? login(email, password) : register(email, name, password))
 
   return (
     <div className="auth-wrap">
@@ -64,7 +51,7 @@ export default function Login() {
           <span className="logo" aria-hidden="true">J</span>
           <span>Job Tracker</span>
         </div>
-        <form className="card auth" onSubmit={submit}>
+        <form className="card auth" onSubmit={submit(enter)}>
           <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
           <p className="muted" style={{ margin: 0 }}>
             {mode === 'login' ? 'Log in to continue.' : 'The first account on this computer becomes its owner.'}
@@ -101,7 +88,7 @@ export default function Login() {
               className="link"
               onClick={() => {
                 setMode(mode === 'login' ? 'register' : 'login')
-                setError(null)
+                clearError()
               }}
             >
               {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}

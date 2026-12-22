@@ -1,18 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, label } from '../api'
-import type { Analytics, RateRow } from '../api'
+import type { RateRow } from '../api'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
+import { useLoad } from '../hooks'
 
 export default function AnalyticsPage() {
-  const [a, setA] = useState<Analytics | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    api
-      .analytics()
-      .then(setA)
-      .catch((e) => setError(e.message))
-  }, [])
+  const { data: a } = useLoad(api.analytics, setError)
 
   if (error) return <div className="error">{error}</div>
   if (!a) return <Skeleton rows={3} />

@@ -14,6 +14,7 @@ import {
   pushSupported,
   subscribe,
 } from '../pwa'
+import { useAction, useLoad } from '../hooks'
 import { fmtUtc, openExternal } from '../util'
 import { CopyButton } from './CopyButton'
 import { useConfirm, useToast } from './Feedback'
@@ -39,39 +40,25 @@ function AppAndNotifications() {
   const [, rerender] = useState(0)
   const [info, setInfo] = useState<NotificationsInfo | null>(null)
   const [mine, setMine] = useState<string | null>(null) // this browser's subscription, if notifications are on here
-  const [busy, setBusy] = useState<string | null>(null)
+  const { run, busy, isBusy } = useAction()
 
   useEffect(() => onPwaChange(() => rerender((n) => n + 1)), [])
   useEffect(() => {
-    api
-      .notifications()
-      .then(async (n) => {
-        setInfo(n)
-        if (!pushSupported()) return
-        const sub = await currentSubscription()
-        if (!sub) return
-        if (!matchesKey(sub, n.public_key)) return // made with an old key: turning on again fixes it
-        if (!n.devices.some((d) => d.endpoint === sub.endpoint)) {
-          // on in the browser but not known here (e.g. removed from another device): re-register quietly
-          setInfo(await api.pushSubscribe(sub.toJSON(), deviceLabel()))
-        }
-        setMine(sub.endpoint)
-      })
-      .catch((e) => toast.error(e.message))
-  }, [toast])
+    run(async () => {
+      const n = await api.notifications()
+      setInfo(n)
+      const sub = pushSupported() ? await currentSubscription() : null
+      if (!sub || !matchesKey(sub, n.public_key)) return // off here, or made with an old key: turning on again fixes it
+      if (!n.devices.some((d) => d.endpoint === sub.endpoint)) {
+        // on in the browser but not known here (e.g. removed from another device): re-register quietly
+        setInfo(await api.pushSubscribe(sub.toJSON(), deviceLabel()))
+      }
+      setMine(sub.endpoint)
+    }, 'load')
+  }, [run])
 
-  const run = async (what: string, f: () => Promise<void>) => {
-    setBusy(what)
-    try {
-      await f()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
   const turnOn = () =>
-    run('on', async () => {
+    run(async () => {
       if (!info) return
       const sub = await subscribe(info.public_key)
       setInfo(await api.pushSubscribe(sub.toJSON(), deviceLabel()))
@@ -79,30 +66,30 @@ function AppAndNotifications() {
       const r = await api.pushTest(sub.endpoint)
       if (r.sent) toast.success('Notifications are on here. A test notification is on its way.')
       else toast.error(r.errors[0] ?? "Notifications are on, but the test didn't go through.")
-    })
+    }, 'on')
   const turnOff = () =>
-    run('off', async () => {
+    run(async () => {
       const sub = await currentSubscription()
       if (sub) await sub.unsubscribe()
       if (mine) setInfo(await api.pushUnsubscribe(mine))
       setMine(null)
       toast.success('Notifications are off on this device.')
-    })
+    }, 'off')
   const test = () =>
-    run('test', async () => {
+    run(async () => {
       const r = await api.pushTest(mine ?? '')
       if (r.sent) toast.success('Sent. It should appear within a few seconds.')
       r.errors.forEach((e) => toast.error(e))
       setInfo(await api.notifications())
-    })
+    }, 'test')
   const remove = async (id: number, label: string) => {
     if (!(await confirm({ title: `Stop notifications on ${label}?`, message: 'It can turn them on again from its own Settings page.', confirmLabel: 'Stop' }))) return
-    run(`rm${id}`, async () => setInfo(await api.pushRemoveDevice(id)))
+    run(async () => setInfo(await api.pushRemoveDevice(id)), id)
   }
   const install = () =>
-    run('install', async () => {
+    run(async () => {
       if (await promptInstall()) toast.success('Installed. Open Job Tracker from your home screen or app list.')
-    })
+    }, 'install')
 
   const installed = isInstalled()
   const installText = installed
@@ -130,7 +117,7 @@ function AppAndNotifications() {
           <div className="muted small-text">{installText}</div>
         </div>
         {!installed && canPromptInstall() && (
-          <button className="primary small" onClick={install} disabled={busy === 'install'}>
+          <button className="primary small" onClick={install} disabled={isBusy('install')}>
             <Icon name="download" size={14} /> Install
           </button>
         )}
@@ -156,16 +143,16 @@ function AppAndNotifications() {
             <Spinner />
           ) : mine ? (
             <>
-              <button className="small" onClick={test} disabled={!!busy}>
-                {busy === 'test' ? <Spinner /> : <Icon name="send" size={14} />} Send a test
+              <button className="small" onClick={test} disabled={busy}>
+                {isBusy('test') ? <Spinner /> : <Icon name="send" size={14} />} Send a test
               </button>
-              <button className="ghost small" onClick={turnOff} disabled={!!busy}>
+              <button className="ghost small" onClick={turnOff} disabled={busy}>
                 Turn off here
               </button>
             </>
           ) : (
-            <button className="primary small" onClick={turnOn} disabled={!supported || blocked || !!busy}>
-              {busy === 'on' ? <Spinner /> : <Icon name="bolt" size={14} />} Turn on here
+            <button className="primary small" onClick={turnOn} disabled={!supported || blocked || busy}>
+              {isBusy('on') ? <Spinner /> : <Icon name="bolt" size={14} />} Turn on here
             </button>
           )}
         </div>
@@ -179,7 +166,7 @@ function AppAndNotifications() {
               {d.last_error && ` · ${d.last_error}`}
             </div>
           </div>
-          <button className="ghost small danger" onClick={() => remove(d.id, d.label || 'that device')} disabled={busy === `rm${d.id}`}>
+          <button className="ghost small danger" onClick={() => remove(d.id, d.label || 'that device')} disabled={isBusy(d.id)}>
             Remove
           </button>
         </div>
@@ -205,18 +192,11 @@ const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || ''
 // Which notifications to get, when the morning summary comes, and when to suggest "ghosted".
 function NotifyChoices({ value, onSave }: { value: NotifySettings; onSave: (s: NotifySettings) => Promise<void> }) {
   const [s, setS] = useState(value) // a new `value` remounts this (key below), so no syncing effect is needed
-  const [busy, setBusy] = useState(false)
+  const { run, busy } = useAction()
   const zone = s.time_zone || browserZone()
   const changed = JSON.stringify(s) !== JSON.stringify(value) || (!value.time_zone && !!zone)
   const set = (patch: Partial<NotifySettings>) => setS({ ...s, ...patch })
-  const save = async () => {
-    setBusy(true)
-    try {
-      await onSave({ ...s, time_zone: zone })
-    } finally {
-      setBusy(false)
-    }
-  }
+  const save = () => run(() => onSave({ ...s, time_zone: zone }))
   return (
     <div className="notify-choices">
       <div className="row-title">What you're told</div>
@@ -272,24 +252,14 @@ function NotifyChoices({ value, onSave }: { value: NotifySettings; onSave: (s: N
 function CalendarFeed() {
   const toast = useToast()
   const confirm = useConfirm()
-  const [info, setInfo] = useState<CalendarInfo | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { data: info, setData: setInfo } = useLoad(api.calendar)
+  const { run, busy } = useAction()
 
-  useEffect(() => {
-    api.calendar().then(setInfo).catch((e) => toast.error(e.message))
-  }, [toast])
-
-  const act = async (f: () => Promise<CalendarInfo>, done?: string) => {
-    setBusy(true)
-    try {
+  const act = (f: () => Promise<CalendarInfo>, done?: string) =>
+    run(async () => {
       setInfo(await f())
       if (done) toast.success(done)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
   const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
   const reset = async () => {
     const ok = await confirm({

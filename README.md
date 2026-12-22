@@ -341,7 +341,8 @@ frontend/src/
   components/          JobSearchSettings, PhoneSettings, SystemStatus, RateJobs, AIAssistant, ApplicationForm, RoundEditor, Feedback, ui, Icon,
                        ExternalLink (every link to another site)…
   components/discover/ the posting row, the list's pages, the Sources tab and the import dialog that Discover is made of
-  hooks.ts             loading and polling for every page: late answers are dropped, and there's one polling loop
+  hooks.ts             loading, polling and button presses for every page: late answers are dropped, there's one polling
+                       loop, a second press is held back, and what went wrong is shown
   pwa.ts               install prompt, service worker and notification subscriptions
 frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/
 ```

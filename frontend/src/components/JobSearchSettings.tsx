@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { api } from '../api'
 import type { CatalogCompany, Preferences, SourceCheck, SourcesData } from '../api'
+import { useAction, useLoad } from '../hooks'
 import { useToast } from './Feedback'
 import Icon from './Icon'
 import { Skeleton, Spinner } from './ui'
@@ -17,6 +18,15 @@ const lines = (s: string) =>
     .split('\n')
     .map((x) => x.trim())
     .filter(Boolean)
+
+/** The lists as you type them. */
+const textOf = (p: Preferences) => ({
+  roles: p.roles.join(', '),
+  locations: p.locations.join(', '),
+  exclude: p.exclude_keywords.join(', '),
+  sites: p.career_sites.join('\n'),
+  feeds: p.rss_feeds.join('\n'),
+})
 
 /** The settings that differ from the ones saved last. Only these are sent, so saving this form can't undo what another
  * page or device changed since it was opened: notifications, the ranking, a company ticked on the phone. */
@@ -37,23 +47,12 @@ function Section({ title, children, hint }: { title: string; hint?: ReactNode; c
 export default function JobSearchSettings({ initial, onSaved }: { initial: Preferences; onSaved: (p: Preferences) => void }) {
   const toast = useToast()
   const [p, setP] = useState(initial)
-  const [text, setText] = useState({
-    roles: initial.roles.join(', '),
-    locations: initial.locations.join(', '),
-    exclude: initial.exclude_keywords.join(', '),
-    sites: initial.career_sites.join('\n'),
-    feeds: initial.rss_feeds.join('\n'),
-  })
+  const [text, setText] = useState(textOf(initial))
   const [chosen, setChosen] = useState<Set<string>>(new Set(initial.companies))
-  const [data, setData] = useState<SourcesData | null>(null)
+  const { data, reload } = useLoad(api.jobSources)
   const [filter, setFilter] = useState('')
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(['big_tech', 'semis']))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    api.jobSources().then(setData).catch((e) => toast.error(e.message))
-  }, [toast])
+  const { submit, busy, error } = useAction('both') // the form is long, so also where you're looking
 
   const byGroup = useMemo(() => {
     const f = filter.trim().toLowerCase()
@@ -72,39 +71,23 @@ export default function JobSearchSettings({ initial, onSaved }: { initial: Prefe
       return next
     })
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const now = {
-        ...p,
-        roles: splitList(text.roles),
-        locations: splitList(text.locations),
-        exclude_keywords: splitList(text.exclude),
-        career_sites: lines(text.sites),
-        rss_feeds: lines(text.feeds),
-        companies: [...chosen],
-      }
-      const saved = await api.savePreferences(changed(now, initial))
-      onSaved(saved)
-      setP(saved)
-      setChosen(new Set(saved.companies))
-      setText({
-        roles: saved.roles.join(', '),
-        locations: saved.locations.join(', '),
-        exclude: saved.exclude_keywords.join(', '),
-        sites: saved.career_sites.join('\n'),
-        feeds: saved.rss_feeds.join('\n'),
-      })
-      toast.success('Job search saved. Press Check now on Discover to use it straight away.')
-      api.jobSources().then(setData).catch(() => {})
-    } catch (err) {
-      setError((err as Error).message)
-      toast.error((err as Error).message)
-    } finally {
-      setBusy(false)
+  const save = async () => {
+    const now = {
+      ...p,
+      roles: splitList(text.roles),
+      locations: splitList(text.locations),
+      exclude_keywords: splitList(text.exclude),
+      career_sites: lines(text.sites),
+      rss_feeds: lines(text.feeds),
+      companies: [...chosen],
     }
+    const saved = await api.savePreferences(changed(now, initial))
+    onSaved(saved)
+    setP(saved)
+    setChosen(new Set(saved.companies))
+    setText(textOf(saved))
+    toast.success('Job search saved. Press Check now on Discover to use it straight away.')
+    reload()
   }
 
   // A company whose platform turned out to have no public feed is checked by hand, like one with its own portal.
@@ -115,7 +98,7 @@ export default function JobSearchSettings({ initial, onSaved }: { initial: Prefe
   const portalCount = (data?.companies ?? []).filter((c) => chosen.has(c.id) && (!c.automatic || noFeed(c))).length
 
   return (
-    <form className="settings-grid" onSubmit={save}>
+    <form className="settings-grid" onSubmit={submit(save)}>
       <Section title="What you're looking for">
         <div className="form-grid">
           <label className="span2">
@@ -343,21 +326,12 @@ export default function JobSearchSettings({ initial, onSaved }: { initial: Prefe
 
 function SourceChecker({ onAdd }: { onAdd: (line: string) => void }) {
   const [value, setValue] = useState('')
-  const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<SourceCheck | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const check = async () => {
+  const { run, busy, error } = useAction('inline')
+  const check = () => {
     if (!value.trim()) return
-    setBusy(true)
-    setError(null)
     setResult(null)
-    try {
-      setResult(await api.checkSource(value.trim()))
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
+    run(async () => setResult(await api.checkSource(value.trim())))
   }
   return (
     <div className="checker">

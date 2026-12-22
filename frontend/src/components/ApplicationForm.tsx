@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { ROLE_TYPES, SOURCES, STATUSES, label } from '../api'
 import type { ApplicationFields, Resume } from '../api'
+import { useAction } from '../hooks'
 
 const EMPTY: ApplicationFields = {
   company: '',
@@ -47,8 +47,7 @@ export default function ApplicationForm({ initial, resumes, submitLabel, onSubmi
     }
     return start
   })
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { submit, busy, error } = useAction('inline')
 
   const set = <K extends keyof ApplicationFields>(k: K, val: ApplicationFields[K]) => setV((p) => ({ ...p, [k]: val }))
   const setStatus = (status: ApplicationFields['status']) =>
@@ -62,21 +61,8 @@ export default function ApplicationForm({ initial, resumes, submitLabel, onSubmi
     onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never),
   })
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      await onSubmit(v)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
-    <form className="form-grid" onSubmit={submit}>
+    <form className="form-grid" onSubmit={submit(() => onSubmit(v))}>
       <label>
         Company *
         <input value={v.company} onChange={(e) => set('company', e.target.value)} required autoFocus />

@@ -1,30 +1,18 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { api } from '../../api'
 import type { Posting } from '../../api'
+import { useAction } from '../../hooks'
 import Modal from '../Modal'
 
 export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (p: Posting) => void }) {
   const [url, setUrl] = useState('')
   const [text, setText] = useState('')
   const [company, setCompany] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      onDone(await api.importJob({ url: url || undefined, text: text || undefined, company: company || undefined }))
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { submit, busy, error } = useAction('inline')
+  const read = async () => onDone(await api.importJob({ url: url || undefined, text: text || undefined, company: company || undefined }))
   return (
     <Modal title="Import a job" onClose={onClose}>
-      <form className="form-grid" onSubmit={submit}>
+      <form className="form-grid" onSubmit={submit(read)}>
         <label className="span2">
           Link to the posting
           <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://jobs.lever.co/…" />

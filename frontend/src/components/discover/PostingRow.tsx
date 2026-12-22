@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../../api'
 import type { GoogleCheck, Pay, Posting, StillOpen } from '../../api'
 import { fmtDate, fmtUtc, formatPay, openExternal, safeHref } from '../../util'
+import { useAction } from '../../hooks'
 import Icon from '../Icon'
 import { ScorePill, Spinner } from '../ui'
 import type { View } from './types'
@@ -41,51 +42,31 @@ function stillOpenText(r: StillOpen, p: Posting): string {
 /** One posting: a compact row (what, where, pay, the AI's one-line verdict) that opens to the full review. */
 export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, onClosed, onChecked, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
-  const [asking, setAsking] = useState(false)
+  const still = useAction('inline')
   const [answer, setAnswer] = useState<StillOpen | null>(null)
-  const askStillOpen = async () => {
-    setAsking(true)
-    try {
+  const askStillOpen = () => {
+    setAnswer(null)
+    still.run(async () => {
       const r = await api.checkStillOpen(p.id)
       setAnswer(r)
       onChecked(r.posting)
-    } catch (e) {
-      setAnswer({ answer: 'unclear', where: null, posting: p })
-      console.warn('Still open check failed', e)
-    } finally {
-      setAsking(false)
-    }
+    })
   }
-  const [googling, setGoogling] = useState(false)
-  const [google, setGoogle] = useState<GoogleCheck | string | null>(null)
-  const askGoogle = async () => {
-    setGoogling(true)
-    try {
-      setGoogle(await api.googleCheck(p.id))
-    } catch (e) {
-      setGoogle(e instanceof Error ? e.message : 'Google for Jobs could not be asked.')
-    } finally {
-      setGoogling(false)
-    }
+  const google = useAction('inline')
+  const [listing, setListing] = useState<GoogleCheck | null>(null)
+  const askGoogle = () => {
+    setListing(null)
+    google.run(async () => setListing(await api.googleCheck(p.id)))
   }
   const [fullText, setFullText] = useState(false)
   // Lists carry only the description's opening; the rest loads the first time you ask for it.
   const [whole, setWhole] = useState<string | null>(null)
-  const [loadingText, setLoadingText] = useState(false)
+  const text = useAction()
   const checkable = view !== 'dismissed' && p.status !== 'expired'
   const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady || checkable
   const toggleFullText = async () => {
-    if (!fullText && p.description_full === false && whole === null) {
-      setLoadingText(true)
-      try {
-        setWhole((await api.posting(p.id)).description)
-      } catch {
-        // keep the opening; the button stays so it can be tried again
-      } finally {
-        setLoadingText(false)
-      }
-    }
-    setFullText(!fullText)
+    const missing = !fullText && p.description_full === false && whole === null
+    if (!missing || (await text.run(async () => setWhole((await api.posting(p.id)).description)))) setFullText(!fullText)
   }
   return (
     <div className={`card item compact ${open ? 'open' : ''}`}>
@@ -179,31 +160,31 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
             </div>
             {checkable && (
               <div className="pay-row">
-                <button className="link small-text" onClick={askStillOpen} disabled={asking}
+                <button className="link small-text" onClick={askStillOpen} disabled={still.busy}
                   title="Ask the job's own site right now whether it still has it">
-                  {asking ? <Spinner /> : <Icon name="refresh" size={13} />} Still open?
+                  {still.busy ? <Spinner /> : <Icon name="refresh" size={13} />} Still open?
                 </button>
                 {answer && (
                   <span className={`small-text ${answer.answer === 'open' ? 'ok-text' : answer.answer === 'gone' ? 'bad-text' : 'muted'}`}>
                     {stillOpenText(answer, p)}
                   </span>
                 )}
+                {still.error && <span className="small-text muted">{still.error}</span>}
                 {googleReady && (
-                  <button className="link small-text" onClick={askGoogle} disabled={googling}
+                  <button className="link small-text" onClick={askGoogle} disabled={google.busy}
                     title="Search Google for Jobs for this job (uses one JSearch search)">
-                    {googling ? <Spinner /> : <Icon name="search" size={13} />} Check on Google
+                    {google.busy ? <Spinner /> : <Icon name="search" size={13} />} Check on Google
                   </button>
                 )}
               </div>
             )}
-            {google && (
+            {google.error && <div className="small-text muted" style={{ marginBottom: 6 }}>{google.error}</div>}
+            {listing && (
               <div className="small-text" style={{ marginBottom: 6 }}>
-                {typeof google === 'string' ? (
-                  <span className="muted">{google}</span>
-                ) : google.answer === 'listed' ? (
+                {listing.answer === 'listed' ? (
                   <>
                     <span className="ok-text">Listed on Google for Jobs:</span>{' '}
-                    {google.hits.map((h, i) => (
+                    {listing.hits.map((h, i) => (
                       <span key={i}>
                         {i > 0 && SEP}
                         {h.link ? (
@@ -226,8 +207,8 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
                 <p className={fullText ? 'letter' : 'muted clamp'} style={{ margin: 0 }}>
                   {fullText ? (whole ?? p.description) : p.description}
                 </p>
-                <button className="link small-text" onClick={toggleFullText} disabled={loadingText}>
-                  {loadingText ? <Spinner /> : fullText ? 'Show less' : 'Show full description'}
+                <button className="link small-text" onClick={toggleFullText} disabled={text.busy}>
+                  {text.busy ? <Spinner /> : fullText ? 'Show less' : 'Show full description'}
                 </button>
               </div>
             )}

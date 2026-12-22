@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, label } from '../api'
 import type { Application, RoundWithApp } from '../api'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
+import { useLoad } from '../hooks'
 import { daysUntil, fmtDate, fmtDateTime, openExternal, relDays } from '../util'
 
 interface Item {
@@ -19,16 +20,12 @@ interface Item {
 
 const CLOSED = new Set(['rejected', 'withdrawn', 'ghosted', 'offer'])
 
+const ahead = async (): Promise<Item[]> => build(...(await Promise.all([api.listRounds(), api.listApplications()])))
+
 export default function Upcoming() {
   const navigate = useNavigate()
-  const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    Promise.all([api.listRounds(), api.listApplications()])
-      .then(([rounds, apps]) => setItems(build(rounds, apps)))
-      .catch((e) => setError(e.message))
-  }, [])
+  const { data: items } = useLoad(ahead, setError)
 
   if (error) return <div className="error">{error}</div>
   if (!items) return <Skeleton rows={3} />

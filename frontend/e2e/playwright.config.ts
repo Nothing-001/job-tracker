@@ -5,12 +5,13 @@
 // PW_CHROME uses an installed Chrome instead of Playwright's own Chromium.
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 8765
+const PORT = Number(process.env.E2E_PORT ?? 8765) // another one lets two runs go side by side
 const python = process.env.E2E_PYTHON ?? 'python'
 
 export default defineConfig({
   testDir: './tests',
   timeout: 30_000,
+  workers: 1, // the tests share one server and one account: to go faster, run a file each with its own E2E_PORT
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {

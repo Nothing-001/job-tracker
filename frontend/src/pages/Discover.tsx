@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import type { Posting, PostingQuery, RefreshStatus, SourcesData } from '../api'
+import type { Posting, PostingQuery, RefreshStatus } from '../api'
 import { ImportModal } from '../components/discover/ImportModal'
 import { PostingRow } from '../components/discover/PostingRow'
 import { SourcesView } from '../components/discover/SourcesView'
@@ -12,7 +12,7 @@ import { useToast } from '../components/Feedback'
 import Icon from '../components/Icon'
 import RateJobs from '../components/RateJobs'
 import { EmptyState, PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
-import { usePolling, useSettled } from '../hooks'
+import { useAction, useLoad, usePolling, useSettled } from '../hooks'
 import { ago, fmtUtc, utcTime } from '../util'
 
 const VIEWS: { k: View; label: string }[] = [
@@ -26,25 +26,32 @@ const VIEWS: { k: View; label: string }[] = [
   { k: 'rate', label: 'Rate' },
 ]
 
+/** Where jobs come from, and whether the last check was over a day ago: Job Tracker wasn't running. */
+const sourcesNow = async () => {
+  const sources = await api.jobSources()
+  const at = sources.last_run?.ran_at
+  return { sources, stale: !!at && Date.now() - utcTime(at) > 24 * 3600_000 }
+}
+
 export default function Discover() {
   const toast = useToast()
   const nav = useNavigate()
   const [params] = useSearchParams()
   // An alert about the sources links straight to their tab (/discover?view=sources).
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
-  const [sources, setSources] = useState<SourcesData | null>(null)
+  const { data: loaded, reload: loadSources } = useLoad(sourcesNow)
+  const sources = loaded?.sources ?? null
   const [minScore, setMinScore] = useState<number | null>(null)
   const [q, setQ] = useState('')
   const [from, setFrom] = useState<From>('all')
-  const [run, setRun] = useState<RefreshStatus | null>(null)
+  const { run, isBusy } = useAction()
+  const [check, setCheck] = useState<RefreshStatus | null>(null)
   const [importing, setImporting] = useState(false)
   const [sort, setSort] = useState<'match' | 'pay' | 'newest'>('match')
   const [aiReady, setAiReady] = useState(false)
   const [googleReady, setGoogleReady] = useState(false)
   const [aiPerRun, setAiPerRun] = useState(12)
-  const [estimating, setEstimating] = useState<number | null>(null)
   const [showWaiting, setShowWaiting] = useState(false)
-  const [stale, setStale] = useState(false) // last check over a day ago: the app wasn't running
 
   // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
   const search = useSettled(q)
@@ -75,17 +82,7 @@ export default function Discover() {
     waiting.change(p)
   }
 
-  const loadSources = useCallback(() => {
-    api
-      .jobSources()
-      .then((s) => {
-        setSources(s)
-        setStale(!!s.last_run?.ran_at && Date.now() - utcTime(s.last_run.ran_at) > 24 * 3600_000)
-      })
-      .catch((e) => toast.error(e.message))
-  }, [toast])
   useEffect(() => {
-    loadSources()
     api
       .settings()
       .then((s) => {
@@ -95,14 +92,14 @@ export default function Discover() {
       })
       .catch(() => setMinScore((m) => m ?? 0)) // list everything rather than nothing
     api.aiStatus().then((s) => setAiReady(s.available)).catch(() => {})
-  }, [loadSources])
+  }, [])
 
   // ---- a check or a review, which runs in the background on the server
   const { start: watch } = usePolling({
     ask: api.refreshStatus,
     every: 1500,
     settled: (st) => {
-      setRun(st)
+      setCheck(st)
       if (st.state === 'running') return false
       const r = st.result
       if (st.state === 'done' && r && r.kind === 'review') {
@@ -120,7 +117,7 @@ export default function Discover() {
       return true
     },
     failed: (message) => {
-      setRun(null)
+      setCheck(null)
       toast.error(message)
     },
   })
@@ -129,39 +126,29 @@ export default function Discover() {
     api.refreshStatus().then((st) => st.state === 'running' && watch()).catch(() => {})
   }, [watch])
 
-  const begin = async (what: () => Promise<RefreshStatus>) => {
-    try {
-      setRun(await what())
+  const begin = (what: () => Promise<RefreshStatus>) =>
+    run(async () => {
+      setCheck(await what())
       watch()
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
+    }, 'check')
   const refresh = () => begin(api.refreshJobs)
   const reviewNow = () => begin(() => api.reviewJobs(12))
 
   // ---- what you do to one job
   const act = async (p: Posting, status: 'saved' | 'dismissed' | 'new') => {
     leaves(p)
-    try {
-      await api.setPostingStatus(p.id, status)
-    } catch (e) {
-      toast.error((e as Error).message)
-      reload()
-    }
+    if (!(await run(() => api.setPostingStatus(p.id, status), `move ${p.id}`))) reload()
   }
 
   // Closed jobs leave New, and Not closed takes one off the Closed list; anywhere else the row just updates.
   const markClosed = async (p: Posting, closed: boolean) => {
     const gone = (view === 'new' && closed) || (view === 'closed' && !closed)
     if (gone) leaves(p)
-    try {
+    const done = await run(async () => {
       const updated = await api.setPostingClosed(p.id, closed)
       if (!gone) changes(updated)
-    } catch (e) {
-      toast.error((e as Error).message)
-      reload()
-    }
+    }, `move ${p.id}`)
+    if (!done) reload()
   }
 
   // a "Still open?" answer: the row shows the job as it stands now; one that turned out open leaves the Closed tab
@@ -172,35 +159,23 @@ export default function Discover() {
     } else changes(updated)
   }
 
-  const estimate = async (p: Posting) => {
-    setEstimating(p.id)
-    try {
-      changes(await api.estimatePay(p.id))
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setEstimating(null)
-    }
-  }
+  const estimate = (p: Posting) => run(async () => changes(await api.estimatePay(p.id)), `pay ${p.id}`)
 
-  const add = async (p: Posting) => {
-    try {
+  const add = (p: Posting) =>
+    run(async () => {
       const app = await api.addPosting(p.id)
       toast.success(`Added ${p.company || p.title} to your pipeline`)
       nav(`/applications/${app.id}`)
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
+    }, `add ${p.id}`)
 
-  const running = run?.state === 'running'
+  const running = check?.state === 'running'
   const lastRan = sources?.last_run?.ran_at ?? null
   const page = matches.page
   const count = (k: From) => (page ? ` (${page.counts[k]})` : '')
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
   const row = (p: Posting) => (
-    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={estimating === p.id}
+    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={isBusy(`pay ${p.id}`)}
       onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
   )
   const noSources = sources !== null && sources.planned === 0
@@ -226,7 +201,7 @@ export default function Discover() {
           </>
         }
       />
-      {stale && !running && lastRan && (
+      {loaded?.stale && !running && lastRan && (
         <div className="warn-box">
           Last checked {ago(lastRan)}. Job Tracker only looks for new openings while it's running, so press Check now to catch up.
         </div>
@@ -235,16 +210,16 @@ export default function Discover() {
         <div className="card progress-card" role="status">
           <div className="row">
             <Spinner />
-            <span className="grow">{run?.phase ?? 'Checking'}…</span>
-            {!!run?.total && (
+            <span className="grow">{check?.phase ?? 'Checking'}…</span>
+            {!!check?.total && (
               <span className="muted small-text">
-                {run.done}/{run.total}
+                {check.done}/{check.total}
               </span>
             )}
           </div>
-          {!!run?.total && (
+          {!!check?.total && (
             <div className="progress">
-              <div style={{ width: `${Math.round(((run.done ?? 0) / run.total) * 100)}%` }} />
+              <div style={{ width: `${Math.round(((check.done ?? 0) / check.total) * 100)}%` }} />
             </div>
           )}
           <p className="muted small-text" style={{ margin: '8px 0 0' }}>
