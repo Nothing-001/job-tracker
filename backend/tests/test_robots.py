@@ -164,7 +164,7 @@ def test_every_check_reports_its_status(client, db, monkeypatch, settings):
     D.run_discovery(db, user, None)
     assert "running" in seen
     st = client.get("/api/jobs/refresh", headers=h).json()
-    assert st["state"] == "done" and st["result"]["sources"][0]["token"] == "greenhouse:acme"
+    assert st["state"] == "done" and st["result"] == {"sources": 1, "failed": 1, "fetched": 0, "added": 0, "ai_scored": 0}
 
 
 def test_workday_data_centres_share_a_pace_and_a_cool_down(monkeypatch):

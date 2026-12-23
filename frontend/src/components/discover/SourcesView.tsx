@@ -1,5 +1,5 @@
-import { noFeed } from '../../api'
-import type { SourcesData } from '../../api'
+import { api, noFeed } from '../../api'
+import { useLoad } from '../../hooks'
 import { Skeleton } from '../ui'
 import { AlertEmails } from './AlertEmails'
 import { CareersSites } from './CareersSites'
@@ -8,7 +8,8 @@ import { LastCheck } from './LastCheck'
 import { Portals } from './Portals'
 import { SourceRegistry } from './SourceRegistry'
 
-export function SourcesView({ data, onManage }: { data: SourcesData | null; onManage: () => void }) {
+export function SourcesView({ onManage }: { onManage: () => void }) {
+  const { data } = useLoad(api.jobSources)
   if (!data) return <Skeleton rows={4} />
   const chosen = data.companies.filter((c) => c.selected)
   const auto = chosen.filter((c) => c.automatic && !noFeed(c))

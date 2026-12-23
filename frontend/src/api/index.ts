@@ -9,6 +9,7 @@ import { gmailApi } from './gmail'
 import { jobsApi } from './jobs'
 import { notificationsApi } from './notifications'
 import { outreachApi } from './outreach'
+import { overviewApi } from './overview'
 import { rankingApi } from './ranking'
 import { resumesApi } from './resumes'
 import { settingsApi } from './settings'
@@ -24,6 +25,7 @@ export * from './jobs'
 export * from './labels'
 export * from './notifications'
 export * from './outreach'
+export * from './overview'
 export * from './ranking'
 export * from './resumes'
 export * from './settings'
@@ -40,6 +42,7 @@ export const api = {
   ...sourcesApi,
   ...rankingApi,
   ...outreachApi,
+  ...overviewApi,
   ...autofillApi,
   ...notificationsApi,
 }

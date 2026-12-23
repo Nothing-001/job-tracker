@@ -1,14 +1,12 @@
 // Light/dark theme: "system" follows the OS setting; the choice is remembered per browser.
+import { remembered } from './util'
+
 export type ThemeChoice = 'light' | 'dark' | 'system'
-const KEY = 'jt_theme'
+const choices = remembered('jt_theme')
 
 export function storedTheme(): ThemeChoice {
-  try {
-    const v = localStorage.getItem(KEY)
-    return v === 'light' || v === 'dark' ? v : 'system'
-  } catch {
-    return 'system'
-  }
+  const v = choices.get()
+  return v === 'light' || v === 'dark' ? v : 'system'
 }
 
 const media = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
@@ -21,12 +19,7 @@ export function applyTheme(choice: ThemeChoice = storedTheme()) {
 }
 
 export function setTheme(choice: ThemeChoice) {
-  try {
-    if (choice === 'system') localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, choice)
-  } catch {
-    /* storage unavailable: still applies for this session */
-  }
+  choices.set(choice === 'system' ? null : choice)
   applyTheme(choice)
 }
 

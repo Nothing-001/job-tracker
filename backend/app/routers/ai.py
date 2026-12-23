@@ -7,10 +7,10 @@ from fastapi import APIRouter, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import owner
 from ..access import AnyAI, Db, Me, MyAI, owned
 from ..llm import usage_today
 from ..models import AIOutput, Application, ResumeVersion, User
-from ..owner import NO_AI_FOR_ACCOUNT, ai_for
 from ..schemas import (
     AIOutputOut,
     AIStatus,
@@ -34,11 +34,9 @@ def _resume(db: Session, user: User, app: Application, resume_id: int | None) ->
 
 @router.get("/ai/status", response_model=AIStatus)
 def ai_status(llm: AnyAI, db: Db, user: Me):
-    mine = ai_for(db, user, llm)
-    if mine is None:
-        return AIStatus(provider=llm.name, available=False, detail=NO_AI_FOR_ACCOUNT)
-    ok, detail = mine.status()
-    return AIStatus(provider=mine.name, available=ok, detail=detail, usage=usage_today())
+    available, detail = owner.ai_status(db, user, llm)
+    mine = owner.ai_for(db, user, llm)
+    return AIStatus(provider=(mine or llm).name, available=available, detail=detail, usage=usage_today() if mine else "")
 
 
 @router.post("/resumes/{resume_id}/review", response_model=ResumeOut)

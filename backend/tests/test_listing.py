@@ -40,7 +40,7 @@ def _page(client, h, **params):
     return r.json()
 
 
-def test_every_job_is_on_some_page_and_the_badge_agrees(client, me):
+def test_every_job_is_on_some_page(client, me):
     seen: list[int] = []
     while True:
         page = _page(client, me, offset=len(seen))
@@ -49,7 +49,6 @@ def test_every_job_is_on_some_page_and_the_badge_agrees(client, me):
         assert page["total"] == JOBS and len(page["items"]) <= 50
         seen += [p["id"] for p in page["items"]]
     assert len(seen) == len(set(seen)) == JOBS
-    assert client.get("/api/jobs/count", headers=me).json()["new"] == JOBS
 
 
 @pytest.mark.parametrize(("sort", "first"), [("match", "Acme 0"), ("newest", f"Acme {JOBS - 1}"), ("pay", f"Acme {JOBS - 1}")])
@@ -70,7 +69,10 @@ def test_jobs_below_your_minimum_are_counted_and_listed_apart(client, me, db):
     assert waiting["total"] == len(waiting["items"]) == len(low) - 2
     assert {low[0].id, low[1].id}.isdisjoint(p["id"] for p in waiting["items"])
     assert _page(client, me, min_score=50, group="below")["total"] == len(low)
-    assert client.get("/api/jobs/count", headers=me).json()["strong"] == page["total"]
+    # The badge beside the menu, the board and the list the website opens with all count the same jobs.
+    assert _page(client, me, min_score="yours")["total"] == page["total"]
+    for name, number in {"sidebar": "jobs", "board": "matches"}.items():
+        assert client.get(f"/api/overview/{name}", headers=me).json()[number] == page["total"]
 
 
 def test_where_from_filters_the_list_and_leaves_the_counts(client, me):

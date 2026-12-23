@@ -33,11 +33,10 @@ const VIEWS: { k: View; label: string }[] = [
 const SORTS = [['match', 'Best match first'], ['pay', 'Highest pay first'], ['newest', 'Newest first']] as const
 const FROM = [['all', 'All sources'], ['company', 'Company careers sites'], ['alerts', 'Job-alert emails'], ['boards', 'Job boards & feeds']] as const
 
-/** Where jobs come from, and whether the last check was over a day ago: Job Tracker wasn't running. */
-const sourcesNow = async () => {
-  const sources = await api.jobSources()
-  const at = sources.last_run?.ran_at
-  return { sources, stale: !!at && Date.now() - utcTime(at) > 24 * 3600_000 }
+/** The numbers at the top, and whether the last check was over a day ago: Job Tracker wasn't running. */
+const topOfPage = async () => {
+  const now = await api.discoverNumbers()
+  return { ...now, stale: !!now.last_checked && Date.now() - utcTime(now.last_checked) > 24 * 3600_000 }
 }
 
 export default function Discover() {
@@ -46,28 +45,25 @@ export default function Discover() {
   const [params] = useSearchParams()
   // An alert about the sources links straight to their tab (/discover?view=sources).
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
-  const { data: loaded, reload: loadSources } = useLoad(sourcesNow)
-  const sources = loaded?.sources ?? null
-  const { data: settings, error: noSettings } = useLoad(api.settings, 'quiet')
-  const { data: ai } = useLoad(api.aiStatus, 'quiet')
-  const aiReady = ai?.available ?? false
-  const [chosenMin, setMinScore] = useState<number | null>(null)
-  // null until your settings have loaded; without them, list everything rather than nothing
-  const minScore = chosenMin ?? settings?.preferences.min_score ?? (noSettings ? 0 : null)
+  const { data: now, reload: loadTop } = useLoad(topOfPage)
+  const aiReady = now?.ai ?? false
+  const [chosenMin, setMinScore] = useState<number | null>(null) // null: your own, from Settings
+  const minScore = chosenMin ?? now?.min_score ?? null
   const [q, setQ] = useState('')
   const [from, setFrom] = useState<From>('all')
   const { run, isBusy } = useAction()
   const [check, setCheck] = useState<RefreshStatus | null>(null)
+  const [checksSeen, setChecksSeen] = useState(0)
   const [importing, setImporting] = useState(false)
   const [sort, setSort] = useState<PostingQuery['sort']>('match')
   const [showWaiting, setShowWaiting] = useState(false)
 
   // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
   const search = useSettled(q)
-  const min = useSettled(minScore) ?? minScore
+  const min = useSettled(chosenMin)
   const query = useMemo<PostingQuery | null>(() => {
-    if (view === 'sources' || view === 'rate' || (view === 'new' && min === null)) return null
-    return { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 0) : undefined }
+    if (view === 'sources' || view === 'rate') return null
+    return { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 'yours') : undefined }
   }, [view, search, from, sort, min])
   // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
   // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
@@ -100,16 +96,16 @@ export default function Discover() {
       if (st.state === 'running') return false
       const r = st.state === 'done' ? st.result : null
       if (r && 'sources' in r) {
-        toast.success(`Checked ${r.sources.length} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
-        const failed = r.sources.filter((s) => !s.ok && !s.skipped).length
-        if (failed) toast.info(`${plural(failed, 'source')} couldn't be read. See the Sources tab.`)
+        toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
+        if (r.failed) toast.info(`${plural(r.failed, 'source')} couldn't be read. See the Sources tab.`)
       } else if (r) {
         toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')
       } else if (st.state === 'error') {
         toast.error(st.error ?? 'The check failed.')
       }
       reload()
-      loadSources()
+      loadTop()
+      setChecksSeen((n) => n + 1)
       return true
     },
     failed: (message) => {
@@ -118,9 +114,8 @@ export default function Discover() {
     },
   })
   useEffect(() => {
-    // one started elsewhere: on another device, or by the schedule
-    api.refreshStatus().then((st) => st.state === 'running' && watch()).catch(() => {})
-  }, [watch])
+    if (now?.checking) watch() // one started elsewhere: on another device, or by the schedule
+  }, [now, watch])
 
   const begin = (what: () => Promise<RefreshStatus>) =>
     run(async () => {
@@ -162,15 +157,14 @@ export default function Discover() {
     }, `add ${p.id}`)
 
   const running = check?.state === 'running'
-  const lastRan = sources?.last_run?.ran_at ?? null
+  const lastRan = now?.last_checked ?? null
   const page = matches.page
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
   const row = (p: Posting) => (
-    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!settings?.features.google_check} estimating={isBusy(`pay ${p.id}`)}
+    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!now?.google} estimating={isBusy(`pay ${p.id}`)}
       onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
   )
-  const noSources = sources !== null && sources.planned === 0
 
   return (
     <div className="wide">
@@ -178,7 +172,7 @@ export default function Discover() {
         title="Discover"
         subtitle={
           <>
-            Openings from {sources ? `${sources.planned} sources` : 'your sources'}, matched to your resume.
+            Openings from {now ? `${now.planned} sources` : 'your sources'}, matched to your resume.
             {lastRan && <> Last checked {fmtUtc(lastRan)}.</>}
           </>
         }
@@ -193,7 +187,7 @@ export default function Discover() {
           </>
         }
       />
-      {loaded?.stale && !running && lastRan && (
+      {now?.stale && !running && lastRan && (
         <div className="warn-box">
           Last checked {ago(lastRan)}. Job Tracker only looks for new openings while it's running, so press Check now to catch up.
         </div>
@@ -203,7 +197,7 @@ export default function Discover() {
       {view === 'rate' ? (
         <RateJobs />
       ) : view === 'sources' ? (
-        <SourcesView data={sources} onManage={() => nav('/settings?tab=search')} />
+        <SourcesView key={checksSeen} onManage={() => nav('/settings?tab=search')} />
       ) : (
         <>
           <div className="toolbar">
@@ -228,7 +222,7 @@ export default function Discover() {
           {page === null ? (
             <Skeleton rows={4} />
           ) : page.items.length === 0 && inWaiting === 0 ? (
-            <NothingHere view={view} noSources={noSources} minScore={minScore} reviewedBelow={reviewedBelow} />
+            <NothingHere view={view} noSources={now?.planned === 0} minScore={minScore} reviewedBelow={reviewedBelow} />
           ) : (
             <>
               {page.items.length > 0 && <div className="list">{page.items.map(row)}</div>}
@@ -239,7 +233,7 @@ export default function Discover() {
                 </p>
               )}
               {inWaiting > 0 && (
-                <WaitingGroup count={inWaiting} list={waiting} row={row} aiReady={aiReady} aiPerRun={settings?.preferences.ai_per_run ?? 12} minScore={minScore}
+                <WaitingGroup count={inWaiting} list={waiting} row={row} aiReady={aiReady} aiPerRun={now?.ai_per_run ?? 12} minScore={minScore}
                   running={running} shown={showWaiting} onToggle={() => setShowWaiting(!showWaiting)} onReview={() => begin(() => api.reviewJobs(12))} />
               )}
             </>

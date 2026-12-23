@@ -67,7 +67,6 @@ export interface SettingsData {
   profile: Profile
   answers: SavedAnswer[]
   preferences: Preferences
-  discovery_ran_at: string | null
   is_owner: boolean
   features: { gmail: boolean; google_check: boolean; autofill: boolean; scheduler: boolean }
   keyed_sources: KeyedSource[]

@@ -116,6 +116,11 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   strip `Figure` (`components/ui.tsx`), and "3 jobs" or "a · b" come from `plural` and `joined` in `util.ts`. A settings form
   sends only what changed and hands what was saved back to the page. Discover's lists are sorted, filtered and counted
   on the server (`services/listing.py`), a page at a time.
+- **A page opens with few, small calls**, because it's often opened over the phone link: the numbers around the pages come
+  from `/api/overview/…` (`services/overview.py`), counted on the server, and the sources report (half a megabyte) only
+  goes to the Sources tab and the job search settings. The app draws the last signed-in account straight away
+  (`auth.tsx`) and fetches the opened page's code along with its own (`App.tsx`, instead of React's `lazy`, which holds
+  a page back for 300 ms).
 - **Functions and files stay short.** Ruff fails a function with over 40 statements or a complexity above 14
   (`pyproject.toml`), and oxlint a website file over 300 lines (`.oxlintrc.json`): split it, don't raise the limit.
   A page keeps what's loaded and which tab is open; its parts are in `components/<page>/`. When you split something,

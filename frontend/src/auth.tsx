@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 import { api, setUnauthorizedHandler, tokenStore } from './api'
 import type { User } from './api'
+import { remembered } from './util'
 
 interface AuthState {
   user: User | null
@@ -13,13 +14,23 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
-  // Only need to wait for /me when there's a saved token to check.
-  const [loading, setLoading] = useState(() => tokenStore.get() !== null)
+// Who's signed in is remembered with the token, so the app opens straight away instead of asking the server first. The
+// server still has the last word: a token it no longer accepts signs you out with the first answer.
+const lastUser = remembered('jt_user')
+const signedIn = (): User | null => (tokenStore.get() ? JSON.parse(lastUser.get() ?? 'null') : null)
 
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState(signedIn)
+  // A token without a name (from before names were remembered): wait for the server to say whose it is.
+  const [loading, setLoading] = useState(() => user === null && tokenStore.get() !== null)
+
+  const know = useCallback((me: User) => {
+    lastUser.set(JSON.stringify(me))
+    setUser(me)
+  }, [])
   const logout = useCallback(() => {
     tokenStore.set(null)
+    lastUser.set(null)
     setUser(null)
   }, [])
 
@@ -28,25 +39,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!tokenStore.get()) return
     api
       .me()
-      .then(setUser)
-      .catch(() => tokenStore.set(null))
+      .then(know)
+      .catch(() => {}) // a server that can't be reached isn't a reason to sign you out
       .finally(() => setLoading(false))
-  }, [logout])
+  }, [know, logout])
 
-  const finish = async (token: string) => {
-    tokenStore.set(token)
-    setUser(await api.me())
-  }
+  const enter = useCallback(
+    async (token: string) => {
+      tokenStore.set(token)
+      know(await api.me())
+    },
+    [know],
+  )
 
   const value = useMemo<AuthState>(
     () => ({
       user,
       loading,
       logout,
-      login: async (email, password) => finish((await api.login(email, password)).access_token),
-      register: async (email, name, password) => finish((await api.register(email, name, password)).access_token),
+      login: async (email, password) => enter((await api.login(email, password)).access_token),
+      register: async (email, name, password) => enter((await api.register(email, name, password)).access_token),
     }),
-    [user, loading, logout],
+    [user, loading, logout, enter],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

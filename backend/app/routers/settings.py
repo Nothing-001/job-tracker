@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -37,7 +35,6 @@ class SettingsOut(BaseModel):
     profile: Profile
     answers: list[Answer]
     preferences: Preferences
-    discovery_ran_at: datetime | None
     is_owner: bool
     features: dict[str, bool]
     keyed_sources: list[KeyedSource]
@@ -46,13 +43,12 @@ class SettingsOut(BaseModel):
 @router.get("", response_model=SettingsOut)
 def read_settings(db: Db, user: Me):
     s = get_settings()
-    us = get_user_settings(db, user)
-    db.commit()
+    get_user_settings(db, user)
+    db.commit()  # a new account's row
     return SettingsOut(
         profile=profile_of(db, user),
         answers=answers_of(db, user),
         preferences=preferences_of(db, user),
-        discovery_ran_at=us.discovery_ran_at,
         is_owner=is_owner(db, user),
         features={
             "gmail": s.gmail_configured,

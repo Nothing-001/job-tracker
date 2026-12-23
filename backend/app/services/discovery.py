@@ -58,6 +58,11 @@ class DiscoveryResult:
     def as_dict(self) -> dict:
         return asdict(self)
 
+    def in_short(self) -> dict:
+        """For the website, which asks how the check is going every moment: the numbers, without each source's own."""
+        return {"sources": len(self.sources), "failed": sum(not s["ok"] and not s["skipped"] for s in self.sources),
+                "fetched": self.fetched, "added": self.added, "ai_scored": self.ai_scored}
+
 
 # ------------------------------------------------------------------ one check
 def _company_first(item: tuple[SourceResult, list[RawPosting]]) -> int:
@@ -190,7 +195,7 @@ def run_discovery(db: Session, user: User, llm: LLM | None) -> DiscoveryResult:
     shows a scheduled check while it runs."""
     with CHECKS.turn(user.id, "check"):
         result = _run(db, user, llm, _reporter(user.id))
-        CHECKS.tell(user.id, result=result.as_dict())
+        CHECKS.tell(user.id, result=result.in_short())
         return result
 
 

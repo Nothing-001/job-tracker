@@ -187,8 +187,9 @@ class UserSettings(Base):
     answers: Mapped[list] = mapped_column(default=list)
     preferences: Mapped[dict] = mapped_column(default=dict)
     discovery_ran_at: Mapped[datetime | None]
-    # The last check: per-source counts and errors, plus which job board each auto-detected company uses.
-    discovery_report: Mapped[dict | None]
+    # The last check: per-source counts and errors, plus which job board each auto-detected company uses. A quarter of a
+    # megabyte with every company ticked, so it's read only when asked for, not with the rest of the row.
+    discovery_report: Mapped[dict | None] = mapped_column(deferred=True)
     # The day (your time) the morning summary was last sent, so it goes out once a day.
     digest_sent_on: Mapped[date | None]
     # Matching state (services/ranking.py): the learned model, the meaning-score scale, the last provider comparison.

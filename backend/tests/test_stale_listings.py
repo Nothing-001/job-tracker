@@ -90,7 +90,7 @@ def test_unverified_jobs_have_their_own_list(client, h, session_factory):
     old = client.get("/api/jobs", params={"status": "unverified"}, headers=h).json()["items"]
     assert [p["unverified_days"] for p in new] == [1]
     assert [p["unverified_days"] for p in old] == [12]
-    assert client.get("/api/jobs/count", headers=h).json()["new"] == 1
+    assert client.get("/api/jobs", headers=h).json()["total"] == 1
 
 
 def test_a_new_job_expires_once_no_check_has_confirmed_it_for_a_month(client, session_factory):

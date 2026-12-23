@@ -313,6 +313,7 @@ backend/app/
     discovery.py       one check, step by step · background.py  work that takes a while, one at a time, with its progress
     fetching.py        which sources a check reads, reading each, fetching full descriptions
     filters.py         whether a posting fits your search: title, level, department, age, place
+    overview.py        the few numbers around the pages (beside the menu, above the board, at the top of Discover)
     matching.py        the keyword score, the AI's review, the score Discover shows
     listing.py         which jobs are on each Discover tab, their order, one page of them, and the counts
     posting_view.py    a posting as the website shows it
@@ -331,7 +332,7 @@ backend/app/
     calendar_feed.py   your rounds and deadlines as calendar events · ical.py  calendar files (.ics)
      webpush.py / notify.py  encrypted notifications to your devices
   autofill/            launch (opens the browser in its own process), planner (pure logic), runner (Playwright)
-  routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar,
+  routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, overview,
                        notifications, ranking. Routes read the request and shape the answer; the work is in services/,
                        which know nothing about requests (tests/test_layers.py checks both)
 backend/tests/         API, AI, security, settings, Gmail, discovery, outreach, form filling, migrations, ranking, alerts
