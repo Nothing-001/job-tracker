@@ -232,6 +232,13 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
      "context length", and an endless retry); one way to press a button on the website (#58: Save pressed twice made
      two resumes, and some errors were never shown); a file for each part of a page (#59); and the website's types
      checked against the API, with CI once per commit (#60). Nothing from the review is left to do.
+   **23 Dec, later, merged:** Kush asked for less code, no hotfixes and more speed. The workarounds went, with their causes
+     fixed (#62); the server (#63, #64) and the website (#65) lost about 1,900 lines and no feature; a check reads servers
+     side by side and works out only the descriptions it stores (#66); pages open with few, small calls (#67). Each old and
+     new version was compared on recorded sites, made-up data and 80 views of the website. Faults found on the way:
+     MakeMyTrip's job texts were never fetched, the AI tools started from another resume when resumes loaded late, the
+     composer left out the address of a contact that loaded late, and opening the app while the server was away signed
+     you out.
    - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
      embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
      board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
@@ -255,4 +262,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    platforms are still unchecked on live sites.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #60.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #67.
