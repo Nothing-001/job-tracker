@@ -301,14 +301,6 @@ AI_RULES = (
     "pay_basis: one short phrase on what the estimate rests on. If the posting states pay, copy it. If you "
     "can't make a reasonable estimate, set pay_period to 'none' and the amounts to null."
 )
-AI_FIELDS = {
-    "pay_min": {"type": ["number", "null"]},
-    "pay_max": {"type": ["number", "null"]},
-    "pay_currency": {"type": "string"},
-    "pay_period": {"type": "string", "enum": ["year", "month", "none"]},
-    "pay_confidence": {"type": "string", "enum": ["low", "medium"]},
-    "pay_basis": {"type": "string"},
-}
 
 
 def from_ai(item) -> Pay | None:

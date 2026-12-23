@@ -190,14 +190,14 @@ class FakeProvider:
 
 
 def test_comparing_providers_reports_gaps_and_agreement(db, jobs, monkeypatch):
-    from app.llm import LLMChain
+    from app.llm import LLM
 
     _, uid, made = jobs
     for i, p in enumerate(made[:8]):
         p.label = 2 if i % 2 == 0 else 0
     db.commit()
     monkeypatch.setattr(ranking.P, "match_prompt", lambda resume, prefs, jobs: json.dumps(jobs))
-    report = ranking.compare_providers(db, db.get(User, uid), LLMChain([FakeProvider("claude_code", 0), FakeProvider("groq", 6)]))
+    report = ranking.compare_providers(db, db.get(User, uid), LLM([FakeProvider("claude_code", 0), FakeProvider("groq", 6)]))
     main, backup = report["providers"]
     assert report["postings"] == 6 and main["scored"] == 6 and main["precision"] == 1.0 and main["auc"] == 1.0
     assert backup["mean_gap"] == 6.0 and backup["rank_agreement"] == 1.0

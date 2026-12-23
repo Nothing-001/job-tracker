@@ -189,7 +189,7 @@ def create_draft(
     if body.generate:
         llm = require_ai_access(db, user, llm)
         written = outreach.write(db, user, llm, body.kind, body.instructions, to_name, contact, app, original)
-        subject, text = subject or written["subject"], written["body"]
+        subject, text = subject or written.subject, written.body
     if original and not subject:
         subject = outreach.reply_subject(original)
     if not subject or not text:

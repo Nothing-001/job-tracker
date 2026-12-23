@@ -6,13 +6,12 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlsplit
 
-from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
-from ..llm import LLM, LLMError, complete_checked
+from ..llm import LLM, LLMError
 from ..models import Application, JobPosting, Status, User
 from ..pipeline import guess_role_type, new_application
 from ..textutil import html_to_text, norm_company, norm_text
@@ -275,13 +274,10 @@ def import_posting(
     description = text.strip()[:20000]
     if llm:
         try:
-            jd = M.JDOut.model_validate(
-                complete_checked(llm, P.BASE_SYSTEM, P.jd_prompt(text, page_url), P.JD_SCHEMA, M.JDOut.model_validate,
-                                 task="job page", tier="light")
-            )
+            jd = llm.ask(P.BASE_SYSTEM, P.jd_prompt(text, page_url), M.JDOut, "job page", "light")
             title, company, location = jd.title, jd.company, jd.location
             description = jd.description or description
-        except (LLMError, ValidationError) as e:
+        except LLMError as e:
             log.warning("AI job extraction failed: %s", e)
     if not title:
         title = next((line.strip() for line in text.splitlines() if 3 < len(line.strip()) < 120), "Imported job")

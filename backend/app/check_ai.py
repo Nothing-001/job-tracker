@@ -9,7 +9,7 @@ import sys
 import time
 
 from .config import get_settings
-from .llm import LLMChain, LLMError, get_llm
+from .llm import LLMError, get_llm
 from .textutil import console_safe
 
 SCHEMA = {
@@ -44,12 +44,11 @@ def try_one(llm) -> bool:
 def main() -> int:
     console_safe()
     s = get_settings()
-    llm = get_llm()
-    members = llm.members if isinstance(llm, LLMChain) else [llm]
+    members = get_llm().members
     working = 0
     for i, m in enumerate(members):
         what = "Main AI" if i == 0 else f"Backup {i}"
-        print(f"{what}: {getattr(m, 'label', m.name)}" + (f" (model: {s.claude_code_model})" if m.name == "claude_code" else ""))
+        print(f"{what}: {m.label}" + (f" (model: {s.claude_code_model})" if m.name == "claude_code" else ""))
         working += try_one(m)
     if len(members) == 1:
         print("No free backups are set up (GROQ_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_API_TOKEN in backend/.env).")

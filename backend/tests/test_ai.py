@@ -248,7 +248,7 @@ def test_missing_cli_is_a_clear_error():
 
 def test_schemas_are_strict_friendly():
     """Every object in every schema closes additionalProperties and lists all its properties as required."""
-    from app import prompts as P
+    from app import ai_models as M
 
     def walk(node):
         if isinstance(node, dict):
@@ -262,6 +262,9 @@ def test_schemas_are_strict_friendly():
             for v in node:
                 walk(v)
 
-    for schema in (P.REVIEW_SCHEMA, P.TAILOR_SCHEMA, P.COVER_SCHEMA, P.ANSWER_SCHEMA, P.PREP_SCHEMA):
-        walk(schema)
-        assert len(json.dumps(schema)) < 4000  # stays far below Windows' 8191-char cmd.exe limit
+    for answer in (M.ReviewOut, M.TailorOut, M.CoverOut, M.AnswerOut, M.PrepOut, M.EmailBatchOut, M.MatchOut, M.JDOut, M.OutreachOut):
+        walk(M.schema(answer))
+        assert len(json.dumps(M.schema(answer))) < 4000  # stays far below Windows' 8191-char cmd.exe limit
+    pay = M.schema(M.MatchOut)["properties"]["jobs"]["items"]["properties"]
+    assert list(pay)[:2] == ["id", "score"] and pay["pay_period"] == {"type": "string", "enum": ["year", "month", "none"]}
+    assert pay["pay_min"] == {"type": ["number", "null"]} and pay["gaps"] == {"type": "array", "items": {"type": "string"}}

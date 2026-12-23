@@ -1,4 +1,4 @@
-"""LLM providers.
+"""The AI the app asks: a main provider, then free backups.
 
 `claude_code` (default) shells out to the Claude Code CLI in headless mode, so it uses whatever account
 you're logged into with `claude`, with no API key. It's for running the app on your own machine, for yourself:
@@ -11,7 +11,7 @@ Free backups (Groq and Cloudflare Workers AI by default, OpenRouter if listed; e
 when the main provider hits a usage limit or fails, and are the only AI other accounts get in `claude_code` mode.
 A provider that hits a limit rests until its limit resets (Claude Code says when; the APIs send Retry-After).
 
-Every call asks for JSON matching a schema, so callers get a dict back.
+Features call `LLM.ask` with the shape of the answer they want (ai_models.py) and get it back checked.
 """
 
 from __future__ import annotations
@@ -25,26 +25,28 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
-from typing import Protocol
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .config import get_settings
+from .ai_models import schema
+from .config import Settings, get_settings
 from .errors import NoAnswer
 
 log = logging.getLogger("uvicorn.error")
 
 
 # ------------------------------------------------------------------ how AI calls went (for alerts)
-class Outcome:
-    __slots__ = ("at", "provider", "ok", "limit", "why")
-
-    def __init__(self, provider: str, ok: bool, limit: bool = False, why: str = ""):
-        self.at, self.provider, self.ok, self.limit, self.why = time.monotonic(), provider, ok, limit, why
+class Outcome(NamedTuple):
+    at: float
+    provider: str
+    ok: bool
+    limit: bool
+    why: str
 
 
 ALL_FAILED = "*"  # the provider name recorded when every provider failed
@@ -54,7 +56,7 @@ _outcomes_guard = threading.Lock()
 
 def record_outcome(provider: str, ok: bool, limit: bool = False, why: str = "") -> None:
     with _outcomes_guard:
-        _outcomes.append(Outcome(provider, ok, limit, why[:300]))
+        _outcomes.append(Outcome(time.monotonic(), provider, ok, limit, why[:300]))
         del _outcomes[:-200]  # the recent ones are all anyone looks at
 
 
@@ -64,7 +66,7 @@ def outcomes_since(since: float) -> list[Outcome]:
         return [o for o in _outcomes if o.at >= since]
 
 
-class LLMError(RuntimeError):
+class LLMError(NoAnswer):
     pass
 
 
@@ -78,17 +80,6 @@ class LLMLimitError(LLMError):
 
 class LLMTooLargeError(LLMError):
     """The request is bigger than this provider takes (free tiers cap tokens per request); another one may take it."""
-
-
-class LLM(Protocol):
-    @property
-    def name(self) -> str: ...
-
-    def status(self) -> tuple[bool, str]: ...
-
-    # task names the request in the log; tier="light" asks for the small, fast model (reading job-alert digests,
-    # pulling a job out of a page, pay estimates), where it does as well as the bigger one for a fraction of the usage.
-    def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None) -> dict: ...
 
 
 # Usage since the app started, per day and task: {"2026-12-08": {"match": {"calls", "in", "out", "secs"}}}.
@@ -121,20 +112,73 @@ def usage_today() -> str:
     return f"Today: {calls} AI request{'' if calls == 1 else 's'}, about {max(1, round(tokens / 1000))}k tokens ({parts})."
 
 
+# ------------------------------------------------------------------ the providers
+class Reply(NamedTuple):
+    out: dict | None  # None: it answered, but not with a JSON object
+    tokens_in: int
+    tokens_out: int
+    model: str | None = None  # what the provider says it used
+
+
+def _tokens(usage: dict | None, *names: str) -> int:
+    """The sum of these counts in a provider's usage report; one it doesn't send counts as 0."""
+    return sum(int((usage or {}).get(n) or 0) for n in names)
+
+
+class Provider:
+    """One AI service: whether it can be asked (`status`) and how (`_send`)."""
+
+    name: str
+    label: str
+
+    def __init__(self, model: str | None, light_model: str | None, timeout_s: int):
+        self.model, self.light_model, self.timeout_s = model, light_model, timeout_s
+
+    def status(self) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def _send(self, system: str, prompt: str, schema: dict, model: str, light: bool) -> Reply:
+        raise NotImplementedError
+
+    def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None) -> dict:
+        """An answer matching the schema. `task` names the request in the log; tier="light" asks for the small, fast
+        model (reading job-alert digests, pulling a job out of a page), where it does as well as the bigger one for a
+        fraction of the usage."""
+        light = tier == "light"
+        model = (self.light_model if light else None) or self.model or ""
+        started = time.monotonic()
+        reply = self._send(system, prompt, schema, model, light)
+        record_usage(task, reply.model or f"{self.label} {model}".strip(), reply.tokens_in, reply.tokens_out, time.monotonic() - started)
+        if reply.out is None:
+            raise LLMError(f"{self.label} didn't answer with valid JSON.")
+        return reply.out
+
+
+def _json_object(text: str) -> dict | None:
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = t.strip("`").removeprefix("json").strip()
+    for candidate in (t, t[t.find("{") : t.rfind("}") + 1] if "{" in t else ""):
+        try:
+            out = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(out, dict):
+            return out
+    return None
+
+
 # `claude --version` takes a second or two and the scheduler asks before every sync, so a good answer is kept a while.
 STATUS_TTL = 600.0
 _status_cache: dict[str, tuple[float, tuple[bool, str]]] = {}
 
 
-class ClaudeCodeLLM:
-    name = "claude_code"
-    label = "Claude Code"
+class ClaudeCodeLLM(Provider):
+    name, label = "claude_code", "Claude Code"
 
     def __init__(self, binary: str, model: str | None, timeout_s: int, light_model: str | None = None):
+        super().__init__(model, light_model, timeout_s)
         self.binary = binary
-        self.model = model
-        self.timeout_s = timeout_s
-        self.light_model = light_model
 
     def _path(self) -> str | None:
         # shutil.which resolves claude.exe / claude.cmd on Windows as well.
@@ -161,7 +205,7 @@ class ClaudeCodeLLM:
         _status_cache[path] = (time.monotonic() + STATUS_TTL, result)
         return result
 
-    def _command(self, path: str, schema: dict, system_file: str, model: str | None) -> list[str]:
+    def _command(self, path: str, schema: dict, system_file: str, model: str) -> list[str]:
         # Everything long or multi-line goes through a file or stdin, never argv: with an npm-installed
         # claude.cmd on Windows, arguments pass through cmd.exe, which cuts them off at a newline.
         cmd = [
@@ -176,117 +220,73 @@ class ClaudeCodeLLM:
         ]
         return [*cmd, "--model", model] if model else cmd
 
-    def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None) -> dict:
+    def _send(self, system: str, prompt: str, schema: dict, model: str, light: bool) -> Reply:
         path = self._path()
         if not path:
             raise LLMError("Claude Code CLI not found. Install it and log in with `claude`.")
-        model = (self.light_model if tier == "light" else None) or self.model
-        started = time.monotonic()
         # Run from an empty temp dir so no project CLAUDE.md, hooks or MCP config get picked up.
         with tempfile.TemporaryDirectory(prefix="jobtracker-llm-", ignore_cleanup_errors=True) as cwd:
             system_file = os.path.join(cwd, "system-prompt.txt")
             with open(system_file, "w", encoding="utf-8") as f:
                 f.write(system)
-            proc = self._run(self._command(path, schema, system_file, model), prompt, cwd)
-        out, usage = self._parse(proc)
-        record_usage(task, usage.get("model") or model or "default", usage.get("in", 0), usage.get("out", 0),
-                     time.monotonic() - started)
-        return out
-
-    def _run(self, cmd: list[str], prompt: str, cwd: str) -> subprocess.CompletedProcess:
-        try:
-            return subprocess.run(
-                cmd,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=self.timeout_s,
-                cwd=cwd,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            raise LLMError(f"Claude Code took longer than {self.timeout_s}s (LLM_TIMEOUT_S).") from None
-        except OSError as e:
-            raise LLMError(f"Could not start Claude Code: {e}") from e
+            try:
+                run = subprocess.run(
+                    self._command(path, schema, system_file, model), input=prompt, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=self.timeout_s, cwd=cwd, check=False,
+                )
+            except subprocess.TimeoutExpired:
+                raise LLMError(f"Claude Code took longer than {self.timeout_s}s (LLM_TIMEOUT_S).") from None
+            except OSError as e:
+                raise LLMError(f"Could not start Claude Code: {e}") from e
+        return self._parse(run)
 
     @staticmethod
-    def _parse(proc: subprocess.CompletedProcess) -> tuple[dict, dict]:
+    def _parse(run: subprocess.CompletedProcess) -> Reply:
         try:
-            data = json.loads(proc.stdout)
+            data = json.loads(run.stdout)
+            wrong = str(data.get("result")) if data.get("is_error") else ""  # a failed run can still exit 0
         except json.JSONDecodeError:
-            err = (proc.stderr or proc.stdout or "no output").strip()[:500]
-            if is_limit_message(err):
-                raise LLMLimitError(f"Claude Code: {err[:300]}", claude_limit_until(err)) from None
-            if "unknown option" in err:
-                raise LLMError(f"Your Claude Code is too old for this feature ({err}). Run `claude update`.") from None
-            raise LLMError(f"Claude Code failed (exit {proc.returncode}): {err}") from None
-        # A failed run can still exit 0, so check is_error explicitly.
-        if data.get("is_error"):
-            result = str(data.get("result"))
-            if is_limit_message(result):
-                raise LLMLimitError(f"Claude Code: {result[:300]}", claude_limit_until(result))
-            raise LLMError(f"Claude Code error: {result[:500]}")
-        out = data.get("structured_output")
-        if not isinstance(out, dict):
-            raise LLMError(
-                f"Claude Code returned no structured output ({data.get('subtype', 'unknown')}); please try again."
-            )
-        return out, _claude_code_usage(data)
+            data, wrong = {}, (run.stderr or run.stdout or f"no output (exit {run.returncode})").strip()
+        if is_limit_message(wrong):
+            raise LLMLimitError(f"Claude Code: {wrong[:300]}", claude_limit_until(wrong))
+        if "unknown option" in wrong:
+            raise LLMError(f"Your Claude Code is too old for this feature ({wrong[:300]}). Run `claude update`.")
+        if wrong:
+            raise LLMError(f"Claude Code failed: {wrong[:500]}")
+        out, usage = data.get("structured_output"), data.get("usage")
+        return Reply(out if isinstance(out, dict) else None,
+                     _tokens(usage, "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"),
+                     _tokens(usage, "output_tokens"), ", ".join(data.get("modelUsage") or {}))
 
 
-def _claude_code_usage(data: dict) -> dict:
-    """Tokens and model from Claude Code's JSON result (fields it doesn't send count as 0)."""
-    raw_usage = data.get("usage")
-    u: dict = raw_usage if isinstance(raw_usage, dict) else {}
-
-    def n(key: str) -> int:
-        try:
-            return int(u.get(key) or 0)
-        except (TypeError, ValueError):
-            return 0
-
-    raw_models = data.get("modelUsage")
-    models: dict = raw_models if isinstance(raw_models, dict) else {}
-    tokens_in = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens")
-    return {"in": tokens_in, "out": n("output_tokens"), "model": ", ".join(models) or None}
-
-
-class AnthropicAPILLM:
-    name = "anthropic_api"
-    label = "Anthropic API"
+class AnthropicAPILLM(Provider):
+    name, label = "anthropic_api", "Anthropic API"
     URL = "https://api.anthropic.com/v1/messages"
 
     def __init__(self, api_key: str | None, model: str, timeout_s: int, light_model: str | None = None):
+        super().__init__(model, light_model, timeout_s)
         self.api_key = api_key
-        self.model = model
-        self.timeout_s = timeout_s
-        self.light_model = light_model
 
     def status(self) -> tuple[bool, str]:
         if not self.api_key:
             return False, "ANTHROPIC_API_KEY is not set."
         return True, f"Anthropic API ({self.model})"
 
-    def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None) -> dict:
+    def _send(self, system: str, prompt: str, schema: dict, model: str, light: bool) -> Reply:
         if not self.api_key:
             raise LLMError("ANTHROPIC_API_KEY is not set.")
-        model = (self.light_model if tier == "light" else None) or self.model
-        started = time.monotonic()
-        tool = {"name": "respond", "description": "Return the result.", "input_schema": schema}
         body: dict = {
             "model": model,
             "max_tokens": 16000,  # a tailored LaTeX resume plus notes can run to several thousand tokens; thinking counts too
             "system": system,
             "messages": [{"role": "user", "content": prompt}],
-            "tools": [tool],
+            "tools": [{"name": "respond", "description": "Return the result.", "input_schema": schema}],
         }
         if current_generation(model):
             # The 5.x models answer 400 to temperature and to a forced tool choice, and think adaptively: effort says how
             # much (quick extraction low, matching and writing at the default), and the prompt says to use the tool.
             body["tool_choice"] = {"type": "auto"}
-            body["output_config"] = {"effort": "low" if tier == "light" else "medium"}
+            body["output_config"] = {"effort": "low" if light else "medium"}
             body["system"] = system + "\n\nReturn your answer by calling the respond tool, and only that."
         else:
             body["temperature"] = 0  # the same question gets the same answer, run after run
@@ -299,27 +299,17 @@ class AnthropicAPILLM:
         if r.status_code != 200:
             raise LLMError(f"Anthropic API error {r.status_code}: {r.text[:300]}")
         data = r.json()
-        stop = data.get("stop_reason")
-        if stop == "max_tokens":
+        if data.get("stop_reason") == "max_tokens":
             raise LLMError("The AI response was cut off (too long). Try a shorter resume or job description.")
-        if stop == "refusal":
+        if data.get("stop_reason") == "refusal":
             raise LLMError("The AI declined this request.")
-        u = data.get("usage") or {}
-        record_usage(task, model, int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
-                     int(u.get("output_tokens") or 0), time.monotonic() - started)
-        blocks = [b for b in data.get("content", []) if isinstance(b, dict)]  # a thinking block can come first
-        for block in blocks:
-            if block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
-                return block["input"]
-        for block in reversed(blocks):  # answered in text instead of calling the tool
-            if block.get("type") == "text":
-                try:
-                    out = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", (block.get("text") or "").strip()))
-                except ValueError:
-                    break
-                if isinstance(out, dict):
-                    return out
-        raise LLMError("Anthropic API returned no structured output.")
+        blocks: dict[str, list[dict]] = {}
+        for b in data.get("content", []):  # a thinking block can come first
+            blocks.setdefault(b.get("type"), []).append(b)
+        called = blocks.get("tool_use")
+        out = called[0].get("input") if called else _json_object(blocks["text"][-1]["text"]) if "text" in blocks else None
+        usage = data.get("usage")
+        return Reply(out, _tokens(usage, "input_tokens", "cache_read_input_tokens"), _tokens(usage, "output_tokens"), model)
 
 
 _CURRENT_MODEL = re.compile(r"^claude-(?:sonnet|opus|haiku|fable|mythos)-[5-9](?:-\d+)?$")
@@ -374,23 +364,13 @@ def claude_limit_until(text: str, now: datetime | None = None) -> float:
     return at.timestamp() + 60  # a minute's grace
 
 
-# Providers resting after a limit: name -> (until, why). Kept in memory; after a restart one call finds out again.
-_resting: dict[str, tuple[float, str]] = {}
-_rest_guard = threading.Lock()
+# Providers resting after a limit, and until when. Kept in memory; after a restart one call finds out again.
+_resting: dict[str, float] = {}
 
 
-def resting(name: str) -> tuple[float, str] | None:
-    with _rest_guard:
-        r = _resting.get(name)
-        if r and r[0] <= time.time():
-            _resting.pop(name, None)
-            return None
-        return r
-
-
-def rest(name: str, until: float, why: str) -> None:
-    with _rest_guard:
-        _resting[name] = (until, why)
+def resting(name: str) -> float | None:
+    until = _resting.get(name, 0.0)
+    return until if until > time.time() else None
 
 
 def clock(ts: float) -> str:
@@ -404,20 +384,6 @@ JSON_ONLY = (
     "\n\nReply with a single JSON object and nothing else (no prose, no code fences). It must match this JSON "
     "Schema: {schema}"
 )
-
-
-def _json_object(text: str) -> dict | None:
-    t = (text or "").strip()
-    if t.startswith("```"):
-        t = t.strip("`").removeprefix("json").strip()
-    for candidate in (t, t[t.find("{") : t.rfind("}") + 1] if "{" in t else ""):
-        try:
-            out = json.loads(candidate)
-        except ValueError:
-            continue
-        if isinstance(out, dict):
-            return out
-    return None
 
 
 def _retry_after(r: httpx.Response) -> float | None:
@@ -452,42 +418,31 @@ def _next_utc_midnight() -> float:
     return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp() + 60
 
 
-class OpenAICompatLLM:
+class OpenAICompatLLM(Provider):
     """A free OpenAI-compatible chat API used as a backup: Groq, OpenRouter or Cloudflare Workers AI."""
 
     def __init__(self, name: str, label: str, url: str, api_key: str | None, model: str, light_model: str | None,
                  timeout_s: int, *, token_budget: int | None = None, extra: dict | None = None,
                  fixed: dict | None = None, headers: dict | None = None):
-        self.name, self.label, self.url = name, label, url
-        self.api_key, self.model, self.light_model = api_key, model, light_model
-        self.timeout_s = timeout_s
+        super().__init__(model, light_model, timeout_s)
+        self.name, self.label, self.url, self.api_key = name, label, url, api_key
         self.token_budget = token_budget  # tokens one request may use (in + out); Groq's free tier allows 8,000 a minute
         self.extra = extra or {}  # optional options, dropped if a model rejects them
         self.fixed = fixed or {}  # always sent (OpenRouter's "never route to providers that train on prompts")
         self.headers = headers or {}
 
     def status(self) -> tuple[bool, str]:
-        if not self.api_key:
-            return False, f"{self.label}: no key"
-        return True, f"{self.label} ({self.model})"
+        return True, f"{self.label} ({self.model})"  # only the ones with a key are made (`backups`)
 
-    def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None) -> dict:
-        if not self.api_key:
-            raise LLMError(f"{self.label} has no API key.")
-        model = (self.light_model if tier == "light" else None) or self.model
-        started = time.monotonic()
-        data = self._send(self._request(model, system + JSON_ONLY.format(schema=json.dumps(schema, separators=(",", ":"))), prompt))
+    def _send(self, system: str, prompt: str, schema: dict, model: str, light: bool) -> Reply:
+        system += JSON_ONLY.format(schema=json.dumps(schema, separators=(",", ":")))
+        data = self._post(self._request(model, system, prompt))
         try:
             content = data["choices"][0]["message"].get("content") or ""
         except (KeyError, IndexError, TypeError, AttributeError):
             raise LLMError(f"{self.label} sent an answer in an unexpected shape.") from None
-        out = _json_object(content)
-        if out is None:
-            raise LLMError(f"{self.label} didn't answer with valid JSON.")
-        u = data.get("usage") or {}
-        record_usage(task, f"{self.label} {model}", int(u.get("prompt_tokens") or 0),
-                     int(u.get("completion_tokens") or 0), time.monotonic() - started)
-        return out
+        usage = data.get("usage")
+        return Reply(_json_object(content), _tokens(usage, "prompt_tokens"), _tokens(usage, "completion_tokens"))
 
     def _request(self, model: str, system: str, prompt: str) -> dict:
         max_out = 4096
@@ -506,7 +461,7 @@ class OpenAICompatLLM:
             **self.fixed,
         }
 
-    def _send(self, body: dict) -> dict:
+    def _post(self, body: dict) -> dict:
         """The provider's answer. A short limit is waited out and options the model doesn't take are left off (once);
         any other refusal is raised as the error that tells the chain what to do next."""
         headers = {"Authorization": f"Bearer {self.api_key}", **self.headers}
@@ -581,7 +536,7 @@ OWNER_ONLY = {"claude_code"}  # a personal Claude login serves its owner only (A
 MAIN_PROVIDERS = {"claude_code", "anthropic_api"}  # no small per-request caps, unlike the free backups
 
 
-class LLMChain:
+class LLM:
     """The main provider, then the free backups in order, skipping any that's resting after a limit."""
 
     def __init__(self, members: list):
@@ -591,137 +546,101 @@ class LLMChain:
     def name(self) -> str:
         return self.members[0].name
 
-    def for_owner(self, owner: bool) -> LLMChain | None:
+    def for_owner(self, owner: bool) -> LLM | None:
         """The providers one account's data may go to: everyone but the owner skips a personal Claude login."""
         members = [m for m in self.members if owner or m.name not in OWNER_ONLY]
-        return LLMChain(members) if members else None
+        return LLM(members) if members else None
 
     def _ready(self) -> list:
-        return [m for m in self.members if m.status()[0] and not resting(m.name)]
+        return [m for m in self.members if not resting(m.name) and m.status()[0]]
 
-    @property
-    def small_requests(self) -> bool:
-        """True when a free backup will most likely answer, so callers send smaller batches (free tiers cap tokens
-        per request)."""
-        ready = self._ready()
-        return not ready or ready[0].name not in MAIN_PROVIDERS
+    def batches[T](self, items: list[T], usual: int, small: int) -> Iterator[list[T]]:
+        """`items`, a request's worth at a time: `small` ones while a free backup will most likely answer (free tiers
+        cap tokens per request). Sized as they're taken: if Claude hits its limit partway through, the rest get small."""
+        while items:
+            ready = self._ready()
+            size = usual if ready and ready[0].name in MAIN_PROVIDERS else small
+            yield items[:size]
+            items = items[size:]
 
     def status(self) -> tuple[bool, str]:
         ready: list[str] = []
-        notes: list[str] = []
+        waiting: list[str] = []
+        broken: list[str] = []
         for m in self.members:
             ok, detail = m.status()
-            r = resting(m.name)
-            if ok and r:
-                notes.append(f"{m.label} resting until {clock(r[0])} (limit reached)")
-            elif ok:
-                ready.append(detail if not ready else m.label)
+            until = resting(m.name)
+            if not ok:
+                broken.append(detail)
+            elif until:
+                waiting.append(f"{m.label} resting until {clock(until)} (limit reached)")
+            else:
+                ready.append(m.label if ready else detail)
         if not ready:
-            return False, "; ".join(notes) or "No AI provider is set up."
-        text = ready[0] + (f" · backups: {', '.join(ready[1:])}" if len(ready) > 1 else "")
-        return True, text + (f" · {'; '.join(notes)}" if notes else "")
+            return False, "; ".join(broken + waiting)
+        more = [f"backups: {', '.join(ready[1:])}"] if len(ready) > 1 else []
+        return True, " · ".join([ready[0], *more, *(["; ".join(waiting)] if waiting else [])])
 
-    def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None,
-                      check: Callable[[dict], object] | None = None) -> dict:
+    def ask[T: BaseModel](self, system: str, prompt: str, shape: type[T], task: str, tier: str | None = None) -> T:
+        """The first good answer, as a `shape`. A provider that hits a limit rests, and one that fails or leaves out what
+        the answer needs is passed over. LLMError says why when none could answer."""
         errors: list[str] = []
-        for m in self.members:
-            if resting(m.name) or not m.status()[0]:
-                continue
+        limited = False
+        for m in self._ready():
             try:
-                out = m.complete_json(system, prompt, schema, task=task, tier=tier)
+                out = shape.model_validate(m.complete_json(system, prompt, schema(shape), task=task, tier=tier))
             except LLMLimitError as e:
-                rest(m.name, e.until, str(e))
-                record_outcome(m.name, False, limit=True, why=str(e))
-                log.warning("AI: %s hit a limit, so it rests until %s and the next provider answers. %s",
-                            m.label, clock(e.until), e)
-                errors.append(str(e))
-                continue
+                _resting[m.name] = e.until
+                limited, why = True, str(e)
+                log.warning("AI: %s hit a limit, so it rests until %s. %s", m.label, clock(e.until), e)
             except LLMError as e:
-                record_outcome(m.name, False, why=str(e))
-                log.warning("AI: %s failed (%s); trying the next provider.", m.label, e)
-                errors.append(str(e))
-                continue
-            if check is not None:
-                try:
-                    check(out)
-                except Exception:  # noqa: BLE001 - a malformed answer: let the next provider try
-                    record_outcome(m.name, False, why="an incomplete answer")
-                    log.warning("AI: %s gave an incomplete answer; trying the next provider.", m.label)
-                    errors.append(f"{m.label} gave an incomplete answer")
-                    continue
-            record_outcome(m.name, True)
-            return out
+                limited, why = False, str(e)
+                log.warning("AI: %s failed (%s)", m.label, e)
+            except ValidationError as e:
+                missing = ", ".join(".".join(str(p) for p in err["loc"]) for err in e.errors()[:3])
+                limited, why = False, f"{m.label} gave an incomplete answer ({missing}). Please try again."
+                log.warning("AI: %s", why)
+            else:
+                record_outcome(m.name, True)
+                return out
+            record_outcome(m.name, False, limit=limited, why=why)
+            errors.append(why)
         if not errors:
-            raise LLMError("No AI provider is available right now: " + (self.status()[1] or "none is set up."))
-        record_outcome(ALL_FAILED, False, why="; ".join(errors))
+            raise LLMError(f"No AI provider is available right now: {self.status()[1]}")
+        if not (limited and len(self.members) == 1):  # a lone provider at its usage limit is normal, not a fault
+            record_outcome(ALL_FAILED, False, why="; ".join(errors))
         raise LLMError("; ".join(errors)[:700])
 
 
-def complete_checked(llm: LLM, system: str, prompt: str, schema: dict, check: Callable[[dict], object],
-                     **kw) -> dict:
-    """complete_json, where with backups an answer that `check` rejects goes to the next provider instead of failing."""
-    if isinstance(llm, LLMChain):
-        return llm.complete_json(system, prompt, schema, check=check, **kw)
-    try:
-        out = llm.complete_json(system, prompt, schema, **kw)
-    except LLMError as e:
-        limit = isinstance(e, LLMLimitError)
-        record_outcome(llm.name, False, limit=limit, why=str(e))
-        if not limit:
-            record_outcome(ALL_FAILED, False, why=str(e))
-        raise
-    record_outcome(llm.name, True)
-    return out
-
-
-def ask(llm: LLM, system: str, prompt: str, schema: dict, model: type[BaseModel]) -> dict:
-    """An answer you're waiting for, in the shape of `model`. When the AI can't give one, NoAnswer says why."""
-    try:
-        raw = complete_checked(llm, system, prompt, schema, model.model_validate,
-                               task=model.__name__.removesuffix("Out").lower())
-    except LLMError as e:
-        raise NoAnswer(str(e)) from e
-    try:
-        return model.model_validate(raw).model_dump()
-    except ValidationError as e:
-        where = ", ".join(".".join(str(p) for p in err["loc"]) for err in e.errors()[:3])
-        raise NoAnswer(f"The AI returned an incomplete response ({where}). Please try again.") from e
-
-
-def backups(s) -> list[OpenAICompatLLM]:
+def backups(s: Settings) -> list[OpenAICompatLLM]:
     """The free backups that have keys, in the order AI_BACKUPS lists them."""
     made = {
         "groq": lambda: OpenAICompatLLM(
             "groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", s.groq_api_key, s.groq_model,
-            s.groq_light_model or None, s.llm_timeout_s, token_budget=7800, extra={"reasoning_effort": "low"},
-        ) if s.groq_api_key else None,
+            s.groq_light_model, s.llm_timeout_s, token_budget=7800, extra={"reasoning_effort": "low"},
+        ),
         "openrouter": lambda: OpenAICompatLLM(
             "openrouter", "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", s.openrouter_api_key,
-            s.openrouter_model, s.openrouter_light_model or None, s.llm_timeout_s,
+            s.openrouter_model, s.openrouter_light_model, s.llm_timeout_s,
             extra={"reasoning": {"effort": "low"}}, fixed={"provider": {"data_collection": "deny"}},
             headers={"X-Title": "Job Tracker"},
-        ) if s.openrouter_api_key else None,
+        ),
         "cloudflare": lambda: OpenAICompatLLM(
             "cloudflare", "Cloudflare Workers AI",
             f"https://api.cloudflare.com/client/v4/accounts/{s.cloudflare_account_id}/ai/v1/chat/completions",
-            s.cloudflare_api_token, s.cloudflare_model, s.cloudflare_light_model or None, s.llm_timeout_s,
-            extra={"reasoning_effort": "low"},
-        ) if s.cloudflare_api_token and s.cloudflare_account_id else None,
+            s.cloudflare_api_token if s.cloudflare_account_id else None, s.cloudflare_model, s.cloudflare_light_model,
+            s.llm_timeout_s, extra={"reasoning_effort": "low"},
+        ),
     }
-    out: list[OpenAICompatLLM] = []
-    for name in (n.strip().lower() for n in (s.ai_backups or "").split(",")):
-        llm = made.get(name, lambda: None)()
-        if llm is not None and all(o.name != llm.name for o in out):
-            out.append(llm)
-    return out
+    wanted = dict.fromkeys(n.strip().lower() for n in (s.ai_backups or "").split(","))
+    return [llm for n in wanted if n in made and (llm := made[n]()).api_key]
 
 
 def get_llm() -> LLM:
     s = get_settings()
-    main: AnthropicAPILLM | ClaudeCodeLLM
+    main: Provider
     if s.llm_provider == "anthropic_api":
-        main = AnthropicAPILLM(s.anthropic_api_key, s.anthropic_model, s.llm_timeout_s, s.anthropic_light_model or None)
+        main = AnthropicAPILLM(s.anthropic_api_key, s.anthropic_model, s.llm_timeout_s, s.anthropic_light_model)
     else:
-        main = ClaudeCodeLLM(s.claude_code_bin, s.claude_code_model, s.llm_timeout_s, s.claude_code_light_model or None)
-    extra = backups(s)
-    return LLMChain([main, *extra]) if extra else main
+        main = ClaudeCodeLLM(s.claude_code_bin, s.claude_code_model, s.llm_timeout_s, s.claude_code_light_model)
+    return LLM([main, *backups(s)])

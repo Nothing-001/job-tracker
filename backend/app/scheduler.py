@@ -206,7 +206,7 @@ def _alert_setup_reminder(db: Session, owner: User | None) -> int:
         return 0
 
 
-def _ai_alerts(db: Session, owner: User, llm, since: float) -> None:
+def _ai_alerts(db: Session, owner: User, llm: LLM, since: float) -> None:
     """From how this tick's AI calls went: every provider failing, or Claude Code failing for a reason other than
     its usage limit (so the backups answered)."""
     outcomes = llm_module.outcomes_since(since)
@@ -218,7 +218,7 @@ def _ai_alerts(db: Session, owner: User, llm, since: float) -> None:
         why = next(o.why for o in reversed(outcomes) if o.provider == llm_module.ALL_FAILED)
         alerts.open_alert(db, owner, "ai", "The AI isn't answering", f"Every AI provider failed: {why}"[:500],
                           "/settings?tab=connections")
-    main = llm.members[0] if isinstance(llm, llm_module.LLMChain) else llm
+    main = llm.members[0]
     mine = [o for o in outcomes if o.provider == main.name]
     if any(o.ok for o in mine):
         alerts.resolve(db, owner, "ai-main")

@@ -1,17 +1,36 @@
-"""Validation for AI output before it is stored or shown.
+"""What the AI is asked to answer with, and what's kept of it.
 
-The schemas in prompts.py ask the model for this shape; these models make sure that's what we keep. Lists
-default to empty and scores are clamped, so a slightly off response still renders. A response missing its
-core content (the tailored resume, the letter, the answer, the pitch) is rejected instead.
+`schema` turns a model here into the JSON Schema a request carries, and checking the answer against the same model
+makes sure that's what we keep. Lists default to empty and scores are clamped, so a slightly off response still
+renders. A response missing its core content (the tailored resume, the letter, the answer, the pitch) is rejected
+instead.
 """
 
-from typing import Literal
+from typing import Annotated, Any, Literal, get_args, get_origin
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 
 class _Out(BaseModel):
     model_config = ConfigDict(extra="ignore")
+
+
+def schema(answer: type[BaseModel]) -> dict:
+    """The JSON Schema of an answer: every field, in order, and nothing else (strict structured-output modes ask for
+    that). Limits like 0-100 are left to the check of the answer."""
+    fields = answer.model_fields
+    shapes = {k: _kind(f.annotation) | dict(f.json_schema_extra or {}) for k, f in fields.items()}  # type: ignore[arg-type]
+    return {"type": "object", "properties": shapes, "required": list(fields), "additionalProperties": False}
+
+
+def _kind(of: Any) -> dict:
+    if get_origin(of) is list:
+        return {"type": "array", "items": _kind(get_args(of)[0])}
+    if get_origin(of) is Literal:
+        return {"type": "string", "enum": list(get_args(of))}
+    if of == float | None:
+        return {"type": ["number", "null"]}
+    return schema(of) if issubclass(of, BaseModel) else {"type": {str: "string", int: "integer"}[of]}
 
 
 def _clamp(v: object) -> int:
@@ -22,6 +41,7 @@ def _clamp(v: object) -> int:
     return max(0, min(100, n))
 
 
+Score = Annotated[int, BeforeValidator(_clamp)]  # 0-100
 Severity = Literal["high", "medium", "low"]
 
 
@@ -39,15 +59,13 @@ class Rewrite(_Out):
 
 
 class ReviewOut(_Out):
-    overall_score: int = 0
+    overall_score: Score = 0
     summary: str = ""
     strengths: list[str] = []
     issues: list[Issue] = []
     bullet_rewrites: list[Rewrite] = []
     missing_sections: list[str] = []
     ats_notes: list[str] = []
-
-    _score = field_validator("overall_score", mode="before")(lambda v: _clamp(v))
 
 
 class Change(_Out):
@@ -58,15 +76,13 @@ class Change(_Out):
 
 class TailorOut(_Out):
     tailored_resume: str = Field(min_length=1)
-    match_score_before: int = 0
-    match_score_after: int = 0
+    match_score_before: Score = 0
+    match_score_after: Score = 0
     matched_keywords: list[str] = []
     missing_keywords: list[str] = []
     changes: list[Change] = []
     gaps: list[str] = []
     placeholders: list[str] = []
-
-    _scores = field_validator("match_score_before", "match_score_after", mode="before")(lambda v: _clamp(v))
 
 
 class CoverOut(_Out):
@@ -143,24 +159,27 @@ class EmailBatchOut(_Out):
 
 # ---------------------------------------------------------------- discovery
 class PayFields(_Out):
-    """The AI's pay estimate (prompts.PAY fields); services/pay.from_ai turns it into a checked range."""
+    """The AI's pay estimate; services/pay.from_ai turns it into a checked range. The period and the confidence are
+    asked for by name but kept whatever they say: from_ai drops what it doesn't know."""
 
     pay_min: float | None = None
     pay_max: float | None = None
     pay_currency: str = ""
-    pay_period: str = ""  # year | month | none
-    pay_confidence: str = ""  # low | medium
+    pay_period: str = Field("", json_schema_extra={"enum": ["year", "month", "none"]})
+    pay_confidence: str = Field("", json_schema_extra={"enum": ["low", "medium"]})
     pay_basis: str = ""
 
 
-class MatchItem(PayFields):
+class Fit(_Out):
     id: str
-    score: int = 0
+    score: Score = 0
     summary: str = ""
     reasons: list[str] = []
     gaps: list[str] = []
 
-    _s = field_validator("score", mode="before")(lambda v: _clamp(v))
+
+class MatchItem(PayFields, Fit):  # in this order the AI is asked for the fit first, then the pay
+    pass
 
 
 class MatchOut(_Out):

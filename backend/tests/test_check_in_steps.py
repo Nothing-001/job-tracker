@@ -66,11 +66,11 @@ class MatchAI(FakeLLM):
 
     def __init__(self, before):
         super().__init__()
-        self.before, self.batches = before, 0
+        self.before, self.asked = before, 0
 
     def complete_json(self, system, prompt, schema, **kw):
-        self.batches += 1
-        self.before(self.batches)
+        self.asked += 1
+        self.before(self.asked)
         return {"jobs": [{"id": i, "score": 70, "summary": "fits", "reasons": [], "gaps": [], "pay_min": None, "pay_max": None,
                           "pay_currency": "", "pay_period": "", "pay_confidence": "", "pay_note": ""}
                          for i in re.findall(r"<job id=(\d+)>", prompt)]}

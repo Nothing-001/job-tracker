@@ -10,13 +10,12 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
-from ..llm import LLM, LLMError, complete_checked
+from ..llm import LLM, LLMError
 from ..models import JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
@@ -159,21 +158,6 @@ def job_for_ai(p: JobPosting, reference: PayReference | None = None) -> dict:
     return job
 
 
-def _take_ai_pay(jp: JobPosting, item: M.PayFields) -> None:
-    """An AI estimate never replaces pay the posting states (or Adzuna's figure)."""
-    if jp.pay:
-        return
-    pay = from_ai(item)
-    if pay:
-        jp.pay = pay.as_dict()
-
-
-def _apply_ai(p: JobPosting, item: M.MatchItem) -> None:
-    p.ai_score, p.ai_summary = item.score, item.summary[:500]
-    p.ai_reasons, p.ai_gaps = item.reasons[:3], item.gaps[:3]
-    _take_ai_pay(p, item)
-
-
 def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
     """The AI hasn't reviewed this job, and would. A job that asks for more experience than your level (3+ years for an
     intern, fresher or junior search) is left out: whatever the AI said, its score would be capped below the minimum
@@ -197,6 +181,30 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -
     ][:limit]
 
 
+def _review(llm: LLM, resume: str, prefs: Preferences, batch: list[JobPosting], reference: PayReference) -> int:
+    """Have the AI review these postings in one request. Returns how many it scored."""
+    waiting, scored = {str(p.id): p for p in batch}, 0
+    prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p, reference) for p in batch])
+    for item in llm.ask(P.BASE_SYSTEM, prompt, M.MatchOut, "match").jobs:
+        # Each job once; and asked about a single job, the first answer is about that one whatever id it gives.
+        p = waiting.pop(item.id, None) or (batch[0] if len(batch) == 1 and not scored else None)
+        if p is None:
+            continue
+        p.ai_score, p.ai_summary = item.score, item.summary[:500]
+        p.ai_reasons, p.ai_gaps = item.reasons[:3], item.gaps[:3]
+        if not p.pay:  # an estimate never replaces pay the posting states (or Adzuna's figure)
+            _take_pay(p, item)
+        scored += 1
+    return scored
+
+
+def _take_pay(p: JobPosting, item: M.PayFields) -> bool:
+    pay = from_ai(item)
+    if pay:
+        p.pay = pay.as_dict()
+    return pay is not None
+
+
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:
     """Have the AI review up to `limit` waiting postings, in batches, each saved before the next is asked for. Returns
     how many it scored."""
@@ -205,29 +213,16 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
         return 0
     candidates = review_candidates(db, user, prefs, limit)
     reference = PayReference(db, user.id)
-    scored, i = 0, 0
-    while i < len(candidates):
-        if progress:
-            progress(f"Reviewing {len(candidates)} postings with AI", i, len(candidates))
-        # Sized per batch: if Claude hits its limit partway through, the rest go in batches a free backup takes.
-        size = MATCH_BATCH_SMALL if getattr(llm, "small_requests", False) else MATCH_BATCH
-        batch, i = candidates[i : i + size], i + size
-        try:
-            raw = complete_checked(llm, P.BASE_SYSTEM,
-                                   P.match_prompt(resume, pref_text(prefs), [job_for_ai(p, reference) for p in batch]),
-                                   P.MATCH_SCHEMA, M.MatchOut.model_validate, task="match")
-            result = M.MatchOut.model_validate(raw)
-        except (LLMError, ValidationError) as e:
-            log.warning("AI job scoring failed: %s", e)
-            break
-        by_id = {p.id: p for p in batch}
-        for item in result.jobs:
-            p = by_id.pop(int(item.id), None) if item.id.isdigit() else None  # pop: each job scored once
-            if p is None:
-                continue
-            _apply_ai(p, item)
-            scored += 1
-        db.commit()
+    scored = asked = 0
+    try:
+        for batch in llm.batches(candidates, MATCH_BATCH, MATCH_BATCH_SMALL):
+            if progress:
+                progress(f"Reviewing {len(candidates)} postings with AI", asked, len(candidates))
+            scored += _review(llm, resume, prefs, batch, reference)
+            asked += len(batch)
+            db.commit()
+    except LLMError as e:
+        log.warning("AI job scoring stopped: %s", e)
     return scored
 
 
@@ -236,34 +231,15 @@ def ai_rerank_one(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
     resume = resume_text_for(db, user)
     if not resume.strip():
         return
-    prefs = preferences_of(db, user)
     try:
-        raw = complete_checked(llm, P.BASE_SYSTEM, P.match_prompt(resume, pref_text(prefs), [job_for_ai(jp, PayReference(db, user.id))]),
-                               P.MATCH_SCHEMA, M.MatchOut.model_validate, task="match")
-        items = M.MatchOut.model_validate(raw).jobs
-    except (LLMError, ValidationError) as e:
+        _review(llm, resume, preferences_of(db, user), [jp], PayReference(db, user.id))
+    except LLMError as e:
         log.warning("AI job scoring failed: %s", e)
-        return
-    if items:
-        _apply_ai(jp, items[0])
 
 
 def estimate_pay(db: Session, user: User, llm: LLM, jp: JobPosting) -> bool:
     """Ask the AI for one posting's pay range (when it states none). Returns whether one was stored."""
     if jp.pay and jp.pay.get("source") != "ai":
         return False
-    level = preferences_of(db, user).level
-    job = job_for_ai(jp, PayReference(db, user.id))
-    try:
-        item = M.PayFields.model_validate(
-            complete_checked(llm, P.BASE_SYSTEM, P.pay_prompt(job, level), P.PAY_SCHEMA, M.PayFields.model_validate,
-                             task="pay")
-        )
-    except (LLMError, ValidationError) as e:
-        log.warning("AI pay estimate failed: %s", e)
-        raise
-    pay = from_ai(item)
-    if not pay:
-        return False
-    jp.pay = pay.as_dict()
-    return True
+    prompt = P.pay_prompt(job_for_ai(jp, PayReference(db, user.id)), preferences_of(db, user).level)
+    return _take_pay(jp, llm.ask(P.BASE_SYSTEM, prompt, M.PayFields, "pay"))

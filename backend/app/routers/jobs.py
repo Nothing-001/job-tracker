@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..access import owned, require_ai_access
@@ -271,7 +271,7 @@ def estimate_posting_pay(
         return posting_out(p, prefs)
     try:
         found = estimate_pay(db, user, llm, p)
-    except (LLMError, ValidationError):
+    except LLMError:
         raise HTTPException(502, "The AI couldn't estimate pay right now. Try again in a minute.") from None
     if not found:
         raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")

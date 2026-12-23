@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .. import ai_models as M
 from .. import prompts as P
 from ..clock import utcnow
-from ..llm import LLM, LLMChain, LLMError, LLMLimitError
+from ..llm import LLM, LLMError, LLMLimitError
 from ..models import JobPosting, User
 from ..textutil import tokens
 from ..user_settings import Preferences, get_user_settings, preferences_of
@@ -363,10 +363,6 @@ def compare_status(user_id: int) -> dict | None:
         return dict(_compare[user_id]) if user_id in _compare else None
 
 
-def _members(llm: LLM) -> list:
-    return list(llm.members) if isinstance(llm, LLMChain) else [llm]
-
-
 def _spearman(a: list[float], b: list[float]) -> float | None:
     import numpy as np
 
@@ -395,16 +391,15 @@ def _score_with(provider, jobs: list[JobPosting], resume: str, prefs: Preference
         prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in part])
         for attempt in range(2):
             try:
-                raw = provider.complete_json(P.BASE_SYSTEM, prompt, P.MATCH_SCHEMA, task="compare")
+                raw = provider.complete_json(P.BASE_SYSTEM, prompt, M.schema(M.MatchOut), task="compare")
                 break
             except LLMLimitError as e:
                 if attempt or e.until - time.time() > 90:
                     raise
                 time.sleep(max(1.0, e.until - time.time()))
-        items = M.MatchOut.model_validate(raw).jobs
-        for item in items:
-            if item.id.isdigit() and int(item.id) in {p.id for p in part}:
-                p = next(x for x in part if x.id == int(item.id))
+        asked = {str(p.id): p for p in part}
+        for item in M.MatchOut.model_validate(raw).jobs:
+            if p := asked.get(item.id):
                 out[p.id] = at_level(p, item.score, prefs.level)
     return out
 
@@ -426,8 +421,8 @@ def compare_providers(db: Session, user: User, llm: LLM, size: int = COMPARE_SIZ
         report["note"] = "Rate at least 3 jobs first."
         return report
     first: dict[int, int] | None = None
-    for i, m in enumerate(_members(llm)):
-        row: dict[str, Any] = {"name": m.name, "label": getattr(m, "label", m.name)}
+    for i, m in enumerate(llm.members):
+        row: dict[str, Any] = {"name": m.name, "label": m.label}
         started = time.monotonic()
         try:
             if not m.status()[0]:

@@ -19,7 +19,7 @@ from .. import prompts as P
 from ..clock import utcnow
 from ..config import get_settings
 from ..errors import Conflict, Invalid, LimitReached, NoAnswer
-from ..llm import LLM, ask
+from ..llm import LLM
 from ..models import (
     Application,
     Contact,
@@ -46,8 +46,8 @@ BROKE = "Sending failed unexpectedly. Check your Gmail Sent folder before trying
 
 # ------------------------------------------------------------------ writing
 def write(db: Session, user: User, llm: LLM, kind: str, instructions: str | None, to_name: str | None,
-          contact: Contact | None, app: Application | None, original: EmailMessage | None) -> dict:
-    """{subject, body} by the AI, from your profile and whatever the draft is about."""
+          contact: Contact | None, app: Application | None, original: EmailMessage | None) -> M.OutreachOut:
+    """A subject and a body by the AI, from your profile and whatever the draft is about."""
     prof = profile_of(db, user)
     sender = {
         "name": f"{prof.first_name} {prof.last_name}".strip() or user.name,
@@ -63,7 +63,7 @@ def write(db: Session, user: User, llm: LLM, kind: str, instructions: str | None
         "job_description_excerpt": (app.jd_text or "")[:1500] if app else None,
         "email_being_replied_to": f"Subject: {original.subject}\n{original.snippet}" if original else None,
     }
-    return ask(llm, P.BASE_SYSTEM, P.outreach_prompt(kind, sender, about, instructions), P.OUTREACH_SCHEMA, M.OutreachOut)
+    return llm.ask(P.BASE_SYSTEM, P.outreach_prompt(kind, sender, about, instructions), M.OutreachOut, "outreach")
 
 
 def reply_subject(original: EmailMessage) -> str:

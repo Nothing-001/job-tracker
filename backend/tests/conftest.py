@@ -34,7 +34,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app.db import Base, get_db, make_engine  # noqa: E402
-from app.llm import get_llm  # noqa: E402
+from app.llm import LLM, get_llm  # noqa: E402
 from app.main import app  # noqa: E402
 from app.ratelimit import limiter  # noqa: E402
 
@@ -117,12 +117,13 @@ def register(client, email="kush@example.com", password=PASSWORD):
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
-class FakeLLM:
-    """Returns well-formed output for whichever schema it's asked for."""
+class FakeLLM(LLM):
+    """The AI with one pretend provider, itself: well-formed output for whichever schema it's asked for."""
 
-    name = "fake"
+    name, label = "anthropic_api", "Fake AI"  # one that serves every account, in full-size batches
 
     def __init__(self):
+        super().__init__([self])
         self.calls: list[str] = []
 
     def status(self):

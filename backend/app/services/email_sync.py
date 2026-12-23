@@ -11,7 +11,6 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -20,7 +19,7 @@ from .. import prompts as P
 from ..clock import utcnow
 from ..config import get_settings
 from ..db import must_get
-from ..llm import LLM, LLMError, complete_checked
+from ..llm import LLM, LLMError
 from ..models import Application, Contact, EmailMessage, GmailAccount, Outcome, Round, RoundType, Status, User
 from ..pipeline import CLOSED, advance_to, guess_role_type, log_event, new_application, set_status
 from ..textutil import norm_company, parse_iso, tokens
@@ -206,11 +205,7 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
     alerts = [p for p in parsed if classify_rules(p) == "job_alert"]
     others = [p for p in parsed if classify_rules(p) != "job_alert"]
     for group, tier, body in ((others, None, 2500), (alerts, "light", 3000)):
-        i = 0
-        while i < len(group):
-            # Sized per batch: if Claude hits its limit partway through, the rest go in batches a free backup takes.
-            size = EMAIL_BATCH_SMALL if getattr(llm, "small_requests", False) else EMAIL_BATCH
-            batch, i = group[i : i + size], i + size
+        for batch in llm.batches(group, EMAIL_BATCH, EMAIL_BATCH_SMALL):
             emails = [
                 {
                     "id": p.gmail_id,
@@ -223,17 +218,12 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
                 for p in batch
             ]
             try:
-                out = M.EmailBatchOut.model_validate(
-                    complete_checked(llm, P.EMAIL_SYSTEM, P.email_prompt(emails, today), P.EMAIL_SCHEMA,
-                                     M.EmailBatchOut.model_validate, task="email", tier=tier)
-                )
-            except (LLMError, ValidationError) as e:
+                out = llm.ask(P.EMAIL_SYSTEM, P.email_prompt(emails, today), M.EmailBatchOut, "email", tier)
+            except LLMError as e:
                 log.warning("AI email classification failed, using rules for this batch: %s", e)
                 continue
             ids = {p.gmail_id for p in batch}
-            for it in out.emails:
-                if it.id in ids:
-                    items[it.id] = it
+            items |= {it.id: it for it in out.emails if it.id in ids}
             postings += [p for p in out.postings if p.email_id in ids]
     return items, postings
 
