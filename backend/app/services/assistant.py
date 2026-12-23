@@ -14,6 +14,8 @@ from ..llm import LLM
 from ..models import AIOutput, Application, ResumeVersion, Round, User
 from ..pipeline import log_event
 from ..schemas import AnswerRequest, CoverLetterRequest
+from ..user_settings import profile_of
+from .claims import unbacked
 
 
 def _usable(resume: ResumeVersion | None) -> ResumeVersion:
@@ -24,8 +26,13 @@ def _usable(resume: ResumeVersion | None) -> ResumeVersion:
     return resume
 
 
-def _keep(db: Session, app: Application, kind: str, asked: dict, answer: BaseModel) -> AIOutput:
-    row = AIOutput(application_id=app.id, kind=kind, input=asked, output=answer.model_dump())
+def _candidate(db: Session, user: User, resume: ResumeVersion) -> str:
+    """What the AI may say about you: what's on the resume, and your facts from Settings → Profile."""
+    return P.candidate(resume.content or "", profile_of(db, user).about)
+
+
+def _keep(db: Session, app: Application, kind: str, asked: dict, answer: BaseModel, **more: object) -> AIOutput:
+    row = AIOutput(application_id=app.id, kind=kind, input=asked, output=answer.model_dump() | more)
     db.add(row)
     log_event(app, "ai", f"AI: {kind.replace('_', ' ')} generated")
     db.commit()
@@ -33,19 +40,19 @@ def _keep(db: Session, app: Application, kind: str, asked: dict, answer: BaseMod
     return row
 
 
-def review(db: Session, llm: LLM, resume: ResumeVersion, role_type: str | None, jd_text: str | None) -> None:
-    prompt = P.review_prompt(_usable(resume).content or "", role_type, jd_text)
+def review(db: Session, user: User, llm: LLM, resume: ResumeVersion, role_type: str | None, jd_text: str | None) -> None:
+    prompt = P.review_prompt(_candidate(db, user, _usable(resume)), role_type, jd_text)
     resume.review = llm.ask(P.BASE_SYSTEM, prompt, M.ReviewOut, "review").model_dump()
     db.commit()
     db.refresh(resume)
 
 
-def tailor(db: Session, llm: LLM, app: Application, base: ResumeVersion, use_it: bool) -> tuple[ResumeVersion, AIOutput]:
-    """A new resume version written for this application's job description."""
+def tailor(db: Session, user: User, llm: LLM, app: Application, base: ResumeVersion, use_it: bool) -> tuple[ResumeVersion, AIOutput]:
+    """A new resume version written for this application's job description, and what in it you never said."""
     if not (app.jd_text or "").strip():
         raise Invalid("Paste the job description into this application first.")
-    prompt = P.tailor_prompt(_usable(base).content or "", app.jd_text or "", app.company, app.role)
-    answer = llm.ask(P.BASE_SYSTEM, prompt, M.TailorOut, "tailor")
+    who = _candidate(db, user, _usable(base))
+    answer = llm.ask(P.BASE_SYSTEM, P.tailor_prompt(who, app.jd_text or "", app.company, app.role), M.TailorOut, "tailor")
     root = base.parent or base  # tailor-of-a-tailor still groups under the original base version
     tailored = ResumeVersion(
         user_id=app.user_id,
@@ -59,7 +66,8 @@ def tailor(db: Session, llm: LLM, app: Application, base: ResumeVersion, use_it:
     db.flush()
     if use_it:
         app.resume_version_id = tailored.id
-    row = _keep(db, app, "tailor", {"resume_id": base.id, "tailored_resume_id": tailored.id}, answer)
+    row = _keep(db, app, "tailor", {"resume_id": base.id, "tailored_resume_id": tailored.id}, answer,
+                unbacked=unbacked(answer.tailored_resume, who))
     db.refresh(tailored)
     return tailored, row
 
@@ -67,23 +75,25 @@ def tailor(db: Session, llm: LLM, app: Application, base: ResumeVersion, use_it:
 def cover_letter(db: Session, user: User, llm: LLM, app: Application, resume: ResumeVersion | None,
                  wish: CoverLetterRequest) -> AIOutput:
     resume = _usable(resume)
-    prompt = P.cover_prompt(resume.content or "", app.jd_text, app.company, app.role, wish.tone, wish.max_words, user.name)
+    prompt = P.cover_prompt(_candidate(db, user, resume), app.jd_text, app.company, app.role, wish.tone, wish.max_words, user.name)
     answer = llm.ask(P.BASE_SYSTEM, prompt, M.CoverOut, "cover")
     return _keep(db, app, "cover_letter", wish.model_dump() | {"resume_id": resume.id}, answer)
 
 
-def answer_question(db: Session, llm: LLM, app: Application, resume: ResumeVersion | None, wish: AnswerRequest) -> AIOutput:
+def answer_question(db: Session, user: User, llm: LLM, app: Application, resume: ResumeVersion | None,
+                    wish: AnswerRequest) -> AIOutput:
     resume = _usable(resume)
-    prompt = P.answer_prompt(resume.content or "", app.jd_text, app.company, app.role, wish.question, wish.max_words)
+    prompt = P.answer_prompt(_candidate(db, user, resume), app.jd_text, app.company, app.role, wish.question, wish.max_words)
     answer = llm.ask(P.BASE_SYSTEM, prompt, M.AnswerOut, "answer")
     return _keep(db, app, "screening_answer", wish.model_dump() | {"resume_id": resume.id}, answer)
 
 
-def prep_sheet(db: Session, llm: LLM, app: Application, resume: ResumeVersion | None) -> AIOutput:
+def prep_sheet(db: Session, user: User, llm: LLM, app: Application, resume: ResumeVersion | None) -> AIOutput:
     resume = _usable(resume)
     weak = weak_topics(db, app.user_id)
     asked_before = "\n".join(f"- [{r.round_type.value}] {r.questions}" for r in app.rounds if r.questions)
-    prompt = P.prep_prompt(resume.content or "", app.jd_text, app.company, app.role, app.role_type.value, weak, asked_before)
+    who = _candidate(db, user, resume)
+    prompt = P.prep_prompt(who, app.jd_text, app.company, app.role, app.role_type.value, weak, asked_before)
     answer = llm.ask(P.BASE_SYSTEM, prompt, M.PrepOut, "prep")
     return _keep(db, app, "prep", {"resume_id": resume.id, "weak_topics": weak}, answer)
 

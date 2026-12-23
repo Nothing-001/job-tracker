@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { label } from '../../api'
-import type { PrepOutput, ResumeReview, TailorOutput } from '../../api'
-import { fileName, resumeExt } from '../../util'
-import { CopyButton, DownloadButton } from '../CopyButton'
+import type { PrepOutput, Resume, ResumeReview, TailorOutput } from '../../api'
+import { fileName, hasPdf, resumeExt } from '../../util'
+import { CopyButton, DownloadButton, PdfButton } from '../CopyButton'
 
 export function Score({ value, caption }: { value: number; caption?: string }) {
   const tone = value >= 75 ? 'good' : value >= 55 ? 'mid' : 'bad'
@@ -49,7 +49,8 @@ export function ReviewView({ r }: { r: ResumeReview }) {
   )
 }
 
-export function TailorView({ o, company }: { o: TailorOutput; company: string }) {
+/** version: the resume it became, unless you've deleted that. */
+export function TailorView({ o, company, version }: { o: TailorOutput; company: string; version?: Resume }) {
   return (
     <div className="ai-out">
       <div className="row">
@@ -65,14 +66,20 @@ export function TailorView({ o, company }: { o: TailorOutput; company: string })
           Fill in these placeholders with real numbers before sending: {o.placeholders.join(', ')}
         </div>
       )}
+      {!!o.unbacked?.length && (
+        <div className="warn-box">
+          Not on your resume or in your facts: {o.unbacked.join(', ')}. Take them out, or add them to your facts if they're true.
+        </div>
+      )}
       <Chips title="Matched keywords" items={o.matched_keywords} />
       <Chips title="Missing (not on your resume)" items={o.missing_keywords} bad />
       <List title="Gaps to cover in prep or cover letter" of={o.gaps} />
       <div className="section-head">
         <h3>Tailored resume</h3>
         <div className="head-actions">
+          {version && hasPdf(version) && <PdfButton of={version} />}
           <CopyButton text={o.tailored_resume} />
-          <DownloadButton text={o.tailored_resume} filename={`resume-${fileName(company.toLowerCase())}.${resumeExt(o.tailored_resume)}`} />
+          <DownloadButton label="Text" text={o.tailored_resume} filename={`resume-${fileName(company.toLowerCase())}.${resumeExt(o.tailored_resume)}`} />
         </div>
       </div>
       <pre className="code">{o.tailored_resume}</pre>

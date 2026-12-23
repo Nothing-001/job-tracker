@@ -10,6 +10,7 @@ export interface TailorOutput {
   changes: { section: string; change: string; reason: string }[]
   gaps: string[]
   placeholders: string[]
+  unbacked?: string[] // numbers and names that aren't on your resume or in your facts (not on ones made before 23 Dec 2026)
 }
 export interface PrepOutput {
   pitch: string

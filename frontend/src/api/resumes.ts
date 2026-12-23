@@ -28,7 +28,10 @@ export interface Resume extends ResumeFields {
   parent_id: number | null
   application_id: number | null
   review: ResumeReview | null
+  /** a PDF you attached; without one, the server makes it from the text when you ask for it */
   pdf_path: string | null
+  /** what whoever you send the PDF to sees */
+  pdf_name: string
   created_at: string
 }
 
@@ -45,5 +48,6 @@ export const resumesApi = {
   },
   compilePdf: (id: number) => post<Resume>(`/api/resumes/${id}/compile`),
   latexStatus: () => get<{ available: boolean; compiler: string | null }>('/api/resumes/latex/status'),
-  downloadPdf: async (id: number, filename: string) => saveAs(await (await send(`/api/resumes/${id}/pdf`)).blob(), filename),
+  removePdf: (id: number) => del<Resume>(`/api/resumes/${id}/pdf`),
+  downloadPdf: async (r: Resume) => saveAs(await (await send(`/api/resumes/${r.id}/pdf`)).blob(), r.pdf_name),
 }

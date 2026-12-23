@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from .. import browser
 from ..access import Db, Me, owned
 from ..autofill import launch
 from ..config import get_settings
@@ -22,9 +23,9 @@ class AutofillIn(BaseModel):
 def autofill_status(db: Db, user: Me):
     return {
         "enabled": get_settings().autofill_enabled,
-        "playwright_installed": launch.installed(),
+        "playwright_installed": browser.installed(),
         "is_owner": is_owner(db, user),
-        "browser": launch.browser(),
+        "browser": browser.channel() or "chromium",
     }
 
 

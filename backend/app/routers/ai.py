@@ -42,7 +42,7 @@ def ai_status(llm: AnyAI, db: Db, user: Me):
 @router.post("/resumes/{resume_id}/review", response_model=ResumeOut)
 def review_resume(resume_id: int, body: ReviewRequest, db: Db, user: Me, llm: MyAI):
     r = owned(db, user, ResumeVersion, resume_id)
-    assistant.review(db, llm, r, body.target_role_type.value if body.target_role_type else None, body.jd_text)
+    assistant.review(db, user, llm, r, body.target_role_type.value if body.target_role_type else None, body.jd_text)
     return r
 
 
@@ -50,7 +50,7 @@ def review_resume(resume_id: int, body: ReviewRequest, db: Db, user: Me, llm: My
 def tailor_resume(app_id: int, body: TailorRequest, db: Db, user: Me, llm: MyAI):
     app = owned(db, user, Application, app_id)
     base = owned(db, user, ResumeVersion, body.resume_id)
-    tailored, row = assistant.tailor(db, llm, app, base, body.use_for_application)
+    tailored, row = assistant.tailor(db, user, llm, app, base, body.use_for_application)
     return TailorResult(resume=ResumeOut.model_validate(tailored), output=AIOutputOut.model_validate(row))
 
 
@@ -63,13 +63,13 @@ def cover_letter(app_id: int, body: CoverLetterRequest, db: Db, user: Me, llm: M
 @router.post("/applications/{app_id}/answer", response_model=AIOutputOut)
 def screening_answer(app_id: int, body: AnswerRequest, db: Db, user: Me, llm: MyAI):
     app = owned(db, user, Application, app_id)
-    return assistant.answer_question(db, llm, app, _resume(db, user, app, body.resume_id), body)
+    return assistant.answer_question(db, user, llm, app, _resume(db, user, app, body.resume_id), body)
 
 
 @router.post("/applications/{app_id}/prep", response_model=AIOutputOut)
 def interview_prep(app_id: int, body: PrepRequest, db: Db, user: Me, llm: MyAI):
     app = owned(db, user, Application, app_id)
-    return assistant.prep_sheet(db, llm, app, _resume(db, user, app, body.resume_id))
+    return assistant.prep_sheet(db, user, llm, app, _resume(db, user, app, body.resume_id))
 
 
 @router.get("/applications/{app_id}/ai-outputs", response_model=list[AIOutputOut])

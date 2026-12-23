@@ -72,9 +72,9 @@ def popen(monkeypatch):
 
 def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     app.dependency_overrides[get_llm] = lambda: FakeLLM()
-    monkeypatch.setattr("app.autofill.launch.installed", lambda: True)
+    monkeypatch.setattr("app.browser.installed", lambda: True)
     h = register(client)
-    client.put("/api/settings/profile", json={"first_name": "Kush", "phone": "+91 1", "work_authorized": True}, headers=h)
+    client.put("/api/settings/profile", json={"first_name": "Kush", "phone": "+91 1", "work_authorized": True, "about": "For the AI"}, headers=h)
     r = client.post("/api/resumes", json={"name": "base", "content": "x"}, headers=h).json()
     client.post(f"/api/resumes/{r['id']}/pdf", files={"file": ("cv.pdf", b"%PDF-1.4 test", "application/pdf")}, headers=h)
     a = client.post("/api/applications", json={"company": "Acme", "role": "SWE", "job_url": "https://boards.greenhouse.io/acme/jobs/1",
@@ -87,7 +87,8 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     assert args[1:3] == ["-m", "app.autofill"] and kw["cwd"].endswith("backend")
     payload = json.loads(Path(args[3]).read_text())
     assert payload["url"].startswith("https://boards.greenhouse.io") and payload["profile"]["phone"] == "+91 1"
-    assert payload["resume_pdf"].endswith(f"{r['id']}.pdf") and Path(payload["resume_pdf"]).read_bytes().startswith(b"%PDF")
+    assert "For the AI" not in json.dumps(payload)
+    assert Path(payload["resume_pdf"]).name == "Resume.pdf" and Path(payload["resume_pdf"]).read_bytes() == b"%PDF-1.4 test"
     assert {"question": "Why Acme?", "answer": "Because"} in payload["answers"]
     assert payload["channel"] == ("msedge" if sys.platform == "win32" else None)
     assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["status"] == "none"
@@ -96,7 +97,7 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
 
 
 def test_autofill_guards(client, popen, monkeypatch, settings):
-    monkeypatch.setattr("app.autofill.launch.installed", lambda: True)
+    monkeypatch.setattr("app.browser.installed", lambda: True)
     owner = register(client)
     friend = register(client, "friend@example.com")
     a = client.post("/api/applications", json={"company": "X", "role": "Y"}, headers=owner).json()

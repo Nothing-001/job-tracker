@@ -69,12 +69,14 @@ _JS, _SA = S.plans.JSEARCH, S.plans.SERPAPI
 
 BOARDS: tuple[Board, ...] = (
     Board("adzuna", "Adzuna", S.fetch_adzuna, "Job listings in India.",
-          "Official API (your key)", "Attribution to Adzuna.", cost="Free key",
+          "Official API (your key)", "Attribution to Adzuna.", cost="Free key for a personal job search",
           keys=("adzuna_app_id", "adzuna_app_key"),
-          key_from="Free key from developer.adzuna.com → ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env."),
+          key_from="Key from developer.adzuna.com, free when you sign up for Personal job search → ADZUNA_APP_ID and "
+                   "ADZUNA_APP_KEY in backend/.env."),
     Board("jooble", "Jooble", S.fetch_jooble, "Job listings in India.",
-          "Official API (your key)", "Keys are per country.", cost="Free key, daily limit",
-          keys=("jooble_api_key",), key_from="Free India key from in.jooble.org/api/about → JOOBLE_API_KEY in backend/.env."),
+          "Official API (your key)", "Keys are per country.", cost="Key on request; asks for your phone number",
+          keys=("jooble_api_key",),
+          key_from="India key from in.jooble.org/api/about, whose form asks for your phone number → JOOBLE_API_KEY in backend/.env."),
     Board("jsearch", "JSearch (Google for Jobs)", S.fetch_jsearch,
           f"What Google for Jobs lists. The free plan is {_JS.a_month} searches a month: checks use one each (up to "
           f"{_JS.for_checks} a month) and Check on Google the rest.",

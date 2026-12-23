@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { api } from '../api'
+import type { Resume } from '../api'
+import { useAction } from '../hooks'
 import { saveAs } from '../util'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -22,10 +25,20 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   )
 }
 
-export function DownloadButton({ text, filename }: { text: string; filename: string }) {
+/** A resume version's PDF, ready to send. */
+export function PdfButton({ of }: { of: Resume }) {
+  const { run, busy } = useAction()
+  return (
+    <button type="button" className="small" disabled={busy} onClick={() => run(() => api.downloadPdf(of))}>
+      {busy ? 'Making it…' : 'Download PDF'}
+    </button>
+  )
+}
+
+export function DownloadButton({ text, filename, label = 'Download' }: { text: string; filename: string; label?: string }) {
   return (
     <button type="button" className="ghost small" onClick={() => saveAs(new Blob([text], { type: 'text/plain;charset=utf-8' }), filename)}>
-      Download
+      {label}
     </button>
   )
 }

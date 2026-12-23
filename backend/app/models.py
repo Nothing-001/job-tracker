@@ -1,6 +1,7 @@
 """The database's tables."""
 
 import enum
+import re
 from datetime import date, datetime
 from typing import Annotated
 
@@ -94,6 +95,15 @@ class ResumeVersion(Base):
     created_at: Mapped[Now]
 
     parent: Mapped["ResumeVersion | None"] = relationship(remote_side="ResumeVersion.id", lazy="joined", join_depth=1)
+
+    @property
+    def pdf_name(self) -> str:
+        """What whoever you send the PDF to sees: "Kush Gupta Resume.pdf", with the company for a tailored version."""
+        first = (self.content or "").strip().split("\n", 1)[0].strip("#* \r")
+        who = re.fullmatch(r"[^\W\d_]+(?:[ .'-]+[^\W\d_]+){1,3}", first)
+        name = f"{first.title() if first.isupper() else first} Resume" if who else "Resume"
+        company = self.name.rpartition("→")[2] if self.parent_id and "→" in self.name else ""
+        return " ".join(re.sub(r"[^\w .&'-]", " ", f"{name} - {company}" if company else name).split()) + ".pdf"
 
 
 class Application(Base):
