@@ -7,7 +7,6 @@ allow it. A reader lists the whole board or India's part of it, which also tells
 missing from a check means.
 """
 
-import html as _html
 import json
 import re
 from collections.abc import Callable
@@ -23,10 +22,10 @@ from .base import (
     SearchTerms,
     _dated,
     _epoch,
+    _escaped,
     _join,
     _json,
     _ok,
-    _text,
     _texts,
     is_indian,
 )
@@ -48,7 +47,7 @@ def _page(url: str, what: str) -> str:
 def _found(pattern: str, page: str) -> str:
     """The text of the first match's group, or ''."""
     m = re.search(pattern, page, re.S)
-    return _text(_html.unescape(m.group(1))).strip() if m else ""
+    return _escaped(m.group(1)).strip() if m else ""
 
 
 # ------------------------------------------------------------------ D. E. Shaw India
@@ -106,7 +105,7 @@ def fetch_google_careers(key: str, company: str | None = None, terms: SearchTerm
             found[jid] = RawPosting(
                 source="googlecareers:india", external_id=jid, title=title, company="Google", location=location or None,
                 url=f"{_GOOGLE}/{jid}" + (f"-{slug}" if slug else ""),
-                description=_texts(x[1] for x in (j[3], j[4]) if x) or None,
+                description=partial(_texts, [x[1] for x in (j[3], j[4]) if x]),
                 posted_at=_epoch((j[12] or [None])[0]),
                 india_checked=True,
             )
@@ -133,18 +132,19 @@ def fetch_makemytrip() -> list[RawPosting]:
             continue
         slug = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-") or "job"
         years = f"{j['experience_from']}-{j['experience_to']} years" if j.get("experience_to") not in (None, "") else None
+        facts = _join([j.get("department"), years], "\n")
         out.append(RawPosting(
             source="site:makemytrip", external_id=jid, url=f"{_MMT}/opportunity/{jid}/{slug}", title=title,
             company="MakeMyTrip", location=location or None, india_checked=True,
-            description=_join([j.get("department"), years], "\n") or None,
-            posted_at=_dated(j.get("job_created_timestamp"), "%d-%m-%Y %H:%M:%S"), details=partial(_mmt_details, jid),
+            description=facts or None,
+            posted_at=_dated(j.get("job_created_timestamp"), "%d-%m-%Y %H:%M:%S"), details=partial(_mmt_details, jid, facts),
         ))
     return out
 
 
-def _mmt_details(job_id: str) -> dict:
+def _mmt_details(job_id: str, facts: str) -> dict:
     data = get_json(f"{_MMT}/api/jobDetails?jobId={quote_plus(job_id)}", "MakeMyTrip careers").get("data") or {}
-    return {"description": _text(_html.unescape(data.get("job_decription") or "")) or None}
+    return {"description": _join([facts, _escaped(data.get("job_decription"))], "\n\n")}
 
 
 # ------------------------------------------------------------------ MediaTek

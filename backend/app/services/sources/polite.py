@@ -11,7 +11,8 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from typing import Any
+from functools import lru_cache
+from typing import Any, Self
 from urllib.parse import urljoin, urlsplit
 
 import httpcore
@@ -41,7 +42,7 @@ transport: httpx.BaseTransport | None = None  # tests inject httpx.MockTransport
 
 
 def _transport() -> httpx.BaseTransport:
-    return transport or _PublicTransport()
+    return transport or _connections()
 
 
 # A connection that hasn't opened after 10 seconds almost never does (the site is down, or this network can't reach
@@ -540,14 +541,30 @@ class _PublicOnly(httpcore.NetworkBackend):
 
 
 class _PublicTransport(httpx.HTTPTransport):
-    """httpx's own transport, connecting through _PublicOnly."""
+    """httpx's own transport, connecting through _PublicOnly. Every client shares one (_connections), so a server asked
+    again soon answers over the connection that's open already: it isn't greeted afresh for each of its 300 boards."""
 
     def __init__(self) -> None:
-        super().__init__(trust_env=False)
+        secure = httpx.create_ssl_context(trust_env=False)
+        super().__init__(verify=secure, trust_env=False)
         self._pool = httpcore.ConnectionPool(
-            ssl_context=httpx.create_ssl_context(trust_env=False), network_backend=_PublicOnly(),
+            ssl_context=secure, network_backend=_PublicOnly(),
             max_connections=100, max_keepalive_connections=20, keepalive_expiry=5.0,  # httpx's own defaults
         )
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """A client that's done leaves the connections open for the next one. The pool closes them when they've been
+        idle for a few seconds."""
+
+    close = __exit__
+
+
+@lru_cache(maxsize=1)
+def _connections() -> _PublicTransport:
+    return _PublicTransport()
 
 
 def check_host(url: str) -> None:

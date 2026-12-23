@@ -1,5 +1,7 @@
 """Ashby job boards (api.ashbyhq.com)."""
 
+from functools import partial
+
 from ...textutil import parse_iso
 from ..pay import Pay, make_pay, parse_pay, period_from
 from .base import RawPosting, _join, _text, _title, _with
@@ -24,7 +26,7 @@ def fetch_ashby(slug: str, company: str | None = None) -> list[RawPosting]:
                 title=j.get("title") or "",
                 company=company or _title(slug),
                 location=_with(_with(loc, address.get("addressCountry")), "Remote" if remote else None) or None,
-                description=j.get("descriptionPlain") or _text(j.get("descriptionHtml")),
+                description=j.get("descriptionPlain") or partial(_text, j.get("descriptionHtml")),
                 posted_at=parse_iso(j.get("publishedAt")),
                 pay=_pay(j.get("compensation") or {}),
             )

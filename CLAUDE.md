@@ -105,6 +105,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - **Commit before waiting.** SQLite lets one connection write at a time, and another save gives up after 30 seconds, so
   never leave flushed changes uncommitted while a site, the AI or a push service is being asked. A check
   commits after storing, after `closing.track` and after each AI batch (`tests/test_check_in_steps.py`).
+- **Reading many things at once** goes through `in_lanes` (`sources/lanes.py`): each server gets up to 3 lanes of its own
+  and keeps its own pace, so none stands in line behind another's. A reader gives a description as
+  `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
 - **Website pages** load, poll and act with the hooks in `frontend/src/hooks.ts`: `useLoad` and `usePolling` drop answers
   that arrive after you've moved on and keep one polling loop; `useAction` is what a button does (`run`: once however
   often it's pressed, with what went wrong shown; `runIf` asks first, and a question's usual answer is a red Delete).

@@ -1,7 +1,7 @@
 from app.models import Application, User
 from app.security import create_signed_state, password_problem
 
-from .conftest import PASSWORD, REAL_HASHER, register
+from .conftest import PASSWORD, REAL_DUMMY, REAL_HASHER, register
 
 
 def test_security_headers(client):
@@ -86,3 +86,5 @@ def test_delete_account_removes_everything(client, h, db):
 
 def test_passwords_are_hashed_at_full_strength_outside_the_tests():
     assert REAL_HASHER.hash("a password").startswith("$2b$12$")  # bcrypt, 2^12 rounds
+    # and what an unknown email is checked against takes as long, so the time doesn't say which emails have accounts
+    assert REAL_DUMMY.startswith("$2b$12$") and REAL_HASHER.verify("timing-equaliser-not-a-real-password", REAL_DUMMY)

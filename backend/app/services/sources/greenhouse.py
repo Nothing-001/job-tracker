@@ -1,9 +1,9 @@
 """Greenhouse job boards (boards-api.greenhouse.io)."""
 
-import html as htmllib
+from functools import partial
 
-from ...textutil import html_to_text, parse_iso
-from .base import RawPosting, _json, _title
+from ...textutil import parse_iso
+from .base import RawPosting, _escaped, _json, _title
 from .polite import client
 
 
@@ -22,7 +22,7 @@ def fetch_greenhouse(slug: str, company: str | None = None) -> list[RawPosting]:
             title=j.get("title") or "",
             company=j.get("company_name") or company or _title(slug),
             location=(j.get("location") or {}).get("name"),
-            description=html_to_text(htmllib.unescape(j.get("content") or "")),
+            description=partial(_escaped, j.get("content")),
             posted_at=parse_iso(j.get("first_published") or j.get("updated_at")),
         )
         for j in data.get("jobs", [])

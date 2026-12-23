@@ -1,8 +1,10 @@
 """Recruitee job boards (<company>.recruitee.com/api/offers): every published opening, with locations and pay."""
 
+from functools import partial
+
 from ...textutil import parse_iso
 from ..pay import make_pay, period_from
-from .base import RawPosting, _join, _text, _title, _with
+from .base import RawPosting, _join, _texts, _title, _with
 from .polite import get_json
 
 
@@ -22,7 +24,7 @@ def fetch_recruitee(slug: str, company: str | None = None) -> list[RawPosting]:
                 title=o.get("title") or "",
                 company=company or o.get("company_name") or _title(slug),
                 location=_with(_join(places or [o.get("location")], "; "), "Remote" if o.get("remote") else None) or None,
-                description=_text(o.get("description")) + ("\n\n" + _text(o.get("requirements")) if o.get("requirements") else ""),
+                description=partial(_texts, [o.get("description"), o.get("requirements")]),
                 posted_at=parse_iso(posted.replace(" UTC", "+00:00").replace(" ", "T", 1)),
                 pay=make_pay(salary.get("min"), salary.get("max"), salary.get("currency"), period_from(salary.get("period")),
                              note="Stated in the posting (Recruitee)"),

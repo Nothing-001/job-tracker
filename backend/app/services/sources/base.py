@@ -1,5 +1,7 @@
 """What every source shares: the posting and search-term types, the errors, and small parsing helpers."""
 
+import html as htmllib
+import logging
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
@@ -15,6 +17,8 @@ from ...blocked_sites import NO_FETCH as NO_FETCH  # re-exported: the one list l
 from ...blocked_sites import blocked_host as blocked_host
 from ...textutil import html_to_text, parse_iso, strip_tags
 from ..pay import Pay
+
+log = logging.getLogger("uvicorn.error")
 
 UA = "JobTracker/1.0 (personal job-search tool)"
 PAGE_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
@@ -112,6 +116,29 @@ class SlowDown(DiscoveryError):
                          "It's retried on the next check.")
 
 
+class _MadeWhenRead:
+    """A text that may be given as a function that makes it: the function runs the first time the text is read, if it
+    ever is. Turning a job's HTML into text was two thirds of a check's work, and most of what a company lists isn't
+    for you, so only the openings worth storing need theirs."""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.kept = f"_{name}"
+
+    def __get__(self, raw: Any, owner: type | None = None) -> str | None:
+        value = vars(raw).get(self.kept) if raw is not None else None  # asked of the class, it's the field's default
+        if callable(value):
+            try:
+                value = value() or None
+            except BAD_DATA as e:
+                log.info("A description from %s couldn't be read: %r", raw.source, e)
+                value = None
+            vars(raw)[self.kept] = value
+        return value
+
+    def __set__(self, raw: Any, value: str | Callable[[], str | None] | None) -> None:
+        vars(raw)[self.kept] = value
+
+
 @dataclass
 class RawPosting:
     source: str
@@ -119,7 +146,7 @@ class RawPosting:
     company: str
     location: str | None = None
     url: str | None = None
-    description: str | None = None
+    description: _MadeWhenRead = _MadeWhenRead()  # its text, or partial(_text, html)
     external_id: str | None = None
     posted_at: datetime | None = None
     # True when the source itself restricted results to India (e.g. a Workday country filter), so a
@@ -188,6 +215,11 @@ def _json(r: httpx.Response, what: str) -> Any:
 
 def _text(html: str | None) -> str:
     return html_to_text(html) if html and "<" in html else strip_tags(html)
+
+
+def _escaped(html: str | None) -> str:
+    """The text of HTML that was escaped once more on its way here."""
+    return _text(htmllib.unescape(html or ""))
 
 
 def _texts(parts: Iterable[str | None]) -> str:

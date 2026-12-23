@@ -10,6 +10,7 @@ None of them says when a job closes; jobs they stop listing are left to the "unv
 """
 
 import re
+from functools import partial
 from typing import Any
 
 from ..pay import make_pay, period_from
@@ -57,7 +58,7 @@ def fetch_remoteok(terms: SearchTerms) -> list[RawPosting]:
                 title=j["position"],
                 company=j.get("company") or "",
                 location=_remote(where or "Worldwide"),
-                description=_text(j.get("description")),
+                description=partial(_text, j.get("description")),
                 posted_at=_epoch(j.get("epoch")),
                 india_checked=bool(_INDIA.search(where)),
                 pay=make_pay(j.get("salary_min") or None, j.get("salary_max") or None, "USD", "year",
@@ -83,7 +84,7 @@ def fetch_jobicy(terms: SearchTerms) -> list[RawPosting]:
                 title=title,
                 company=j.get("companyName") or "",
                 location=_remote(where or "Worldwide"),
-                description=_text(j.get("jobDescription")) or j.get("jobExcerpt") or "",
+                description=partial(_text, j.get("jobDescription") or j.get("jobExcerpt")),
                 posted_at=feed_date(j.get("pubDate")),
                 india_checked=True,  # asked for jobs open to India
                 pay=make_pay(j.get("salaryMin"), j.get("salaryMax"), j.get("salaryCurrency"),
@@ -118,7 +119,7 @@ def fetch_arbeitnow(terms: SearchTerms) -> list[RawPosting]:
                 title=j.get("title") or "",
                 company=j.get("company_name") or "",
                 location=_remote(where),
-                description=_text(j.get("description")),
+                description=partial(_text, j.get("description")),
                 posted_at=_epoch(j.get("created_at")),
             )
         )
@@ -146,7 +147,7 @@ def fetch_wwr(terms: SearchTerms) -> list[RawPosting]:
                 title=title,
                 company=company,
                 location=_remote(where or "Anywhere in the World"),
-                description=_text(xml_text(it, "description")),
+                description=partial(_text, xml_text(it, "description")),
                 posted_at=feed_date(xml_text(it, "pubDate")),
                 india_checked=bool(_INDIA.search(where)),
             )

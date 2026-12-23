@@ -5,7 +5,6 @@ import logging
 import re
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -192,15 +191,10 @@ def fetch_one(src: PlannedSource, terms: S.SearchTerms, resolved: dict) -> tuple
 
 # ------------------------------------------------------------------ reading them all
 def fetch_all(plan: list[PlannedSource], terms: S.SearchTerms, resolved: dict, workers: int, progress: Progress) -> Fetched:
-    """Read every planned source in parallel, in plan order."""
-    results: Fetched = []
+    """Read every planned source side by side. The results are in plan order."""
     progress(f"Checking {len(plan)} sources", 0, len(plan))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(fetch_one, src, terms, resolved) for src in plan]
-        for i, f in enumerate(futures, 1):
-            results.append(f.result())
-            progress(f"Checked {i} of {len(plan)} sources", i, len(plan))
-    return results
+    return S.in_lanes(plan, lambda src: src.token, lambda src: fetch_one(src, terms, resolved), workers,
+                      done=lambda n: progress(f"Checked {n} of {len(plan)} sources", n, len(plan)))
 
 
 def remember_boards(results: Fetched, resolved: dict, at_iso: str) -> None:
@@ -228,17 +222,15 @@ def _apply_details(raw: RawPosting) -> None:
 
 def read_descriptions(candidates: list[tuple[SourceResult, RawPosting]], workers: int, progress: Progress) -> None:
     """Full descriptions (and exact locations) for postings whose listing lacks them: at most DETAILS_PER_SOURCE
-    per source and DETAILS_TOTAL in all, read in parallel."""
+    per source and DETAILS_TOTAL in all."""
     per_source: Counter = Counter()
     todo: list[RawPosting] = []
     for res, raw in candidates:
-        if raw.details and not raw.description and per_source[res.token] < DETAILS_PER_SOURCE and len(todo) < DETAILS_TOTAL:
+        if raw.details and per_source[res.token] < DETAILS_PER_SOURCE and len(todo) < DETAILS_TOTAL:
             per_source[res.token] += 1
             todo.append(raw)
     if not todo:
         return
     progress(f"Reading {len(todo)} job descriptions", 0, len(todo))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for i, _ in enumerate(pool.map(_apply_details, todo), 1):
-            if i % 10 == 0 or i == len(todo):
-                progress(f"Read {i} of {len(todo)} job descriptions", i, len(todo))
+    S.in_lanes(todo, lambda raw: raw.source, _apply_details, workers,
+               done=lambda n: progress(f"Read {n} of {len(todo)} job descriptions", n, len(todo)))

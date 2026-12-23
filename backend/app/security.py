@@ -24,9 +24,10 @@ def is_local(request: Request) -> bool:
 password_hash = PasswordHash((BcryptHasher(),))
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
-# Verified against when the email doesn't exist, so a login attempt takes the same time either way and
-# response timing doesn't reveal which emails have accounts.
-_DUMMY_HASH = password_hash.hash("timing-equaliser-not-a-real-password")
+# Verified against when the email doesn't exist, so a login attempt takes the same time either way and response timing
+# doesn't reveal which emails have accounts. It's "timing-equaliser-not-a-real-password", hashed once here rather than at
+# every start, which it slowed by a fifth of a second.
+_DUMMY_HASH = "$2b$12$ZjJVqKSlaJy8F1BzwoH87OZDeXDX0hX4vtcUxuXwjk4x5Q.74rOk2"
 
 # A short list of the most common passwords; anything here is refused at signup / password change.
 COMMON_PASSWORDS = {

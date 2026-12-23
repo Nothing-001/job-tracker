@@ -32,7 +32,6 @@ also be marked closed by hand, which, unlike Dismiss, says nothing about whether
 import logging
 from collections import Counter
 from collections.abc import Callable, Collection
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
@@ -59,6 +58,7 @@ from .sources import (
     RawPosting,
     blocked_host,
     find_by_title,
+    in_lanes,
     kind_of,
     lookup_resting,
     parse_source,
@@ -277,8 +277,7 @@ def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: 
         except (DiscoveryError, httpx.HTTPError, *BAD_DATA):
             return None
 
-    with ThreadPoolExecutor(max_workers=min(4, len(waiting))) as pool:
-        found = list(pool.map(search, waiting))
+    found = in_lanes(waiting, lambda p: seen.searchable[norm_company(p.company)], search, get_settings().discovery_workers)
     for p, raws in zip(waiting, found, strict=True):
         p.checked_at = now  # searched: the next search for it waits TWIN_RETRY
         if raws and (twin := _twin(p, raws)):
@@ -386,8 +385,7 @@ class _Tracker:
         return picked
 
     def look_up(self, picked: list[_Ask], lookup: Lookup) -> None:
-        with ThreadPoolExecutor(max_workers=max(1, min(4, get_settings().discovery_workers))) as pool:
-            answers = list(pool.map(lambda a: lookup(a.src, a.url, a.eid), picked))
+        answers = in_lanes(picked, lambda a: a.src, lambda a: lookup(a.src, a.url, a.eid), get_settings().discovery_workers)
         for a, still in zip(picked, answers, strict=True):
             a.p.checked_at = self.now
             self.tally.setdefault(kind_of(a.src), Counter())[ANSWER[still]] += 1
