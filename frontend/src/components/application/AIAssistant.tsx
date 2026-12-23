@@ -53,10 +53,11 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
     loadOutputs()
   }
 
-  // Tailoring starts from base versions only, so there a tailored version stands for the one it was made from.
+  // Tailoring starts from base versions only, so there a tailored version stands for the one it was made from. An
+  // application without a resume (one added from Discover) starts from your newest.
   const options = tab === 'tailor' ? bases : usable
   const parent = usable.find((r) => r.id === chosen)?.parent_id
-  const resumeId = [chosen, parent, bases[0]?.id, options[0]?.id].find((id) => options.some((r) => r.id === id)) ?? null
+  const resumeId = [chosen, parent, bases.at(-1)?.id, options[0]?.id].find((id) => options.some((r) => r.id === id)) ?? null
 
   const needsJD = (tab === 'tailor' || tab === 'prep') && !(app.jd_text ?? '').trim()
   const noResume = usable.length === 0
@@ -95,8 +96,8 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
       {needsJD && <p className="muted small-text">Add the job description to this application (Edit) first.</p>}
       {tab === 'tailor' && !needsJD && !noResume && (
         <p className="muted small-text">
-          Creates a new resume version “… → {app.company}” and sets it on this application. It only rewords and reorders what
-          is already on your resume; anything the JD wants that you don't have is listed as a gap.
+          Creates a new resume version “… → {app.company}” with its own PDF and sets it on this application. It only uses your
+          resume and your facts (Settings → Profile); anything the job wants that you don't have is listed as a gap.
         </p>
       )}
       {error && <div className="error">{error}</div>}
@@ -118,7 +119,7 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
                 ✕
               </button>
             </div>
-            {openId === o.id && <OutputBody o={o} company={app.company} />}
+            {openId === o.id && <OutputBody o={o} company={app.company} resumes={resumes} />}
           </div>
         ))}
       </div>
@@ -139,8 +140,8 @@ function summary(o: AIOutput): string {
   }
 }
 
-function OutputBody({ o, company }: { o: AIOutput; company: string }) {
-  if (o.kind === 'tailor') return <TailorView o={o.output} company={company} />
+function OutputBody({ o, company, resumes }: { o: AIOutput; company: string; resumes: Resume[] }) {
+  if (o.kind === 'tailor') return <TailorView o={o.output} company={company} version={resumes.find((r) => r.id === o.input.tailored_resume_id)} />
   if (o.kind === 'prep') return <PrepView o={o.output} />
   if (o.kind === 'cover_letter')
     return (

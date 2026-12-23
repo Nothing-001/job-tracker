@@ -25,6 +25,7 @@ export interface Profile {
   needs_sponsorship: boolean | null
   willing_to_relocate: boolean | null
   how_heard: string
+  about: string // what else is true about you, for the AI
 }
 export interface SavedAnswer {
   question: string

@@ -1,9 +1,7 @@
 """Open the form-filling browser for an application, in a process of its own (python -m app.autofill), and read back
 what it did. The hand-over is a file: what to fill in goes one way, the result comes back the other."""
 
-import importlib.util
 import json
-import os
 import secrets
 import subprocess
 import sys
@@ -13,6 +11,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import browser
 from ..blocked_sites import blocked_host
 from ..config import get_settings
 from ..errors import Invalid, Problem
@@ -22,19 +21,6 @@ from ..services import files
 from ..user_settings import Profile, answers_of, profile_of
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-
-
-def installed() -> bool:
-    return importlib.util.find_spec("playwright") is not None
-
-
-def _channel() -> str | None:
-    """Which installed browser to open; None for Playwright's own Chromium."""
-    return get_settings().autofill_browser_channel or ("msedge" if sys.platform == "win32" else None)
-
-
-def browser() -> str:
-    return _channel() or "chromium"
 
 
 def _result_file(app: Application) -> Path:
@@ -49,9 +35,9 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
         raise Invalid(
             "LinkedIn, Naukri, Indeed and Glassdoor don't allow automated form filling, and accounts that use it can "
             "get restricted. Apply there yourself; the tracker still picks up their emails.")
-    if not installed():
+    if not browser.installed():
         raise Invalid("Playwright isn't installed: run  .venv\\Scripts\\python -m pip install playwright")
-    pdf = files.resume_pdf(resume) if resume else None
+    pdf = files.pdf_to_send(resume) if resume else None
     profile = profile_of(db, user)
     _result_file(app).unlink(missing_ok=True)
     _open_browser(app, _hand_over(db, user, app, profile, pdf))
@@ -63,7 +49,7 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
 def _missing(profile: Profile, pdf: Path | None) -> list[str]:
     out = []
     if pdf is None:
-        out.append("No resume PDF attached: upload or compile one on the Resumes page.")
+        out.append("No resume PDF: pick a version with text or a PDF on the Resumes page.")
     if not (profile.phone and profile.first_name):
         out.append("Your profile is missing basics (name/phone): fill it in under Settings → Profile.")
     return out
@@ -80,15 +66,15 @@ def _hand_over(db: Session, user: User, app: Application, profile: Profile, pdf:
     ]
     return {
         "url": app.job_url,
-        "profile": profile.model_dump(),
+        "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,
         "resume_pdf": str(pdf) if pdf else None,
         "cover_letter": next((o.output.get("body") for o in written if o.kind == "cover_letter"), None),
         "result_path": str(_result_file(app)),
         "profile_dir": str(s.data_path / "autofill-browser"),
         "headless": s.autofill_headless,
-        "channel": _channel(),
-        "executable_path": os.environ.get("JT_BROWSER_EXECUTABLE") or None,
+        "channel": browser.channel(),
+        "executable_path": browser.executable(),
     }
 
 

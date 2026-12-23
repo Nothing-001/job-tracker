@@ -58,6 +58,8 @@ export const fileName = (name: string) => name.replace(/\W+/g, '-')
 /** Whether a resume's text is LaTeX, and the extension it's downloaded with. */
 export const isLatex = (text: string | null) => !!text && /\\documentclass|\\begin\{document\}/.test(text)
 export const resumeExt = (text: string) => (isLatex(text) ? 'tex' : /^#|\n#{1,3} /.test(text) ? 'md' : 'txt')
+/** Whether a resume version has a PDF to send: one you attached, or one the server makes from its text. */
+export const hasPdf = (r: { pdf_path: string | null; content: string | null }) => !!r.pdf_path || (!!r.content?.trim() && !isLatex(r.content))
 
 /** Something this browser remembers, until you close the tab or for good, where it may (a private window can refuse). */
 export const remembered = (key: string, where: 'localStorage' | 'sessionStorage' = 'localStorage') => ({

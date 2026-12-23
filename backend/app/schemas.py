@@ -69,7 +69,8 @@ class ResumeOut(ORM, ResumeFields):
     parent_id: int | None = None
     application_id: int | None = None
     review: dict | None = None
-    pdf_path: str | None = None
+    pdf_path: str | None = None  # a PDF you attached; without one, it's made from the text when it's needed
+    pdf_name: str
     created_at: datetime
 
 

@@ -41,7 +41,7 @@ Zone = Annotated[str, AfterValidator(_zone)]  # "" = this computer's
 
 
 class Profile(BaseModel):
-    """What application forms ask for. Used to fill forms; never sent anywhere else."""
+    """What application forms ask for: used to fill them, and never sent anywhere else. Only `about` is for the AI."""
 
     first_name: str = Short
     last_name: str = Short
@@ -68,6 +68,9 @@ class Profile(BaseModel):
     needs_sponsorship: bool | None = None
     willing_to_relocate: bool | None = None
     how_heard: str = Short
+    # What's true about you beyond your resume: projects, skills, results, what to leave out. The AI reads it with the
+    # resume when it tailors, reviews, writes letters and answers, or prepares you for an interview (prompts.candidate).
+    about: str = Field(default="", max_length=20_000)
 
 
 class Answer(BaseModel):

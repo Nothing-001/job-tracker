@@ -10,9 +10,10 @@ import tempfile
 from pathlib import Path
 
 from ..config import get_settings
+from ..errors import Invalid
 
 
-class LatexError(RuntimeError):
+class LatexError(Invalid):
     pass
 
 

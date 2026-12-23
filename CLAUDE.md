@@ -31,7 +31,13 @@ to know before changing anything, and where the work stood when it moved to Clau
 - **Database:** the app migrates it on start (Alembic, after a checked copy). Don't write to `jobtracker.db` by hand
   unless Kush asks, and copy it first. To look at data, read a copy from `backend\data\backups`.
 - **Email** goes out only when Kush presses Send. Never collect people's addresses.
-- **AI:** screening answers come only from the saved profile. Claude Code AI is for the owner account only.
+- **AI:** what it writes about Kush comes only from his resume and his own facts (`Profile.about`, "More about you" in
+  Settings → Profile; `prompts.candidate`). `services/claims.py` points out any number or name in a tailored resume that's
+  in neither. Claude Code AI is for the owner account only.
+- **Resume PDFs:** a version's PDF is made from its text each time it's needed (`files.pdf_of`, `services/typeset.py`:
+  HTML printed by Edge through Playwright, the largest text that fits one page), so it can't go stale; one that Kush
+  attached comes first. Keep the page a single column of real text: application systems read the text, and his BITS-format
+  PDF came out of one scrambled (23 Dec).
 - **Scripts** at the top of this folder and in `scripts\` (the ones for now and then) are Kush's to double-click. After
   a change the running app needs, ask him to run `Restart Job Tracker.cmd`: it stops the app, installs new packages,
   rebuilds the website if its files changed, copies and migrates the database, and starts it again.
@@ -284,4 +290,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #73.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #74.

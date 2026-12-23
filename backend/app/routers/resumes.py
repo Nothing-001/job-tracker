@@ -1,5 +1,7 @@
+from urllib.parse import quote
+
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import select
 
 from ..access import Db, Me, owned
@@ -9,7 +11,7 @@ from ..owner import require_owner
 from ..ratelimit import limiter
 from ..schemas import ResumeIn, ResumeOut
 from ..services import files
-from ..services.latex import LatexError, compile_pdf, find_compiler, is_latex
+from ..services.latex import compile_pdf, find_compiler, is_latex
 
 router = APIRouter(prefix="/api/resumes", tags=["resumes"])
 
@@ -43,7 +45,7 @@ def update_resume(resume_id: int, body: ResumeIn, db: Db, user: Me):
 @router.delete("/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_resume(resume_id: int, db: Db, user: Me):
     r = owned(db, user, ResumeVersion, resume_id)
-    pdf = files.resume_pdf(r)
+    pdf = files.attached_pdf(r)
     db.delete(r)
     db.commit()
     if pdf:
@@ -60,8 +62,20 @@ async def upload_pdf(resume_id: int, db: Db, user: Me, file: UploadFile = File(.
         raise HTTPException(413, f"PDF is larger than {limit // 1_000_000} MB.")
     if not data.startswith(b"%PDF-"):
         raise HTTPException(422, "That file isn't a PDF.")
-    files.save_resume_pdf(r, data)
+    files.attach_pdf(r, data)
     db.commit()
+    return r
+
+
+@router.delete("/{resume_id}/pdf", response_model=ResumeOut)
+def remove_pdf(resume_id: int, db: Db, user: Me):
+    """Take the attached PDF off: from then on the version's PDF is made from its text."""
+    r = owned(db, user, ResumeVersion, resume_id)
+    pdf = files.attached_pdf(r)
+    r.pdf_path = None
+    db.commit()
+    if pdf:
+        pdf.unlink(missing_ok=True)
     return r
 
 
@@ -71,11 +85,8 @@ def compile_resume(resume_id: int, db: Db, user: Me):
     limiter.check(f"latex:{user.id}", 20, 3600)
     r = owned(db, user, ResumeVersion, resume_id)
     if not is_latex(r.content):
-        raise HTTPException(422, "This version isn't LaTeX. Upload its PDF instead.")
-    try:
-        files.save_resume_pdf(r, compile_pdf(r.content or ""))
-    except LatexError as e:
-        raise HTTPException(422, str(e)) from e
+        raise HTTPException(422, "This version isn't LaTeX: its PDF is made from the text by itself.")
+    files.attach_pdf(r, compile_pdf(r.content or ""))
     db.commit()
     return r
 
@@ -83,11 +94,11 @@ def compile_resume(resume_id: int, db: Db, user: Me):
 @router.get("/{resume_id}/pdf")
 def download_pdf(resume_id: int, db: Db, user: Me):
     r = owned(db, user, ResumeVersion, resume_id)
-    p = files.resume_pdf(r)
-    if p is None:
+    limiter.check(f"pdf:{user.id}", 120, 3600)
+    data = files.pdf_of(r)
+    if data is None:
         raise HTTPException(404, "No PDF for this version yet")
-    safe = "".join(ch if ch.isalnum() or ch in " -_" else "-" for ch in r.name).strip() or "resume"
-    return FileResponse(p, media_type="application/pdf", filename=f"{safe}.pdf")
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(r.pdf_name)}"})
 
 
 @router.get("/latex/status")

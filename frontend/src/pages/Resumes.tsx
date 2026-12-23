@@ -11,7 +11,7 @@ import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
 import { orNull, useAction, useForm, useLoad } from '../hooks'
-import { fileName, isLatex, resumeExt, safeHref } from '../util'
+import { fileName, hasPdf, isLatex, resumeExt, safeHref } from '../util'
 
 const BLANK: ResumeFields = { name: '', description: null, link: null, content: null }
 
@@ -57,6 +57,15 @@ export default function Resumes() {
       load()
     }, id)
   }
+  const removePdf = (r: Resume) =>
+    runIf(
+      { title: 'Take the attached PDF off?', message: "It's deleted from the app. From then on, this version's PDF is made from its text." },
+      async () => {
+        await api.removePdf(r.id)
+        load()
+      },
+      r.id,
+    )
   const compile = (r: Resume) =>
     pdf.run(async () => {
       await api.compilePdf(r.id)
@@ -92,7 +101,7 @@ export default function Resumes() {
         <div className="head-actions">
           {safeHref(r.link) && <ExternalLink href={r.link} className="small-text" icon>Open</ExternalLink>}
           {r.content && <CopyButton text={r.content} />}
-          {r.content && <DownloadButton text={r.content} filename={`${fileName(r.name)}.${resumeExt(r.content)}`} />}
+          {r.content && <DownloadButton label="Text" text={r.content} filename={`${fileName(r.name)}.${resumeExt(r.content)}`} />}
           <button className="small" disabled={!r.content || review.busy} onClick={() => startReview(r)}>
             {review.isBusy(r.id) ? <Spinner /> : <Icon name="sparkle" size={14} />} {review.isBusy(r.id) ? 'Reviewing…' : r.review ? 'Re-review' : 'Review'}
           </button>
@@ -106,12 +115,17 @@ export default function Resumes() {
       </div>
       <div className="pdf-row">
         <Icon name="file" size={14} />
-        {r.pdf_path ? (
+        {hasPdf(r) ? (
           <>
-            <span>PDF attached</span>
-            <button className="link small-text" onClick={() => pdf.run(() => api.downloadPdf(r.id, `${fileName(r.name)}.pdf`), r.id)}>
+            <span>{r.pdf_path ? 'PDF attached' : 'PDF made from the text'}</span>
+            <button className="link small-text" onClick={() => pdf.run(() => api.downloadPdf(r), r.id)}>
               Download
             </button>
+            {r.pdf_path && hasPdf({ ...r, pdf_path: null }) && (
+              <button className="link small-text" onClick={() => removePdf(r)}>
+                Make it from the text instead
+              </button>
+            )}
           </>
         ) : (
           <span className="muted">No PDF yet: application forms need one to upload.</span>
@@ -135,7 +149,7 @@ export default function Resumes() {
     <div className="wide">
       <PageHeader
         title="Resumes"
-        subtitle="Paste each version's full text or LaTeX. AI review scores it and suggests fixes; tailoring from an application creates a child version per company. Attach a PDF to each version you apply with."
+        subtitle="Paste each version's full text or LaTeX. AI review scores it and suggests fixes; tailoring from an application creates a child version per company. Every version with text has a one-page PDF, made from it."
         actions={
           <button className="primary" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Add version

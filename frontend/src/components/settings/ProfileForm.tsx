@@ -62,6 +62,10 @@ export function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (
         <Icon name="shield" size={13} /> Gender, ethnicity, disability, date of birth and ID-number questions are never filled
         automatically.
       </p>
+      <h3>More about you</h3>
+      <Box label="What else is true about you, for the AI" wide rows={14} {...field('about')}
+        placeholder={'Projects, skills and results that aren\'t on your resume.\nHow to describe something, and what to leave out.'}
+        hint="The AI reads this with your resume when it tailors or reviews it, writes a letter or an answer, or prepares you for an interview. It is never put into an application form." />
       <FormEnd busy={busy} save="Save profile" />
     </form>
   )

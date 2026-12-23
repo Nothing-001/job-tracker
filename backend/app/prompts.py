@@ -1,8 +1,8 @@
 """The prompts of the AI features (ai_models.py says what the answers look like).
 
-The ground rule in every prompt: work only from what's in the candidate's resume. Rephrasing, reordering and
-emphasis are fine; inventing skills, projects, employers or numbers is not. Gaps are reported back to the
-user as gaps, never papered over.
+The ground rule in every prompt: work only from the candidate's resume and what they wrote about themselves in Settings.
+Rephrasing, reordering and emphasis are fine; inventing skills, projects, employers or numbers is not. Gaps are reported
+back to the user as gaps, never papered over.
 """
 
 import re
@@ -11,12 +11,14 @@ from .services.fit import job_excerpt
 from .services.pay import AI_RULES as PAY_RULES
 
 TRUTH_RULES = """Hard rules:
-- Use only facts present in the candidate's resume (and notes they gave). Never invent skills, tools, projects,
-  employers, titles, dates, metrics or results.
+- Use only facts in the candidate's resume and in what they wrote about themselves (more_about_the_candidate). Never
+  invent skills, tools, projects, employers, titles, dates, metrics or results.
+- What they wrote also says how to put things, what to leave out and what is only for you: follow it. Never tell an
+  employer about a weakness, a rejection or anything else they marked as private.
 - You may rephrase, reorder, tighten, and choose which true details to emphasise.
-- If a number would strengthen a bullet but isn't in the resume, don't make one up: write a placeholder like
+- If a number would strengthen a bullet but isn't given, don't make one up: write a placeholder like
   [X%] and say so in your notes, so the candidate fills in the real figure.
-- If the job asks for something the resume doesn't show, list it as a gap. Don't add it.
+- If the job asks for something neither of them shows, list it as a gap. Don't add it.
 - Write in plain, specific language. No buzzword stuffing."""
 
 BASE_SYSTEM = (
@@ -28,6 +30,11 @@ BASE_SYSTEM = (
 def block(tag: str, text: str | None) -> str:
     name = tag.split(maxsplit=1)[0]  # "<job id=3>" closes as "</job>"
     return f"<{tag}>\n{(text or '').strip() or '(not provided)'}\n</{name}>"
+
+
+def candidate(resume: str, about: str) -> str:
+    """Who's applying: their resume, and what they wrote about themselves (Settings → Profile)."""
+    return block("resume", resume) + (f"\n\n{block('more_about_the_candidate', about)}" if about.strip() else "")
 
 
 # Explicit bands keep scores comparable whichever model answers (Claude, or gpt-oss on a free backup).
@@ -43,79 +50,86 @@ RESUME_BANDS = (
 )
 
 
-def review_prompt(resume: str, target: str | None, jd: str | None) -> str:
+def review_prompt(who: str, target: str | None, jd: str | None) -> str:
     return "\n\n".join(
         [
             "Review this resume and tell the candidate how to improve it.",
             f"Target role type: {target or 'not specified'}",
-            block("resume", resume),
+            who,
             block("job_description", jd) if jd else "",
             "Score it 0-100 for shortlisting odds at a strong product company. " + RESUME_BANDS + " List the most important issues "
             "first, each with a concrete fix. Give up to 8 bullet rewrites, quoting the original bullet exactly. "
-            "ats_notes covers formatting or parsing problems an applicant tracking system may have.",
+            "ats_notes covers formatting or parsing problems an applicant tracking system may have. When they have something "
+            "stronger to show than what's on the resume, say what to add and what to take off for it.",
         ]
     )
 
 
-def tailor_prompt(resume: str, jd: str, company: str, role: str) -> str:
+def tailor_prompt(who: str, jd: str, company: str, role: str) -> str:
     return "\n\n".join(
         [
             f"Tailor this resume for the {role} role at {company}.",
-            block("resume", resume),
+            who,
             block("job_description", jd),
             "Return the full tailored resume in tailored_resume, in exactly the same format as the input. If it "
             "is LaTeX, keep the preamble, macros and structure intact and change only the text inside them, so "
-            "it still compiles. Keep it to the same length (one page if the original is one page).\n"
-            "Reorder and reword bullets and the skills list so the most relevant true experience comes first, "
-            "and use the job's terminology where the resume already supports it.\n"
+            "it still compiles. If it is plain text, keep its layout, because a page is made from it: the name on the first "
+            "line, contact lines under it, headings in capitals, a line for each job or project that ends with its dates in "
+            "brackets, and bullets that start with '- '. Write each bullet and list on one line, however long: never break a line "
+            "to fit a width. Keep it to one page, about 650 words, or as long as the original if that is longer.\n"
+            "Choose what fits this job best. Put the most relevant true experience first, reword bullets towards what the job "
+            "needs, take a project or detail from more_about_the_candidate when it fits better than what's there, and drop what "
+            "doesn't help. Have a skills section in groups (languages, ML, tools and so on), holding only skills that the resume "
+            "or what they wrote shows, with the ones this job asks for first. Use the job's words where they're already true of "
+            "the candidate.\n"
             "match_score_before/after: how well the resume matches the job, 0-100. " + FIT_BANDS + " missing_keywords: important "
-            "job terms the resume can't honestly claim. gaps: requirements the candidate should address in "
+            "job terms the candidate can't honestly claim. gaps: requirements the candidate should address in "
             "prep or a cover letter. placeholders: every [X] placeholder you introduced.",
         ]
     )
 
 
-def cover_prompt(resume: str, jd: str | None, company: str, role: str, tone: str, max_words: int, name: str) -> str:
+def cover_prompt(who: str, jd: str | None, company: str, role: str, tone: str, max_words: int, name: str) -> str:
     return "\n\n".join(
         [
             f"Write a cover letter / application email from {name} for the {role} role at {company}.",
             f"Tone: {tone}. At most {max_words} words in the body. No generic openers like 'I am writing to "
             "express my interest'. Pick the two or three most relevant true achievements and connect them to "
             "what the job needs.",
-            block("resume", resume),
+            who,
             block("job_description", jd),
         ]
     )
 
 
-def answer_prompt(resume: str, jd: str | None, company: str, role: str, question: str, max_words: int) -> str:
+def answer_prompt(who: str, jd: str | None, company: str, role: str, question: str, max_words: int) -> str:
     return "\n\n".join(
         [
             f"Draft the candidate's answer to this application screening question for {role} at {company}. "
             f"At most {max_words} words, first person, specific. Put anything the candidate must check or fill "
             "in into notes.",
             block("question", question),
-            block("resume", resume),
+            who,
             block("job_description", jd),
         ]
     )
 
 
 def prep_prompt(
-    resume: str, jd: str | None, company: str, role: str, role_type: str, weak_topics: list[str], past_questions: str
+    who: str, jd: str | None, company: str, role: str, role_type: str, weak_topics: list[str], past_questions: str
 ) -> str:
     return "\n\n".join(
         [
             f"Build an interview prep sheet for {role} ({role_type}) at {company}.",
-            block("resume", resume),
+            who,
             block("job_description", jd),
             block("topics_the_candidate_struggled_with_in_past_interviews", ", ".join(weak_topics)),
             block("questions_asked_in_earlier_rounds_for_this_application", past_questions),
             "pitch: a 60-second 'tell me about yourself' built from the resume. focus_topics: what to revise, "
             "weighting the job's needs and the candidate's past weak spots. likely_questions: 10-15 across the "
             "round types this company is likely to run. project_deep_dive: hard follow-up questions on the "
-            "projects on this resume, with hints drawn only from the resume. behavioral: 5 questions with which "
-            "resume experience to use. questions_to_ask: 4 good questions for the interviewer.",
+            "projects on this resume, with hints drawn only from what the candidate gave you. behavioral: 5 questions with "
+            "which experience of theirs to use. questions_to_ask: 4 good questions for the interviewer.",
         ]
     )
 
