@@ -260,10 +260,14 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    retried on every check; nothing in the app is at fault.
    **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
    sources. NXP's site sits behind a bot check; Xylem's robots.txt opts out.
-5. **"Still open?" on live sites:** Greenhouse checked on 19 Dec against Elastic's board. A listed job answers 200
-   and a job that is gone answers 404, so a "not found" there is trustworthy. The 12 Dec case (404 for job 8462274
-   while the board was still listing it) did not repeat; that job is now off the board and answers 404. The other
-   platforms are still unchecked on live sites.
+5. **"Still open?" on live sites:** every platform with jobs to compare was checked against the sites' own lists on
+   23 Dec: Greenhouse (404 for a job that's gone), Lever (404) and Oracle (an empty list) were read rightly. Two
+   weren't until #71, so closed jobs stayed on Kush's list. **Workday** answers a job that was taken down with 403 and
+   error code S22, "permission denied". **Eightfold**'s older API still has the record of such a job, so only the newer
+   one counts ("Position not found"); Ericsson's closed jobs had even been marked as found at every lookup. With the
+   fix, all 45 jobs on a company's list came back open and all 33 that weren't came back gone. SmartRecruiters and
+   Radancy had no closed job to try; Himalayas answers lookups with a bot check. When a platform's lookups never say
+   "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #67.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #71.

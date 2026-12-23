@@ -397,6 +397,18 @@ def _site(status, body=None, text=None, headers=None):
     return lambda: httpx.Client(transport=httpx.MockTransport(handler))
 
 
+def _eightfold(newer, older):
+    """A site whose two APIs answer differently: a status and a body each."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        status, body = newer if "/pcsx/" in request.url.path else older
+        return httpx.Response(status, text=body) if isinstance(body, str) else httpx.Response(status, json=body)
+    return lambda: httpx.Client(transport=httpx.MockTransport(handler))
+
+
+EF, EF_URL = "eightfold:acme.com", "https://acme.eightfold.ai/careers/job/563121777082903"
+NOT_THERE = {"status": 404, "error": {"message": "Position not found"}, "data": {}}
+OLD_RECORD = (200, {"id": 563121777082903, "name": "Engineer"})  # the older API has it even for a job that was taken down
+TAKEN_DOWN = {"errorCode": "S22", "httpStatus": 403, "message": "permission denied"}  # Workday's answer about such a job
 PAGE = ('<html><script type="application/ld+json">{{"@type":"JobPosting","title":"SoC Engineer",'
         '"validThrough":"{}"}}</script></html>')
 ORACLE_URL = "https://abc.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/352432"
@@ -417,6 +429,9 @@ HIM = "https://himalayas.app/companies/acme/jobs/ml-engineer?utm_source=api"
     (WD, WD_URL.format(1), _site(200, {"jobPostingInfo": {"title": "x"}}), True),
     (WD, WD_URL.format(1), _site(200, {"something": "else"}), None),
     (WD, WD_URL.format(1), _site(500), None),
+    (WD, WD_URL.format(1), _site(403, TAKEN_DOWN), False),
+    (WD, WD_URL.format(1), _site(403, {"errorCode": "S99"}), None),  # any other refusal says nothing about the job
+    (WD, WD_URL.format(1), _site(403, text="Forbidden"), None),
     (WD, "https://elsewhere.example/job/1", _site(404), None),  # not a link on that site: not looked up
     (WD, "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/X_R9", _site(404), False),  # copied from a browser
     ("workday:rockwellautomation.wd1/External-Rockwell-Automation-Early-Careers",
@@ -425,7 +440,15 @@ HIM = "https://himalayas.app/companies/acme/jobs/ml-engineer?utm_source=api"
     ("oracle:abc.fa.us2.oraclecloud.com/CX_1", ORACLE_URL, _site(200, {"items": []}), False),
     ("oracle:abc.fa.us2.oraclecloud.com/CX_1", ORACLE_URL, _site(200, {"items": [{"Id": 1}]}), True),
     ("smartrecruiters:acme", "https://jobs.smartrecruiters.com/acme/7444", _site(404), False),
-    ("eightfold:acme.com", "https://acme.eightfold.ai/careers/job/563121777082903", _site(404), False),
+    ("smartrecruiters:acme", "https://jobs.smartrecruiters.com/acme/7444", _site(200, {"active": True}), True),
+    ("smartrecruiters:acme", "https://jobs.smartrecruiters.com/acme/7444", _site(200, {"active": False}), False),
+    ("smartrecruiters:acme", "https://jobs.smartrecruiters.com/acme/7444", _site(200), None),
+    (EF, EF_URL, _site(404), False),
+    (EF, EF_URL, _eightfold((200, {"data": {"id": 1}}), (404, {})), True),
+    (EF, EF_URL, _eightfold((404, NOT_THERE), OLD_RECORD), False),
+    (EF, EF_URL, _eightfold((403, "PCSX is not enabled"), OLD_RECORD), None),  # a record doesn't make it open
+    (EF, EF_URL, _eightfold((403, "PCSX is not enabled"), (404, {})), False),
+    (EF, EF_URL, _eightfold((404, "<html>"), OLD_RECORD), None),  # not the newer API's own answer
     ("ashby:acme", "https://jobs.ashbyhq.com/acme/1", _site(404), None),  # no lookup for Ashby
     ("himalayas", HIM, _site(302, text="", headers={"location": "/jobs?from=missing-job"}), False),
     ("himalayas", HIM, _site(302, text="", headers={"location": "/companies/acme/jobs/ml-engineer"}), None),
@@ -440,6 +463,17 @@ def test_lookups_answer_only_on_a_clear_reply(monkeypatch, source, url, reply, e
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
     monkeypatch.setattr("app.services.sources.lookup.client", reply)
     assert still_open(source, url) is expect
+
+
+@pytest.mark.parametrize(("source", "url", "gone"), [(WD, WD_URL.format(1), _site(403, TAKEN_DOWN)),
+                                                      (EF, EF_URL, _eightfold((404, NOT_THERE), OLD_RECORD))])
+def test_a_job_its_site_took_down_closes_on_the_second_day(db, user, monkeypatch, source, url, gone):
+    """The whole way, in the sites' own words: missing from the searches, then "gone" when asked, on two days."""
+    monkeypatch.setattr("app.services.sources.lookup.client", gone)
+    p = _posting(db, user, source, url)
+    other = _listing(source, _raw(source, url[:-1] + "7", title="Other"))
+    closed = [_run(db, user, other, hours=hours, lookup=still_open)["closed"] for hours in (0, 12, 24, 36)]
+    assert closed == [0, 0, 0, 1] and p.closed_by == "check"
 
 
 def test_an_imported_page_on_a_private_address_is_never_fetched(monkeypatch):

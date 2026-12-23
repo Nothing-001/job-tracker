@@ -37,12 +37,11 @@ def _get(url: str, **kw) -> httpx.Response:
         return c.get(url, **kw)
 
 
-def _has(url: str, field: str | None = None, **kw) -> bool | None:
+def _has(r: httpx.Response, field: str) -> bool | None:
     """An API's answer about one job: gone, there (when the answer has this field), else unclear."""
-    r = _get(url, **kw)
     if r.status_code in GONE:
         return False
-    return True if r.status_code == 200 and (field is None or (r.json() or {}).get(field)) else None
+    return True if r.status_code == 200 and (r.json() or {}).get(field) else None
 
 
 def _greenhouse(board: str, url: str, external_id: str | None) -> bool | None:
@@ -51,7 +50,7 @@ def _greenhouse(board: str, url: str, external_id: str | None) -> bool | None:
         jid = m.group(1)
     if not jid:
         return None
-    return _has(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{jid}", "id")
+    return _has(_get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{jid}"), "id")
 
 
 def _lever_api(url: str) -> str:
@@ -64,7 +63,7 @@ def _lever(site: str, url: str, external_id: str | None) -> bool | None:
         pid = m.group(0)
     if not pid:
         return None
-    return _has(f"https://{_lever_api(url)}/v0/postings/{site}/{pid}", "id")
+    return _has(_get(f"https://{_lever_api(url)}/v0/postings/{site}/{pid}"), "id")
 
 
 _CLOSED_WORDS = re.compile(
@@ -131,7 +130,11 @@ def _workday(key: str, url: str, _external_id: str | None) -> bool | None:
     base = urlsplit(site.careers_url).path
     if parts.hostname != site.host or not path.startswith(base + "/job/"):
         return None
-    return _has(site.api + path[len(base):], "jobPostingInfo", headers=WORKDAY_HEADERS)
+    r = _get(site.api + path[len(base):], headers=WORKDAY_HEADERS)
+    # A job that was taken down is "permission denied" here, not "not found" (ten companies, 23 Dec 2026).
+    if r.status_code == 403 and (r.json() or {}).get("errorCode") == "S22":
+        return False
+    return _has(r, "jobPostingInfo")
 
 
 def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
@@ -150,27 +153,28 @@ def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
 
 
 def _eightfold(domain: str, url: str, _external_id: str | None) -> bool | None:
-    """Eightfold sites answer on one of two APIs, so a job is gone only when neither has it."""
+    """The newer of Eightfold's two APIs knows. The older one still has the record of a job that was taken down (Ericsson,
+    23 Dec 2026), so it's only asked where the newer one isn't switched on, and only its "not found" says something."""
     m = re.search(r"/(\d{6,})/?$", urlsplit(url).path)
     if not m:
         return None
     pid, host = m.group(1), eightfold_host(domain)
     with client() as c:
-        old = c.get(f"https://{host}/api/pcsx/position_details",
-                    params={"position_id": pid, "domain": domain, "hl": "en"})
-        if old.status_code == 200 and (old.json() or {}).get("data"):
-            return True
-        new = c.get(f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
-    if new.status_code == 200:
-        return True if new.json() else None
-    return False if old.status_code in GONE and new.status_code in GONE else None
+        newer = c.get(f"https://{host}/api/pcsx/position_details", params={"position_id": pid, "domain": domain, "hl": "en"})
+        if newer.status_code == 404 and "position not found" in newer.text.lower():
+            return False
+        if newer.status_code == 200:
+            return _has(newer, "data")
+        older = c.get(f"https://{host}/api/apply/v2/jobs/{pid}", params={"domain": domain})
+    return False if older.status_code in GONE else None
 
 
 def _smartrecruiters(company: str, url: str, external_id: str | None) -> bool | None:
     pid = external_id or urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
     if not re.fullmatch(r"[\w-]{1,60}", pid):
         return None
-    return _has(f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}")
+    r = _get(f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}")
+    return False if r.status_code == 200 and r.json().get("active") is False else _has(r, "active")
 
 
 def _url_host(_key: str, url: str) -> str | None:
