@@ -63,6 +63,7 @@ from .eightfold import eightfold_host, fetch_eightfold
 from .find import SEARCHABLE, find_by_title
 from .greenhouse import fetch_greenhouse
 from .jibe import fetch_jibe
+from .lanes import in_lanes
 from .lever import fetch_lever
 from .lookup import CHECKS, lookup_resting, still_open
 from .oracle import fetch_oracle

@@ -138,7 +138,7 @@ def test_makemytrip_keeps_india_jobs_that_are_on_its_careers_page(monkeypatch):
     r = raws[0]
     assert r.location == "Bangalore, Karnataka, India" and r.url == "https://careers.makemytrip.com/opportunity/a1/Senior-Software-Engineer-I-Frontend"
     assert r.posted_at.year == 2025 and "Technology" in r.description
-    assert "booking flow" in r.details()["description"]
+    assert r.details()["description"] == "Technology\n2-5 years\n\nBuild the booking flow."
 
 
 def test_makemytrip_list_in_an_unexpected_form_is_an_error(monkeypatch):

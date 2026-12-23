@@ -1,5 +1,7 @@
 """Teamtailor career sites (<company>.teamtailor.com/jobs.rss): the public RSS feed, with locations."""
 
+from functools import partial
+
 from .base import RawPosting, _join, _text, _title, feed_date, xml_text
 from .polite import get_xml
 
@@ -23,7 +25,7 @@ def fetch_teamtailor(slug: str, company: str | None = None) -> list[RawPosting]:
                 title=xml_text(it, "title"),
                 company=company or _title(slug),
                 location=_join(places, "; ") or None,
-                description=_text(xml_text(it, "description")),
+                description=partial(_text, xml_text(it, "description")),
                 posted_at=feed_date(xml_text(it, "pubDate")),
             )
         )

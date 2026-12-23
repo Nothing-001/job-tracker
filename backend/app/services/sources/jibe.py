@@ -2,6 +2,7 @@
 page, with the full description included."""
 
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from ...textutil import parse_iso
@@ -53,7 +54,7 @@ def fetch_jibe(key: str, company: str | None = None, terms: SearchTerms | None =
             title=d.get("title") or "",
             company=name,
             location=d.get("full_location") or _join([d.get("city"), d.get("state"), d.get("country")]) or None,
-            description=_texts(d.get(k) for k in ("description", "responsibilities", "qualifications")) or None,
+            description=partial(_texts, [d.get(k) for k in ("description", "responsibilities", "qualifications")]),
             posted_at=_posted(d),
             india_checked=india and (d.get("country") or "").strip().lower() == "india",
         )

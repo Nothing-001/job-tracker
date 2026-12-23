@@ -257,7 +257,7 @@ def fetch_himalayas(terms: SearchTerms) -> list[RawPosting]:
                 title=j.get("title") or "",
                 company=j.get("companyName") or "",
                 location="Remote (" + (", ".join(n for n in names[:3] if n) or "worldwide") + ")",
-                description=_text(j.get("description")) or j.get("excerpt") or "",
+                description=partial(_text, j.get("description") or j.get("excerpt")),
                 posted_at=_epoch(j.get("pubDate")),
                 india_checked=True,
                 pay=make_pay(j.get("minSalary"), j.get("maxSalary"), j.get("currency") or "USD",
@@ -352,7 +352,7 @@ def fetch_rss(url: str) -> list[RawPosting]:
                 url=link or None,
                 title=role[:300],
                 company=company[:200],
-                description=_text(desc),
+                description=partial(_text, desc),
                 posted_at=feed_date(t("pubDate") or t(f"{_ATOM}updated") or t(f"{_ATOM}published")),
             )
         )

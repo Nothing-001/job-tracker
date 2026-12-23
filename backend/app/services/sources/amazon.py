@@ -1,5 +1,6 @@
 """Amazon's own careers site (amazon.jobs)."""
 
+from functools import partial
 from typing import Any
 
 from .base import RawPosting, SearchTerms, _dated, _json, _texts
@@ -23,7 +24,7 @@ def fetch_amazon(terms: SearchTerms) -> list[RawPosting]:
             title=j.get("title") or "",
             company="Amazon Web Services (AWS)" if j.get("business_category") == "aws" else "Amazon",
             location=j.get("normalized_location") or j.get("location"),
-            description=_texts(j.get(k) for k in ("description", "basic_qualifications", "preferred_qualifications")),
+            description=partial(_texts, [j.get(k) for k in ("description", "basic_qualifications", "preferred_qualifications")]),
             posted_at=_dated(j.get("posted_date"), "%B %d, %Y"),
             india_checked=terms.india and j.get("country_code") == "IND",
         )

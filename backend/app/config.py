@@ -104,7 +104,7 @@ class Settings(BaseSettings):
     # job. Off without a token; at most apify_monthly_jobs a month, kept track of in data/apify-usage.json.
     apify_token: str | None = None
     apify_monthly_jobs: int = 350  # $4.20 at $0.012 a job, plus about $0.30 in run fees: inside Apify's $5 free credit
-    discovery_workers: int = 6  # sources fetched in parallel during a check
+    discovery_workers: int = 16  # sources read side by side during a check, at most 3 from one server
 
     # ---------- background jobs ----------
     scheduler_enabled: bool = True

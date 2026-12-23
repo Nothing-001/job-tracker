@@ -14,7 +14,6 @@ import argparse
 import json
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from .config import get_settings
 from .services import catalog
@@ -31,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--company", nargs="*", default=None, help="catalog ids (default: all companies with sources)")
     ap.add_argument("--source", nargs="*", default=None, help="careers links, platform:name tokens or company names")
     ap.add_argument("--boards", action="store_true", help="also check the search APIs and feeds; ones with a monthly plan use one search")
-    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--workers", type=int, default=get_settings().discovery_workers)
     ap.add_argument("--json", help="write the full results to this file")
     args = ap.parse_args(argv)
 
@@ -93,17 +92,18 @@ def _boards() -> list[PlannedSource]:
 def _read(plan: list[PlannedSource], workers: int) -> list[dict]:
     terms = search_terms(Preferences())
     print(f"Checking {len(plan)} sources (roles: {', '.join(terms.queries)}; India only: {terms.india})…\n")
-    rows = []
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        for res, raws in pool.map(lambda p: fetch_one(p, terms, {}), plan):
-            india = [r for r in raws if r.india_checked or S.is_indian(r.location)]
-            sample = (india or raws)[0].title if raws else ""
-            ok = "ok  " if res.ok else ("skip" if res.skipped else "FAIL")
-            detail = f"{res.fetched:4d} listed, {len(india):4d} in India  {sample[:50]}" if res.ok else (res.error or "")
-            resolved = f" -> {res.resolved}" if res.resolved else ""
-            print(f"{ok}  {res.label[:28]:28s} {res.token[:44]:44s}{resolved}  {detail}  ({res.seconds}s)")
-            rows.append({**res.__dict__, "in_india": len(india), "sample": [r.title for r in (india or raws)[:5]]})
-    return rows
+
+    def read(src: PlannedSource) -> dict:
+        res, raws = fetch_one(src, terms, {})
+        india = [r for r in raws if r.india_checked or S.is_indian(r.location)]
+        sample = (india or raws)[0].title if raws else ""
+        ok = "ok  " if res.ok else ("skip" if res.skipped else "FAIL")
+        detail = f"{res.fetched:4d} listed, {len(india):4d} in India  {sample[:50]}" if res.ok else (res.error or "")
+        resolved = f" -> {res.resolved}" if res.resolved else ""
+        print(f"{ok}  {res.label[:28]:28s} {res.token[:44]:44s}{resolved}  {detail}  ({res.seconds}s)")
+        return {**res.__dict__, "in_india": len(india), "sample": [r.title for r in (india or raws)[:5]]}
+
+    return S.in_lanes(plan, lambda src: src.token, read, workers)
 
 
 def _sum_up(rows: list[dict], seconds: float) -> list[dict]:

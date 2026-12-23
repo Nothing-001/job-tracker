@@ -45,7 +45,7 @@ from app.ratelimit import limiter  # noqa: E402
 
 # Hashing a password takes a quarter of a second on purpose, and nearly every test makes an account. Tests hash with the
 # fewest rounds instead (test_security checks the real setting).
-REAL_HASHER = security.password_hash
+REAL_HASHER, REAL_DUMMY = security.password_hash, security._DUMMY_HASH
 security.password_hash = security.PasswordHash((security.BcryptHasher(rounds=4),))
 security._DUMMY_HASH = security.password_hash.hash("nobody's password")
 

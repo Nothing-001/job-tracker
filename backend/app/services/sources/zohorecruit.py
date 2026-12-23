@@ -6,6 +6,7 @@ link, category, location and description."""
 
 import html as _html
 import re
+from functools import partial
 
 from .base import HOST, RawPosting, _text, _texts, _title, feed_date, xml_text
 from .polite import get_xml
@@ -49,7 +50,7 @@ def fetch_zohorecruit(key: str, company: str | None = None) -> list[RawPosting]:
             source=f"zohorecruit:{host}" + ("" if page == "Careers" else f"/{page}"),
             external_id=jid.group(1) if jid else None,
             url=link.split("?")[0], title=title, company=name, location=location,
-            description=_texts([category.group(1) if category else None, detail]) or None,
+            description=partial(_texts, [category.group(1) if category else None, detail]),
             posted_at=feed_date(xml_text(item, "pubDate")),
         ))
     return out

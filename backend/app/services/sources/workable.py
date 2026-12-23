@@ -1,5 +1,7 @@
 """Workable careers pages (apply.workable.com)."""
 
+from functools import partial
+
 from ...textutil import parse_iso
 from .base import RawPosting, _join, _text, _title, _with
 from .polite import get_json
@@ -21,7 +23,7 @@ def fetch_workable(slug: str, company: str | None = None) -> list[RawPosting]:
                 title=j.get("title") or "",
                 company=company or data.get("name") or _title(slug),
                 location=_with(loc, "Remote" if j.get("telecommuting") else None) or None,
-                description=_text(j.get("description")),
+                description=partial(_text, j.get("description")),
                 posted_at=parse_iso(j.get("published_on") or j.get("created_at")),
             )
         )
