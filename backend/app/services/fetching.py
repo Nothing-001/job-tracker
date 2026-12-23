@@ -51,7 +51,6 @@ class SourceResult:
     # read it) or "no_feed" (a listed company with no public job feed; its careers page is linked instead).
     skipped: str | None = None
     note: str | None = None  # read only in part (e.g. rate-limited after the first pages): what happened
-    unreachable: bool = False  # no connection, or connected and no answer: the Sources tab counts these, not the words
     dropped: dict[str, int] = field(default_factory=dict)  # openings left out, by filters.DROP_REASONS key
 
     def drop(self, reason: str) -> None:
@@ -172,16 +171,13 @@ def fetch_one(src: PlannedSource, terms: S.SearchTerms, resolved: dict) -> tuple
     except DiscoveryError as e:
         res.error = str(e)
     except httpx.ConnectTimeout:
-        res.unreachable = True
         res.error = (f"{src.label}: didn't answer from this network (no connection after "
                      f"{S.polite.CONNECT_TIMEOUT:.0f} seconds). The site may be down or may refuse this connection; "
                      "it's tried again on the next check.")
     except httpx.TimeoutException:
-        res.unreachable = True
         res.error = (f"{src.label}: connected but didn't answer in time. The site may be slow or may not answer "
                      "automated readers; it's tried again on the next check.")
     except httpx.HTTPError:
-        res.unreachable = True
         res.error = f"{src.label}: couldn't connect."
     except S.BAD_DATA as e:
         log.warning("Discovery source %s returned unexpected data: %r", src.token, e)

@@ -37,7 +37,7 @@ test('an application added on the board shows up as a card', async ({ page }) =>
 })
 
 test('a job you delete from the pipeline is back in Discover, where you can dismiss it', async ({ page }) => {
-  const job = page.locator('.item.compact', { hasText: 'Paged 42' })
+  const job = page.locator('.posting', { hasText: 'Paged 42' })
   const find = async () => {
     await page.goto('/discover')
     await page.getByPlaceholder('Search title, company, location').fill('Paged 42')

@@ -47,6 +47,9 @@ def test_application_flow_and_auto_status(client, h):
     assert detail["round_count"] == 2
     assert any("oa → interviewing" in e["detail"] for e in detail["events"])
 
+    rounds = client.get("/api/rounds", headers=h).json()
+    assert len(rounds) == 2 and rounds[0]["company"] == "Adobe"
+
     client.patch(f"/api/rounds/{r2['id']}", json={"outcome": "failed"}, headers=h)
     client.patch(f"/api/applications/{a['id']}", json={"status": "rejected"}, headers=h)
 
@@ -54,9 +57,6 @@ def test_application_flow_and_auto_status(client, h):
     assert stats["funnel"] == {"applied": 1, "shortlisted": 1, "interviewed": 1, "offers": 0}
     assert stats["top_struggled_topics"][0]["failed_count"] == 1
     assert stats["by_resume"][0]["key"] == "RL + CNN"
-
-    rounds = client.get("/api/rounds", headers=h).json()
-    assert len(rounds) == 2 and rounds[0]["company"] == "Adobe"
 
 
 def test_wishlist_excluded_from_rates(client, h):

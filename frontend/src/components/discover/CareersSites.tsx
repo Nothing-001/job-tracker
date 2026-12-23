@@ -6,30 +6,13 @@ import { ExternalLink } from '../ExternalLink'
 import { SourceState } from './SourceState'
 import { droppedText } from './types'
 
-/** How each company careers site did on the last check. auto: the ticked companies whose site is read. */
+/** How each company careers site did on the last check, the ones that failed first. auto: the ticked companies whose site is read. */
 export function CareersSites({ auto, data }: { auto: CatalogCompany[]; data: SourcesData }) {
   const [showAll, setShowAll] = useState(false)
   const failing = auto.filter(isFailing)
-  const unreachable = failing.filter((c) => c.sources.some((s) => s.unreachable)).length
   const rows = showAll ? auto : [...failing, ...auto.filter((c) => !failing.includes(c))].slice(0, 25)
   return (
-    <div className="card">
-      <div className="section-head">
-        <h2>Company careers sites ({auto.length})</h2>
-        {auto.length > 25 && (
-          <button className="link small-text" onClick={() => setShowAll(!showAll)}>
-            {showAll ? 'Show fewer' : `Show all ${auto.length}`}
-          </button>
-        )}
-      </div>
-      {failing.length > 0 && (
-        <div className="warn-box">
-          {failing.length}{' '}
-          {unreachable >= failing.length / 2
-            ? "couldn't be reached last time, which usually means the internet connection dropped or a firewall/VPN blocked them. They're retried on every check."
-            : "couldn't be read last time. Companies sometimes move to a new careers site: open it, copy a job link, and add it under Settings → Companies."}
-        </div>
-      )}
+    <>
       <table className="table">
         <thead>
           <tr>
@@ -55,7 +38,12 @@ export function CareersSites({ auto, data }: { auto: CatalogCompany[]; data: Sou
           ))}
         </tbody>
       </table>
-    </div>
+      {auto.length > 25 && (
+        <button className="show-more" onClick={() => setShowAll(!showAll)}>
+          {showAll ? 'Show fewer' : `Show all ${auto.length}`}
+        </button>
+      )}
+    </>
   )
 }
 

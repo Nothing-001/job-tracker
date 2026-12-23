@@ -6,14 +6,14 @@ import { SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
-import { PayBadge } from './PayLabels'
+import { payBasis } from './PayLabels'
 
 /** What a "Still open?" answer says, in a sentence. */
 function stillOpenText(r: StillOpen, p: Posting): string {
   const where = r.where ?? 'Its site'
   if (r.answer === 'open') return `Yes: ${where} still has it (checked just now).`
   if (r.answer === 'gone') {
-    return `${where} says it's gone. Press Closed if you agree; otherwise checks close it once its site says so again on another day.`
+    return `${where} says it's gone. Press Mark as closed if you agree; otherwise checks close it once its site says so again on another day.`
   }
   if (r.answer === 'unclear') return `${where} didn't answer clearly (busy, or refusing the app). Try again later.`
   return p.source.startsWith('alert:') || p.source === 'email'
@@ -31,13 +31,15 @@ interface Props {
   /** The job as it stands after its site was asked something. */
   onChecked: (updated: Posting) => void
   onEstimate: (p: Posting) => void
+  /** Closes it, or opens it again; not for one that's in your pipeline. */
+  onClosed?: (p: Posting, closed: boolean) => void
 }
 
-/** What opens under a posting's row: the AI's reasons and gaps, its pay, two ways to ask whether it's still up, and its text. */
-export function PostingDetails({ p, aiReady, googleReady, checkable, estimating, onChecked, onEstimate }: Props) {
+/** What opens under a posting: the AI's reasons and gaps, what its pay rests on, ways to ask whether it's still up, and its text. */
+export function PostingDetails({ p, aiReady, googleReady, checkable, estimating, onChecked, onEstimate, onClosed }: Props) {
+  const basis = p.pay ? payBasis(p.pay) : 'Pay not stated'
   return (
     <div className="item-details">
-      {p.ai_summary && <div className="item-body">{p.ai_summary}</div>}
       {(p.ai_reasons.length > 0 || p.ai_gaps.length > 0) && (
         <div className="chips">
           {p.ai_reasons.map((r) => (
@@ -52,25 +54,23 @@ export function PostingDetails({ p, aiReady, googleReady, checkable, estimating,
           ))}
         </div>
       )}
-      <div className="pay-row">
-        {p.pay ? (
-          <PayBadge pay={p.pay} />
-        ) : aiReady && p.status !== 'expired' ? (
+      {!p.pay && aiReady && p.status !== 'expired' ? (
+        <div className="pay-row">
           <button className="link small-text" onClick={() => onEstimate(p)} disabled={estimating}>
             {estimating ? <Spinner /> : <Icon name="sparkle" size={13} />} Estimate pay
           </button>
-        ) : (
-          <span className="muted small-text">Pay not stated</span>
-        )}
-      </div>
-      {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} />}
+        </div>
+      ) : (
+        basis && <div className="muted small-text">{basis}</div>
+      )}
+      {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} onClosed={onClosed} />}
       {p.description ? <Description p={p} /> : !p.closed_at && <Reading p={p} onRead={onChecked} />}
     </div>
   )
 }
 
-/** "Still open?" asks the job's own site; "Check on Google" searches Google for Jobs. Both only when you press them. */
-function Asks({ p, googleReady, onChecked }: Pick<Props, 'p' | 'googleReady' | 'onChecked'>) {
+/** "Still open?" asks the job's own site; "Check on Google" searches Google for Jobs. Both only when you press them. You may know better. */
+function Asks({ p, googleReady, onChecked, onClosed }: Pick<Props, 'p' | 'googleReady' | 'onChecked' | 'onClosed'>) {
   const still = useAction('inline')
   const [answer, setAnswer] = useState<StillOpen | null>(null)
   const askStillOpen = () => {
@@ -104,6 +104,13 @@ function Asks({ p, googleReady, onChecked }: Pick<Props, 'p' | 'googleReady' | '
           <button className="link small-text" onClick={askGoogle} disabled={google.busy}
             title="Search Google for Jobs for this job (uses one JSearch search)">
             {google.busy ? <Spinner /> : <Icon name="search" size={13} />} Check on Google
+          </button>
+        )}
+        {onClosed && (
+          <button className="link small-text" onClick={() => onClosed(p, !p.closed_at)}
+            title={p.closed_at ? "It still takes applications: keep it, and checks won't close it again"
+              : "It no longer takes applications. Unlike Dismiss, this doesn't tell the ranking you disliked it."}>
+            <Icon name={p.closed_at ? 'refresh' : 'x'} size={13} /> {p.closed_at ? 'Mark as open' : 'Mark as closed'}
           </button>
         )}
       </div>

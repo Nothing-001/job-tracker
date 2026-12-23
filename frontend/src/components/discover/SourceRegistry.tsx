@@ -26,19 +26,15 @@ const stats = (e: RegistryEntry) =>
 export function SourceRegistry() {
   const { data, error } = useLoad(api.sourceRegistry, 'inline')
   const [group, setGroup] = useState('all')
-  if (error) return <div className="card"><h2>Every source</h2><p className="fail-text">{error}</p></div>
-  if (!data) return <div className="card"><Skeleton rows={4} /></div>
+  if (error) return <p className="fail-text">{error}</p>
+  if (!data) return <Skeleton rows={4} />
   const shown = data.entries.filter((e) => group === 'all' || e.group === group)
   const reading = data.entries.filter((e) => ['working', 'partial', 'failing', 'blocked', 'waiting'].includes(e.status)).length
   return (
-    <div className="card">
-      <div className="section-head">
-        <h2>Every source ({data.entries.length})</h2>
-        <span className="muted small-text">{reading} in use</span>
-      </div>
+    <>
       <p className="muted" style={{ marginTop: 0 }}>
-        Every place jobs could come from, including the ones the app doesn't read and why. Sites whose terms forbid automated
-        reading reach you through their job-alert emails instead.
+        {data.entries.length} places jobs could come from, {reading} of them in use. Sites whose terms forbid automated reading
+        reach you through their job-alert emails instead.
       </p>
       <Filters of={[['all', 'All'], ...Object.entries(data.groups)]} value={group} onChange={setGroup} />
       <table className="table">
@@ -74,6 +70,6 @@ export function SourceRegistry() {
           ))}
         </tbody>
       </table>
-    </div>
+    </>
   )
 }

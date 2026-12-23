@@ -61,6 +61,10 @@ def test_the_sources_tab_shows_every_source_with_its_switch(client, h):
     boards = {b["id"]: b for b in client.get("/api/jobs/sources", headers=h).json()["boards"]}
     assert list(boards) == [b.id for b in BOARDS]
     assert boards["hn"]["enabled"] is False and boards["jobicy"]["enabled"] is True
+    assert boards["jobicy"]["in_use"] and not boards["hn"]["in_use"] and not boards["serpapi"]["in_use"]  # one without its key
+    client.put("/api/settings/preferences", json={"remote_ok": False}, headers=h)
+    boards = {b["id"]: b for b in client.get("/api/jobs/sources", headers=h).json()["boards"]}
+    assert boards["jobicy"]["enabled"] and not boards["jobicy"]["in_use"]  # it lists remote jobs only
     assert boards["jobicy"]["name"] == "Jobicy (remote jobs)" and boards["jobicy"]["remote_only"]
     assert boards["apify"]["configured"] is False and "APIFY_TOKEN" in boards["apify"]["key_from"]
 

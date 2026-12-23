@@ -2,27 +2,27 @@ import { useCallback, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, label, syncSummary } from '../api'
 import type { InboxEmail } from '../api'
-import { ExternalLink } from '../components/ExternalLink'
 import { useToast } from '../components/Feedback'
-import { Options } from '../components/form'
 import Icon from '../components/Icon'
+import { EmailRow } from '../components/inbox/EmailRow'
 import { EmptyState, Filters, PageHeader, Skeleton, Spinner } from '../components/ui'
-import { idOrNull, useAction, useLoad } from '../hooks'
-import { fmtUtc, safeHref, SEP } from '../util'
+import { useAction, useLoad } from '../hooks'
 
-const FILTERS = ['all', 'application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection', 'recruiter', 'job_alert'] as const
+const KINDS = ['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection', 'recruiter'] as const
+const FILTERS = [['updates', 'Updates'], ['job_alert', 'Job alerts'], ...KINDS.map((k) => [k, label(k)] as const)] as const
+const PAGE = 20
 
 export default function Inbox() {
   const toast = useToast()
   const nav = useNavigate()
   const { data: gmail, reload: loadGmail } = useLoad(api.gmailStatus, 'quiet')
   const { data: apps } = useLoad(api.listApplications, 'quiet')
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all')
+  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('updates')
+  const [shown, setShown] = useState(PAGE)
   const { run, isBusy } = useAction()
   const syncing = isBusy('sync')
-  const [linking, setLinking] = useState<number | null>(null)
 
-  const ask = useCallback(() => api.emails(filter === 'all' ? {} : { category: filter }), [filter])
+  const ask = useCallback(() => api.emails(filter === 'updates' ? {} : { category: filter }), [filter])
   const { data: emails, setData: setEmails, reload: load } = useLoad(ask)
 
   const syncAll = () =>
@@ -40,7 +40,6 @@ export default function Inbox() {
     run(async () => {
       const updated = await api.updateEmail(em.id, { application_id: appId })
       setEmails((xs) => xs?.map((x) => (x.id === em.id ? updated : x)) ?? null)
-      setLinking(null)
       toast.success(appId ? 'Linked' : 'Unlinked')
     }, em.id)
   const hide = (em: InboxEmail) =>
@@ -48,6 +47,11 @@ export default function Inbox() {
       await api.updateEmail(em.id, { ignored: !em.ignored })
       load()
     }, em.id)
+
+  const show = (which: typeof filter) => {
+    setFilter(which)
+    setShown(PAGE)
+  }
 
   const connected = (gmail?.accounts.length ?? 0) > 0
   const needsReauth = gmail?.accounts.filter((a) => a.status === 'reauth') ?? []
@@ -80,74 +84,26 @@ export default function Inbox() {
         </EmptyState>
       ) : (
         <>
-          <Filters of={FILTERS.map((f) => [f, f === 'all' ? 'All' : label(f)])} value={filter} onChange={setFilter} />
+          <Filters of={FILTERS} value={filter} onChange={show} />
           {emails === null ? (
             <Skeleton rows={5} />
           ) : emails.length === 0 ? (
-            <EmptyState icon="inbox" title="No job emails yet">
-              Sync runs every 15 minutes while the backend is running, or press Sync now.
+            <EmptyState icon="inbox" title="Nothing here yet">
+              Your inboxes are read every 15 minutes while the app runs, or when you press Sync now.
             </EmptyState>
           ) : (
-            <div className="list">
-              {emails.map((em) => (
-                <div key={em.id} className="card item" style={{ opacity: em.ignored ? 0.55 : 1 }}>
-                  <div className="item-main">
-                    <div className="item-title">
-                      <span className={`tag k-${em.category}`}>{label(em.category)}</span>
-                      {em.subject || '(no subject)'}
-                    </div>
-                    <div className="item-sub">
-                      <span>
-                        {[em.from_name || em.from_email, fmtUtc(em.received_at), em.account_email].join(SEP)}
-                      </span>
-                      {em.processed_by === 'ai' && (
-                        <span title="Classified by AI">
-                          <Icon name="sparkle" size={12} />
-                        </span>
-                      )}
-                    </div>
-                    <div className="item-body muted clamp">{em.details.summary || em.snippet}</div>
-                    <div className="item-sub" style={{ marginTop: 8 }}>
-                      {em.application_id ? (
-                        <Link to={`/applications/${em.application_id}`}>
-                          <Icon name="link" size={13} /> {em.application_label}
-                        </Link>
-                      ) : (
-                        <span>Not linked to an application</span>
-                      )}
-                      {em.action && <span>· {em.action}</span>}
-                      {safeHref(em.details.link) && <ExternalLink href={em.details.link} icon>· Open link</ExternalLink>}
-                    </div>
-                    {linking === em.id && (
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <select defaultValue={em.application_id ?? ''} onChange={(e) => relink(em, idOrNull(e.target.value))}>
-                          <Options of={apps?.map((a) => [a.id, `${a.company} — ${a.role}`]) ?? []} none="— Not linked —" />
-                        </select>
-                        <button className="ghost small" onClick={() => setLinking(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <div className="item-actions">
-                    <button className="ghost small" onClick={() => setLinking(linking === em.id ? null : em.id)}>
-                      <Icon name="link" size={14} /> Link
-                    </button>
-                    <button
-                      className="ghost small"
-                      onClick={() => nav(`/outreach?reply=${em.id}`)}
-                      disabled={em.category === 'job_alert'}
-                      title="Draft a reply"
-                    >
-                      <Icon name="send" size={14} /> Reply
-                    </button>
-                    <button className="ghost small" onClick={() => hide(em)}>
-                      {em.ignored ? 'Unhide' : 'Hide'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <>
+              <div className="list">
+                {emails.slice(0, shown).map((em) => (
+                  <EmailRow key={em.id} em={em} apps={apps ?? []} onLink={relink} onHide={hide} />
+                ))}
+              </div>
+              {emails.length > shown && (
+                <button className="show-more" onClick={() => setShown(shown + PAGE)}>
+                  Show {Math.min(PAGE, emails.length - shown)} more <span className="muted">({emails.length - shown} left)</span>
+                </button>
+              )}
+            </>
           )}
         </>
       )}

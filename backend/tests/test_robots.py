@@ -281,8 +281,8 @@ def test_a_bot_check_on_robots_txt_is_a_bot_check(monkeypatch):
         S.robots_rules("jobs.example.com")
 
 
-def test_a_check_reports_bot_checks_among_its_failures(client, monkeypatch):
+def test_a_check_counts_what_it_read_and_what_failed():
     run = last_run({"ran_at": "x", "sources": [
         {"ok": False, "error": "intel.wd1.myworkdayjobs.com answered with a bot check instead of its jobs."},
-        {"ok": False, "error": "timed out"}, {"ok": True}]})
-    assert run["failed"] == 2 and run["bot_checks"] == 1 and run["read"] == 1
+        {"ok": False, "skipped": "robots"}, {"ok": False, "skipped": "no_feed"}, {"ok": True}]})
+    assert {k: run[k] for k in ("read", "failed", "opted_out", "no_feed")} == {"read": 1, "failed": 1, "opted_out": 1, "no_feed": 1}

@@ -22,13 +22,13 @@ interface RowProps {
   onOpenApp: (applicationId: number) => void
 }
 
-/** One posting: a compact row (what, where, pay, the AI's one-line verdict) that opens to the full review. */
+/** One posting: what, where, pay and why it fits, which opens to the AI's full review. The buttons stay where they are as it opens. */
 export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, onClosed, onChecked, onEstimate, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const checkable = view !== 'dismissed' && p.status !== 'expired'
   const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady || checkable
   return (
-    <div className={`card item compact ${open ? 'open' : ''}`}>
+    <div className="card posting">
       <ScorePill score={p.score} ai={p.ai_score !== null}
         title={p.ai_score === null && p.over_level ? 'Keyword match score. The AI skips jobs that ask for more experience than your level.' : undefined} />
       <div className="item-main">
@@ -85,13 +85,11 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
             )}
           </span>
         </div>
-        {p.ai_summary && !open && <div className="summary-line">{p.ai_summary}</div>}
-        {open && (
-          <PostingDetails p={p} aiReady={aiReady} googleReady={googleReady} checkable={checkable} estimating={estimating}
-            onChecked={onChecked} onEstimate={onEstimate} />
-        )}
+      </div>
+      <div className="why">
+        {p.ai_summary}{' '}
         {hasDetails && (
-          <button className="link small-text details-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <button className="link small-text" onClick={() => setOpen(!open)} aria-expanded={open}>
             {open ? 'Hide details' : 'Details'}
           </button>
         )}
@@ -108,18 +106,11 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
           </button>
         ) : (
           <>
-            {view !== 'dismissed' && (p.closed_at ? (
-              <button className="ghost small" onClick={() => onClosed(p, false)}
-                title="It still takes applications: keep it, and checks won't close it again">
-                Not closed
+            {view === 'dismissed' ? (
+              <button className="ghost small" onClick={() => onAct(p, 'new')}>
+                Restore
               </button>
             ) : (
-              <button className="ghost small" onClick={() => onClosed(p, true)}
-                title="It no longer takes applications. Unlike Dismiss, this doesn't tell the ranking you disliked it.">
-                Closed
-              </button>
-            ))}
-            {view !== 'dismissed' && (
               <button className="ghost small" onClick={() => onAct(p, 'dismissed')} title="Not interested">
                 <Icon name="x" size={14} /> Dismiss
               </button>
@@ -129,17 +120,16 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
                 <Icon name="bookmark" size={14} /> Save
               </button>
             )}
-            {view === 'dismissed' && (
-              <button className="ghost small" onClick={() => onAct(p, 'new')}>
-                Restore
-              </button>
-            )}
-            <button className="primary small" onClick={() => onAdd(p)}>
+            <button className={p.closed_at ? 'small' : 'primary small'} onClick={() => onAdd(p)}>
               <Icon name="plus" size={14} /> Add to pipeline
             </button>
           </>
         )}
       </div>
+      {open && (
+        <PostingDetails p={p} aiReady={aiReady} googleReady={googleReady} checkable={checkable} estimating={estimating}
+          onChecked={onChecked} onEstimate={onEstimate} onClosed={p.status === 'added' ? undefined : onClosed} />
+      )}
     </div>
   )
 }

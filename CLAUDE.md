@@ -126,6 +126,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   and asks before you leave it unsaved. Its place in the menu is a line of `MENU` in `pages/Settings.tsx`. On or off is a
   `Switch`, several things in one box a `ListBox`. Discover's lists are sorted, filtered and counted
   on the server (`services/listing.py`), a page at a time.
+- **Pages stay short** (Kush, 24 Dec: long pages full of boxes are messy). A long part is a `Fold` (`ui.tsx`): one line that
+  says what it holds, made only when it's opened. What you press stays where it is when something opens. What a phone shows
+  differently is in the `max-width: 640px` block of `index.css`; its menu is a bar with the first `IN_BAR` pages (`Sidebar.tsx`).
 - **A page opens with few, small calls**, because it's often opened over the phone link: the numbers around the pages come
   from `/api/overview/…` (`services/overview.py`), counted on the server, and the sources report (half a megabyte) only
   goes to the Sources tab and the job search settings. The app draws the last signed-in account straight away
@@ -141,7 +144,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - **Say each thing once.** A route asks for `Db`, `Me` and `AnyAI` or `MyAI` (`access.py`). A feature asks the AI with
   `llm.ask(system, prompt, Shape, task)`; the shape (`ai_models.py`) also makes the schema that's sent. A source reader uses
   `get_json`, `get_xml` and the helpers in `sources/base.py`. A column's type comes from its annotation (`db.Base`). Work
-  that runs in the background takes its turn through `services/background.py`.
+  that runs in the background takes its turn through `services/background.py`. A round still ahead of you is
+  `pipeline.STILL_ON`, for the Upcoming page, the board, the morning summary and the calendar alike.
 - **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
   about requests, and site readers never touch the database. A service says what went wrong with `app/errors.py`.
 - **Fix the cause, not the symptom.** The workarounds that had built up were removed on 23 Dec (long source names cut at 60
@@ -223,7 +227,7 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
      the checked public address, every website link through `ExternalLink` (#23); SerpApi apply links to LinkedIn and the
      other `NO_FETCH` sites ranked last, and tests blanking every source key so a key in `.env` never reaches one (#25);
      bot-check waits and rate-limit cool-downs saved, so a restart keeps them (#26; in one file for every program since
-     #69); a 10 second connect limit, `unreachable` on a source's result and clearer messages (#27).
+     #69); a 10 second connect limit and clearer messages (#27).
      Added 21 Dec (PR below): American Express, EXL, Honeywell and Dell on Oracle sites (Dell's own address is the one
      entry in `ORACLE_OWN_HOSTS`), Expedia on Workday, Thoughtworks on Ashby, ten startups from a probe of 241 names, and
      per-site counts of alert emails in Discover → Sources → Job-alert emails (`alert_coverage`).
@@ -293,4 +297,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 24 Dec, up to and including #77.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 24 Dec, up to and including #78.

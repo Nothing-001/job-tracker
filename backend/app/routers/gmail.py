@@ -161,6 +161,10 @@ class EmailOut(BaseModel):
     ignored: bool
 
 
+# The inbox opens with what's about you: your applications, and recruiters who wrote. Job alerts are a list of their own.
+NOT_ABOUT_YOU = ("other", "job_alert")
+
+
 @router.get("/emails", response_model=list[EmailOut])
 def list_emails(db: Db, user: Me, category: str | None = None, include_other: bool = False,
                 application_id: int | None = None, limit: int = Query(100, le=500)):
@@ -175,7 +179,7 @@ def list_emails(db: Db, user: Me, category: str | None = None, include_other: bo
     if category:
         stmt = stmt.where(EmailMessage.category == category)
     elif not include_other:
-        stmt = stmt.where(EmailMessage.category != "other")
+        stmt = stmt.where(EmailMessage.category.not_in(NOT_ABOUT_YOU))
     if application_id is not None:
         stmt = stmt.where(EmailMessage.application_id == application_id)
     return [_email_out(em, inbox, f"{company} — {role}" if company else None)
