@@ -105,16 +105,19 @@ def _with_years_gap(gaps: list, years: int | None) -> list:
     return [f"Asks for {years}+ years of experience", *gaps][:3]
 
 
-def capped_ai(p: JobPosting, level: str) -> tuple[int | None, list]:
-    """The AI score and gaps as shown for your level: a job asking for more experience than your level is capped
-    (also for postings reviewed before the cap existed, or when you change your level)."""
-    gaps = list(p.ai_gaps or [])
+def at_level[N: (int, float)](p: JobPosting, score: N, level: str) -> N:
+    """A score as it counts for your level: a job asking for more experience than that is capped below the default "show
+    matches from" score, whatever the AI or your keywords say. Worked out when it's used, so changing your level counts
+    at once."""
+    return min(score, AI_CAP_OVER_LEVEL) if over_level(stated_years(p.description), level) else score
+
+
+def ai_verdict(p: JobPosting, level: str) -> tuple[int | None, list]:
+    """The AI's score and gaps as shown for your level, with the experience named among the gaps when it's too much."""
+    gaps, years = list(p.ai_gaps or []), stated_years(p.description)
     if p.ai_score is None:
         return None, gaps
-    years = stated_years(p.description)
-    if not over_level(years, level) or p.ai_score <= AI_CAP_OVER_LEVEL:
-        return p.ai_score, gaps
-    return AI_CAP_OVER_LEVEL, _with_years_gap(gaps, years)
+    return at_level(p, p.ai_score, level), _with_years_gap(gaps, years) if over_level(years, level) else gaps
 
 
 OUTSIDE_CITIES_PENALTY = 10  # points off a job in India but outside your cities, when you track all of India
@@ -131,14 +134,8 @@ def display_score(p: JobPosting, prefs: Preferences) -> float:
     above your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap,
     less a few points for a job outside your cities when you track all of India. It always needs your settings: the
     same job without them would show a different score."""
-    ai, _ = capped_ai(p, prefs.level)
-    if ai is not None:
-        score = float(ai)
-    else:
-        score = p.rank_score if p.rank_score is not None else p.keyword_score
-        if over_level(stated_years(p.description), prefs.level):
-            score = min(score, float(AI_CAP_OVER_LEVEL))  # the cap an AI score would get
-    return max(0.0, score - place_penalty(p, prefs))
+    score = next(s for s in (p.ai_score, p.rank_score, p.keyword_score) if s is not None)
+    return max(0.0, at_level(p, float(score), prefs.level) - place_penalty(p, prefs))
 
 
 # ------------------------------------------------------------------ AI review
@@ -171,16 +168,9 @@ def _take_ai_pay(jp: JobPosting, item: M.PayFields) -> None:
         jp.pay = pay.as_dict()
 
 
-def _apply_ai(p: JobPosting, item: M.MatchItem, level: str) -> None:
-    """Store the AI's verdict. A job that asks for more experience than your level is capped below the default
-    'show matches from' score, whatever the model said, and the gap is named."""
-    score, gaps = item.score, list(item.gaps[:3])
-    years = stated_years(p.description)
-    if over_level(years, level):
-        score = min(score, AI_CAP_OVER_LEVEL)
-        gaps = _with_years_gap(gaps, years)
-    p.ai_score, p.ai_summary = score, item.summary[:500]
-    p.ai_reasons, p.ai_gaps = item.reasons[:3], gaps
+def _apply_ai(p: JobPosting, item: M.MatchItem) -> None:
+    p.ai_score, p.ai_summary = item.score, item.summary[:500]
+    p.ai_reasons, p.ai_gaps = item.reasons[:3], item.gaps[:3]
     _take_ai_pay(p, item)
 
 
@@ -235,7 +225,7 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
             p = by_id.pop(int(item.id), None) if item.id.isdigit() else None  # pop: each job scored once
             if p is None:
                 continue
-            _apply_ai(p, item, prefs.level)
+            _apply_ai(p, item)
             scored += 1
         db.commit()
     return scored
@@ -255,7 +245,7 @@ def ai_rerank_one(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
         log.warning("AI job scoring failed: %s", e)
         return
     if items:
-        _apply_ai(jp, items[0], prefs.level)
+        _apply_ai(jp, items[0])
 
 
 def estimate_pay(db: Session, user: User, llm: LLM, jp: JobPosting) -> bool:

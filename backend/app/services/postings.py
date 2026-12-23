@@ -133,7 +133,7 @@ class PostingIndex:
     def also_for(self, raw: RawPosting, key: str) -> list[str] | None:
         """For a posting being stored: the other sources that listed it in this check."""
         picked = self._picked(raw, key)
-        others = self.pending_seen.get(picked, set()) - {raw.source[:60]} if picked else set()
+        others = self.pending_seen.get(picked, set()) - {raw.source} if picked else set()
         return sorted(others) or None
 
     def seen_again(self, db: Session, raw: RawPosting, key: str) -> None:
@@ -141,9 +141,9 @@ class PostingIndex:
         pid = self.find(raw, key)
         if pid is None:
             if picked := self._picked(raw, key):
-                self.pending_seen.setdefault(picked, set()).add(raw.source[:60])
+                self.pending_seen.setdefault(picked, set()).add(raw.source)
             return
-        self.sightings.setdefault(pid, set()).add(raw.source[:60])
+        self.sightings.setdefault(pid, set()).add(raw.source)
         if raw.pay and pid in self.payless:
             jp = db.get(JobPosting, pid)
             if jp and (not jp.pay or (jp.pay.get("source") == "ai" and raw.pay.source == "posting")):
@@ -173,7 +173,7 @@ def store(db: Session, user: User, raw: RawPosting, key: str, ix: PostingIndex |
     after it closed is linked to its earlier posting."""
     jp = JobPosting(
         user_id=user.id,
-        source=raw.source[:60],
+        source=raw.source,
         external_id=(raw.external_id or None) and str(raw.external_id)[:120],
         dedupe_key=key,
         url=raw.url[:1000] if raw.url and raw.url.startswith(("http://", "https://")) else None,

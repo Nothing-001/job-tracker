@@ -41,7 +41,7 @@ from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import semantic
 from .filters import canon_place, city_match, company_source
 from .fit import over_level, stated_years
-from .matching import AI_CAP_OVER_LEVEL, job_for_ai, pref_text, resume_text_for, role_token_sets
+from .matching import at_level, job_for_ai, pref_text, resume_text_for, role_token_sets
 
 log = logging.getLogger("uvicorn.error")
 GOOD, MAYBE, NO = 2, 1, 0
@@ -328,7 +328,7 @@ def evaluate(db: Session, user: User, prefs: Preferences | None = None) -> dict:
     learned = cross_validated(db, user, prefs, ctx, rated=[p for p in rated if p.label != MAYBE])
     if learned:
         out["metrics"].append(_metrics("learned", "Learned from you (cross-validated)", learned))
-    with_ai = [(float(p.ai_score), _lab(p)) for p in rated if p.ai_score is not None]
+    with_ai = [(float(at_level(p, p.ai_score, prefs.level)), _lab(p)) for p in rated if p.ai_score is not None]
     if len(with_ai) >= 5:
         out["metrics"].append(_metrics("ai", f"AI review ({len(with_ai)} of {len(rated)} rated were reviewed)", with_ai))
     return out
@@ -405,8 +405,7 @@ def _score_with(provider, jobs: list[JobPosting], resume: str, prefs: Preference
         for item in items:
             if item.id.isdigit() and int(item.id) in {p.id for p in part}:
                 p = next(x for x in part if x.id == int(item.id))
-                capped = over_level(stated_years(p.description), prefs.level)
-                out[p.id] = min(item.score, AI_CAP_OVER_LEVEL) if capped else item.score
+                out[p.id] = at_level(p, item.score, prefs.level)
     return out
 
 

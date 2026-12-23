@@ -9,7 +9,7 @@ from ..models import User
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import catalog
 from . import sources as S
-from .fetching import DETECT_VERSION, plan_sources, search_terms
+from .fetching import plan_sources, search_terms
 from .filters import DROP_REASONS
 from .registry import BOARDS
 from .source_labels import ALERT_PLATFORMS, alert_coverage
@@ -50,8 +50,7 @@ class _LastCheck:
 
     def _found(self, token: str) -> str | None:
         """The job board an auto: company turned out to use."""
-        entry = self._boards_found.get(token) or {}
-        return entry.get("to") if token.startswith("auto:") and entry.get("v") == DETECT_VERSION else None
+        return (self._boards_found.get(token) or {}).get("to") if token.startswith("auto:") else None
 
     def careers_site(self, token: str, portal: str | None = None) -> dict:
         r, found = self.of(token), self._found(token)

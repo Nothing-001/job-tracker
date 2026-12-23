@@ -4,34 +4,31 @@ import asyncio
 import logging
 
 import pytest
-from starlette.requests import Request
 
-from app.main import guard, quiet_connection_resets
-
-
-def _request(path: str = "/api/jobs") -> Request:
-    return Request({"type": "http", "method": "GET", "path": path, "raw_path": path.encode(), "root_path": "",
-                    "query_string": b"", "headers": [], "scheme": "http", "http_version": "1.1",
-                    "client": ("127.0.0.1", 50123), "server": ("127.0.0.1", 8000)})
+from app.main import app, quiet_connection_resets
 
 
-def test_a_browser_that_left_is_a_note_not_an_error(caplog):
-    async def gone(_request):
-        raise RuntimeError("No response returned.")  # what Starlette raises when the client hung up first
+@pytest.mark.parametrize(("method", "path"), [("GET", "/api/health"), ("GET", "/api/jobs"), ("POST", "/api/auth/register")])
+def test_a_browser_that_left_causes_no_error(client, caplog, method, path):
+    scope = {"type": "http", "method": method, "path": path, "raw_path": path.encode(), "root_path": "", "query_string": b"",
+             "headers": [(b"content-type", b"application/json")], "scheme": "http", "http_version": "1.1",
+             "client": ("127.0.0.1", 50123), "server": ("127.0.0.1", 8000)}
+    sent = []
 
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        response = asyncio.run(guard(_request(), gone))
-    assert response.status_code == 499
-    assert "The browser left before GET /api/jobs was answered" in caplog.text
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    async def gone() -> dict:
+        return {"type": "http.disconnect"}
+
+    async def send(message) -> None:
+        sent.append(message)
+
+    with caplog.at_level(logging.WARNING):
+        client.portal.call(app, scope, gone, send)
+    assert not caplog.records and sent[0]["type"] == "http.response.start"  # answered, though nobody reads it
 
 
-def test_other_errors_still_surface():
-    async def broken(_request):
-        raise RuntimeError("something else went wrong")
-
-    with pytest.raises(RuntimeError, match="something else"):
-        asyncio.run(guard(_request(), broken))
+def test_refusals_carry_the_security_headers_too(client):
+    r = client.post("/api/auth/register", content=b"x" * 2_100_000, headers={"content-type": "application/json"})
+    assert r.status_code == 413 and r.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in r.headers["content-security-policy"]
 
 
 class _Loop:

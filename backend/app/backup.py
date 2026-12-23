@@ -154,11 +154,6 @@ def copy_aside(label: str, now: datetime | None = None) -> Path | None:
     return dest
 
 
-def copy_before_upgrade(now: datetime | None = None) -> Path | None:
-    """A checked copy made just before a database upgrade (app/migrate.py)."""
-    return copy_aside("upgrade", now)
-
-
 def status() -> dict:
     """The newest automatic copy, whether the mirror has it, and the last restore check, for Settings."""
     from .check_restore import last_result

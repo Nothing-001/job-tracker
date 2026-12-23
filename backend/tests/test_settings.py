@@ -20,14 +20,14 @@ def test_profile_validation_and_save(client):
 
 def test_preferences_normalise_board_links(client):
     h = register(client)
-    body = {"greenhouse_boards": ["https://boards.greenhouse.io/Stripe", "figma"], "lever_sites": ["jobs.lever.co/razorpay"],
+    body = {"career_sites": ["https://boards.greenhouse.io/Stripe", "greenhouse:figma", "jobs.lever.co/razorpay"],
             "roles": ["  software   engineer ", "Software Engineer", "ml engineer"]}
     r = client.put("/api/settings/preferences", json=body, headers=h)
     assert r.status_code == 200, r.text
     prefs = r.json()
     assert prefs["career_sites"] == ["greenhouse:stripe", "greenhouse:figma", "lever:razorpay"]
     assert prefs["roles"] == ["software engineer", "ml engineer"]
-    assert client.put("/api/settings/preferences", json={"lever_sites": ["bad slug!"]}, headers=h).status_code == 422
+    assert client.put("/api/settings/preferences", json={"career_sites": ["lever:bad slug!"]}, headers=h).status_code == 422
 
 
 def test_answer_bank(client):

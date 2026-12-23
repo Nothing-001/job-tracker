@@ -17,7 +17,7 @@ export function SourcesView({ data, onManage }: { data: SourcesData | null; onMa
   const portals = chosen.filter((c) => !c.automatic || noFeed(c))
   return (
     <div className="settings-grid">
-      <LastCheck last={data.last_run} planned={data.planned} onManage={onManage} />
+      <LastCheck last={data.last_run} onManage={onManage} />
       <CareersSites auto={auto} data={data} />
       <JobBoards data={data} />
       {portals.length > 0 && <Portals portals={portals} />}

@@ -72,7 +72,7 @@ def fetch_jibe(key: str, company: str | None = None, terms: SearchTerms | None =
         desc = "\n\n".join(t for t in (_text(d.get(k)) for k in ("description", "responsibilities", "qualifications")) if t)
         out.append(
             RawPosting(
-                source=f"jibe:{host}"[:60],
+                source=f"jibe:{host}",
                 external_id=str(d.get("req_id") or slug),
                 url=_jibe_url(host, slug, d),
                 title=d.get("title") or "",

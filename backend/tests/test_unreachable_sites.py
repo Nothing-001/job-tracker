@@ -57,7 +57,7 @@ def test_the_sources_tab_gets_the_flag(client, monkeypatch, settings):
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
     settings(adzuna_app_id=None, adzuna_app_key=None, jooble_api_key=None)
     h = register(client)
-    _prefs(client, h, use_adzuna=False, lever_sites=[])
+    _prefs(client, h, use_adzuna=False, career_sites=["greenhouse:acme"])
     _refresh(client, h)
     src = client.get("/api/jobs/sources", headers=h).json()
     bad = next(c for c in src["custom"] if c["token"] == "greenhouse:acme")

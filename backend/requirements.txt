@@ -12,3 +12,4 @@ cryptography>=43
 playwright>=1.48
 alembic>=1.13
 numpy>=2.0
+tzdata>=2025.1; sys_platform == "win32"

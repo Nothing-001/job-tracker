@@ -31,7 +31,7 @@ def me(client, db):
     h = register(client)
     uid = db.scalar(select(User.id))
     client.post("/api/resumes", json={"name": "Main", "content": "Python SQL backend APIs"}, headers=h)
-    _prefs(client, h, greenhouse_boards=["acme"], lever_sites=[], use_adzuna=False)
+    _prefs(client, h, career_sites=["greenhouse:acme"], use_adzuna=False)
     return h, uid
 
 

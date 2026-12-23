@@ -26,7 +26,7 @@ def _workday(key: str, company: str, title: str) -> list[RawPosting]:
                   json={"appliedFacets": facets, "limit": 20, "offset": 0, "searchText": title})
     data = _json(r, f"{company} careers (Workday)")
     return [
-        RawPosting(source=f"workday:{site.key}"[:60], title=p.get("title") or "", company=company,
+        RawPosting(source=f"workday:{site.key}", title=p.get("title") or "", company=company,
                    location=p.get("locationsText") or None, url=site.job_url(p["externalPath"]))
         for p in data.get("jobPostings") or [] if p.get("externalPath")
     ]
@@ -64,7 +64,7 @@ def _oracle(key: str, company: str, title: str) -> list[RawPosting]:
     items = _json(r, f"{company} careers (Oracle)").get("items") or []
     reqs = (items[0] if items else {}).get("requisitionList") or []
     return [
-        RawPosting(source=f"oracle:{site.key}"[:60], title=x.get("Title") or "", company=company,
+        RawPosting(source=f"oracle:{site.key}", title=x.get("Title") or "", company=company,
                    location=_join([x.get("PrimaryLocation"),
                                    *((s or {}).get("Name") for s in x.get("secondaryLocations") or [])], "; ") or None,
                    url=site.job_url(str(x["Id"])))

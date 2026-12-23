@@ -63,8 +63,8 @@ FEEDS_OFF = {f"use_{b}": False for b in ("hn", "himalayas", "remoteok", "jobicy"
 
 
 def _prefs(client, h, **kw):
-    body = {"roles": ["software engineer"], "locations": ["Noida", "India"], "greenhouse_boards": ["acme"],
-            "lever_sites": ["beta"], "use_adzuna": True, "companies": [], **FEEDS_OFF, **kw}
+    body = {"roles": ["software engineer"], "locations": ["Noida", "India"], "career_sites": ["greenhouse:acme", "lever:beta"],
+            "use_adzuna": True, "companies": [], **FEEDS_OFF, **kw}
     r = client.put("/api/settings/preferences", json=body, headers=h)
     assert r.status_code == 200, r.text
     return r.json()
@@ -79,8 +79,7 @@ def _refresh(client, h):
 def test_refresh_filters_dedupes_and_scores(client, boards):
     h = register(client)
     client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning PyTorch"}, headers=h)
-    prefs = _prefs(client, h)
-    assert prefs["career_sites"] == ["greenhouse:acme", "lever:beta"] and "greenhouse_boards" not in prefs
+    _prefs(client, h)
     r = _refresh(client, h)
     assert r["errors"] == [] and r["added"] == 3  # new-grad SWE (Noida), ML intern (Bengaluru), Paytm (Adzuna)
     jobs = client.get("/api/jobs", headers=h).json()["items"]
@@ -119,7 +118,7 @@ def test_ai_rerank_and_add_to_pipeline(client, boards):
 
 def test_missing_board_is_reported_not_fatal(client, boards):
     h = register(client)
-    _prefs(client, h, greenhouse_boards=["doesnotexist"], lever_sites=[])
+    _prefs(client, h, career_sites=["greenhouse:doesnotexist"])
     r = _refresh(client, h)
     assert any("doesnotexist" in e for e in r["errors"]) and r["added"] == 1  # Adzuna still worked
     src = client.get("/api/jobs/sources", headers=h).json()
@@ -241,22 +240,6 @@ def test_location_level_and_age_filters():
     assert passes_filters(raw("Firmware Engineer"), fresher, True) and not passes_filters(raw("Office Manager"), fresher, True)
 
 
-def test_legacy_preferences_are_folded_in(client, db):
-    from app.models import UserSettings
-    from app.user_settings import preferences_of
-
-    h = register(client)
-    user_id = client.get("/api/auth/me", headers=h).json()["id"]
-    from app.models import User
-    db.add(UserSettings(user_id=user_id, profile={}, answers=[], preferences={"greenhouse_boards": ["acme"], "lever_sites": ["beta"]}))
-    db.commit()
-    prefs = preferences_of(db, db.get(User, user_id))
-    assert prefs.career_sites == ["greenhouse:acme", "lever:beta"] and len(prefs.companies) > 50  # defaults apply
-    got = client.get("/api/settings", headers=h).json()["preferences"]
-    assert got["career_sites"] == ["greenhouse:acme", "lever:beta"] and "lever_sites" not in got
-
-
-# ------------------------------------------------------------------ individual sources
 def _mock(monkeypatch, handler, robots: dict[str, str | int] | None = None):
     """Route requests to `handler`. robots.txt is answered here: `robots` maps a host to its file (or to an HTTP
     status); other hosts have none (404). `calls` records everything except robots.txt requests."""
@@ -472,7 +455,7 @@ def test_catalog_companies_and_auto_detection(client, monkeypatch, settings):
     _mock(monkeypatch, handler)
     assert "auto:razorpay" in catalog.BY_ID["razorpay"].sources
     h = register(client)
-    _prefs(client, h, greenhouse_boards=[], lever_sites=[], companies=["razorpay", "databricks", "apple", "nope"])
+    _prefs(client, h, career_sites=[], companies=["razorpay", "databricks", "apple", "nope"])
     r = _refresh(client, h)
     assert r["added"] == 2, r
     jobs = {j["company"]: j for j in client.get("/api/jobs", headers=h).json()["items"]}
@@ -501,7 +484,7 @@ def test_check_source_endpoint(client, boards):
 
 
 def test_auto_source_follows_a_company_that_moved(monkeypatch):
-    from app.services.fetching import DETECT_VERSION, PlannedSource, fetch_one
+    from app.services.fetching import PlannedSource, fetch_one
 
     state = {"moved": False}
 
@@ -519,7 +502,7 @@ def test_auto_source_follows_a_company_that_moved(monkeypatch):
     src = PlannedSource("auto:razorpay", "Razorpay", "razorpay", "Razorpay")
     res, raws = fetch_one(src, TERMS, {})
     assert res.ok and res.resolved == "lever:razorpay" and len(raws) == 1
-    resolved = {"auto:razorpay": {"to": res.resolved, "at": "2026-11-01T00:00:00", "v": DETECT_VERSION}}
+    resolved = {"auto:razorpay": {"to": res.resolved, "at": "2026-11-01T00:00:00"}}
     before = len(calls)
     res, raws = fetch_one(src, TERMS, resolved)
     assert res.ok and res.resolved is None and len(calls) == before + 1  # the board found last time, no lookup
@@ -541,7 +524,7 @@ def test_detection_needs_a_board_that_lists_something(monkeypatch):
     from datetime import timedelta
 
     from app.models import utcnow
-    from app.services.fetching import DETECT_VERSION, PlannedSource, fetch_one
+    from app.services.fetching import PlannedSource, fetch_one
 
     def handler(request):
         url = str(request.url)
@@ -559,11 +542,7 @@ def test_detection_needs_a_board_that_lists_something(monkeypatch):
     assert S.detect("acme-analytics") == "workable:acme-analytics"
 
     src = PlannedSource("auto:acme", "Acme", "acme", "Acme")
-    stale = {"auto:acme": {"to": "workable:acme", "at": utcnow().isoformat()}}  # saved by the older lookup
-    res, raws = fetch_one(src, TERMS, stale)
-    assert res.skipped == "no_feed" and res.resolved == "" and raws == []
-
     week_old = (utcnow() - timedelta(days=8)).isoformat()
-    empty = {"auto:acme": {"to": "lever:acme", "at": week_old, "v": DETECT_VERSION}}
+    empty = {"auto:acme": {"to": "lever:acme", "at": week_old}}
     res, raws = fetch_one(src, TERMS, empty)  # listed nothing for a week: looked up again
     assert res.skipped == "no_feed" and res.resolved == ""

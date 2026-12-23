@@ -24,7 +24,6 @@ from .sources import DiscoveryError, RawPosting, is_indian
 log = logging.getLogger("uvicorn.error")
 
 REDETECT_DAYS = 7
-DETECT_VERSION = 2  # bump when detection gets stricter, so boards found by the older lookup are checked again
 DETAILS_PER_SOURCE = 12
 DETAILS_TOTAL = 200
 
@@ -123,8 +122,6 @@ def _fetch_auto(src: PlannedSource, key: str, terms: S.SearchTerms, resolved: di
     """auto:<name>: use the board found last time; look again when it has gone, or has listed nothing for a week.
     When no board was found, look again weekly."""
     cached = resolved.get(src.token) or {}
-    if cached.get("v") != DETECT_VERSION:  # found by an older, looser lookup
-        cached = {}
     token = cached.get("to") or ""
     if token:
         try:
@@ -213,7 +210,7 @@ def remember_boards(results: Fetched, resolved: dict, at_iso: str) -> None:
     """Record the board each auto: source turned out to use ('' for none), so the next check reads it directly."""
     for res, _ in results:
         if res.resolved is not None:
-            resolved[res.token] = {"to": res.resolved or None, "at": at_iso, "v": DETECT_VERSION}
+            resolved[res.token] = {"to": res.resolved or None, "at": at_iso}
 
 
 def _apply_details(raw: RawPosting) -> None:

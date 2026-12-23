@@ -63,8 +63,6 @@ from .sources import (
     parse_source,
     still_open,
 )
-from .sources.oracle import oracle_site
-from .sources.workday import workday_site
 
 log = logging.getLogger("uvicorn.error")
 
@@ -152,18 +150,6 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
         near = [r for r in same if city and city in norm_title(r.location)]
         same = near or same
     return same[0] if len(same) == 1 else None
-
-
-def _full_source(raw: RawPosting) -> str:
-    """The source as a whole token: stored ones stop at 60 characters, and a Workday site name can run longer."""
-    try:
-        if _kind(raw.source) == "workday":
-            return f"workday:{workday_site(raw.url or '').key}"
-        if _kind(raw.source) == "oracle":
-            return f"oracle:{oracle_site(raw.url or '').key}"
-    except ValueError:
-        pass
-    return raw.source
 
 
 def _followed(p: JobPosting) -> tuple[str, str | None, str | None] | None:
@@ -258,7 +244,7 @@ def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
             if raw.url and _kind(raw.source) in COMPANY_SITES:
                 out.by_company.setdefault(norm_company(raw.company), []).append(raw)
                 if res.ok and _kind(raw.source) in SEARCHABLE:
-                    out.searchable.setdefault(norm_company(raw.company), _full_source(raw))
+                    out.searchable.setdefault(norm_company(raw.company), raw.source)
     out.suspect = sorted(s for s, n in out.counts.items() if previous.get(s, 0) >= 10 and n < previous[s] * SHRINK)
     for s in out.suspect:
         log.warning("Closed-job check: %s listed %d jobs, under half of the %d last time; not counting what's missing",
@@ -311,7 +297,7 @@ def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: 
 
 
 def _follow(p: JobPosting, twin: RawPosting) -> None:
-    p.twin_source, p.twin_url = twin.source[:60], (twin.url or "")[:1000]
+    p.twin_source, p.twin_url = twin.source, (twin.url or "")[:1000]
 
 
 # ------------------------------------------------------------------ the rules for one job

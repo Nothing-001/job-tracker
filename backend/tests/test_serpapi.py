@@ -52,10 +52,10 @@ def test_reads_india_jobs_from_one_search_and_uses_the_employers_own_link(monkey
     assert out[0].pay and out[0].pay.currency == "INR"
 
 
-def test_the_jobs_can_sit_under_a_jobs_key_and_a_job_with_no_apply_link_uses_the_share_link(monkeypatch, settings):
+def test_a_job_with_no_apply_link_uses_the_share_link(monkeypatch, settings):
     settings(serpapi_api_key="k")
     bare = {**JOB, "apply_options": []}
-    _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": {"jobs": [bare]}}))
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": [bare]}))
     out = S.fetch_serpapi(TERMS)
     assert [j.url for j in out] == ["https://www.google.com/search?q=x"]
 

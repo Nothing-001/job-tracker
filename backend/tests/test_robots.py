@@ -135,7 +135,7 @@ def test_listed_company_without_a_feed_is_not_a_failure(client, monkeypatch, set
     settings(adzuna_app_id=None, adzuna_app_key=None)
     _transport(monkeypatch, lambda r: httpx.Response(404), {})
     h = register(client)
-    _prefs(client, h, greenhouse_boards=[], lever_sites=[], companies=["swiggy"], career_sites=["auto:nosuchco"])
+    _prefs(client, h, companies=["swiggy"], career_sites=["auto:nosuchco"])
     r = _refresh(client, h)
     by_token = {s["token"]: s for s in r["sources"]}
     assert by_token["auto:swiggy"]["skipped"] == "no_feed" and not by_token["auto:swiggy"]["ok"]
@@ -153,7 +153,7 @@ def test_every_check_reports_its_status(client, db, monkeypatch, settings):
     settings(adzuna_app_id=None, adzuna_app_key=None)
     seen: list[str] = []
     h = register(client)
-    _prefs(client, h, greenhouse_boards=["acme"], lever_sites=[], companies=[])
+    _prefs(client, h, career_sites=["greenhouse:acme"], companies=[])
     user = db.scalar(select(User))
 
     def handler(request):

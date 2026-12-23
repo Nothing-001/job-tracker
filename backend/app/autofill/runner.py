@@ -204,12 +204,6 @@ def _goto_form(page, url: str, wait: float = FIND_FORM_SECS):
     """Open the job link and get to its application form, or to the sign-in step before it. Returns the page the
     form is on (a new tab when the Apply link opened one)."""
     page.goto(url, wait_until="domcontentloaded", timeout=45000)
-    host = (urlsplit(page.url).hostname or "").lower()
-    path = urlsplit(page.url).path.rstrip("/")
-    if host.endswith("jobs.lever.co") and not path.endswith("/apply") and path.count("/") >= 2:
-        page.goto(page.url.split("?")[0].rstrip("/") + "/apply", wait_until="domcontentloaded")
-    elif host.endswith("ashbyhq.com") and not path.endswith("/application") and path.count("/") >= 2:
-        page.goto(page.url.split("?")[0].rstrip("/") + "/application", wait_until="domcontentloaded")
     deadline = time.monotonic() + wait
     applied = manual = False
     while not _form_ready(page) and time.monotonic() < deadline:

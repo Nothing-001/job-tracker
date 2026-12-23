@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ..access import owned
 from ..config import get_settings
 from ..db import get_db
-from ..models import Application, ResumeVersion, User
+from ..models import ResumeVersion, User
 from ..owner import require_owner
 from ..ratelimit import limiter
 from ..schemas import ResumeIn, ResumeOut
@@ -48,9 +48,6 @@ def update_resume(
 @router.delete("/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_resume(resume_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     r = owned(db, user, ResumeVersion, resume_id)
-    # Detach explicitly: SQLite ignores ON DELETE SET NULL unless foreign keys are enabled.
-    for app in db.scalars(select(Application).where(Application.resume_version_id == r.id)):
-        app.resume_version_id = None
     pdf = files.resume_pdf(r)
     db.delete(r)
     db.commit()

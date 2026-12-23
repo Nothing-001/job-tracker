@@ -122,17 +122,8 @@ def _page(_key: str, url: str, _external_id: str | None) -> bool | None:
     return _from_page(_get(url, headers=PAGE_HEADERS))
 
 
-def _site_from[T](parse: Callable[[str], T], url: str, key: str) -> T:
-    """The site a job's link is on. Stored source tokens stop at 60 characters, and a Workday site name can run
-    longer (External-Rockwell-Automation-Early-Careers), so the link is the safer guide; the token is the fallback."""
-    try:
-        return parse(url)
-    except ValueError:
-        return parse(key)
-
-
 def _workday(key: str, url: str, _external_id: str | None) -> bool | None:
-    site, parts = _site_from(workday_site, url, key), urlsplit(url)
+    site, parts = workday_site(key), urlsplit(url)
     path = re.sub(r"^/[a-z]{2}-[A-Z]{2}(?=/)", "", parts.path)  # a link copied from a browser may carry /en-US
     base = urlsplit(site.careers_url).path
     if parts.hostname != site.host or not path.startswith(base + "/job/"):
@@ -147,7 +138,7 @@ def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
     m = re.search(r"/job/([\w-]{1,40})/?$", urlsplit(url).path)
     if not m:
         return None
-    site = _site_from(oracle_site, url, key)
+    site = oracle_site(key)
     r = _get(f"{site.api}/recruitingCEJobRequisitionDetails?onlyData=true"
              f"&finder=ById;Id=%22{m.group(1)}%22,siteNumber={site.site}")
     if r.status_code in GONE:
@@ -202,8 +193,8 @@ CHECKS: dict[str, Check] = {
     "greenhouse": Check(_greenhouse, lambda _k, _u: "boards-api.greenhouse.io"),
     "lever": Check(_lever, lambda _k, url: _lever_api(url)),
     "radancy": Check(_radancy, _url_host),
-    "workday": Check(_workday, lambda key, url: urlsplit(_site_from(workday_site, url, key).api).hostname),
-    "oracle": Check(_oracle, lambda key, url: urlsplit(_site_from(oracle_site, url, key).api).hostname),
+    "workday": Check(_workday, lambda key, _u: workday_site(key).host),
+    "oracle": Check(_oracle, lambda key, _u: oracle_site(key).host),
     "eightfold": Check(_eightfold, lambda domain, _u: eightfold_host(domain)),
     "smartrecruiters": Check(_smartrecruiters, lambda _k, _u: "api.smartrecruiters.com"),
     "himalayas": Check(_himalayas, _url_host),

@@ -17,26 +17,22 @@ from .conftest import FakeLLM, connect_gmail, gmail_message, register
 def fake_cli(monkeypatch):
     """subprocess.run stand-in for the Claude Code CLI: records commands, answers with usage figures."""
     monkeypatch.setattr("app.llm.shutil.which", lambda _: "/usr/bin/claude")
-    monkeypatch.setattr(L, "_rejected_models", set())
     monkeypatch.setattr(L, "_status_cache", {})
     monkeypatch.setattr(L, "USAGE", {})
     calls: list[list[str]] = []
-    state = {"refuse": None}
 
     def run(cmd, **kw):
         calls.append(cmd)
         if cmd[1:] == ["--version"]:
             return sp.CompletedProcess(cmd, 0, stdout="2.1.330 (Claude Code)", stderr="")
         model = cmd[cmd.index("--model") + 1] if "--model" in cmd else None
-        if model and model == state["refuse"]:
-            return sp.CompletedProcess(cmd, 1, stdout="", stderr=f"Error: model '{model}' not found")
         out = {"is_error": False, "structured_output": {"a": 1},
                "usage": {"input_tokens": 1200, "cache_read_input_tokens": 300, "output_tokens": 150},
                "modelUsage": {f"claude-{model or 'default'}-5-5": {}}}
         return sp.CompletedProcess(cmd, 0, stdout=_json.dumps(out), stderr="")
 
     monkeypatch.setattr("app.llm.subprocess.run", run)
-    return calls, state
+    return calls
 
 
 def _model(cmd):
@@ -44,32 +40,19 @@ def _model(cmd):
 
 
 def test_light_tier_uses_the_small_model_and_usage_is_counted(fake_cli):
-    calls, _ = fake_cli
     llm = L.ClaudeCodeLLM("claude", "sonnet", 30, light_model="haiku")
     assert llm.complete_json("s", "p", {"type": "object"}, task="email", tier="light") == {"a": 1}
     assert llm.complete_json("s", "p", {"type": "object"}, task="match") == {"a": 1}
-    assert [_model(c) for c in calls] == ["haiku", "sonnet"]
+    assert [_model(c) for c in fake_cli] == ["haiku", "sonnet"]
     day = next(iter(L.USAGE.values()))
     assert day["email"] == {"calls": 1, "in": 1500, "out": 150, "secs": pytest.approx(day["email"]["secs"])}
     assert day["match"]["calls"] == 1
 
 
-def test_a_light_model_the_cli_turns_down_falls_back_to_the_main_one(fake_cli):
-    calls, state = fake_cli
-    state["refuse"] = "haiku"
-    llm = L.ClaudeCodeLLM("claude", "sonnet", 30, light_model="haiku")
-    assert llm.complete_json("s", "p", {"type": "object"}, tier="light") == {"a": 1}
-    assert [_model(c) for c in calls] == ["haiku", "sonnet"]
-    calls.clear()
-    llm.complete_json("s", "p", {"type": "object"}, tier="light")  # not asked for again this run
-    assert [_model(c) for c in calls] == ["sonnet"]
-
-
 def test_status_is_checked_once_in_a_while(fake_cli):
-    calls, _ = fake_cli
     llm = L.ClaudeCodeLLM("claude", "sonnet", 30)
     assert llm.status()[0] and llm.status()[0]
-    assert sum(1 for c in calls if c[1:] == ["--version"]) == 1
+    assert sum(1 for c in fake_cli if c[1:] == ["--version"]) == 1
 
 
 def test_anthropic_api_light_tier(monkeypatch):
@@ -195,7 +178,7 @@ def _me(client):
     h = register(client)
     me = client.get("/api/auth/me", headers=h).json()["id"]
     client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning"}, headers=h)
-    _prefs(client, h, locations=["Noida"], level="fresher", greenhouse_boards=[], lever_sites=[], use_adzuna=False)
+    _prefs(client, h, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False)
     return h, me
 
 

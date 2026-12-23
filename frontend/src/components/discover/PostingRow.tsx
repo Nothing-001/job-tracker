@@ -42,7 +42,7 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
           ) : (
             <span className="tag">{p.source_label}</span>
           )}
-          {!p.closed_at && (p.unverified_days ?? 0) >= 4 && (
+          {!p.closed_at && p.unverified_days >= 4 && (
             <span className="tag exp-tag"
               title="No check has confirmed this job lately, usually because its site refuses the app. It may already be gone: open the link to be sure.">
               Not checked in {p.unverified_days} days

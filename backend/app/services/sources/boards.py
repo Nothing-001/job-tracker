@@ -11,7 +11,7 @@ import httpx
 from ...blocked_sites import blocked_host
 from ...config import get_settings
 from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
-from ..pay import make_pay, parse_pay
+from ..pay import make_pay, parse_pay, period_from
 from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, feed_date, is_indian, parse_xml
 from .plans import JSEARCH, SERPAPI
 from .polite import client
@@ -116,9 +116,23 @@ def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
 
 
 # ------------------------------------------------------------------ JSearch (Google for Jobs, via OpenWeb Ninja)
+def _jsearch(query: str, posted: str) -> list[dict[str, Any]]:
+    """One search in India: the raw job objects."""
+    with client() as c:
+        r = c.get(
+            "https://api.openwebninja.com/jsearch/search-v2",
+            params={"query": query, "country": "in", "date_posted": posted, "num_pages": 1},
+            headers={"x-api-key": get_settings().jsearch_api_key or ""},
+        )
+    if r.status_code in (401, 403):
+        raise DiscoveryError("JSearch rejected the API key (JSEARCH_API_KEY), or its plan has run out.")
+    if r.status_code in (402, 429):
+        raise DiscoveryError("JSearch's plan limit is used up for now.")
+    return (_json(r, "JSearch").get("data") or {}).get("jobs") or []
+
+
 def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
-    s = get_settings()
-    if not s.jsearch_api_key:
+    if not get_settings().jsearch_api_key:
         return []
     place = (terms.places or [""])[0]
     roles = terms.queries[:3]
@@ -129,71 +143,40 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     # Every second search looks for one company the app can't read (the next one each time); the others search by role.
     company = terms.sweep[(spent // 2 - 1) % len(terms.sweep)] if terms.sweep and spent % 2 == 0 else None
     role = roles[spent % len(roles)]
-    queries = [f"{role} at {company} in India" if company else (f"{role} in {place}" if place else f"{role} in India")]
-    with client() as c:
-        for query in queries:
-            r = c.get(
-                "https://api.openwebninja.com/jsearch/search-v2",
-                params={"query": query, "country": "in", "date_posted": "week", "num_pages": 1},
-                headers={"x-api-key": s.jsearch_api_key},
+    query = f"{role} at {company} in India" if company else f"{role} in {place or 'India'}"
+    for j in _jsearch(query, "week"):
+        if company and norm_company(company) not in norm_company(str(j.get("employer_name") or "")):
+            continue  # a company search keeps only that company's jobs
+        in_india = (j.get("job_country") or "").upper() == "IN"
+        # The feed gives no currency: figures count only for jobs in India, where they are rupees.
+        pay = make_pay(j.get("job_min_salary"), j.get("job_max_salary"), "INR", period_from(j.get("job_salary_period")),
+                       note="Stated in the ad") if in_india else None
+        out.append(
+            RawPosting(
+                source="jsearch",
+                external_id=str(j.get("job_id") or ""),
+                url=j.get("job_apply_link"),
+                title=strip_tags(j.get("job_title")),
+                company=strip_tags(j.get("employer_name")),
+                location=strip_tags(j.get("job_location")) or None,
+                description=strip_tags(j.get("job_description")),
+                posted_at=parse_iso(j.get("job_posted_at_datetime_utc")),
+                india_checked=in_india,
+                pay=pay,
             )
-            if r.status_code in (401, 403):
-                raise DiscoveryError("JSearch rejected the API key (JSEARCH_API_KEY), or its plan has run out.")
-            if r.status_code in (402, 429):
-                raise DiscoveryError("JSearch's plan limit is used up; it will be retried on the next check.")
-            data = _json(r, "JSearch").get("data") or {}
-            for j in data.get("jobs") or []:
-                if company and norm_company(company) not in norm_company(str(j.get("employer_name") or "")):
-                    continue  # a company search keeps only that company's jobs
-                in_india = (j.get("job_country") or "").upper() == "IN"
-                period = {"HOUR": "hour", "DAY": "day", "WEEK": "week", "MONTH": "month", "YEAR": "year"}.get(
-                    str(j.get("job_salary_period") or "").upper()
-                )
-                # The feed gives no currency: figures count only for jobs in India, where they are rupees.
-                pay = (
-                    make_pay(j.get("job_min_salary"), j.get("job_max_salary"), "INR", period, note="Stated in the ad")
-                    if in_india and period
-                    else None
-                )
-                out.append(
-                    RawPosting(
-                        source="jsearch",
-                        external_id=str(j.get("job_id") or ""),
-                        url=j.get("job_apply_link"),
-                        title=strip_tags(j.get("job_title")),
-                        company=strip_tags(j.get("employer_name")),
-                        location=strip_tags(j.get("job_location")) or None,
-                        description=strip_tags(j.get("job_description")),
-                        posted_at=parse_iso(j.get("job_posted_at_datetime_utc")),
-                        india_checked=in_india,
-                        pay=pay,
-                    )
-                )
+        )
     return out
 
 
 def google_lookup(title: str, company: str, location: str | None) -> list[dict[str, Any]]:
     """One JSearch search for one job: what Google for Jobs lists for "title at company" in India. Spends one search
     from this month's plan, only when you ask. Returns the raw job objects."""
-    s = get_settings()
-    if not s.jsearch_api_key:
+    if not get_settings().jsearch_api_key:
         raise DiscoveryError("Add a JSearch key (JSEARCH_API_KEY in backend/.env) to check jobs on Google.")
     if JSEARCH.spend(automatic=False) is None:
         raise DiscoveryError(f"This month's {JSEARCH.a_month} JSearch searches are used up; they start again on the 1st.")
     where = (location or "").split(",")[0].strip()
-    query = f"{title} at {company}" + (f" in {where}" if where else " in India")
-    with client() as c:
-        r = c.get(
-            "https://api.openwebninja.com/jsearch/search-v2",
-            params={"query": query, "country": "in", "date_posted": "month", "num_pages": 1},
-            headers={"x-api-key": s.jsearch_api_key},
-        )
-    if r.status_code in (401, 403):
-        raise DiscoveryError("JSearch rejected the API key (JSEARCH_API_KEY), or its plan has run out.")
-    if r.status_code in (402, 429):
-        raise DiscoveryError("JSearch's plan limit is used up; try again later.")
-    data = _json(r, "JSearch").get("data") or {}
-    return [j for j in data.get("jobs") or [] if isinstance(j, dict)]
+    return _jsearch(f"{title} at {company} in {where or 'India'}", "month")
 
 
 # ------------------------------------------------------------------ SerpApi (Google Jobs, free plan)
@@ -212,11 +195,8 @@ def _posted_ago(text: Any) -> datetime | None:
 def _best_apply_link(options: list[dict[str, Any]], fallback: str | None) -> str | None:
     """Google lists several places to apply for one job. A link to the employer's own page or a plain job board comes
     first; the sites the app never reads (LinkedIn and the rest) come last, so a later still-open lookup can run."""
-    links = [str(o["link"]) for o in options if o.get("link")]
-    open_links = [x for x in links if not blocked_host(urlsplit(x).hostname)]
-    if open_links or links:
-        return (open_links or links)[0]
-    return fallback
+    links = [o["link"] for o in options if o.get("link")]
+    return min(links, key=lambda x: blocked_host(urlsplit(x).hostname), default=fallback)
 
 
 def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
@@ -245,30 +225,22 @@ def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
     if r.status_code == 429:
         raise DiscoveryError("SerpApi's plan limit is used up; it will be retried on the next check.")
     data = _json(r, "SerpApi")
-    if isinstance(data, dict) and data.get("error") and not data.get("jobs_results"):
+    if data.get("error") and not data.get("jobs_results"):
         # "Google hasn't returned any results for this query." is an empty answer, not a failure.
         if "hasn't returned any results" in str(data["error"]).lower():
             return []
         raise DiscoveryError(f"SerpApi: {strip_tags(str(data['error']))[:160]}")
-    results = data.get("jobs_results") if isinstance(data, dict) else None
-    if isinstance(results, dict):  # one page of the docs shows the jobs under a "jobs" key
-        results = results.get("jobs")
     out: list[RawPosting] = []
-    for j in results or []:
-        if not isinstance(j, dict):
-            continue
-        options = [o for o in j.get("apply_options") or [] if isinstance(o, dict) and o.get("link")]
-        link = _best_apply_link(options, j.get("share_link"))
-        extras: dict[str, Any] = j["detected_extensions"] if isinstance(j.get("detected_extensions"), dict) else {}
-        location = strip_tags(j.get("location")) or None
+    for j in data.get("jobs_results") or []:
+        extras = j.get("detected_extensions") or {}
         out.append(
             RawPosting(
                 source="serpapi",
                 external_id=str(j.get("job_id") or ""),
-                url=link,
+                url=_best_apply_link(j.get("apply_options") or [], j.get("share_link")),
                 title=strip_tags(j.get("title")),
                 company=strip_tags(j.get("company_name")),
-                location=location,
+                location=strip_tags(j.get("location")) or None,
                 description=strip_tags(j.get("description")),
                 posted_at=_posted_ago(extras.get("posted_at")),
                 india_checked=False,  # the search asks for India, but each job's own place decides
@@ -288,9 +260,6 @@ def fetch_himalayas(terms: SearchTerms) -> list[RawPosting]:
             if terms.india:
                 params["country"] = "IN"
             r = c.get("https://himalayas.app/jobs/api/search", params=params)
-            if r.status_code == 400 and "country" in params:
-                params.pop("country")
-                r = c.get("https://himalayas.app/jobs/api/search", params=params)
             for j in _json(r, "Himalayas").get("jobs") or []:
                 found.setdefault(str(j.get("guid") or j.get("applicationLink") or j.get("title")), j)
     out = []
@@ -412,7 +381,7 @@ def fetch_rss(url: str) -> list[RawPosting]:
             continue
         out.append(
             RawPosting(
-                source=f"rss:{host}"[:60],
+                source=f"rss:{host}",
                 external_id=(t("guid") or t(f"{_ATOM}id") or link)[:120] or None,
                 url=link or None,
                 title=role[:300],
