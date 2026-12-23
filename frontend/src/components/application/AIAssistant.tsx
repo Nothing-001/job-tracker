@@ -53,10 +53,11 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
     loadOutputs()
   }
 
-  // Tailoring starts from base versions only, so there a tailored version stands for the one it was made from.
+  // Tailoring starts from base versions only, so there a tailored version stands for the one it was made from. An
+  // application without a resume (one added from Discover) starts from your newest.
   const options = tab === 'tailor' ? bases : usable
   const parent = usable.find((r) => r.id === chosen)?.parent_id
-  const resumeId = [chosen, parent, bases[0]?.id, options[0]?.id].find((id) => options.some((r) => r.id === id)) ?? null
+  const resumeId = [chosen, parent, bases.at(-1)?.id, options[0]?.id].find((id) => options.some((r) => r.id === id)) ?? null
 
   const needsJD = (tab === 'tailor' || tab === 'prep') && !(app.jd_text ?? '').trim()
   const noResume = usable.length === 0

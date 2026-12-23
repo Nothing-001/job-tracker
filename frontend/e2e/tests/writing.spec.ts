@@ -21,11 +21,16 @@ test('a link that names a contact fills in who the email is to, however late the
 test('the AI tools start from the resume the application went out with', async ({ page }) => {
   await logIn(page)
   const sent = await api(page, 'POST', '/api/resumes', { name: 'Sent with this one', content: 'Python' })
-  await api(page, 'POST', '/api/resumes', { name: 'Newer', content: 'Go' })
+  const newer = await api(page, 'POST', '/api/resumes', { name: 'Newer', content: 'Go' })
   const app = await api(page, 'POST', '/api/applications', { company: 'Hooli', role: 'SDE', resume_version_id: sent.id })
   await late(page, '**/api/resumes')
   await page.goto(`/applications/${app.id}`)
   await expect(page.locator('.ai-controls select')).toHaveValue(String(sent.id))
+
+  // One without a resume, as Discover adds them, starts from the newest.
+  const added = await api(page, 'POST', '/api/applications', { company: 'Pied Piper', role: 'SDE' })
+  await page.goto(`/applications/${added.id}`)
+  await expect(page.locator('.ai-controls select')).toHaveValue(String(newer.id))
 })
 
 test('your facts are kept, and every version with text has a PDF until you attach one of your own', async ({ page }) => {
