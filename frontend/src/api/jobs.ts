@@ -129,6 +129,8 @@ export interface ReviewResult {
 export const jobsApi = {
   postings: (which: PostingQuery) => get<PostingPage>(`/api/jobs${query(which)}`),
   posting: (id: number) => get<Posting>(`/api/jobs/${id}`),
+  /** For a job stored without its description: read it from the job's own site, now that it's opened. */
+  readDescription: (id: number) => post<Posting>(`/api/jobs/${id}/description`),
   refreshJobs: () => post<RefreshStatus>('/api/jobs/refresh'),
   refreshStatus: () => get<RefreshStatus>('/api/jobs/refresh'),
   reviewJobs: (limit = 12) => post<RefreshStatus>(`/api/jobs/review?limit=${limit}`),

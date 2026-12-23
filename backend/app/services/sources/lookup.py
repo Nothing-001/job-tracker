@@ -25,7 +25,7 @@ from .oracle import oracle_site
 from .polite import check_host, client, resting
 from .radancy import job_posting_ld
 from .workday import HEADERS as WORKDAY_HEADERS
-from .workday import workday_site
+from .workday import WorkdaySite, workday_site
 
 GONE = (404, 410)
 _HIMALAYAS_JOB = re.compile(r"^/companies/[\w.-]+/jobs/[\w.-]+/?$")
@@ -124,26 +124,37 @@ def _page(_key: str, url: str, _external_id: str | None) -> bool | None:
     return _from_page(_get(url, headers=PAGE_HEADERS))
 
 
-def _workday(key: str, url: str, _external_id: str | None) -> bool | None:
-    site, parts = workday_site(key), urlsplit(url)
+def workday_path(site: WorkdaySite, url: str) -> str | None:
+    """A job's path on its site, as the site's API takes it."""
+    parts, base = urlsplit(url), urlsplit(site.careers_url).path
     path = re.sub(r"^/[a-z]{2}-[A-Z]{2}(?=/)", "", parts.path)  # a link copied from a browser may carry /en-US
-    base = urlsplit(site.careers_url).path
-    if parts.hostname != site.host or not path.startswith(base + "/job/"):
+    return path[len(base):] if parts.hostname == site.host and path.startswith(base + "/job/") else None
+
+
+def _workday(key: str, url: str, _external_id: str | None) -> bool | None:
+    site = workday_site(key)
+    path = workday_path(site, url)
+    if path is None:
         return None
-    r = _get(site.api + path[len(base):], headers=WORKDAY_HEADERS)
+    r = _get(site.api + path, headers=WORKDAY_HEADERS)
     # A job that was taken down is "permission denied" here, not "not found" (ten companies, 23 Dec 2026).
     if r.status_code == 403 and (r.json() or {}).get("errorCode") == "S22":
         return False
     return _has(r, "jobPostingInfo")
 
 
-def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
+def oracle_job(url: str) -> str | None:
     m = re.search(r"/job/([\w-]{1,40})/?$", urlsplit(url).path)
-    if not m:
+    return m.group(1) if m else None
+
+
+def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
+    job = oracle_job(url)
+    if job is None:
         return None
     site = oracle_site(key)
     r = _get(f"{site.api}/recruitingCEJobRequisitionDetails?onlyData=true"
-             f"&finder=ById;Id=%22{m.group(1)}%22,siteNumber={site.site}")
+             f"&finder=ById;Id=%22{job}%22,siteNumber={site.site}")
     if r.status_code in GONE:
         return False
     if r.status_code != 200:
@@ -152,13 +163,17 @@ def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
     return None if items is None else bool(items)
 
 
+def eightfold_job(url: str) -> str | None:
+    m = re.search(r"/(\d{6,})/?$", urlsplit(url).path)
+    return m.group(1) if m else None
+
+
 def _eightfold(domain: str, url: str, _external_id: str | None) -> bool | None:
     """The newer of Eightfold's two APIs knows. The older one still has the record of a job that was taken down (Ericsson,
     23 Dec 2026), so it's only asked where the newer one isn't switched on, and only its "not found" says something."""
-    m = re.search(r"/(\d{6,})/?$", urlsplit(url).path)
-    if not m:
+    pid, host = eightfold_job(url), eightfold_host(domain)
+    if pid is None:
         return None
-    pid, host = m.group(1), eightfold_host(domain)
     with client() as c:
         newer = c.get(f"https://{host}/api/pcsx/position_details", params={"position_id": pid, "domain": domain, "hl": "en"})
         if newer.status_code == 404 and "position not found" in newer.text.lower():
@@ -169,11 +184,17 @@ def _eightfold(domain: str, url: str, _external_id: str | None) -> bool | None:
     return False if older.status_code in GONE else None
 
 
-def _smartrecruiters(company: str, url: str, external_id: str | None) -> bool | None:
+def smartrecruiters_posting(company: str, url: str, external_id: str | None) -> str | None:
     pid = external_id or urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
-    if not re.fullmatch(r"[\w-]{1,60}", pid):
+    known = re.fullmatch(r"[\w-]{1,60}", pid)
+    return f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}" if known else None
+
+
+def _smartrecruiters(company: str, url: str, external_id: str | None) -> bool | None:
+    posting = smartrecruiters_posting(company, url, external_id)
+    if posting is None:
         return None
-    r = _get(f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}")
+    r = _get(posting)
     return False if r.status_code == 200 and r.json().get("active") is False else _has(r, "active")
 
 

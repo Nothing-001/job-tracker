@@ -12,6 +12,26 @@ test('Discover lists postings and opens a full description', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Show less' }).first()).toBeVisible()
 })
 
+test('a job stored without its description gets it as you open it, or says why not', async ({ page }) => {
+  const without: { id: number }[] = []
+  await page.route('**/api/jobs?**', async (route) => {
+    const list = await (await route.fetch()).json()
+    for (const job of list.items.slice(0, 2)) without.push(Object.assign(job, { description: null }))
+    await route.fulfill({ json: list })
+  })
+  await page.route('**/api/jobs/*/description', (route) => {
+    const first = route.request().url().includes(`/${without[0].id}/`)
+    const answer = first ? { json: { ...without[0], description: 'Read just now' } } : { status: 502, json: { detail: 'Its site no longer has this job.' } }
+    return route.fulfill(answer)
+  })
+  await logIn(page)
+  await page.goto('/discover')
+  await rows(page).nth(0).getByRole('button', { name: 'Details' }).click()
+  await expect(rows(page).nth(0)).toContainText('Read just now')
+  await rows(page).nth(1).getByRole('button', { name: 'Details' }).click()
+  await expect(rows(page).nth(1)).toContainText('Its site no longer has this job.')
+})
+
 const rows = (page: Page) => page.locator('.item.compact')
 const showMore = (page: Page) => page.getByRole('button', { name: /^Show \d+ more/ })
 /** How many jobs the tab has, from the "All sources (112)" choice. */

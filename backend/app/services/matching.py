@@ -8,6 +8,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -23,6 +24,7 @@ from .filters import canon_place, city_match, outside_cities, posting_visible, w
 from .fit import over_level, stated_years
 from .pay import from_ai
 from .pay_reference import PayReference
+from .sources import RawPosting, describable
 
 log = logging.getLogger("uvicorn.error")
 
@@ -69,13 +71,22 @@ def role_token_sets(roles: list[str]) -> list[set[str]]:
     return out
 
 
-def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosting]) -> None:
-    """A quick 0-100 pre-ranking: how much of each posting's vocabulary your resume covers, plus fit signals."""
-    if not postings:
-        return
-    docs = [set(tokens(f"{p.title} {p.title} {p.description or ''}")) for p in postings]
-    df = Counter(t for d in docs for t in d)
-    n = len(docs) + 1
+ENOUGH_WORDS = 100  # different words a posting needs for its score to count in full
+
+
+def _words(p: JobPosting) -> set[str]:
+    return set(tokens(f"{p.title} {p.description or ''}"))
+
+
+def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosting], among: list[JobPosting] | None = None) -> None:
+    """A quick 0-100 pre-ranking: how much of each posting's vocabulary your resume covers, plus fit signals. How rare a
+    word is counts, and that's judged among all of your postings (`among`; these ones by default), so scores from
+    different checks compare. A few words can't show much: under ENOUGH_WORDS the coverage counts in proportion, or a bare
+    title ("Software Engineer") would beat every job that says what it wants."""
+    docs = [_words(p) for p in postings]
+    corpus = docs if among is None or among is postings else [_words(p) for p in among]
+    df = Counter(t for d in corpus for t in d)
+    n = len(corpus) + 1
     have = set(tokens(resume_text + " " + " ".join(prefs.roles)))
     role_sets = role_token_sets(prefs.roles)
     places = [canon_place(x) for x in prefs.locations]
@@ -85,7 +96,7 @@ def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosti
             continue
         w = {t: math.log((n + 1) / (df[t] + 0.5)) + 0.2 for t in d}
         coverage = sum(w[t] for t in d if t in have) / sum(w.values())
-        score = min(85.0, coverage * 190)
+        score = min(85.0, coverage * 190) * min(1.0, len(d) / ENOUGH_WORDS)
         title_tokens = set(tokens(p.title))
         if any(rs and rs <= title_tokens for rs in role_sets):
             score += 15
@@ -94,6 +105,17 @@ def keyword_scores(resume_text: str, prefs: Preferences, postings: list[JobPosti
         if over_level(stated_years(p.description), prefs.level):
             score -= 25
         p.keyword_score = round(max(0.0, min(100.0, score)), 1)
+
+
+def promising(prefs: Preferences) -> Callable[[RawPosting], tuple]:
+    """For choosing whose description to read first, from what a listing says: one of your roles in the title, then one of
+    your cities, then the newest."""
+    role_sets, places = role_token_sets(prefs.roles), [canon_place(x) for x in prefs.locations]
+
+    def rank(raw: RawPosting) -> tuple:
+        title = set(tokens(raw.title))
+        return any(rs and rs <= title for rs in role_sets), city_match(raw.location, places), raw.posted_at or datetime.min
+    return rank
 
 
 # ------------------------------------------------------------------ the score shown
@@ -161,8 +183,10 @@ def job_for_ai(p: JobPosting, reference: PayReference | None = None) -> dict:
 def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
     """The AI hasn't reviewed this job, and would. A job that asks for more experience than your level (3+ years for an
     intern, fresher or junior search) is left out: whatever the AI said, its score would be capped below the minimum
-    (AI_CAP_OVER_LEVEL), so a review would spend AI usage without changing what you see."""
-    return p.ai_score is None and not over_level(stated_years(p.description), prefs.level)
+    (AI_CAP_OVER_LEVEL), so a review would spend AI usage without changing what you see. So is a job whose description the
+    app has yet to read from its site: from a title the AI can only guess."""
+    unread = not p.description and describable(p.source)
+    return p.ai_score is None and not unread and not over_level(stated_years(p.description), prefs.level)
 
 
 def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -> list[JobPosting]:

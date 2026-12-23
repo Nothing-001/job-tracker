@@ -172,6 +172,13 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   report's `silent`). Per-job lookups live in
   `sources/lookup.py`; title searches for LinkedIn alert jobs (to find the same job on the company's own site) in
   `sources/find.py`.
+- Descriptions: many sites list jobs without them, so a check reads up to `DETAILS_TOTAL` (400; 12 a site,
+  `fetching.read_descriptions`), first for jobs the AI judged by their title, then by role, city and date. The rest are
+  stored without: the next checks fill them in (`PostingIndex.undescribed`, `texts.fill`), and opening one reads it at
+  once (`POST /api/jobs/{id}/description`, `texts.read_now`, `sources/describe.py`). Until 23 Dec nothing went back for
+  them: when Kush added India, 1,340 jobs came in and 856 in New had no text, on top of the list, because a bare title
+  covers all of its few words. `keyword_scores` now counts under `ENOUGH_WORDS` in proportion, and each check scores
+  every listed job again on one scale. The AI isn't asked about a job whose description can still be read.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
   AI.
 
@@ -270,4 +277,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #71.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #72.

@@ -54,12 +54,12 @@ def fetch_smartrecruiters(cid: str, company: str | None = None, terms: SearchTer
                 location=_with(where, "Remote" if loc.get("remote") else None) or None,
                 posted_at=parse_iso(p.get("releasedDate")),
                 india_checked=india and country == "in",
-                details=partial(_details, f"{base}/{pid}", what),
+                details=partial(smartrecruiters_details, f"{base}/{pid}", what),
             )
         )
     return out
 
 
-def _details(url: str, what: str) -> dict:
+def smartrecruiters_details(url: str, what: str) -> dict:
     sections = (get_json(url, what).get("jobAd") or {}).get("sections") or {}
     return {"description": _texts((s or {}).get("text") for s in sections.values())}

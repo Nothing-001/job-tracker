@@ -87,7 +87,7 @@ def ld_location(info: dict) -> str | None:
     return _join(out, "; ") or None
 
 
-def _details(url: str) -> dict:
+def radancy_details(url: str) -> dict:
     with client() as c:
         r = c.get(url, headers=PAGE_HEADERS)
     if r.status_code >= 300:
@@ -117,7 +117,7 @@ def fetch_radancy(key: str, company: str | None = None) -> list[RawPosting]:
                 url=url,
                 external_id=job_id,
                 india_checked=is_indian(where),
-                details=partial(_details, url),
+                details=partial(radancy_details, url),
             )
         )
     if not out:

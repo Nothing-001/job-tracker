@@ -5,6 +5,7 @@ import logging
 import re
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -23,8 +24,8 @@ from .sources import DiscoveryError, RawPosting, is_indian
 log = logging.getLogger("uvicorn.error")
 
 REDETECT_DAYS = 7
-DETAILS_PER_SOURCE = 12
-DETAILS_TOTAL = 200
+DETAILS_PER_SOURCE = 12  # descriptions a check reads from one site...
+DETAILS_TOTAL = 400  # ...and in all, several sites side by side
 
 
 @dataclass
@@ -220,14 +221,15 @@ def _apply_details(raw: RawPosting) -> None:
         raw.posted_at = info["posted_at"]
 
 
-def read_descriptions(candidates: list[tuple[SourceResult, RawPosting]], workers: int, progress: Progress) -> None:
-    """Full descriptions (and exact locations) for postings whose listing lacks them: at most DETAILS_PER_SOURCE
-    per source and DETAILS_TOTAL in all."""
+def read_descriptions(raws: list[RawPosting], worth: Callable[[RawPosting], tuple], workers: int, progress: Progress) -> None:
+    """Full descriptions (and exact locations) for postings whose listing lacks them, the ones most `worth` it first: at most
+    DETAILS_PER_SOURCE per source and DETAILS_TOTAL in all. The others are stored without, and get theirs from a later
+    check, or when you open one (texts.py)."""
     per_source: Counter = Counter()
     todo: list[RawPosting] = []
-    for res, raw in candidates:
-        if raw.details and per_source[res.token] < DETAILS_PER_SOURCE and len(todo) < DETAILS_TOTAL:
-            per_source[res.token] += 1
+    for raw in sorted((r for r in raws if r.details), key=worth, reverse=True):
+        if per_source[raw.source] < DETAILS_PER_SOURCE and len(todo) < DETAILS_TOTAL:
+            per_source[raw.source] += 1
             todo.append(raw)
     if not todo:
         return

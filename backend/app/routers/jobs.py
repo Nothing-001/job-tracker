@@ -12,7 +12,7 @@ from ..models import JobPosting
 from ..owner import use_ai
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, Link
-from ..services import listing, source_status
+from ..services import listing, source_status, texts
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import CHECKS, run_discovery, run_review
@@ -131,6 +131,15 @@ def get_posting(posting_id: int, db: Db, user: Me):
     return posting_out(owned(db, user, JobPosting, posting_id), preferences_of(db, user))
 
 
+@router.post("/{posting_id}/description", response_model=PostingOut)
+def read_description(posting_id: int, db: Db, user: Me, llm: AnyAI):
+    """One posting that was stored without its description, read from its own site now that you've opened it."""
+    limiter.check(f"description:{user.id}", 120, 3600)
+    p = owned(db, user, JobPosting, posting_id)
+    texts.read_now(db, user, p, use_ai(db, user, llm))
+    return posting_out(p, preferences_of(db, user))
+
+
 @router.patch("/{posting_id}", response_model=PostingOut)
 def update_posting(posting_id: int, body: PostingUpdate, db: Db, user: Me):
     p = owned(db, user, JobPosting, posting_id)
@@ -204,6 +213,7 @@ def google_check(posting_id: int, db: Db, user: Me):
 @router.post("/{posting_id}/add", response_model=ApplicationOut)
 def add_to_pipeline(posting_id: int, db: Db, user: Me):
     p = owned(db, user, JobPosting, posting_id)
+    texts.try_now(db, user, p)
     return ApplicationOut.model_validate(add_to_board(db, p, preferences_of(db, user)))
 
 

@@ -145,7 +145,7 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
     return same[0] if len(same) == 1 else None
 
 
-def _followed(p: JobPosting) -> tuple[str, str | None, str | None] | None:
+def where_to_ask(p: JobPosting) -> tuple[str, str | None, str | None] | None:
     """Where a job's state is read: its twin, the site an imported link is on, or its own source."""
     if p.twin_url and p.twin_source:
         return p.twin_source, p.twin_url, None
@@ -164,7 +164,7 @@ def _followed(p: JobPosting) -> tuple[str, str | None, str | None] | None:
 _BOARD = {"workday": "Workday site", "greenhouse": "Greenhouse board", "lever": "Lever board"}
 
 
-def _where(kind: str, company: str | None) -> str:
+def site_name(kind: str, company: str | None) -> str:
     if kind == "himalayas":
         return "Himalayas"
     if kind == "page":
@@ -177,14 +177,14 @@ def check_now(p: JobPosting, lookup: Lookup | None = None, now: datetime | None 
     asked), or "unsupported" when there's nowhere to ask (an alert job with no twin yet, a site with no lookup).
     "open" counts as seeing the job and reopens one a check had closed. "gone" only reports: a check closes a job
     on answers from different days, or you do."""
-    followed = _followed(p)
+    followed = where_to_ask(p)
     if followed is None or kind_of(followed[0]) not in CHECKS:
         return "unsupported", None
     src, url, eid = followed
     still = (lookup or still_open)(src, url, eid)
     if still is True:
         _open(p, now or utcnow())
-    return ANSWER[still], _where(kind_of(src), p.company)
+    return ANSWER[still], site_name(kind_of(src), p.company)
 
 
 @dataclass
@@ -351,7 +351,7 @@ class _Tracker:
             JobPosting.user_id == self.user.id, JobPosting.status.in_(ACTIVE),
             or_(JobPosting.closed_at.is_(None), JobPosting.closed_by == "check"),
         )):
-            followed = _followed(p)
+            followed = where_to_ask(p)
             if followed is None:
                 continue
             ask = _Ask(p, *followed)
