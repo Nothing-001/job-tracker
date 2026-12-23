@@ -340,11 +340,12 @@ frontend/e2e/          Playwright end-to-end tests of the built website
 frontend/src/
   api/                 typed API client, one file per area (jobs, applications, gmail…); import it as `../api`
   pages/               Board, Discover, Inbox, Outreach, ApplicationPage, Upcoming, Analytics, Resumes, Settings, Login
-  components/          what pages share: Feedback (toasts and confirmations), Modal, ui, Icon, ExternalLink (every link to
-                       another site)…, and a folder of parts for each page made of several: application, board, discover,
-                       outreach and settings (a card or a form each)
-  hooks.ts             loading, polling and button presses for every page: late answers are dropped, there's one polling
-                       loop, a second press is held back, and what went wrong is shown
+  components/          what pages share: form (a box, a choice, a tick, the end of a form), ui (headers, tabs, rows, figures…),
+                       Feedback (toasts and questions), Modal, Icon, ExternalLink (every link to another site)…, and a folder
+                       of parts for each page made of several: application, board, discover, outreach and settings
+  hooks.ts             loading, polling, forms and button presses for every page: late answers are dropped, there's one
+                       polling loop, a second press is held back, and what went wrong is shown
+  util.ts              dates, words, file names, links and pay, as every page writes them
   pwa.ts               install prompt, service worker and notification subscriptions
 frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/
 ```

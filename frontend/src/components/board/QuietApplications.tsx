@@ -4,6 +4,7 @@ import { api, label } from '../../api'
 import type { Application, QuietApplication } from '../../api'
 import { useAction } from '../../hooks'
 import Modal from '../Modal'
+import { Row } from '../ui'
 
 /** "Looks ghosted?": applications with no news for weeks, to mark ghosted or leave for two more weeks. */
 export function QuietApplications({ apps, onGhosted }: { apps: Application[]; onGhosted: () => void }) {
@@ -43,24 +44,19 @@ export function QuietApplications({ apps, onGhosted }: { apps: Application[]; on
             Still waiting on these. Mark one ghosted to move it to Closed, or press Not yet to be asked again in two weeks.
           </p>
           {quiet.map((q) => (
-            <div className="setting-row" key={q.id}>
-              <div className="grow">
-                <div className="row-title">
-                  <Link to={`/applications/${q.id}`}>{q.company}</Link> · {q.role}
-                </div>
-                <div className="muted small-text">
-                  {label(q.status)} · last news {q.days} days ago
-                </div>
-              </div>
-              <div className="head-actions">
-                <button className="small" onClick={() => settleQuiet(q.id, true)}>
-                  Mark ghosted
-                </button>
-                <button className="ghost small" onClick={() => settleQuiet(q.id, false)}>
-                  Not yet
-                </button>
-              </div>
-            </div>
+            <Row key={q.id} title={<><Link to={`/applications/${q.id}`}>{q.company}</Link> · {q.role}</>}
+              actions={
+                <>
+                  <button className="small" onClick={() => settleQuiet(q.id, true)}>
+                    Mark ghosted
+                  </button>
+                  <button className="ghost small" onClick={() => settleQuiet(q.id, false)}>
+                    Not yet
+                  </button>
+                </>
+              }>
+              {label(q.status)} · last news {q.days} days ago
+            </Row>
           ))}
         </Modal>
       )}

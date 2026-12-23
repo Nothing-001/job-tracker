@@ -95,7 +95,7 @@ def _boards(prefs: Preferences, last: _LastCheck) -> list[dict]:
 def _alerts(db: Session, user: User) -> list[dict]:
     coverage = alert_coverage(db, user.id)
     none_yet = {"emails": 0, "jobs": 0, "last_email": None}
-    return [{"id": b.id, "name": b.name, "setup_url": b.url, **none_yet, **coverage.get(b.id, {})} for b in JOB_BOARDS]
+    return [{"id": b.id, "name": b.name, "setup_url": b.url, **none_yet, **coverage.get(b.id, {})} for b in JOB_BOARDS if b.url]
 
 
 def last_run(report: dict) -> dict | None:

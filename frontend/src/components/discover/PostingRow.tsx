@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import type { Posting } from '../../api'
-import { fmtDate, fmtUtc, openExternal, safeHref } from '../../util'
+import { fmtDate, fmtUtc, openExternal, safeHref, SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { ScorePill } from '../ui'
 import { PayInline } from './PayLabels'
 import { PostingDetails } from './PostingDetails'
-import { SEP } from './types'
 import type { View } from './types'
 
 interface RowProps {
@@ -35,13 +34,10 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
       <div className="item-main">
         <div className="item-title">
           <span className="item-name">{p.title}</span>
-          {p.source_link ? (
-            <ExternalLink className="tag" href={p.source_link} title="Listing source">
-              via {p.source_label}
-            </ExternalLink>
-          ) : (
-            <span className="tag">{p.source_label}</span>
-          )}
+          <ExternalLink className="tag" href={p.source_link} title={p.source_link ? 'Listing source' : undefined}>
+            {p.source_link && 'via '}
+            {p.source_label}
+          </ExternalLink>
           {!p.closed_at && p.unverified_days >= 4 && (
             <span className="tag exp-tag"
               title="No check has confirmed this job lately, usually because its site refuses the app. It may already be gone: open the link to be sure.">

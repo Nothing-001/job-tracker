@@ -1,6 +1,6 @@
 // Discover → Rate: your ratings, and how each way of ranking jobs does on them.
 
-import { json, request } from './client'
+import { get, post, put } from './client'
 import type { Posting } from './jobs'
 
 export type Ranker = 'keywords' | 'meaning' | 'learned'
@@ -39,11 +39,10 @@ export interface RankingInfo {
 }
 
 export const rankingApi = {
-  ranking: () => request<RankingInfo>('/api/ranking'),
-  nextToRate: (skip: number[]) => request<Posting | null>(`/api/ranking/next?skip=${skip.join(',')}`),
-  ratePosting: (id: number, label: number | null) =>
-    request<Posting>(`/api/jobs/${id}/label`, { method: 'POST', body: json({ label }) }),
-  chooseRanker: (ranker: Ranker) => request<RankingInfo>('/api/ranking/ranker', { method: 'PUT', body: json({ ranker }) }),
-  prepareMeaning: () => request<RankingInfo>('/api/ranking/meaning', { method: 'POST' }),
-  compareProviders: () => request<RankingInfo>('/api/ranking/compare', { method: 'POST' }),
+  ranking: () => get<RankingInfo>('/api/ranking'),
+  nextToRate: (skip: number[]) => get<Posting | null>(`/api/ranking/next?skip=${skip.join(',')}`),
+  ratePosting: (id: number, label: number | null) => post<Posting>(`/api/jobs/${id}/label`, { label }),
+  chooseRanker: (ranker: Ranker) => put<RankingInfo>('/api/ranking/ranker', { ranker }),
+  prepareMeaning: () => post<RankingInfo>('/api/ranking/meaning'),
+  compareProviders: () => post<RankingInfo>('/api/ranking/compare'),
 }

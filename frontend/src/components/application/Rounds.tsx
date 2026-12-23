@@ -1,35 +1,32 @@
 import { useState } from 'react'
 import { api, label } from '../../api'
-import type { ApplicationDetail } from '../../api'
+import type { ApplicationDetail, RoundFields } from '../../api'
 import { useAction } from '../../hooks'
 import { fmtDateTime } from '../../util'
-import { useConfirm } from '../Feedback'
 import Icon from '../Icon'
 import RoundEditor from './RoundEditor'
-import type { RoundDraft } from './RoundEditor'
 
 /** The interview rounds of one application: each opens to edit in place. */
 export function Rounds({ app, onChanged }: { app: ApplicationDetail; onChanged: () => void }) {
-  const confirm = useConfirm()
-  const { run } = useAction()
+  const { runIf } = useAction()
   const [addingRound, setAddingRound] = useState(false)
   const [editingRound, setEditingRound] = useState<number | null>(null)
-  const addRound = async (d: RoundDraft) => {
+  const add = async (d: RoundFields) => {
     await api.addRound(app.id, d)
     setAddingRound(false)
     onChanged()
   }
-  const saveRound = (roundId: number) => async (d: RoundDraft) => {
-    await api.updateRound(roundId, d)
+  const save = (id: number) => async (d: RoundFields) => {
+    await api.updateRound(id, d)
     setEditingRound(null)
     onChanged()
   }
-  const deleteRound = (roundId: number) => async () => {
-    if (!(await confirm({ title: 'Delete this round?', confirmLabel: 'Delete', danger: true }))) return
-    await run(() => api.deleteRound(roundId))
-    setEditingRound(null)
-    onChanged()
-  }
+  const remove = (id: number) => () =>
+    runIf({ title: 'Delete this round?' }, async () => {
+      await api.deleteRound(id)
+      setEditingRound(null)
+      onChanged()
+    })
 
   return (
     <div className="card">
@@ -41,7 +38,7 @@ export function Rounds({ app, onChanged }: { app: ApplicationDetail; onChanged: 
           </button>
         )}
       </div>
-      {addingRound && <RoundEditor onSave={addRound} onCancel={() => setAddingRound(false)} />}
+      {addingRound && <RoundEditor onSave={add} onCancel={() => setAddingRound(false)} />}
       {app.rounds.length === 0 && !addingRound && (
         <p className="muted">No rounds yet. Log the OA or first interview here; the status moves forward on its own.</p>
       )}
@@ -49,7 +46,7 @@ export function Rounds({ app, onChanged }: { app: ApplicationDetail; onChanged: 
         {app.rounds.map((r) =>
           editingRound === r.id ? (
             <li key={r.id}>
-              <RoundEditor initial={r} onSave={saveRound(r.id)} onCancel={() => setEditingRound(null)} onDelete={deleteRound(r.id)} />
+              <RoundEditor initial={r} onSave={save(r.id)} onCancel={() => setEditingRound(null)} onDelete={remove(r.id)} />
             </li>
           ) : (
             <li

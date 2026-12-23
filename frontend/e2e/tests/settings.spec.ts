@@ -1,6 +1,6 @@
 // Settings: what's saved stays saved, and what the server says is what's shown.
 import { expect, test } from '@playwright/test'
-import { logIn } from './helpers'
+import { api, logIn } from './helpers'
 
 test('settings keep what you saved when you switch tabs', async ({ page }) => {
   await logIn(page)
@@ -22,18 +22,12 @@ test('settings keep what you saved when you switch tabs', async ({ page }) => {
 
 test('saving Job search leaves alone what another page changed', async ({ page }) => {
   await logIn(page)
-  const api = async (method: string, path: string, data?: unknown) => {
-    const token = await page.evaluate(() => localStorage.getItem('jt_token'))
-    const res = await page.request.fetch(path, { method, data, headers: { Authorization: `Bearer ${token}` } })
-    expect(res.ok()).toBeTruthy()
-    return res.json()
-  }
   await page.goto('/settings?tab=search')
   await page.getByLabel('Ignore postings older than (days)').fill('60')
-  await api('PUT', '/api/notifications/settings', { matches: false, digest: false, ghost_after_days: 0 }) // say, on the phone
+  await api(page, 'PUT', '/api/notifications/settings', { matches: false, digest: false, ghost_after_days: 0 }) // say, on the phone
   await page.getByRole('button', { name: 'Save job search' }).click()
   await expect(page.getByText(/^Job search saved/)).toBeVisible()
-  const { preferences } = await api('GET', '/api/settings')
+  const { preferences } = await api(page, 'GET', '/api/settings')
   expect(preferences).toMatchObject({ max_age_days: 60, notify_matches: false, notify_digest: false, ghost_after_days: 0 })
 })
 

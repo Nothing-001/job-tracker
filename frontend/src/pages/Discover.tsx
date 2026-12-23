@@ -13,10 +13,11 @@ import type { From, View } from '../components/discover/types'
 import { useJobPages } from '../components/discover/useJobPages'
 import { WaitingGroup } from '../components/discover/WaitingGroup'
 import { useToast } from '../components/Feedback'
+import { Options } from '../components/form'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
 import { useAction, useLoad, usePolling, useSettled } from '../hooks'
-import { ago, fmtUtc, utcTime } from '../util'
+import { ago, fmtUtc, plural, utcTime } from '../util'
 
 const VIEWS: { k: View; label: string }[] = [
   { k: 'new', label: 'New' },
@@ -28,6 +29,9 @@ const VIEWS: { k: View; label: string }[] = [
   { k: 'sources', label: 'Sources' },
   { k: 'rate', label: 'Rate' },
 ]
+
+const SORTS = [['match', 'Best match first'], ['pay', 'Highest pay first'], ['newest', 'Newest first']] as const
+const FROM = [['all', 'All sources'], ['company', 'Company careers sites'], ['alerts', 'Job-alert emails'], ['boards', 'Job boards & feeds']] as const
 
 /** Where jobs come from, and whether the last check was over a day ago: Job Tracker wasn't running. */
 const sourcesNow = async () => {
@@ -44,21 +48,23 @@ export default function Discover() {
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
   const { data: loaded, reload: loadSources } = useLoad(sourcesNow)
   const sources = loaded?.sources ?? null
-  const [minScore, setMinScore] = useState<number | null>(null)
+  const { data: settings, error: noSettings } = useLoad(api.settings, 'quiet')
+  const { data: ai } = useLoad(api.aiStatus, 'quiet')
+  const aiReady = ai?.available ?? false
+  const [chosenMin, setMinScore] = useState<number | null>(null)
+  // null until your settings have loaded; without them, list everything rather than nothing
+  const minScore = chosenMin ?? settings?.preferences.min_score ?? (noSettings ? 0 : null)
   const [q, setQ] = useState('')
   const [from, setFrom] = useState<From>('all')
   const { run, isBusy } = useAction()
   const [check, setCheck] = useState<RefreshStatus | null>(null)
   const [importing, setImporting] = useState(false)
-  const [sort, setSort] = useState<'match' | 'pay' | 'newest'>('match')
-  const [aiReady, setAiReady] = useState(false)
-  const [googleReady, setGoogleReady] = useState(false)
-  const [aiPerRun, setAiPerRun] = useState(12)
+  const [sort, setSort] = useState<PostingQuery['sort']>('match')
   const [showWaiting, setShowWaiting] = useState(false)
 
   // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
   const search = useSettled(q)
-  const min = useSettled(minScore) ?? minScore // null until your settings have loaded
+  const min = useSettled(minScore) ?? minScore
   const query = useMemo<PostingQuery | null>(() => {
     if (view === 'sources' || view === 'rate' || (view === 'new' && min === null)) return null
     return { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 0) : undefined }
@@ -85,33 +91,20 @@ export default function Discover() {
     waiting.change(p)
   }
 
-  useEffect(() => {
-    api
-      .settings()
-      .then((s) => {
-        setMinScore((m) => m ?? s.preferences.min_score)
-        setAiPerRun(s.preferences.ai_per_run)
-        setGoogleReady(s.features.google_check)
-      })
-      .catch(() => setMinScore((m) => m ?? 0)) // list everything rather than nothing
-    api.aiStatus().then((s) => setAiReady(s.available)).catch(() => {})
-  }, [])
-
   // ---- a check or a review, which runs in the background on the server
-  const { start: watch } = usePolling({
+  const watch = usePolling({
     ask: api.refreshStatus,
     every: 1500,
     settled: (st) => {
       setCheck(st)
       if (st.state === 'running') return false
-      const r = st.result
-      if (st.state === 'done' && r && r.kind === 'review') {
-        const n = r.ai_scored
-        toast.success(n ? `The AI reviewed ${n} posting${n === 1 ? '' : 's'}` : 'Nothing was waiting for a review')
-      } else if (st.state === 'done' && r && r.kind !== 'review') {
+      const r = st.state === 'done' ? st.result : null
+      if (r && 'sources' in r) {
         toast.success(`Checked ${r.sources.length} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
         const failed = r.sources.filter((s) => !s.ok && !s.skipped).length
-        if (failed) toast.info(`${failed} source${failed === 1 ? '' : 's'} couldn't be read. See the Sources tab.`)
+        if (failed) toast.info(`${plural(failed, 'source')} couldn't be read. See the Sources tab.`)
+      } else if (r) {
+        toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')
       } else if (st.state === 'error') {
         toast.error(st.error ?? 'The check failed.')
       }
@@ -134,15 +127,12 @@ export default function Discover() {
       setCheck(await what())
       watch()
     }, 'check')
-  const refresh = () => begin(api.refreshJobs)
-  const reviewNow = () => begin(() => api.reviewJobs(12))
 
   // ---- what you do to one job
   const act = async (p: Posting, status: 'saved' | 'dismissed' | 'new') => {
     leaves(p)
     if (!(await run(() => api.setPostingStatus(p.id, status), `move ${p.id}`))) reload()
   }
-
   // Closed jobs leave New, and Not closed takes one off the Closed list; anywhere else the row just updates.
   const markClosed = async (p: Posting, closed: boolean) => {
     const gone = (view === 'new' && closed) || (view === 'closed' && !closed)
@@ -174,11 +164,10 @@ export default function Discover() {
   const running = check?.state === 'running'
   const lastRan = sources?.last_run?.ran_at ?? null
   const page = matches.page
-  const count = (k: From) => (page ? ` (${page.counts[k]})` : '')
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
   const row = (p: Posting) => (
-    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={googleReady} estimating={isBusy(`pay ${p.id}`)}
+    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!settings?.features.google_check} estimating={isBusy(`pay ${p.id}`)}
       onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
   )
   const noSources = sources !== null && sources.planned === 0
@@ -198,7 +187,7 @@ export default function Discover() {
             <button onClick={() => setImporting(true)}>
               <Icon name="link" /> Import a job
             </button>
-            <button className="primary" onClick={refresh} disabled={running}>
+            <button className="primary" onClick={() => begin(api.refreshJobs)} disabled={running}>
               {running ? <Spinner /> : <Icon name="refresh" />} {running ? 'Checking…' : 'Check now'}
             </button>
           </>
@@ -223,15 +212,10 @@ export default function Discover() {
               <input placeholder="Search title, company, location" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <select value={from} onChange={(e) => setFrom(e.target.value as From)} aria-label="Where from">
-              <option value="all">All sources{count('all')}</option>
-              <option value="company">Company careers sites{count('company')}</option>
-              <option value="alerts">Job-alert emails{count('alerts')}</option>
-              <option value="boards">Job boards &amp; feeds{count('boards')}</option>
+              <Options of={FROM.map(([k, name]) => [k, page ? `${name} (${page.counts[k]})` : name])} />
             </select>
             <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort">
-              <option value="match">Best match first</option>
-              <option value="pay">Highest pay first</option>
-              <option value="newest">Newest first</option>
+              <Options of={SORTS} />
             </select>
             {view === 'new' && (
               <label className="check">
@@ -251,12 +235,12 @@ export default function Discover() {
               <ShowMore list={matches} />
               {page.items.length > 0 && reviewedBelow > 0 && (
                 <p className="muted small-text">
-                  {reviewedBelow} more posting{reviewedBelow === 1 ? '' : 's'} scored below {minScore}. Lower the minimum score to see them.
+                  {plural(reviewedBelow, 'more posting')} scored below {minScore}. Lower the minimum score to see them.
                 </p>
               )}
               {inWaiting > 0 && (
-                <WaitingGroup count={inWaiting} list={waiting} row={row} aiReady={aiReady} aiPerRun={aiPerRun} minScore={minScore} running={running}
-                  shown={showWaiting} onToggle={() => setShowWaiting(!showWaiting)} onReview={reviewNow} />
+                <WaitingGroup count={inWaiting} list={waiting} row={row} aiReady={aiReady} aiPerRun={settings?.preferences.ai_per_run ?? 12} minScore={minScore}
+                  running={running} shown={showWaiting} onToggle={() => setShowWaiting(!showWaiting)} onReview={() => begin(() => api.reviewJobs(12))} />
               )}
             </>
           )}

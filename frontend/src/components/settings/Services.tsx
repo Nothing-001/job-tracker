@@ -1,25 +1,21 @@
-import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../../api'
-import type { AIStatus, AutofillStatus, SettingsData } from '../../api'
+import type { SettingsData } from '../../api'
+import { useLoad } from '../../hooks'
+import { Row } from '../ui'
 
 /** The AI, the search sources that need a key, form filling and LaTeX: whether each is set up, and how to. */
 export function Services({ data }: { data: SettingsData }) {
-  const [ai, setAi] = useState<AIStatus | null>(null)
-  const [autofill, setAutofill] = useState<AutofillStatus | null>(null)
-  const [latex, setLatex] = useState<{ available: boolean; compiler: string | null } | null>(null)
-  useEffect(() => {
-    api.aiStatus().then(setAi).catch(() => {})
-    api.autofillStatus().then(setAutofill).catch(() => {})
-    api.latexStatus().then(setLatex).catch(() => {})
-  }, [])
+  const { data: ai } = useLoad(api.aiStatus, 'quiet')
+  const { data: autofill } = useLoad(api.autofillStatus, 'quiet')
+  const { data: latex } = useLoad(api.latexStatus, 'quiet')
 
   return (
     <div className="card">
       <h2>Other services</h2>
       <StatusRow title="AI" ok={ai ? ai.available : null}>
         {ai ? `${ai.provider === 'claude_code' ? 'Claude Code' : 'Anthropic API'} · ${ai.detail}` : 'Checking…'}
-        {ai?.usage && <div className="muted small-text">{ai.usage}</div>}
+        {ai?.usage && <div>{ai.usage}</div>}
       </StatusRow>
       {data.keyed_sources.map((k) => (
         <StatusRow key={k.id} title={k.name} ok={k.ready}>
@@ -47,17 +43,11 @@ export function Services({ data }: { data: SettingsData }) {
   )
 }
 
-function StatusRow({ title, ok, children, action }: { title: string; ok: boolean | null; children: ReactNode; action?: ReactNode }) {
+/** `ok` is null while it's being checked. */
+function StatusRow({ title, ok, children }: { title: string; ok: boolean | null; children: ReactNode }) {
   return (
-    <div className="setting-row">
-      <div>
-        <div style={{ fontWeight: 600, display: 'flex', gap: 8, alignItems: 'center' }}>
-          {title}
-          {ok !== null && <span className={`tag ${ok ? 'st-ok' : 'st-error'}`}>{ok ? 'Ready' : 'Not set up'}</span>}
-        </div>
-        <div className="muted small-text">{children}</div>
-      </div>
-      {action}
-    </div>
+    <Row title={title} tag={ok !== null && <span className={`tag ${ok ? 'st-ok' : 'st-error'}`}>{ok ? 'Ready' : 'Not set up'}</span>}>
+      {children}
+    </Row>
   )
 }

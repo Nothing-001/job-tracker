@@ -1,12 +1,12 @@
-import { useState } from 'react'
 import { api, label } from '../api'
 import type { RateRow } from '../api'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
 import { useLoad } from '../hooks'
 
+const BARS = ['cleared', 'failed', 'pending'] as const // in the order the bars show them
+
 export default function AnalyticsPage() {
-  const [error, setError] = useState<string | null>(null)
-  const { data: a } = useLoad(api.analytics, setError)
+  const { data: a, error } = useLoad(api.analytics, 'inline')
 
   if (error) return <div className="error">{error}</div>
   if (!a) return <Skeleton rows={3} />
@@ -50,17 +50,15 @@ export default function AnalyticsPage() {
           <h2>Where you lose: rounds by type</h2>
           {a.rounds_by_type.length === 0 && <p className="muted">Log interview rounds to see this.</p>}
           <div className="legend">
-            <span><i className="sw cleared" /> Cleared</span>
-            <span><i className="sw failed" /> Failed</span>
-            <span><i className="sw pending" /> Pending</span>
+            {BARS.map((o) => (
+              <span key={o}><i className={`sw ${o}`} /> {label(o)}</span>
+            ))}
           </div>
           {a.rounds_by_type.map((r) => (
             <div className="bar-row" key={r.round_type}>
               <span className="bar-label">{label(r.round_type)}</span>
               <div className="stack" style={{ width: `${(100 * (r.cleared + r.failed + r.pending)) / maxRound}%` }}>
-                {r.cleared > 0 && <div className="seg cleared" style={{ flex: r.cleared }} title={`${r.cleared} cleared`} />}
-                {r.failed > 0 && <div className="seg failed" style={{ flex: r.failed }} title={`${r.failed} failed`} />}
-                {r.pending > 0 && <div className="seg pending" style={{ flex: r.pending }} title={`${r.pending} pending`} />}
+                {BARS.map((o) => r[o] > 0 && <div key={o} className={`seg ${o}`} style={{ flex: r[o] }} title={`${r[o]} ${o}`} />)}
               </div>
               <span className="bar-num">
                 {r.cleared}/{r.cleared + r.failed}
@@ -101,7 +99,7 @@ function RateTable({ title, rows, fmt = (k) => k }: { title: string; rows: RateR
       <table className="rates">
         <thead>
           <tr>
-            <th></th>
+            <th />
             <th>Applied</th>
             <th>Shortlisted</th>
             <th>Offers</th>

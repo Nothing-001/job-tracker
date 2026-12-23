@@ -106,16 +106,20 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   never leave flushed changes uncommitted while a site, the AI or a push service is being asked. A check
   commits after storing, after `closing.track` and after each AI batch (`tests/test_check_in_steps.py`).
 - **Website pages** load, poll and act with the hooks in `frontend/src/hooks.ts`: `useLoad` and `usePolling` drop answers
-  that arrive after you've moved on and keep one polling loop; `useAction` is what a button does (once however often
-  it's pressed, with what went wrong shown). `npm run lint` fails on an error toast written by hand. A settings form
+  that arrive after you've moved on and keep one polling loop; `useAction` is what a button does (`run`: once however
+  often it's pressed, with what went wrong shown; `runIf` asks first, and a question's usual answer is a red Delete).
+  `npm run lint` fails on an error toast written by hand. A form is `useForm` with `Box`, `Choice`, `Check` and `FormEnd`
+  from `components/form.tsx`: `<Box label="Notes" {...field('notes', orNull)} />`. A line of a card is `Row`, a number in a
+  strip `Figure` (`components/ui.tsx`), and "3 jobs" or "a · b" come from `plural` and `joined` in `util.ts`. A settings form
   sends only what changed and hands what was saved back to the page. Discover's lists are sorted, filtered and counted
   on the server (`services/listing.py`), a page at a time.
 - **Functions and files stay short.** Ruff fails a function with over 40 statements or a complexity above 14
   (`pyproject.toml`), and oxlint a website file over 300 lines (`.oxlintrc.json`): split it, don't raise the limit.
   A page keeps what's loaded and which tab is open; its parts are in `components/<page>/`. When you split something,
   compare the old and the new on random input (or, for a page, its HTML): that's how the 23 Dec splits were checked.
-- **The website's types follow the API.** `tests/test_website_types.py` reads every call in `frontend/src/api` and compares
-  the type it expects with what the address sends, so change both together.
+- **The website's types follow the API.** A call is `get<Round[]>(address)`, or `post`, `put`, `patch` and `del`
+  (`frontend/src/api/client.ts`). `tests/test_website_types.py` reads every one and compares the type it expects with what
+  the address sends, so change both together.
 - **Say each thing once.** A route asks for `Db`, `Me` and `AnyAI` or `MyAI` (`access.py`). A feature asks the AI with
   `llm.ask(system, prompt, Shape, task)`; the shape (`ai_models.py`) also makes the schema that's sent. A source reader uses
   `get_json`, `get_xml` and the helpers in `sources/base.py`. A column's type comes from its annotation (`db.Base`). Work

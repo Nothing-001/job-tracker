@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import type { Posting, RankingInfo } from '../../api'
-import { useAction, useLoad } from '../../hooks'
-import { safeHref } from '../../util'
+import { useAction, useLoad, usePolling } from '../../hooks'
+import { safeHref, SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import { useToast } from '../Feedback'
-import Icon from '../Icon'
 import { ScorePill, Spinner } from '../ui'
 import { RankingCard } from './RankingCard'
 
@@ -16,6 +15,10 @@ const RATINGS = [
   { v: 1, label: 'Maybe', key: '2' },
   { v: 0, label: 'No', key: '3' },
 ]
+
+/** The model is downloading, or the providers are being compared. */
+const working = (i: RankingInfo) => i.meaning.busy || i.meaning.state === 'downloading' || i.compare?.state === 'running'
+
 export function RateJobs() {
   const toast = useToast()
   const { data: info, setData: setInfo, reload: refresh } = useLoad(api.ranking)
@@ -23,7 +26,6 @@ export function RateJobs() {
   const { run, busy } = useAction()
   const [more, setMore] = useState(false)
   const skipped = useRef<number[]>([])
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const next = useCallback(async () => {
     const j = await api.nextToRate(skipped.current)
@@ -32,14 +34,18 @@ export function RateJobs() {
   }, [])
   useEffect(() => void run(next), [run, next])
 
-  // While the model downloads or providers are compared, check back every few seconds.
+  const watch = usePolling({
+    ask: api.ranking,
+    every: 4000,
+    settled: (now) => {
+      setInfo(now)
+      return !working(now)
+    },
+    failed: toast.error,
+  })
   useEffect(() => {
-    if (!info || !(info.meaning.busy || info.meaning.state === 'downloading' || info.compare?.state === 'running')) return
-    timer.current = setTimeout(refresh, 4000)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [info, refresh])
+    if (info && working(info)) watch()
+  }, [info, watch])
 
   const rate = useCallback(
     (v: number | null) =>
@@ -75,7 +81,7 @@ export function RateJobs() {
   const rated = info ? info.labels.good + info.labels.maybe + info.labels.no : 0
   const desc = job?.description ?? ''
   return (
-    <div className="rating-view">
+    <div className="settings-grid rating-view">
       <div className="card">
         <div className="section-head">
           <h2>Rate jobs</h2>
@@ -99,16 +105,10 @@ export function RateJobs() {
               <div className="grow">
                 <div className="row-title">{job.title}</div>
                 <div className="muted small-text">
-                  {job.company}
-                  {job.location ? ` · ${job.location}` : ''}
-                  {job.experience_years ? ` · ${job.experience_years}+ years` : ''}
+                  {[job.company, job.location, job.experience_years && `${job.experience_years}+ years`].filter(Boolean).join(SEP)}
                 </div>
               </div>
-              {safeHref(job.url) && (
-                <ExternalLink className="small-text" href={job.url}>
-                  Open <Icon name="external" size={12} />
-                </ExternalLink>
-              )}
+              {safeHref(job.url) && <ExternalLink className="small-text" href={job.url} icon>Open</ExternalLink>}
             </div>
             {job.ai_summary && <p className="small-text">{job.ai_summary}</p>}
             <p className="rate-desc small-text">

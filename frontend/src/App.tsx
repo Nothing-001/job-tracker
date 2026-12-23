@@ -6,7 +6,7 @@ import type { AIStatus, GmailStatus } from './api'
 import { useAuth } from './auth'
 import ErrorBoundary from './components/ErrorBoundary'
 import Icon from './components/Icon'
-import { Spinner } from './components/ui'
+import { Brand, Loading } from './components/ui'
 import Board from './pages/Board'
 import Login from './pages/Login'
 import { setTheme } from './theme'
@@ -28,31 +28,24 @@ const page = (load: () => Promise<{ default: ComponentType }>) =>
       throw e
     }),
   )
-const AnalyticsPage = page(() => import('./pages/Analytics'))
-const ApplicationPage = page(() => import('./pages/ApplicationPage'))
-const Discover = page(() => import('./pages/Discover'))
-const Inbox = page(() => import('./pages/Inbox'))
-const Outreach = page(() => import('./pages/Outreach'))
-const Resumes = page(() => import('./pages/Resumes'))
-const Settings = page(() => import('./pages/Settings'))
-const Upcoming = page(() => import('./pages/Upcoming'))
 
-const NAV = [
-  { to: '/', icon: 'board', label: 'Pipeline', end: true },
-  { to: '/discover', icon: 'compass', label: 'Discover', count: 'jobs' as const },
-  { to: '/inbox', icon: 'inbox', label: 'Inbox' },
-  { to: '/outreach', icon: 'send', label: 'Outreach', count: 'outreach' as const },
-  { to: '/upcoming', icon: 'calendar', label: 'Upcoming' },
-  { to: '/analytics', icon: 'chart', label: 'Analytics' },
-  { to: '/resumes', icon: 'file', label: 'Resumes' },
-  { to: '/settings', icon: 'settings', label: 'Settings', count: 'alerts' as const },
-]
+const PAGES = [
+  { to: '/', icon: 'board', label: 'Pipeline', Page: Board },
+  { to: '/discover', icon: 'compass', label: 'Discover', count: 'jobs', Page: page(() => import('./pages/Discover')) },
+  { to: '/inbox', icon: 'inbox', label: 'Inbox', Page: page(() => import('./pages/Inbox')) },
+  { to: '/outreach', icon: 'send', label: 'Outreach', count: 'outreach', Page: page(() => import('./pages/Outreach')) },
+  { to: '/upcoming', icon: 'calendar', label: 'Upcoming', Page: page(() => import('./pages/Upcoming')) },
+  { to: '/analytics', icon: 'chart', label: 'Analytics', Page: page(() => import('./pages/Analytics')) },
+  { to: '/resumes', icon: 'file', label: 'Resumes', Page: page(() => import('./pages/Resumes')) },
+  { to: '/settings', icon: 'settings', label: 'Settings', count: 'alerts', Page: page(() => import('./pages/Settings')) },
+] as const
+const ApplicationPage = page(() => import('./pages/ApplicationPage'))
 
 export default function App() {
   const { user, loading, logout } = useAuth()
   const [ai, setAi] = useState<AIStatus | null>(null)
   const [gmail, setGmail] = useState<GmailStatus | null>(null)
-  const [counts, setCounts] = useState<{ jobs: number; outreach: number; alerts: number }>({ jobs: 0, outreach: 0, alerts: 0 })
+  const [counts, setCounts] = useState({ jobs: 0, outreach: 0, alerts: 0 })
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
   const location = useLocation()
 
@@ -90,12 +83,7 @@ export default function App() {
     }
   }, [user, location.pathname])
 
-  if (loading)
-    return (
-      <div className="center">
-        <Spinner label="Loading…" />
-      </div>
-    )
+  if (loading) return <Loading />
   if (!user) return <Login />
 
   const toggleTheme = () => {
@@ -106,16 +94,13 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
-          <span className="logo" aria-hidden="true">J</span>
-          <span>Job Tracker</span>
-        </div>
+        <Brand />
         <nav className="nav" aria-label="Main">
-          {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} title={n.label}>
-              <Icon name={n.icon} />
-              <span className="label">{n.label}</span>
-              {n.count && counts[n.count] > 0 && <span className={n.count === 'alerts' ? 'count warn' : 'count'} title={n.count === 'alerts' ? 'Needs attention' : undefined}>{counts[n.count] > 99 ? '99+' : counts[n.count]}</span>}
+          {PAGES.map((p) => (
+            <NavLink key={p.to} to={p.to} end={p.to === '/'} title={p.label}>
+              <Icon name={p.icon} />
+              <span className="label">{p.label}</span>
+              {'count' in p && <Count n={counts[p.count]} warn={p.count === 'alerts'} />}
             </NavLink>
           ))}
         </nav>
@@ -144,25 +129,14 @@ export default function App() {
       </aside>
       <main>
         <ErrorBoundary key={location.pathname}>
-          <Suspense
-            fallback={
-              <div className="center">
-                <Spinner label="Loading…" />
-              </div>
-            }
-          >
-          <Routes>
-            <Route path="/" element={<Board />} />
-            <Route path="/applications/:id" element={<ApplicationPage />} />
-            <Route path="/discover" element={<Discover />} />
-            <Route path="/inbox" element={<Inbox />} />
-            <Route path="/outreach" element={<Outreach />} />
-            <Route path="/upcoming" element={<Upcoming />} />
-            <Route path="/analytics" element={<AnalyticsPage />} />
-            <Route path="/resumes" element={<Resumes />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Suspense fallback={<Loading />}>
+            <Routes>
+              {PAGES.map(({ to, Page }) => (
+                <Route key={to} path={to} element={<Page />} />
+              ))}
+              <Route path="/applications/:id" element={<ApplicationPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
           </Suspense>
         </ErrorBoundary>
       </main>
@@ -170,17 +144,19 @@ export default function App() {
   )
 }
 
+/** How many things wait on a page, beside its name. */
+function Count({ n, warn }: { n: number; warn: boolean }) {
+  if (n === 0) return null
+  return <span className={warn ? 'count warn' : 'count'} title={warn ? 'Needs attention' : undefined}>{n > 99 ? '99+' : n}</span>
+}
+
 /** "Gmail synced 4 min ago" / "Gmail: reconnect needed" / "Gmail not connected", linking to the connections page. */
 function GmailState({ status }: { status: GmailStatus }) {
   const broken = status.accounts.filter((a) => a.status !== 'ok')
-  const last = status.accounts
-    .map((a) => a.last_synced_at)
-    .filter((t): t is string => !!t)
-    .sort()
-    .pop()
+  const last = status.accounts.map((a) => a.last_synced_at ?? '').sort().pop()
   const [cls, text, title] =
     status.accounts.length === 0
-      ? ['off', 'Gmail not connected', status.configured ? 'Connect an inbox in Settings → Connections' : 'Gmail isn\'t set up yet: see Settings → Connections']
+      ? ['off', 'Gmail not connected', status.configured ? 'Connect an inbox in Settings → Connections' : "Gmail isn't set up yet: see Settings → Connections"]
       : broken.length > 0
         ? ['warn', 'Gmail: reconnect needed', broken.map((a) => `${a.email}: ${a.last_error || 'needs reconnecting'}`).join('\n')]
         : ['on', last ? `Gmail synced ${ago(last)}` : 'Gmail connected', status.accounts.map((a) => a.email).join(', ')]

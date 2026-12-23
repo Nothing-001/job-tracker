@@ -1,4 +1,4 @@
-import { json, request } from './client'
+import { get, post } from './client'
 
 export interface AutofillResult {
   status: 'none' | 'done'
@@ -16,12 +16,8 @@ export interface AutofillStatus {
 }
 
 export const autofillApi = {
-  // apply assistant
-  autofillStatus: () => request<AutofillStatus>('/api/autofill/status'),
-  autofill: (appId: number, resume_id?: number | null) =>
-    request<{ started: boolean; message: string; warnings: string[] }>(`/api/applications/${appId}/autofill`, {
-      method: 'POST',
-      body: json({ resume_id: resume_id ?? null }),
-    }),
-  autofillResult: (appId: number) => request<AutofillResult>(`/api/applications/${appId}/autofill`),
+  autofillStatus: () => get<AutofillStatus>('/api/autofill/status'),
+  autofill: (appId: number, resume_id: number | null) =>
+    post<{ started: boolean; message: string; warnings: string[] }>(`/api/applications/${appId}/autofill`, { resume_id }),
+  autofillResult: (appId: number) => get<AutofillResult>(`/api/applications/${appId}/autofill`),
 }

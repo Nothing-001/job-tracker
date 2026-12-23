@@ -1,38 +1,31 @@
-import type { SourcesData } from '../../api'
+import type { BoardStatus, SourcesData } from '../../api'
+import { Row } from '../ui'
 import { SourceBadge } from './SourceState'
 import { droppedText } from './types'
 
 /** The search APIs and feeds: on or off, whether one needs a key, and how each did. */
 export function JobBoards({ data }: { data: SourcesData }) {
+  const listed = (s: { error: string | null; fetched: number | null; kept: number | null }) =>
+    s.error ?? (s.fetched === null ? 'Not checked yet' : `${s.fetched} listed, ${s.kept} new last time`)
+  const about = (b: BoardStatus) => {
+    if (!b.configured) return b.key_from
+    if (!b.enabled) return 'Turned off in Settings.'
+    const dropped = !b.error && droppedText(b.dropped, data.drop_reasons)
+    return dropped ? `${listed(b)} (left out: ${dropped})` : listed(b)
+  }
   return (
     <div className="card">
       <h2>Job boards &amp; feeds</h2>
       {data.boards.map((b) => (
-        <div className="setting-row" key={b.id}>
-          <div>
-            <div style={{ fontWeight: 600 }}>{b.name}</div>
-            <div className="muted small-text">
-              {!b.configured
-                ? b.key_from
-                : !b.enabled
-                  ? 'Turned off in Settings.'
-                  : b.error ??
-                    (b.fetched !== null
-                      ? `${b.fetched} listed, ${b.kept} new last time${droppedText(b.dropped, data.drop_reasons) ? ` (left out: ${droppedText(b.dropped, data.drop_reasons)})` : ''}`
-                      : 'Not checked yet')}
-            </div>
-          </div>
-          {b.configured && b.enabled ? <SourceBadge ok={b.ok} error={b.error} /> : <span className="tag">{b.configured ? 'Off' : 'Needs a key'}</span>}
-        </div>
+        <Row key={b.id} title={b.name}
+          actions={b.configured && b.enabled ? <SourceBadge ok={b.ok} error={b.error} /> : <span className="tag">{b.configured ? 'Off' : 'Needs a key'}</span>}>
+          {about(b)}
+        </Row>
       ))}
       {data.feeds.map((f) => (
-        <div className="setting-row" key={f.url}>
-          <div className="grow" style={{ overflowWrap: 'anywhere' }}>
-            <div style={{ fontWeight: 600 }}>{f.url}</div>
-            <div className="muted small-text">{f.error ?? (f.fetched !== null ? `${f.fetched} listed, ${f.kept} new last time` : 'Not checked yet')}</div>
-          </div>
-          <SourceBadge ok={f.ok} error={f.error} skipped={f.skipped} />
-        </div>
+        <Row key={f.url} title={<span style={{ overflowWrap: 'anywhere' }}>{f.url}</span>} actions={<SourceBadge ok={f.ok} error={f.error} skipped={f.skipped} />}>
+          {listed(f)}
+        </Row>
       ))}
     </div>
   )

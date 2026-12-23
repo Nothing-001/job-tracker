@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../../api'
-import type { ApplicationDetail, AutofillResult, AutofillStatus } from '../../api'
-import { useAction, usePolling } from '../../hooks'
+import type { ApplicationDetail, AutofillResult } from '../../api'
+import { useAction, useLoad, usePolling } from '../../hooks'
 
 const FILL_WAIT = 3 * 60_000 // how long the page waits for the browser to finish filling a form
 
@@ -16,13 +16,10 @@ export interface FillState {
  * of it (FillCard shows that). */
 export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | 'resume_version_id'> | null, onStarted: () => void) {
   const { run, isBusy } = useAction()
-  const [autofill, setAutofill] = useState<AutofillStatus | null>(null)
+  const { data: autofill } = useLoad(api.autofillStatus, 'quiet')
   const [fill, setFill] = useState<FillState | null>(null)
   const [filledSince, setFilledSince] = useState(0)
-  useEffect(() => {
-    api.autofillStatus().then(setAutofill).catch(() => {})
-  }, [])
-  const filling = usePolling({
+  const watch = usePolling({
     ask: () => api.autofillResult(app!.id),
     every: 3000,
     settled: (r) => {
@@ -53,7 +50,7 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
       setFill({ message: r.message, warnings: r.warnings, result: null, waiting: true })
       setFilledSince(Date.now())
       onStarted()
-      filling.start()
+      watch()
     }, 'fill')
 
   return { fill, start, blocked, busy: isBusy('fill'), close: () => setFill(null) }

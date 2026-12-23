@@ -6,6 +6,21 @@ export const EMAIL = 'e2e@example.com'
 export const PASSWORD = 'E2e-test-password-1'
 export const PAGES = ['/', '/discover', '/inbox', '/outreach', '/upcoming', '/analytics', '/resumes', '/settings?tab=connections']
 
+/** Ask the server directly, as the account that's signed in: say, what another device did meanwhile. */
+export async function api(page: Page, method: string, path: string, data?: unknown) {
+  const token = await page.evaluate(() => localStorage.getItem('jt_token'))
+  const res = await page.request.fetch(path, { method, data, headers: { Authorization: `Bearer ${token}` } })
+  expect(res.ok()).toBeTruthy()
+  return res.json()
+}
+
+/** Hold an answer back until the page is up, as a slow connection does. */
+export const late = (page: Page, address: string) =>
+  page.route(address, async (route) => {
+    await new Promise((r) => setTimeout(r, 600))
+    await route.continue()
+  })
+
 export async function logIn(page: Page) {
   await page.goto('/')
   await page.locator('input[type="email"]').fill(EMAIL)

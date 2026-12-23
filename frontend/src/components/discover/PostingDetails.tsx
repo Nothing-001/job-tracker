@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { api } from '../../api'
 import type { GoogleCheck, Posting, StillOpen } from '../../api'
 import { useAction } from '../../hooks'
+import { SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
 import { PayBadge } from './PayLabels'
-import { SEP } from './types'
 
 /** What a "Still open?" answer says, in a sentence. */
 function stillOpenText(r: StillOpen, p: Posting): string {
@@ -94,7 +94,7 @@ function Asks({ p, googleReady, onChecked }: Pick<Props, 'p' | 'googleReady' | '
           {still.busy ? <Spinner /> : <Icon name="refresh" size={13} />} Still open?
         </button>
         {answer && (
-          <span className={`small-text ${answer.answer === 'open' ? 'ok-text' : answer.answer === 'gone' ? 'bad-text' : 'muted'}`}>
+          <span className={`small-text ${answer.answer === 'open' ? 'ok-text' : answer.answer === 'gone' ? 'fail-text' : 'muted'}`}>
             {stillOpenText(answer, p)}
           </span>
         )}
@@ -115,11 +115,7 @@ function Asks({ p, googleReady, onChecked }: Pick<Props, 'p' | 'googleReady' | '
               {listing.hits.map((h, i) => (
                 <span key={i}>
                   {i > 0 && SEP}
-                  {h.link ? (
-                    <ExternalLink href={h.link}>{h.publisher ?? 'link'}{h.direct ? ' (employer)' : ''}</ExternalLink>
-                  ) : (
-                    h.publisher
-                  )}
+                  <ExternalLink href={h.link}>{h.publisher ?? (h.link && 'link')}{h.direct && ' (employer)'}</ExternalLink>
                 </span>
               ))}
             </>

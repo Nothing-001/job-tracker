@@ -1,9 +1,7 @@
-import { json, request } from './client'
+import { del, get, patch, post, query } from './client'
 import type { Outcome, RoleType, RoundType, Status } from './labels'
 
-export interface Round {
-  id: number
-  application_id: number
+export interface RoundFields {
   round_type: RoundType
   title: string | null
   scheduled_at: string | null
@@ -11,6 +9,10 @@ export interface Round {
   struggled_topics: string[]
   questions: string | null
   notes: string | null
+}
+export interface Round extends RoundFields {
+  id: number
+  application_id: number
 }
 export interface RoundWithApp extends Round {
   company: string
@@ -83,29 +85,21 @@ export interface QuietApplication {
 }
 
 export const applicationsApi = {
-  listApplications: (params: { q?: string; role_type?: string } = {}) => {
-    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])
-    return request<Application[]>(`/api/applications${qs.size ? `?${qs}` : ''}`)
-  },
-  getApplication: (id: number) => request<ApplicationDetail>(`/api/applications/${id}`),
-  createApplication: (body: Partial<ApplicationFields>) =>
-    request<Application>('/api/applications', { method: 'POST', body: json(body) }),
-  updateApplication: (id: number, body: Partial<ApplicationFields>) =>
-    request<ApplicationDetail>(`/api/applications/${id}`, { method: 'PATCH', body: json(body) }),
-  deleteApplication: (id: number) => request<void>(`/api/applications/${id}`, { method: 'DELETE' }),
+  listApplications: (which: { q?: string; role_type?: string } = {}) => get<Application[]>(`/api/applications${query(which)}`),
+  getApplication: (id: number) => get<ApplicationDetail>(`/api/applications/${id}`),
+  createApplication: (body: Partial<ApplicationFields>) => post<Application>('/api/applications', body),
+  updateApplication: (id: number, body: Partial<ApplicationFields>) => patch<ApplicationDetail>(`/api/applications/${id}`, body),
+  deleteApplication: (id: number) => del<void>(`/api/applications/${id}`),
 
-  listRounds: () => request<RoundWithApp[]>('/api/rounds'),
-  addRound: (appId: number, body: Partial<Round>) =>
-    request<Round>(`/api/applications/${appId}/rounds`, { method: 'POST', body: json(body) }),
-  updateRound: (id: number, body: Partial<Round>) =>
-    request<Round>(`/api/rounds/${id}`, { method: 'PATCH', body: json(body) }),
-  deleteRound: (id: number) => request<void>(`/api/rounds/${id}`, { method: 'DELETE' }),
+  listRounds: () => get<RoundWithApp[]>('/api/rounds'),
+  addRound: (appId: number, body: RoundFields) => post<Round>(`/api/applications/${appId}/rounds`, body),
+  updateRound: (id: number, body: Partial<RoundFields>) => patch<Round>(`/api/rounds/${id}`, body),
+  deleteRound: (id: number) => del<void>(`/api/rounds/${id}`),
 
-  analytics: () => request<Analytics>('/api/analytics'),
+  analytics: () => get<Analytics>('/api/analytics'),
 
   // applications with no reply for a while
-  quietApplications: () => request<QuietApplication[]>('/api/applications/quiet'),
-  markGhosted: (id: number) => request<ApplicationDetail>(`/api/applications/${id}/ghosted`, { method: 'POST' }),
-  snoozeQuiet: (id: number, days = 14) =>
-    request<ApplicationDetail>(`/api/applications/${id}/snooze`, { method: 'POST', body: json({ days }) }),
+  quietApplications: () => get<QuietApplication[]>('/api/applications/quiet'),
+  markGhosted: (id: number) => post<ApplicationDetail>(`/api/applications/${id}/ghosted`),
+  snoozeQuiet: (id: number, days = 14) => post<ApplicationDetail>(`/api/applications/${id}/snooze`, { days }),
 }

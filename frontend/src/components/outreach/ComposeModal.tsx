@@ -1,48 +1,52 @@
 // Writing an email: by hand or with the AI, saved as a draft, and sent only when you press Send and confirm.
 import { useState } from 'react'
-import type { FormEvent } from 'react'
-import { api, label } from '../../api'
+import { api } from '../../api'
 import type { Application, Contact, Draft, DraftCreate, GmailAccount } from '../../api'
-import { useAction } from '../../hooks'
-import { useConfirm, useToast } from '../Feedback'
+import { idOrNull, useAction, useForm } from '../../hooks'
+import { useToast } from '../Feedback'
+import { Box, Choice } from '../form'
 import Icon from '../Icon'
 import Modal from '../Modal'
 import { Spinner } from '../ui'
 
 export type ComposeSeed = DraftCreate & { draft?: Draft }
 
-export function ComposeModal({
-  seed, accounts, apps, contacts, onClose, onChanged,
-}: {
+const KINDS = ['custom', 'follow_up', 'thank_you', 'referral_request', 'reply']
+
+interface Props {
   seed: ComposeSeed
   accounts: GmailAccount[]
   apps: Application[]
   contacts: Contact[]
   onClose: () => void
   onChanged: (sent: boolean) => void
-}) {
-  const toast = useToast()
-  const confirm = useConfirm()
-  const d0 = seed.draft
-  const contact0 = contacts.find((c) => c.id === (d0?.contact_id ?? seed.contact_id))
-  const [draft, setDraft] = useState<Draft | undefined>(d0)
-  const [kind, setKind] = useState(d0?.kind ?? seed.kind ?? 'custom')
-  const [to, setTo] = useState(d0?.to_email ?? contact0?.email ?? '')
-  const [toName, setToName] = useState(d0?.to_name ?? contact0?.name ?? '')
-  const [subject, setSubject] = useState(d0?.subject ?? '')
-  const [body, setBody] = useState(d0?.body ?? '')
-  const [appId, setAppId] = useState<number | null>(d0?.application_id ?? seed.application_id ?? null)
-  const [chosenAccount, setAccountId] = useState<number | null>(d0?.account_id ?? null)
-  // Accounts may still be loading when the composer opens from a link: fall back to the default sender.
-  const accountId = chosenAccount ?? accounts.find((a) => a.is_default_sender)?.id ?? accounts[0]?.id ?? null
-  const [instructions, setInstructions] = useState('')
-  const { run, busy, isBusy } = useAction()
-  const replyTo = d0?.reply_to_email_id ?? seed.reply_to_email_id ?? null
-  const isReply = !!replyTo
+}
 
+export function ComposeModal({ seed, accounts, apps, contacts, onClose, onChanged }: Props) {
+  const toast = useToast()
+  const [draft, setDraft] = useState(seed.draft)
+  const from = { ...seed, ...seed.draft } // what it starts from: the draft that was opened, or what the link or button said
+  const replyTo = from.reply_to_email_id ?? null
+  const { values, set, field } = useForm({
+    kind: from.kind ?? 'custom',
+    application_id: from.application_id ?? null,
+    account_id: from.account_id ?? null,
+    to_email: from.to_email ?? null,
+    to_name: from.to_name ?? null,
+    subject: from.subject ?? '',
+    body: from.body ?? '',
+  })
+  const [instructions, setInstructions] = useState('')
+  const { run, runIf, submit, busy, isBusy } = useAction()
+  // Until you choose: the contact's address, and the default sender. Both may still be loading when a link opens this.
+  const contact = contacts.find((c) => c.id === from.contact_id)
+  const v = { ...values, to_email: values.to_email ?? contact?.email ?? '', to_name: values.to_name ?? contact?.name ?? '' }
+  const account = accounts.find((a) => a.id === v.account_id) ?? accounts.find((a) => a.is_default_sender) ?? accounts[0]
+
+  const text = { subject: v.subject, body: v.body }
   const base = (): DraftCreate => ({
-    kind, to_email: to || null, to_name: toName || null, application_id: appId, account_id: accountId,
-    contact_id: d0?.contact_id ?? seed.contact_id ?? null, reply_to_email_id: replyTo,
+    kind: v.kind, to_email: v.to_email || null, to_name: v.to_name || null, application_id: v.application_id,
+    account_id: account?.id ?? null, contact_id: from.contact_id ?? null, reply_to_email_id: replyTo,
   })
 
   const generate = () =>
@@ -50,137 +54,83 @@ export function ComposeModal({
       const fresh = await api.createDraft({ ...base(), generate: true, instructions: instructions || null })
       if (draft) await api.deleteDraft(draft.id).catch(() => {})
       setDraft(fresh)
-      setTo(fresh.to_email)
-      setToName(fresh.to_name ?? '')
-      setSubject(fresh.subject)
-      setBody(fresh.body)
+      set({ to_email: fresh.to_email, to_name: fresh.to_name ?? '', subject: fresh.subject, body: fresh.body })
       onChanged(false)
     }, 'ai')
 
   const save = async (): Promise<Draft> => {
-    const d = draft
-      ? await api.updateDraft(draft.id, { to_email: to, to_name: toName || null, subject, body, account_id: accountId })
-      : await api.createDraft({ ...base(), subject, body })
-    setDraft(d)
+    const saved = draft
+      ? await api.updateDraft(draft.id, { ...text, to_email: v.to_email, to_name: v.to_name || null, account_id: account?.id ?? null })
+      : await api.createDraft({ ...base(), ...text })
+    setDraft(saved)
     onChanged(false)
-    return d
+    return saved
+  }
+  const saveDraft = async () => {
+    await save()
+    toast.success('Draft saved')
   }
 
-  const sendNow = async () => {
-    const from = accounts.find((a) => a.id === accountId)?.email
-    if (!from) return toast.error('Connect a Gmail account first (Settings → Connections).')
-    const ok = await confirm({
-      title: 'Send this email?',
-      message: (
-        <>
-          From <b>{from}</b> to <b>{toName ? `${toName} <${to}>` : to}</b>: “{subject}”. Check for any [bracketed] placeholders first.
-        </>
-      ),
-      confirmLabel: 'Send',
-    })
-    if (!ok) return
-    run(async () => {
-      await api.sendDraft((await save()).id)
-      toast.success(`Sent to ${to}`)
-      onChanged(true)
-    }, 'send')
+  const sendNow = () => {
+    if (!account) return toast.error('Connect a Gmail account first (Settings → Connections).')
+    const to = v.to_name ? `${v.to_name} <${v.to_email}>` : v.to_email
+    runIf(
+      {
+        title: 'Send this email?',
+        message: <>From <b>{account.email}</b> to <b>{to}</b>: “{v.subject}”. Check for any [bracketed] placeholders first.</>,
+        yes: 'Send',
+      },
+      async () => {
+        await api.sendDraft((await save()).id)
+        toast.success(`Sent to ${v.to_email}`)
+        onChanged(true)
+      },
+      'send',
+    )
   }
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    run(async () => {
-      await save()
-      toast.success('Draft saved')
-    }, 'save')
-  }
-  const remove = async (d: Draft) => {
-    if (!(await confirm({ title: 'Delete this draft?', confirmLabel: 'Delete', danger: true }))) return
-    run(async () => {
+  const remove = (d: Draft) =>
+    runIf({ title: 'Delete this draft?' }, async () => {
       await api.deleteDraft(d.id)
       onChanged(false)
       onClose()
     }, 'delete')
-  }
 
-  const placeholders = /\[[^\]]{2,40}\]/.test(body)
+  const placeholders = /\[[^\]]{2,40}\]/.test(v.body)
+  const incomplete = busy || !v.subject || !v.body || !v.to_email
   return (
-    <Modal title={isReply ? 'Reply' : draft ? 'Edit draft' : 'New email'} onClose={onClose}>
-      <form className="form-grid" onSubmit={submit}>
-        <label>
-          Type
-          <select value={kind} onChange={(e) => setKind(e.target.value)} disabled={isReply}>
-            {['custom', 'follow_up', 'thank_you', 'referral_request', 'reply'].map((k) => (
-              <option key={k} value={k}>
-                {label(k)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          About application
-          <select value={appId ?? ''} onChange={(e) => setAppId(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">— None —</option>
-            {apps.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.company} — {a.role}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          To (email)
-          <input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={isReply ? 'Filled from the email' : 'name@company.com'} />
-        </label>
-        <label>
-          To (name)
-          <input value={toName} onChange={(e) => setToName(e.target.value)} />
-        </label>
-        <label className="span2">
-          From
-          <select value={accountId ?? ''} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}>
-            {accounts.length === 0 && <option value="">No Gmail connected</option>}
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.email}
-                {a.status !== 'ok' ? ' (needs reconnecting)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+    <Modal title={replyTo ? 'Reply' : draft ? 'Edit draft' : 'New email'} onClose={onClose}>
+      <form className="form-grid" onSubmit={submit(saveDraft, 'save')}>
+        <Choice label="Type" of={KINDS} {...field('kind')} disabled={!!replyTo} />
+        <Choice label="About application" of={apps.map((a) => [a.id, `${a.company} — ${a.role}`])} none="— None —" {...field('application_id', idOrNull)} />
+        <Box label="To (email)" type="email" {...field('to_email')} value={v.to_email} placeholder={replyTo ? 'Filled from the email' : 'name@company.com'} />
+        <Box label="To (name)" {...field('to_name')} value={v.to_name} />
+        <Choice label="From" wide {...field('account_id', idOrNull)} value={account?.id ?? ''}
+          of={accounts.map((a) => [a.id, a.status === 'ok' ? a.email : `${a.email} (needs reconnecting)`])}
+          none={accounts.length ? undefined : 'No Gmail connected'} />
         <div className="span2 info-box" style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <label className="grow" style={{ color: 'inherit' }}>
             Anything the AI should mention? (optional)
             <input value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. mention my RL project; keep it to 3 lines" />
           </label>
-          <button type="button" className="primary" onClick={generate} disabled={busy || (!to && !isReply && !seed.contact_id)}>
+          <button type="button" className="primary" onClick={generate} disabled={busy || (!v.to_email && !replyTo && !seed.contact_id)}>
             {isBusy('ai') ? <Spinner /> : <Icon name="sparkle" />} {draft ? 'Rewrite with AI' : 'Write with AI'}
           </button>
         </div>
-        <label className="span2">
-          Subject
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} required />
-        </label>
-        <label className="span2">
-          Message
-          <textarea rows={10} value={body} onChange={(e) => setBody(e.target.value)} required />
-        </label>
+        <Box label="Subject" wide {...field('subject')} required />
+        <Box label="Message" wide rows={10} {...field('body')} required />
         {placeholders && <div className="warn-box span2">Fill in the [bracketed] placeholders before sending.</div>}
         <div className="actions span2">
           {draft && (
-            <button
-              type="button"
-              className="ghost danger"
-              style={{ marginRight: 'auto' }}
-              onClick={() => remove(draft)}
-            >
+            <button type="button" className="ghost danger" style={{ marginRight: 'auto' }} onClick={() => remove(draft)}>
               Delete draft
             </button>
           )}
           <button type="button" className="ghost" onClick={onClose}>
             Close
           </button>
-          <button disabled={busy || !subject || !body || !to}>{isBusy('save') ? 'Saving…' : 'Save draft'}</button>
-          <button type="button" className="primary" onClick={sendNow} disabled={busy || !subject || !body || !to || placeholders}>
+          <button disabled={incomplete}>{isBusy('save') ? 'Saving…' : 'Save draft'}</button>
+          <button type="button" className="primary" onClick={sendNow} disabled={incomplete || placeholders}>
             {isBusy('send') ? <Spinner /> : <Icon name="send" />} Send
           </button>
         </div>

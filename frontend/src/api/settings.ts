@@ -1,4 +1,4 @@
-import { json, request } from './client'
+import { get, put } from './client'
 
 export interface Profile {
   first_name: string
@@ -84,10 +84,9 @@ export interface KeyedSource {
 }
 
 export const settingsApi = {
-  // settings
-  settings: () => request<SettingsData>('/api/settings'),
-  saveProfile: (p: Profile) => request<Profile>('/api/settings/profile', { method: 'PUT', body: json(p) }),
-  saveAnswers: (items: SavedAnswer[]) => request<SavedAnswer[]>('/api/settings/answers', { method: 'PUT', body: json({ items }) }),
+  settings: () => get<SettingsData>('/api/settings'),
+  saveProfile: (p: Profile) => put<Profile>('/api/settings/profile', p),
+  saveAnswers: (items: SavedAnswer[]) => put<SavedAnswer[]>('/api/settings/answers', { items }),
   /** Send only what changed: fields left out keep their saved values, which another page or device may have set. */
-  savePreferences: (p: Partial<Preferences>) => request<Preferences>('/api/settings/preferences', { method: 'PUT', body: json(p) }),
+  savePreferences: (p: Partial<Preferences>) => put<Preferences>('/api/settings/preferences', p),
 }

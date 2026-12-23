@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, label, STATUSES } from '../api'
-import type { ApplicationFields, InboxEmail, Resume, Status } from '../api'
+import type { ApplicationFields, Status } from '../api'
 import AIAssistant from '../components/application/AIAssistant'
 import ApplicationForm from '../components/application/ApplicationForm'
 import { FillCard } from '../components/application/FillCard'
 import { Rounds } from '../components/application/Rounds'
 import { useFormFilling } from '../components/application/useFormFilling'
 import { ExternalLink } from '../components/ExternalLink'
-import { useConfirm, useToast } from '../components/Feedback'
+import { useToast } from '../components/Feedback'
+import { Options } from '../components/form'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
-import { Spinner } from '../components/ui'
+import { Loading } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
 import { fmtDate, fmtUtc, safeHref } from '../util'
 
@@ -25,28 +26,16 @@ export default function ApplicationPage() {
 function Details({ id }: { id: number }) {
   const nav = useNavigate()
   const toast = useToast()
-  const confirm = useConfirm()
-  const { run } = useAction()
-  const [resumes, setResumes] = useState<Resume[]>([])
-  const [emails, setEmails] = useState<InboxEmail[]>([])
+  const { run, runIf } = useAction()
   const [editing, setEditing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const ask = useCallback(() => api.getApplication(id), [id])
-  const { data: app, setData: setApp, reload: load } = useLoad(ask, setError)
+  const { data: app, setData: setApp, reload: load, error } = useLoad(useCallback(() => api.getApplication(id), [id]), 'inline')
+  const { data: emails } = useLoad(useCallback(() => api.emails({ application_id: id, include_other: true }), [id]), 'quiet')
+  const { data: allResumes, reload: loadResumes } = useLoad(api.listResumes, 'quiet')
+  const resumes = allResumes ?? []
   const filling = useFormFilling(app, load)
 
-  useEffect(() => {
-    api.listResumes().then(setResumes).catch(() => {})
-    api.emails({ application_id: id, include_other: true }).then(setEmails).catch(() => {})
-  }, [id])
-
   if (error && !app) return <div className="error">{error}</div>
-  if (!app)
-    return (
-      <div className="center" style={{ minHeight: 200 }}>
-        <Spinner label="Loading…" />
-      </div>
-    )
+  if (!app) return <Loading height={200} />
 
   const setStatus = (status: Status) => run(async () => setApp(await api.updateApplication(id, { status })), 'status')
   const save = async (v: ApplicationFields) => {
@@ -54,20 +43,16 @@ function Details({ id }: { id: number }) {
     setEditing(false)
     toast.success('Saved')
   }
-  const remove = async () => {
-    const ok = await confirm({
-      title: `Delete ${app.company} – ${app.role}?`,
-      message: 'This also deletes its rounds and timeline. Emails stay in your inbox view.',
-      confirmLabel: 'Delete',
-      danger: true,
-    })
-    if (!ok) return
-    run(async () => {
-      await api.deleteApplication(id)
-      toast.success('Application deleted')
-      nav('/')
-    }, 'delete')
-  }
+  const remove = () =>
+    runIf(
+      { title: `Delete ${app.company} – ${app.role}?`, message: 'This also deletes its rounds and timeline. Emails stay in your inbox view.' },
+      async () => {
+        await api.deleteApplication(id)
+        toast.success('Application deleted')
+        nav('/')
+      },
+    )
+
   return (
     <div className="detail">
       <Link to="/" className="back">
@@ -83,11 +68,7 @@ function Details({ id }: { id: number }) {
         </div>
         <div className="head-actions">
           <select value={app.status} onChange={(e) => setStatus(e.target.value as Status)} className={`status-select s-${app.status}`} aria-label="Status">
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {label(s)}
-              </option>
-            ))}
+            <Options of={STATUSES} />
           </select>
           {app.status === 'wishlist' && (
             <button onClick={() => setStatus('applied')} title="You submitted the application">
@@ -132,18 +113,7 @@ function Details({ id }: { id: number }) {
             />
             <Fact k="Deadline" v={fmtDate(app.deadline)} />
             <Fact k="Follow up" v={fmtDate(app.follow_up_on)} />
-            <Fact
-              k="Job post"
-              v={
-                safeHref(app.job_url) ? (
-                  <ExternalLink href={app.job_url}>
-                    Open <Icon name="external" size={12} />
-                  </ExternalLink>
-                ) : (
-                  '—'
-                )
-              }
-            />
+            <Fact k="Job post" v={safeHref(app.job_url) ? <ExternalLink href={app.job_url} icon>Open</ExternalLink> : '—'} />
             {app.notes && <p className="notes">{app.notes}</p>}
             <details className="jd">
               <summary>{app.jd_text ? 'Job description' : 'No job description yet'}</summary>
@@ -157,7 +127,7 @@ function Details({ id }: { id: number }) {
                 Inbox
               </Link>
             </div>
-            {emails.length === 0 ? (
+            {!emails?.length ? (
               <p className="muted small-text" style={{ margin: 0 }}>
                 Emails about this application show up here once Gmail is connected.
               </p>
@@ -198,7 +168,7 @@ function Details({ id }: { id: number }) {
         resumes={resumes}
         onChanged={() => {
           load()
-          api.listResumes().then(setResumes).catch(() => {})
+          loadResumes()
         }}
       />
 

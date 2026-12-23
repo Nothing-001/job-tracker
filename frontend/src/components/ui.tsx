@@ -1,5 +1,16 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import Icon from './Icon'
+
+/** The app's name and mark. */
+export function Brand({ className = '' }: { className?: string }) {
+  return (
+    <div className={`brand ${className}`.trim()}>
+      <span className="logo" aria-hidden="true">J</span>
+      <span>Job Tracker</span>
+    </div>
+  )
+}
 
 export function Spinner({ label }: { label?: string }) {
   return (
@@ -7,6 +18,15 @@ export function Spinner({ label }: { label?: string }) {
       <span className="spinner" aria-hidden="true" />
       {label && <span className="muted">{label}</span>}
     </span>
+  )
+}
+
+/** While a page is on its way: in the middle of the screen, or of `height`. */
+export function Loading({ height }: { height?: number }) {
+  return (
+    <div className="center" style={{ minHeight: height }}>
+      <Spinner label="Loading…" />
+    </div>
   )
 }
 
@@ -47,6 +67,19 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { k: T
   )
 }
 
+/** The buttons that show part of a list. */
+export function Filters<T extends string>({ of, value, onChange }: { of: (readonly [T, string])[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="filter-row">
+      {of.map(([k, name]) => (
+        <button key={k} className={`filter ${value === k ? 'on' : ''}`} onClick={() => onChange(k)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function ScorePill({ score, ai, title }: { score: number; ai?: boolean; title?: string }) {
   const s = Math.round(score)
   const tone = s >= 75 ? 'good' : s >= 50 ? 'mid' : 'low'
@@ -64,6 +97,33 @@ export function Skeleton({ rows = 3 }: { rows?: number }) {
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="skeleton" />
       ))}
+    </div>
+  )
+}
+
+/** One figure in a strip of them (.summary), which can open the page it's about. `words` are shown smaller than a number. */
+export function Figure({ name, value, words, note, to }: { name: ReactNode; value?: ReactNode; words?: string; note?: ReactNode; to?: string }) {
+  const inside = (
+    <>
+      <span className="label">{name}</span>
+      {words ? <span className="next-up">{words}</span> : <span className="summary-v">{value}</span>}
+      {note && <span className="muted small-text">{note}</span>}
+    </>
+  )
+  return to ? <Link className="card" to={to}>{inside}</Link> : <div className="card">{inside}</div>
+}
+
+/** One line of a settings card: what it is, how it stands, and what you can do about it. */
+export function Row({ title, tag, children, actions }: { title: ReactNode; tag?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="setting-row">
+      <div className="grow">
+        <div className="row-title">
+          {title} {tag}
+        </div>
+        <div className="muted small-text">{children}</div>
+      </div>
+      {actions && <div className="head-actions">{actions}</div>}
     </div>
   )
 }

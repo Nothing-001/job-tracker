@@ -1,4 +1,4 @@
-import { json, request } from './client'
+import { del, get, post, put } from './client'
 
 export interface CalendarInfo {
   enabled: boolean
@@ -68,29 +68,19 @@ export interface BackupStatus {
 
 export const notificationsApi = {
   // your schedule in a calendar app
-  calendar: () => request<CalendarInfo>('/api/calendar'),
-  calendarOn: (tz: string) => request<CalendarInfo>('/api/calendar', { method: 'POST', body: json({ tz }) }),
-  calendarOff: () => request<CalendarInfo>('/api/calendar', { method: 'DELETE' }),
+  calendar: () => get<CalendarInfo>('/api/calendar'),
+  calendarOn: (tz: string) => post<CalendarInfo>('/api/calendar', { tz }),
+  calendarOff: () => del<CalendarInfo>('/api/calendar'),
 
   // notifications on your devices
-  notifications: () => request<NotificationsInfo>('/api/notifications'),
+  notifications: () => get<NotificationsInfo>('/api/notifications'),
   pushSubscribe: (sub: PushSubscriptionJSON, label: string) =>
-    request<NotificationsInfo>('/api/notifications/subscribe', {
-      method: 'POST',
-      body: json({ endpoint: sub.endpoint, keys: sub.keys, label }),
-    }),
-  pushUnsubscribe: (endpoint: string) =>
-    request<NotificationsInfo>('/api/notifications/unsubscribe', { method: 'POST', body: json({ endpoint }) }),
-  pushRemoveDevice: (id: number) => request<NotificationsInfo>(`/api/notifications/devices/${id}`, { method: 'DELETE' }),
-  pushTest: (endpoint = '') =>
-    request<{ sent: number; failed: number; errors: string[] }>('/api/notifications/test', {
-      method: 'POST',
-      body: json({ endpoint }),
-    }),
-  notifySettings: (s: NotifySettings) =>
-    request<NotificationsInfo>('/api/notifications/settings', { method: 'PUT', body: json(s) }),
-  alerts: () => request<AlertInfo[]>('/api/notifications/alerts'),
-
-  dismissAlert: (id: number) => request<NotificationsInfo>(`/api/notifications/alerts/${id}/dismiss`, { method: 'POST' }),
-  backups: () => request<BackupStatus>('/api/settings/backups'),
+    post<NotificationsInfo>('/api/notifications/subscribe', { endpoint: sub.endpoint, keys: sub.keys, label }),
+  pushUnsubscribe: (endpoint: string) => post<NotificationsInfo>('/api/notifications/unsubscribe', { endpoint }),
+  pushRemoveDevice: (id: number) => del<NotificationsInfo>(`/api/notifications/devices/${id}`),
+  pushTest: (endpoint = '') => post<{ sent: number; failed: number; errors: string[] }>('/api/notifications/test', { endpoint }),
+  notifySettings: (s: NotifySettings) => put<NotificationsInfo>('/api/notifications/settings', s),
+  alerts: () => get<AlertInfo[]>('/api/notifications/alerts'),
+  dismissAlert: (id: number) => post<NotificationsInfo>(`/api/notifications/alerts/${id}/dismiss`),
+  backups: () => get<BackupStatus>('/api/settings/backups'),
 }

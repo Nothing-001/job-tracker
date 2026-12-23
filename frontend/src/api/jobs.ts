@@ -1,5 +1,5 @@
 import type { Application } from './applications'
-import { json, request } from './client'
+import { get, patch, post, put, query } from './client'
 import type { SourceReport } from './sources'
 
 export interface StillOpen {
@@ -104,8 +104,8 @@ export interface PostingPage {
   /** below min_score for good: reviewed, or asking for more experience than your level */
   reviewed_below: number
 }
+/** The result of a check. */
 export interface DiscoveryResult {
-  kind?: 'check'
   fetched: number
   added: number
   ai_scored: number
@@ -129,28 +129,19 @@ export interface ReviewResult {
   ai_scored: number
 }
 export const jobsApi = {
-  estimatePay: (postingId: number) => request<Posting>(`/api/jobs/${postingId}/pay`, { method: 'POST' }),
-
-  // discovery
-  postings: (query: PostingQuery) => {
-    const asked = Object.entries(query).filter(([, v]) => v !== undefined && v !== '')
-    return request<PostingPage>(`/api/jobs?${new URLSearchParams(asked.map(([k, v]) => [k, String(v)]))}`)
-  },
-  posting: (id: number) => request<Posting>(`/api/jobs/${id}`),
-  jobCount: () => request<{ new: number; strong: number }>('/api/jobs/count'),
-  refreshJobs: () => request<RefreshStatus>('/api/jobs/refresh', { method: 'POST' }),
-  refreshStatus: () => request<RefreshStatus>('/api/jobs/refresh'),
-  reviewJobs: (limit = 12) => request<RefreshStatus>(`/api/jobs/review?limit=${limit}`, { method: 'POST' }),
-  importJob: (body: { url?: string; text?: string; company?: string }) =>
-    request<Posting>('/api/jobs/import', { method: 'POST', body: json(body) }),
-  setPostingStatus: (id: number, status: 'new' | 'saved' | 'dismissed') =>
-    request<Posting>(`/api/jobs/${id}`, { method: 'PATCH', body: json({ status }) }),
-  setPostingClosed: (id: number, closed: boolean) =>
-    request<Posting>(`/api/jobs/${id}/closed`, { method: 'PUT', body: json({ closed }) }),
+  postings: (which: PostingQuery) => get<PostingPage>(`/api/jobs${query(which)}`),
+  posting: (id: number) => get<Posting>(`/api/jobs/${id}`),
+  jobCount: () => get<{ new: number; strong: number }>('/api/jobs/count'),
+  refreshJobs: () => post<RefreshStatus>('/api/jobs/refresh'),
+  refreshStatus: () => get<RefreshStatus>('/api/jobs/refresh'),
+  reviewJobs: (limit = 12) => post<RefreshStatus>(`/api/jobs/review?limit=${limit}`),
+  importJob: (body: { url?: string; text?: string; company?: string }) => post<Posting>('/api/jobs/import', body),
+  setPostingStatus: (id: number, status: 'new' | 'saved' | 'dismissed') => patch<Posting>(`/api/jobs/${id}`, { status }),
+  setPostingClosed: (id: number, closed: boolean) => put<Posting>(`/api/jobs/${id}/closed`, { closed }),
+  estimatePay: (id: number) => post<Posting>(`/api/jobs/${id}/pay`),
   /** Ask the job's own site (or its twin's) right now whether it's still up. */
-  checkStillOpen: (id: number) =>
-    request<StillOpen>(`/api/jobs/${id}/still-open`, { method: 'POST' }),
+  checkStillOpen: (id: number) => post<StillOpen>(`/api/jobs/${id}/still-open`),
   /** Is it listed on Google for Jobs, and where from? One JSearch search, only when asked. */
-  googleCheck: (id: number) => request<GoogleCheck>(`/api/jobs/${id}/google-check`, { method: 'POST' }),
-  addPosting: (id: number) => request<Application>(`/api/jobs/${id}/add`, { method: 'POST' }),
+  googleCheck: (id: number) => post<GoogleCheck>(`/api/jobs/${id}/google-check`),
+  addPosting: (id: number) => post<Application>(`/api/jobs/${id}/add`),
 }

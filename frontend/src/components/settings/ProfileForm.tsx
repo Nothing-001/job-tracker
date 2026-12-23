@@ -1,33 +1,24 @@
-import { useState } from 'react'
 import { api } from '../../api'
 import type { Profile } from '../../api'
-import { useAction } from '../../hooks'
+import { useAction, useForm } from '../../hooks'
 import { useToast } from '../Feedback'
+import { Box, Choice, FormEnd } from '../form'
 import Icon from '../Icon'
+
+const YES_NO = [['yes', 'Yes'], ['no', 'No']] as const
 
 export function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (p: Profile) => void }) {
   const toast = useToast()
-  const [p, setP] = useState(initial)
+  const { values: p, set, field } = useForm(initial)
   const { submit, busy } = useAction()
-  const text = (k: keyof Profile, labelText: string, placeholder = '', type = 'text') => (
-    <label>
-      {labelText}
-      <input type={type} value={(p[k] as string) ?? ''} placeholder={placeholder} onChange={(e) => setP({ ...p, [k]: e.target.value })} />
-    </label>
-  )
-  const yesNo = (k: 'work_authorized' | 'needs_sponsorship' | 'willing_to_relocate', labelText: string) => (
-    <label>
-      {labelText}
-      <select value={p[k] === null ? '' : p[k] ? 'yes' : 'no'} onChange={(e) => setP({ ...p, [k]: e.target.value === '' ? null : e.target.value === 'yes' })}>
-        <option value="">Not set: leave it to me</option>
-        <option value="yes">Yes</option>
-        <option value="no">No</option>
-      </select>
-    </label>
+  const text = (k: keyof Profile, label: string, placeholder = '', type = 'text') => <Box label={label} type={type} {...field(k)} placeholder={placeholder} />
+  const yesNo = (k: 'work_authorized' | 'needs_sponsorship' | 'willing_to_relocate', label: string) => (
+    <Choice label={label} of={YES_NO} none="Not set: leave it to me" value={p[k] === null ? '' : p[k] ? 'yes' : 'no'}
+      onChange={(e) => set({ [k]: e.target.value ? e.target.value === 'yes' : null })} />
   )
   const save = async () => {
     const kept = await api.saveProfile(p)
-    setP(kept)
+    set(kept)
     onSaved(kept)
     toast.success('Profile saved')
   }
@@ -71,11 +62,7 @@ export function ProfileForm({ initial, onSaved }: { initial: Profile; onSaved: (
         <Icon name="shield" size={13} /> Gender, ethnicity, disability, date of birth and ID-number questions are never filled
         automatically.
       </p>
-      <div className="actions span2">
-        <button className="primary" disabled={busy}>
-          {busy ? 'Saving…' : 'Save profile'}
-        </button>
-      </div>
+      <FormEnd busy={busy} save="Save profile" />
     </form>
   )
 }
