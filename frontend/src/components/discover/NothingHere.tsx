@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom'
+import { plural } from '../../util'
 import { EmptyState } from '../ui'
 import type { View } from './types'
 
@@ -30,7 +31,7 @@ export function NothingHere({ view, noSources, minScore, reviewedBelow }: Props)
   return (
     <EmptyState icon="compass" title="Nothing new right now">
       {reviewedBelow > 0
-        ? `${reviewedBelow} posting${reviewedBelow === 1 ? '' : 's'} scored below ${minScore}. Lower the minimum score to see them.`
+        ? `${plural(reviewedBelow, 'posting')} scored below ${minScore}. Lower the minimum score to see them.`
         : 'Press Check now, or import a job you found yourself.'}
     </EmptyState>
   )

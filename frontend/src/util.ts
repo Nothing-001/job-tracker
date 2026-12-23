@@ -1,21 +1,21 @@
-// Date helpers. Dates from the API are 'YYYY-MM-DD'. Times come without a zone and are one of two things: a time you
+// Small things the pages share: dates, words, links, files and pay.
+
+// ---------------------------------------------------------------- dates
+// Dates from the API are 'YYYY-MM-DD'. Times come without a zone and are one of two things: a time you
 // typed in or your computer's own clock (a round, a backup), shown as it is by fmtDateTime; or when something happened,
 // which the server keeps in UTC (a sync, an email), shown in your own time by fmtUtc and ago. Read a UTC one as it is
 // and it's hours off, 5.5 in India.
 
-export const daysUntil = (iso: string) => {
+/** The day a date from the API is, or the one some days later. */
+export const dayOf = (iso: string, later = 0) => {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
-  const target = new Date(y, m - 1, d)
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  return Math.round((target.getTime() - today.getTime()) / 86_400_000)
+  return new Date(y, m - 1, d + later)
 }
 
-export const fmtDate = (iso: string | null) => {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-}
+export const daysUntil = (iso: string) => Math.round((dayOf(iso).getTime() - new Date().setHours(0, 0, 0, 0)) / 86_400_000)
+
+export const fmtDate = (iso: string | null) =>
+  iso ? dayOf(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
 
 const dateTime = (d: Date) => d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -36,12 +36,35 @@ export const ago = (iso: string) => {
 
 export const relDays = (n: number) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n}d` : `${-n}d ago`)
 
-// <input type="datetime-local"> wants 'YYYY-MM-DDTHH:mm'.
-export const toLocalInput = (iso: string | null) => (iso ? iso.slice(0, 16) : '')
+/** A moment on this computer's own clock, written as the API writes them: "2026-12-23T16:30:00". */
+export const localIso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
 
-// Guess an extension from the resume source so a LaTeX resume downloads as .tex.
-export const resumeExt = (text: string) =>
-  /\\documentclass|\\begin\{document\}/.test(text) ? 'tex' : /^#|\n#{1,3} /.test(text) ? 'md' : 'txt'
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+
+// ---------------------------------------------------------------- words, files and links
+/** "1 job", "3 jobs"; "2 replies" with its own plural. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** Between the parts of a detail line. The no-break space keeps each dot at the end of a line when the text wraps on a
+ * phone, never at the start of the next one. */
+export const SEP = '\u00a0· '
+
+/** What's there, said in one line: joined(['3 failed', '', 0 && '…'], 'all of them') is "3 failed". */
+export const joined = (parts: (string | false | 0 | null | undefined)[], otherwise = '') => parts.filter(Boolean).join(' · ') || otherwise
+
+/** A name as part of a file name. */
+export const fileName = (name: string) => name.replace(/\W+/g, '-')
+
+/** Whether a resume's text is LaTeX, and the extension it's downloaded with. */
+export const isLatex = (text: string | null) => !!text && /\\documentclass|\\begin\{document\}/.test(text)
+export const resumeExt = (text: string) => (isLatex(text) ? 'tex' : /^#|\n#{1,3} /.test(text) ? 'md' : 'txt')
+
+/** Download something the page holds. */
+export const saveAs = (what: Blob, filename: string) => {
+  const url = URL.createObjectURL(what)
+  Object.assign(document.createElement('a'), { href: url, download: filename }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 // Only http(s) URLs become clickable links. The API already rejects anything else; this is a second guard. Links use
 // it through ExternalLink (components/ExternalLink.tsx) and buttons through openExternal; `npm run lint` checks.
@@ -52,6 +75,10 @@ export const openExternal = (url: string | null | undefined) => {
   const href = safeHref(url)
   if (href) window.open(href, '_blank', 'noopener,noreferrer')
 }
+
+/** The names this computer has for itself: the app opened on the laptop it runs on. */
+export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+export const onLaptop = () => LOCAL_HOSTS.includes(window.location.hostname)
 
 // ---------------------------------------------------------------- pay
 const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', SGD: 'S$' }
@@ -73,7 +100,3 @@ export function formatPay(p: { min: number | null; max: number | null; currency:
   const unit = lakhs ? ' LPA' : p.period === 'year' ? '/yr' : p.period === 'hour' ? '/hr' : `/${p.period}`
   return `${p.min === null ? 'up to ' : ''}${sym}${range}${unit}`
 }
-
-/** The names this computer has for itself: the app opened on the laptop it runs on. */
-export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
-export const onLaptop = () => LOCAL_HOSTS.includes(window.location.hostname)

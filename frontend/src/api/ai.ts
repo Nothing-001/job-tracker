@@ -1,4 +1,4 @@
-import { json, request } from './client'
+import { del, get, post } from './client'
 import type { Resume } from './resumes'
 
 export interface TailorOutput {
@@ -37,22 +37,16 @@ export interface AIStatus {
 }
 
 export const aiApi = {
-  aiStatus: () => request<AIStatus>('/api/ai/status'),
-
+  aiStatus: () => get<AIStatus>('/api/ai/status'),
   reviewResume: (id: number, body: { target_role_type?: string | null; jd_text?: string | null } = {}) =>
-    request<Resume>(`/api/resumes/${id}/review`, { method: 'POST', body: json(body) }),
+    post<Resume>(`/api/resumes/${id}/review`, body),
   tailor: (appId: number, resume_id: number, use_for_application = true) =>
-    request<{ resume: Resume; output: AIOutput }>(`/api/applications/${appId}/tailor`, {
-      method: 'POST',
-      body: json({ resume_id, use_for_application }),
-    }),
+    post<{ resume: Resume; output: AIOutput }>(`/api/applications/${appId}/tailor`, { resume_id, use_for_application }),
   coverLetter: (appId: number, body: { resume_id?: number | null; tone?: string; max_words?: number }) =>
-    request<AIOutput>(`/api/applications/${appId}/cover-letter`, { method: 'POST', body: json(body) }),
+    post<AIOutput>(`/api/applications/${appId}/cover-letter`, body),
   answer: (appId: number, body: { question: string; resume_id?: number | null; max_words?: number }) =>
-    request<AIOutput>(`/api/applications/${appId}/answer`, { method: 'POST', body: json(body) }),
-  prep: (appId: number, body: { resume_id?: number | null }) =>
-    request<AIOutput>(`/api/applications/${appId}/prep`, { method: 'POST', body: json(body) }),
-  aiOutputs: (appId: number) => request<AIOutput[]>(`/api/applications/${appId}/ai-outputs`),
-
-  deleteAIOutput: (id: number) => request<void>(`/api/ai-outputs/${id}`, { method: 'DELETE' }),
+    post<AIOutput>(`/api/applications/${appId}/answer`, body),
+  prep: (appId: number, body: { resume_id?: number | null }) => post<AIOutput>(`/api/applications/${appId}/prep`, body),
+  aiOutputs: (appId: number) => get<AIOutput[]>(`/api/applications/${appId}/ai-outputs`),
+  deleteAIOutput: (id: number) => del<void>(`/api/ai-outputs/${id}`),
 }

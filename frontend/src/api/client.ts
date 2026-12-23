@@ -1,6 +1,6 @@
-// The one place that talks to the server: the address, the sign-in token, errors, and request().
+// The one place that talks to the server: the address, the sign-in token, errors, and get(), post() and the rest.
 
-export const BASE = import.meta.env.VITE_API_URL ?? ''
+const BASE = import.meta.env.VITE_API_URL ?? ''
 const TOKEN_KEY = 'jt_token'
 
 export const tokenStore = {
@@ -64,9 +64,26 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   return res
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await send(path, init)
-  return (res.status === 204 ? undefined : await res.json()) as T
+/**
+ * What the pages' calls are made of: get<Round[]>(address), post<Round>(address, body), and the same for put, patch and
+ * del. The type is what the server answers (tests/test_website_types.py checks each against the API). A body goes as
+ * JSON, a form as it is.
+ */
+const ask =
+  (method: string) =>
+  async <T>(path: string, body?: object): Promise<T> => {
+    const form = body instanceof FormData || body instanceof URLSearchParams
+    const res = await send(path, { method, body: body && !form ? JSON.stringify(body) : (body as BodyInit | undefined) })
+    return (res.status === 204 ? undefined : await res.json()) as T
+  }
+/** The values that are given, as the query of an address: "?q=ml&limit=50". */
+export const query = (values: object) => {
+  const given = Object.entries(values).filter(([, v]) => v !== undefined && v !== '')
+  return given.length ? `?${new URLSearchParams(given.map(([k, v]) => [k, String(v)]))}` : ''
 }
 
-export const json = (body: unknown) => JSON.stringify(body)
+export const get = ask('GET')
+export const post = ask('POST')
+export const put = ask('PUT')
+export const patch = ask('PATCH')
+export const del = ask('DELETE')

@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, label, syncSummary } from '../api'
-import type { Application, GmailStatus, InboxEmail } from '../api'
-import { useToast } from '../components/Feedback'
-import Icon from '../components/Icon'
-import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
-import { useAction, useLoad } from '../hooks'
-import { fmtUtc, safeHref } from '../util'
+import type { InboxEmail } from '../api'
 import { ExternalLink } from '../components/ExternalLink'
+import { useToast } from '../components/Feedback'
+import { Options } from '../components/form'
+import Icon from '../components/Icon'
+import { EmptyState, Filters, PageHeader, Skeleton, Spinner } from '../components/ui'
+import { idOrNull, useAction, useLoad } from '../hooks'
+import { fmtUtc, safeHref, SEP } from '../util'
 
 const FILTERS = ['all', 'application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection', 'recruiter', 'job_alert'] as const
 
 export default function Inbox() {
   const toast = useToast()
   const nav = useNavigate()
-  const [gmail, setGmail] = useState<GmailStatus | null>(null)
-  const [apps, setApps] = useState<Application[]>([])
+  const { data: gmail, reload: loadGmail } = useLoad(api.gmailStatus, 'quiet')
+  const { data: apps } = useLoad(api.listApplications, 'quiet')
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all')
   const { run, isBusy } = useAction()
   const syncing = isBusy('sync')
@@ -23,10 +24,6 @@ export default function Inbox() {
 
   const ask = useCallback(() => api.emails(filter === 'all' ? {} : { category: filter }), [filter])
   const { data: emails, setData: setEmails, reload: load } = useLoad(ask)
-  useEffect(() => {
-    api.gmailStatus().then(setGmail).catch(() => {})
-    api.listApplications().then(setApps).catch(() => {})
-  }, [])
 
   const syncAll = () =>
     run(async () => {
@@ -36,7 +33,7 @@ export default function Inbox() {
         r.errors.forEach((e) => toast.error(e))
       }
       load()
-      setGmail(await api.gmailStatus())
+      loadGmail()
     }, 'sync')
 
   const relink = (em: InboxEmail, appId: number | null) =>
@@ -83,13 +80,7 @@ export default function Inbox() {
         </EmptyState>
       ) : (
         <>
-          <div className="filter-row">
-            {FILTERS.map((f) => (
-              <button key={f} className={`filter ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
-                {f === 'all' ? 'All' : label(f)}
-              </button>
-            ))}
-          </div>
+          <Filters of={FILTERS.map((f) => [f, f === 'all' ? 'All' : label(f)])} value={filter} onChange={setFilter} />
           {emails === null ? (
             <Skeleton rows={5} />
           ) : emails.length === 0 ? (
@@ -107,11 +98,7 @@ export default function Inbox() {
                     </div>
                     <div className="item-sub">
                       <span>
-                        {em.from_name || em.from_email}
-                        {'\u00a0· '}
-                        {fmtUtc(em.received_at)}
-                        {'\u00a0· '}
-                        {em.account_email}
+                        {[em.from_name || em.from_email, fmtUtc(em.received_at), em.account_email].join(SEP)}
                       </span>
                       {em.processed_by === 'ai' && (
                         <span title="Classified by AI">
@@ -129,21 +116,12 @@ export default function Inbox() {
                         <span>Not linked to an application</span>
                       )}
                       {em.action && <span>· {em.action}</span>}
-                      {safeHref(em.details.link) && (
-                        <ExternalLink href={em.details.link}>
-                          · Open link <Icon name="external" size={12} />
-                        </ExternalLink>
-                      )}
+                      {safeHref(em.details.link) && <ExternalLink href={em.details.link} icon>· Open link</ExternalLink>}
                     </div>
                     {linking === em.id && (
                       <div className="row" style={{ marginTop: 10 }}>
-                        <select defaultValue={em.application_id ?? ''} onChange={(e) => relink(em, e.target.value ? Number(e.target.value) : null)}>
-                          <option value="">— Not linked —</option>
-                          {apps.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.company} — {a.role}
-                            </option>
-                          ))}
+                        <select defaultValue={em.application_id ?? ''} onChange={(e) => relink(em, idOrNull(e.target.value))}>
+                          <Options of={apps?.map((a) => [a.id, `${a.company} — ${a.role}`]) ?? []} none="— Not linked —" />
                         </select>
                         <button className="ghost small" onClick={() => setLinking(null)}>
                           Cancel

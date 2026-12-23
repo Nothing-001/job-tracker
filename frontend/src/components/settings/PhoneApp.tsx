@@ -4,19 +4,18 @@ import type { NotificationsInfo } from '../../api'
 import { useAction } from '../../hooks'
 import { canPromptInstall, currentSubscription, deviceLabel, isInstalled, isIOS, matchesKey, onPwaChange, promptInstall, pushSupported, subscribe } from '../../pwa'
 import { fmtUtc, onLaptop } from '../../util'
-import { useConfirm, useToast } from '../Feedback'
+import { useToast } from '../Feedback'
 import Icon from '../Icon'
-import { Spinner } from '../ui'
+import { Row, Spinner } from '../ui'
 import { NotifyChoices } from './NotifyChoices'
 
 /** Job Tracker as an app on your phone, and notifications: turning them on here, testing them, your other devices. */
 export function PhoneApp() {
   const toast = useToast()
-  const confirm = useConfirm()
   const [, rerender] = useState(0)
   const [info, setInfo] = useState<NotificationsInfo | null>(null)
   const [mine, setMine] = useState<string | null>(null) // this browser's subscription, if notifications are on here
-  const { run, busy, isBusy } = useAction()
+  const { run, runIf, busy, isBusy } = useAction()
 
   useEffect(() => onPwaChange(() => rerender((n) => n + 1)), [])
   useEffect(() => {
@@ -58,10 +57,12 @@ export function PhoneApp() {
       r.errors.forEach((e) => toast.error(e))
       setInfo(await api.notifications())
     }, 'test')
-  const remove = async (id: number, label: string) => {
-    if (!(await confirm({ title: `Stop notifications on ${label}?`, message: 'It can turn them on again from its own Settings page.', confirmLabel: 'Stop' }))) return
-    run(async () => setInfo(await api.pushRemoveDevice(id)), id)
-  }
+  const remove = (id: number, label: string) =>
+    runIf(
+      { title: `Stop notifications on ${label}?`, message: 'It can turn them on again from its own Settings page.', yes: 'Stop' },
+      async () => setInfo(await api.pushRemoveDevice(id)),
+      id,
+    )
   const install = () =>
     run(async () => {
       if (await promptInstall()) toast.success('Installed. Open Job Tracker from your home screen or app list.')
@@ -85,37 +86,17 @@ export function PhoneApp() {
   return (
     <div className="card">
       <h2>On your phone</h2>
-      <div className="setting-row">
-        <div className="grow">
-          <div className="row-title">
-            Install the app {installed && <span className="tag st-ok">Installed</span>}
-          </div>
-          <div className="muted small-text">{installText}</div>
-        </div>
-        {!installed && canPromptInstall() && (
+      <Row title="Install the app" tag={installed && <span className="tag st-ok">Installed</span>}
+        actions={!installed && canPromptInstall() && (
           <button className="primary small" onClick={install} disabled={isBusy('install')}>
             <Icon name="download" size={14} /> Install
           </button>
-        )}
-      </div>
-      <div className="setting-row">
-        <div className="grow">
-          <div className="row-title">
-            Notifications {mine && <span className="tag st-ok">On here</span>}
-          </div>
-          <div className="muted small-text">
-            Your phone hears about new strong matches, problems that need you, and the day ahead, as you choose below.
-            Each device you turn on gets every notification.
-            {!supported &&
-              (isIOS() && !installed
-                ? ' On iPhone, install the app first (Share → Add to Home Screen), then turn notifications on from the app.'
-                : " This browser can't show notifications from websites.")}
-            {blocked && " Notifications are blocked for this site: allow them in the browser's site settings."}
-            {here?.last_error && <div className="error-text">Last attempt: {here.last_error}</div>}
-          </div>
-        </div>
-        <div className="head-actions">
-          {!info ? (
+        )}>
+        {installText}
+      </Row>
+      <Row title="Notifications" tag={mine && <span className="tag st-ok">On here</span>}
+        actions={
+          !info ? (
             <Spinner />
           ) : mine ? (
             <>
@@ -130,22 +111,27 @@ export function PhoneApp() {
             <button className="primary small" onClick={turnOn} disabled={!supported || blocked || busy}>
               {isBusy('on') ? <Spinner /> : <Icon name="bolt" size={14} />} Turn on here
             </button>
-          )}
-        </div>
-      </div>
+          )
+        }>
+        Your phone hears about new strong matches, problems that need you, and the day ahead, as you choose below.
+        Each device you turn on gets every notification.
+        {!supported &&
+          (isIOS() && !installed
+            ? ' On iPhone, install the app first (Share → Add to Home Screen), then turn notifications on from the app.'
+            : " This browser can't show notifications from websites.")}
+        {blocked && " Notifications are blocked for this site: allow them in the browser's site settings."}
+        {here?.last_error && <div className="fail-text">Last attempt: {here.last_error}</div>}
+      </Row>
       {others.map((d) => (
-        <div className="setting-row" key={d.id}>
-          <div className="grow">
-            <div className="row-title">{d.label || 'Another device'}</div>
-            <div className="muted small-text">
-              {d.last_sent_at ? `Last notified ${fmtUtc(d.last_sent_at)}` : `On since ${fmtUtc(d.created_at)}`}
-              {d.last_error && ` · ${d.last_error}`}
-            </div>
-          </div>
-          <button className="ghost small danger" onClick={() => remove(d.id, d.label || 'that device')} disabled={isBusy(d.id)}>
-            Remove
-          </button>
-        </div>
+        <Row key={d.id} title={d.label || 'Another device'}
+          actions={
+            <button className="ghost small danger" onClick={() => remove(d.id, d.label || 'that device')} disabled={isBusy(d.id)}>
+              Remove
+            </button>
+          }>
+          {d.last_sent_at ? `Last notified ${fmtUtc(d.last_sent_at)}` : `On since ${fmtUtc(d.created_at)}`}
+          {d.last_error && ` · ${d.last_error}`}
+        </Row>
       ))}
       {info && (
         <NotifyChoices

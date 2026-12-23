@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
 import { api, label, ROLE_TYPES } from '../api'
-import type { Application, ApplicationFields, Resume, Status } from '../api'
+import type { Application, ApplicationFields, Status } from '../api'
 import ApplicationForm from '../components/application/ApplicationForm'
 import { AppCard } from '../components/board/AppCard'
 import { QuietApplications } from '../components/board/QuietApplications'
 import { SummaryStrip } from '../components/board/SummaryStrip'
 import { useToast } from '../components/Feedback'
+import { Check, Options } from '../components/form'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { PageHeader } from '../components/ui'
@@ -19,22 +20,17 @@ const CLOSED: Status[] = ['rejected', 'withdrawn', 'ghosted']
 export default function Board() {
   const toast = useToast()
   const { run } = useAction()
-  const [resumes, setResumes] = useState<Resume[]>([])
   const [q, setQ] = useState('')
   const [roleType, setRoleType] = useState('')
   const [showClosed, setShowClosed] = useState(false)
   const [adding, setAdding] = useState(false)
   const [dragOver, setDragOver] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
   const search = useSettled(q)
   const ask = useCallback(() => api.listApplications({ q: search, role_type: roleType }), [search, roleType])
-  const { data, setData: setApps, reload: load } = useLoad(ask, setError)
+  const { data, setData: setApps, reload: load, error } = useLoad(ask, 'inline')
+  const { data: resumes } = useLoad(api.listResumes, 'quiet')
   const apps = data ?? NONE
-
-  useEffect(() => {
-    api.listResumes().then(setResumes).catch(() => {})
-  }, [])
 
   const byStatus = useMemo(() => {
     const m: Record<string, Application[]> = {}
@@ -107,19 +103,12 @@ export default function Board() {
           <input placeholder="Search company, role, location…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <select value={roleType} onChange={(e) => setRoleType(e.target.value)}>
-          <option value="">All role types</option>
-          {ROLE_TYPES.map((r) => (
-            <option key={r} value={r}>
-              {label(r)}
-            </option>
-          ))}
+          <Options of={ROLE_TYPES} none="All role types" />
         </select>
-        <label className="check">
-          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed
-        </label>
+        <Check checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)}>Show closed</Check>
       </div>
       {error && (
-        <div className="error" onClick={() => setError(null)}>
+        <div className="error" onClick={load} title="Press to try again">
           {error}
         </div>
       )}
@@ -135,7 +124,7 @@ export default function Board() {
       )}
       {adding && (
         <Modal title="Add application" onClose={() => setAdding(false)}>
-          <ApplicationForm resumes={resumes} submitLabel="Add" onSubmit={create} onCancel={() => setAdding(false)} />
+          <ApplicationForm resumes={resumes ?? []} submitLabel="Add" onSubmit={create} onCancel={() => setAdding(false)} />
         </Modal>
       )}
     </div>

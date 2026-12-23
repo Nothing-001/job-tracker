@@ -1,34 +1,45 @@
-// Loading, polling and what happens when you press a button, written once for every page. They guard against an answer
-// that arrives after you've moved on (to another tab, another search) and lands on what you're looking at now, against
-// two polling loops at once, and against a button pressed twice.
+// Loading, polling, filling in a form and what happens when you press a button, written once for every page. They guard
+// against an answer that arrives after you've moved on (to another tab, another search) and lands on what you're looking
+// at now, against two polling loops at once, and against a button pressed twice.
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useToast } from './components/Feedback'
+import { useConfirm, useToast } from './components/Feedback'
+import type { Question } from './components/Feedback'
 
 /**
  * Something from the server: loaded when the page opens, again whenever `ask` changes (wrap it in useCallback), and on
- * reload(). Only the newest request counts. A slower answer to an earlier one is dropped, and so is its error.
- * onError gets the message (a toast unless you pass one; it has to keep its identity, like a state setter does).
+ * reload(). Only the newest request counts. A slower answer to an earlier one is dropped, and so is its error. What went
+ * wrong is shown as a toast, as `error` for a page with a place for it ('inline'), or not at all, for something the page
+ * can do without ('quiet').
  */
-export function useLoad<T>(ask: () => Promise<T>, onError?: (message: string) => void) {
+export function useLoad<T>(ask: () => Promise<T>, show: 'toast' | 'inline' | 'quiet' = 'toast') {
   const toast = useToast()
-  const failed = onError ?? toast.error
   const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [turn, setTurn] = useState(0)
   useEffect(() => {
     let newest = true // until something else is asked, or the page is left
     ask().then(
-      (answer) => newest && setData(answer),
-      (e: Error) => newest && failed(e.message),
+      (answer) => {
+        if (!newest) return
+        setData(answer)
+        setError(null)
+      },
+      (e: Error) => {
+        if (!newest) return
+        setError(e.message)
+        if (show === 'toast') toast.error(e.message)
+      },
     )
     return () => {
       newest = false
     }
-  }, [ask, failed, turn])
-  return { data, setData, reload: useCallback(() => setTurn((n) => n + 1), []) }
+  }, [ask, show, toast, turn])
+  return { data, setData, error, reload: useCallback(() => setTurn((n) => n + 1), []) }
 }
 
 type Key = string | number
+type Work = () => Promise<unknown>
 
 /**
  * Something you press a button for: saving, sending, deleting. run(work) does it once however often it's pressed, `busy`
@@ -39,11 +50,12 @@ type Key = string | number
  */
 export function useAction(show: 'toast' | 'inline' | 'both' = 'toast') {
   const toast = useToast()
+  const confirm = useConfirm()
   const [running, setRunning] = useState<readonly Key[]>([])
   const [error, setError] = useState<string | null>(null)
   const underWay = useRef<Set<Key>>(new Set())
   const run = useCallback(
-    async (work: () => Promise<unknown>, key: Key = ''): Promise<boolean> => {
+    async (work: Work, key: Key = ''): Promise<boolean> => {
       if (underWay.current.has(key)) return false
       underWay.current.add(key)
       setRunning([...underWay.current])
@@ -65,15 +77,43 @@ export function useAction(show: 'toast' | 'inline' | 'both' = 'toast') {
   )
   return {
     run,
+    /** The same, once you've said yes: runIf({ title: 'Delete this draft?' }, work). */
+    runIf: async (question: Question, work: Work, key?: Key) => (await confirm(question)) && run(work, key),
     /** For a form: <form onSubmit={submit(async () => …)}> */
-    submit: (work: () => Promise<unknown>) => (e: FormEvent) => {
+    submit: (work: Work, key?: Key) => (e: FormEvent) => {
       e.preventDefault()
-      void run(work)
+      void run(work, key)
     },
     busy: running.length > 0,
     isBusy: (key: Key) => running.includes(key),
     error,
     clearError: useCallback(() => setError(null), []),
+  }
+}
+
+/** A box you emptied, stored as nothing: field('notes', orNull). */
+export const orNull = (text: string) => text || null
+/** A choice from a list of rows, or of none of them: field('application_id', idOrNull). */
+export const idOrNull = (text: string) => (text ? Number(text) : null)
+
+/**
+ * What's in a form. field('city') is what an <input>, <select> or <textarea> needs to show and change that value, and
+ * tick('remote_ok') what a checkbox needs. `as` turns the text into the value, when it isn't text.
+ */
+export function useForm<T extends object>(initial: T | (() => T)) {
+  const [values, setValues] = useState(initial)
+  const set = (part: Partial<T>) => setValues((v) => ({ ...v, ...part }))
+  return {
+    values,
+    set,
+    field: (name: keyof T, as: (text: string) => unknown = String) => ({
+      value: (values[name] ?? '') as string | number,
+      onChange: (e: { target: { value: string } }) => set({ [name]: as(e.target.value) } as Partial<T>),
+    }),
+    tick: (name: keyof T) => ({
+      checked: values[name] as boolean,
+      onChange: (e: { target: { checked: boolean } }) => set({ [name]: e.target.checked } as Partial<T>),
+    }),
   }
 }
 
@@ -131,5 +171,5 @@ export function usePolling<T>(options: {
       clearTimeout(timer)
     }
   }, [on, every])
-  return { polling: on, start: useCallback(() => setOn(true), []) }
+  return useCallback(() => setOn(true), [])
 }

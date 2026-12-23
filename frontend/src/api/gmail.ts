@@ -1,4 +1,5 @@
-import { json, request } from './client'
+import { plural } from '../util'
+import { del, get, patch, post, query } from './client'
 
 export interface GmailAccount {
   id: number
@@ -24,8 +25,6 @@ export interface SyncResult {
   waiting: number // new emails left for the next sync (a backlog is read a sync at a time, oldest first)
   errors: string[]
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /** What one inbox's sync did, in one line. */
 export function syncSummary(r: SyncResult): string {
@@ -56,21 +55,12 @@ export interface InboxEmail {
 }
 
 export const gmailApi = {
-  // gmail + inbox
-  gmailStatus: () => request<GmailStatus>('/api/gmail/status'),
+  gmailStatus: () => get<GmailStatus>('/api/gmail/status'),
   // Google sends the browser back to the address the connection started from (the app, or the dev server).
-  gmailConnect: () => request<{ url: string }>(`/api/gmail/connect?return_to=${encodeURIComponent(window.location.origin)}`),
-  gmailSync: (id: number) => request<SyncResult>(`/api/gmail/accounts/${id}/sync`, { method: 'POST' }),
-  gmailSetDefault: (id: number) =>
-    request<GmailAccount>(`/api/gmail/accounts/${id}`, { method: 'PATCH', body: json({ is_default_sender: true }) }),
-  gmailDisconnect: (id: number) => request<void>(`/api/gmail/accounts/${id}`, { method: 'DELETE' }),
-  emails: (params: { category?: string; include_other?: boolean; application_id?: number } = {}) => {
-    const qs = new URLSearchParams()
-    if (params.category) qs.set('category', params.category)
-    if (params.include_other) qs.set('include_other', 'true')
-    if (params.application_id) qs.set('application_id', String(params.application_id))
-    return request<InboxEmail[]>(`/api/emails${qs.size ? `?${qs}` : ''}`)
-  },
-  updateEmail: (id: number, body: { application_id?: number | null; ignored?: boolean }) =>
-    request<InboxEmail>(`/api/emails/${id}`, { method: 'PATCH', body: json(body) }),
+  gmailConnect: () => get<{ url: string }>(`/api/gmail/connect?return_to=${encodeURIComponent(window.location.origin)}`),
+  gmailSync: (id: number) => post<SyncResult>(`/api/gmail/accounts/${id}/sync`),
+  gmailSetDefault: (id: number) => patch<GmailAccount>(`/api/gmail/accounts/${id}`, { is_default_sender: true }),
+  gmailDisconnect: (id: number) => del<void>(`/api/gmail/accounts/${id}`),
+  emails: (which: { category?: string; include_other?: boolean; application_id?: number } = {}) => get<InboxEmail[]>(`/api/emails${query(which)}`),
+  updateEmail: (id: number, body: { application_id?: number | null; ignored?: boolean }) => patch<InboxEmail>(`/api/emails/${id}`, body),
 }

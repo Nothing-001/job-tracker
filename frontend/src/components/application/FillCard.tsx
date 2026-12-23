@@ -1,3 +1,4 @@
+import { plural } from '../../util'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
 import type { FillState } from './useFormFilling'
@@ -10,7 +11,7 @@ export function FillCard({ fill, onClose, onSubmitted }: { fill: FillState; onCl
         <h2>
           <Icon name="bolt" size={16} /> Application form
         </h2>
-        <button className="icon-btn" onClick={() => onClose()} aria-label="Close">
+        <button className="icon-btn" onClick={onClose} aria-label="Close">
           <Icon name="x" size={14} />
         </button>
       </div>
@@ -27,7 +28,7 @@ export function FillCard({ fill, onClose, onSubmitted }: { fill: FillState; onCl
             <div className="error">{fill.result.error}</div>
           ) : (
             <div className="info-box">
-              Filled {fill.result.filled ?? 0} field{fill.result.filled === 1 ? '' : 's'} so far. While the browser window is open
+              Filled {plural(fill.result.filled ?? 0, 'field')} so far. While the browser window is open
               it fills each new step as it appears. Review everything, then click Next and Submit yourself.
             </div>
           )}

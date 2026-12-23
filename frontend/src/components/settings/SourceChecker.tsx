@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../../api'
 import type { SourceCheck } from '../../api'
 import { useAction } from '../../hooks'
+import { joined } from '../../util'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
 
@@ -40,10 +41,7 @@ export function SourceChecker({ onAdd }: { onAdd: (line: string) => void }) {
           {result.sample.length > 0 && (
             <ul className="plain" style={{ margin: '6px 0' }}>
               {result.sample.map((s, i) => (
-                <li key={i}>
-                  {s.title}
-                  {s.location ? ` · ${s.location}` : ''}
-                </li>
+                <li key={i}>{joined([s.title, s.location])}</li>
               ))}
             </ul>
           )}

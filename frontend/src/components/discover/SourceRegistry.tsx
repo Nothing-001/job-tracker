@@ -2,10 +2,9 @@ import { useState } from 'react'
 import { api } from '../../api'
 import type { RegistryEntry, RegistryStatus } from '../../api'
 import { useLoad } from '../../hooks'
-import { ago, safeHref } from '../../util'
-import Icon from '../Icon'
-import { Skeleton } from '../ui'
+import { ago, joined } from '../../util'
 import { ExternalLink } from '../ExternalLink'
+import { Filters, Skeleton } from '../ui'
 
 const TONE: Partial<Record<RegistryStatus, string>> = {
   working: 'st-ok',
@@ -14,22 +13,19 @@ const TONE: Partial<Record<RegistryStatus, string>> = {
   blocked: 'st-error',
 }
 
-function stats(e: RegistryEntry): string {
-  const parts = [
-    e.sources > 1 ? `${e.sources} in use` : '',
-    e.jobs ? `${e.jobs} jobs found` : '',
-    e.also_listed ? `${e.also_listed} also listed here` : '',
-    e.last_ok_at ? `worked ${ago(e.last_ok_at)}` : '',
-    e.error_rate !== null && e.error_rate > 0 ? `${Math.round(e.error_rate * 100)}% of recent checks failed` : '',
-  ]
-  return parts.filter(Boolean).join(' · ')
-}
+const stats = (e: RegistryEntry) =>
+  joined([
+    e.sources > 1 && `${e.sources} in use`,
+    e.jobs && `${e.jobs} jobs found`,
+    e.also_listed && `${e.also_listed} also listed here`,
+    e.last_ok_at && `worked ${ago(e.last_ok_at)}`,
+    e.error_rate && `${Math.round(e.error_rate * 100)}% of recent checks failed`,
+  ])
 
 /** Every source the app knows of, read or not: how it's read, its status and numbers, cost, and why some aren't read. */
 export function SourceRegistry() {
-  const [error, setError] = useState('')
-  const { data } = useLoad(api.sourceRegistry, setError)
-  const [group, setGroup] = useState<string>('all')
+  const { data, error } = useLoad(api.sourceRegistry, 'inline')
+  const [group, setGroup] = useState('all')
   if (error) return <div className="card"><h2>Every source</h2><p className="fail-text">{error}</p></div>
   if (!data) return <div className="card"><Skeleton rows={4} /></div>
   const shown = data.entries.filter((e) => group === 'all' || e.group === group)
@@ -44,13 +40,7 @@ export function SourceRegistry() {
         Every place jobs could come from, including the ones the app doesn't read and why. Sites whose terms forbid automated
         reading reach you through their job-alert emails instead.
       </p>
-      <div className="filter-row">
-        {[['all', 'All'], ...Object.entries(data.groups)].map(([id, name]) => (
-          <button key={id} className={`filter ${group === id ? 'on' : ''}`} onClick={() => setGroup(id)}>
-            {name}
-          </button>
-        ))}
-      </div>
+      <Filters of={[['all', 'All'], ...Object.entries(data.groups)]} value={group} onChange={setGroup} />
       <table className="table">
         <thead>
           <tr>
@@ -65,13 +55,7 @@ export function SourceRegistry() {
             <tr key={e.id}>
               <td>
                 <div style={{ fontWeight: 600 }}>
-                  {safeHref(e.url) ? (
-                    <ExternalLink href={e.url}>
-                      {e.name} <Icon name="external" size={12} />
-                    </ExternalLink>
-                  ) : (
-                    e.name
-                  )}
+                  <ExternalLink href={e.url} icon>{e.name}</ExternalLink>
                 </div>
                 {stats(e) && <div className="muted small-text">{stats(e)}</div>}
               </td>

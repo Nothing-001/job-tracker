@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import type { Application, Contact, GmailAccount } from '../api'
-import { useConfirm } from '../components/Feedback'
+import type { Contact } from '../api'
 import Icon from '../components/Icon'
 import { ComposeModal } from '../components/outreach/ComposeModal'
 import type { ComposeSeed } from '../components/outreach/ComposeModal'
@@ -25,15 +24,14 @@ function seedFrom(params: URLSearchParams): ComposeSeed | null {
 const allDrafts = () => api.drafts('all')
 
 export default function Outreach() {
-  const { run } = useAction()
-  const confirm = useConfirm()
+  const { runIf } = useAction()
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<View>('suggestions')
   const { data: suggestions, reload: loadSuggestions } = useLoad(api.suggestions)
   const { data: drafts, reload: loadDrafts } = useLoad(allDrafts)
   const { data: contacts, reload: loadContacts } = useLoad(api.contacts)
-  const [accounts, setAccounts] = useState<GmailAccount[]>([])
-  const [apps, setApps] = useState<Application[]>([])
+  const { data: gmail } = useLoad(api.gmailStatus, 'quiet')
+  const { data: apps } = useLoad(api.listApplications, 'quiet')
   const [compose, setCompose] = useState<ComposeSeed | null>(() => seedFrom(params))
   const [editingContact, setEditingContact] = useState<Contact | 'new' | null>(null)
 
@@ -42,10 +40,6 @@ export default function Outreach() {
     loadDrafts()
     loadContacts()
   }
-  useEffect(() => {
-    api.gmailStatus().then((g) => setAccounts(g.accounts)).catch(() => {})
-    api.listApplications().then(setApps).catch(() => {})
-  }, [])
 
   // Deep links (/outreach?reply=<emailId> or ?compose=1&application=..&kind=..&contact=..) open the composer once.
   useEffect(() => {
@@ -55,13 +49,12 @@ export default function Outreach() {
   const open = drafts && drafts.filter((d) => d.status === 'draft')
   const sent = drafts && drafts.filter((d) => d.status !== 'draft')
 
-  const removeContact = async (c: Contact) => {
-    if (!(await confirm({ title: `Delete ${c.name}?`, message: 'Drafts addressed to them are kept.', confirmLabel: 'Delete', danger: true }))) return
-    run(async () => {
+  const removeContact = (c: Contact) =>
+    runIf({ title: `Delete ${c.name}?`, message: 'Drafts addressed to them are kept.' }, async () => {
       await api.deleteContact(c.id)
       load()
-    }, c.id)
-  }
+    })
+  const counted = (name: string, things: unknown[] | null) => (things?.length ? `${name} (${things.length})` : name)
 
   return (
     <div className="wide">
@@ -74,7 +67,7 @@ export default function Outreach() {
           </button>
         }
       />
-      {accounts.length === 0 && (
+      {!gmail?.accounts.length && (
         <div className="info-box" style={{ marginBottom: 16 }}>
           Connect Gmail in <Link to="/settings?tab=connections">Settings → Connections</Link> to send from your own address. You can still
           write and save drafts.
@@ -84,10 +77,10 @@ export default function Outreach() {
         value={view}
         onChange={setView}
         tabs={[
-          { k: 'suggestions', label: `Suggestions${suggestions?.length ? ` (${suggestions.length})` : ''}` },
-          { k: 'drafts', label: `Drafts${open?.length ? ` (${open.length})` : ''}` },
+          { k: 'suggestions', label: counted('Suggestions', suggestions) },
+          { k: 'drafts', label: counted('Drafts', open) },
           { k: 'sent', label: 'Sent' },
-          { k: 'contacts', label: `Contacts${contacts?.length ? ` (${contacts.length})` : ''}` },
+          { k: 'contacts', label: counted('Contacts', contacts) },
         ]}
       />
 
@@ -107,8 +100,8 @@ export default function Outreach() {
       {compose && (
         <ComposeModal
           seed={compose}
-          accounts={accounts}
-          apps={apps}
+          accounts={gmail?.accounts ?? []}
+          apps={apps ?? []}
           contacts={contacts ?? []}
           onClose={() => setCompose(null)}
           onChanged={(sentNow) => {

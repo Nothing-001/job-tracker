@@ -18,13 +18,14 @@ interface ToastApi {
 const ToastCtx = createContext<ToastApi | null>(null)
 
 // ------------------------------------------------------------------ confirm dialog
-interface ConfirmOptions {
+export interface Question {
   title: string
   message?: ReactNode
-  confirmLabel?: string
+  /** What the button that says yes says. Without it, it's a red Delete. */
+  yes?: string
   danger?: boolean
 }
-type ConfirmFn = (o: ConfirmOptions) => Promise<boolean>
+type ConfirmFn = (q: Question) => Promise<boolean>
 const ConfirmCtx = createContext<ConfirmFn | null>(null)
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
@@ -40,8 +41,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     [push],
   )
 
-  const [dialog, setDialog] = useState<(ConfirmOptions & { resolve: (v: boolean) => void }) | null>(null)
-  const confirm = useCallback<ConfirmFn>((o) => new Promise((resolve) => setDialog({ ...o, resolve })), [])
+  const [dialog, setDialog] = useState<(Question & { resolve: (v: boolean) => void }) | null>(null)
+  const confirm = useCallback<ConfirmFn>((q) => new Promise((resolve) => setDialog({ ...q, resolve })), [])
   const close = (v: boolean) => {
     dialog?.resolve(v)
     setDialog(null)
@@ -71,8 +72,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                 <button className="ghost" onClick={() => close(false)} autoFocus>
                   Cancel
                 </button>
-                <button className={dialog.danger ? 'danger-solid' : 'primary'} onClick={() => close(true)}>
-                  {dialog.confirmLabel ?? 'Confirm'}
+                <button className={(dialog.danger ?? !dialog.yes) ? 'danger-solid' : 'primary'} onClick={() => close(true)}>
+                  {dialog.yes ?? 'Delete'}
                 </button>
               </div>
             </div>

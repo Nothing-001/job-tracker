@@ -210,13 +210,11 @@ def _address(text: str) -> str:
 
 
 def _calls() -> list[tuple[str, str, str]]:
-    """(method, address with {} for ids, TypeScript type) of every request<T>(…) in the API files."""
+    """(method, address with {} for ids, TypeScript type) of every get<T>(…), post<T>(…) and so on in the API files."""
     found = []
-    for m in re.finditer(r"(?<!function )\brequest<", SOURCE):
+    for m in re.finditer(r"(?<![.\w])(get|post|put|patch|del)<", SOURCE):
         kind = _inside(m.end() - 1)
-        given = _inside(m.end() + len(kind) + 1).strip()
-        method = re.search(r"method: '(\w+)'", given)
-        found.append((method[1] if method else "GET", _address(given), kind))
+        found.append(({"del": "DELETE"}.get(m[1], m[1].upper()), _address(_inside(m.end() + len(kind) + 1).strip()), kind))
     return found
 
 

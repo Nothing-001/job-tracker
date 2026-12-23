@@ -1,42 +1,40 @@
 import { api } from '../../api'
-import type { CalendarInfo } from '../../api'
 import { useAction, useLoad } from '../../hooks'
-import { LOCAL_HOSTS, onLaptop, openExternal } from '../../util'
+import { LOCAL_HOSTS, onLaptop, openExternal, timeZone } from '../../util'
 import { CopyButton } from '../CopyButton'
-import { useConfirm, useToast } from '../Feedback'
+import { useToast } from '../Feedback'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
 
 /** Your rounds and deadlines in a calendar app, through a secret link. */
 export function CalendarFeed() {
   const toast = useToast()
-  const confirm = useConfirm()
   const { data: info, setData: setInfo } = useLoad(api.calendar)
-  const { run, busy } = useAction()
+  const { run, runIf, busy } = useAction()
 
-  const act = (f: () => Promise<CalendarInfo>, done?: string) =>
-    run(async () => {
-      setInfo(await f())
-      if (done) toast.success(done)
-    })
-  const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
-  const reset = async () => {
-    const ok = await confirm({
-      title: 'Make a new calendar link?',
-      message: 'The current link stops working, so calendars subscribed to it stop updating. Add the new link to them instead.',
-      confirmLabel: 'New link',
-    })
-    if (ok) act(() => api.calendarOn(tz()), 'New link made. Add it to your calendar again.')
+  const on = (done: string) => async () => {
+    setInfo(await api.calendarOn(timeZone()))
+    toast.success(done)
   }
-  const off = async () => {
-    const ok = await confirm({
-      title: 'Turn the calendar off?',
-      message: 'The link stops working. Calendars that subscribed to it keep their last copy until you remove them there.',
-      confirmLabel: 'Turn off',
-      danger: true,
-    })
-    if (ok) act(() => api.calendarOff())
-  }
+  const reset = () =>
+    runIf(
+      {
+        title: 'Make a new calendar link?',
+        message: 'The current link stops working, so calendars subscribed to it stop updating. Add the new link to them instead.',
+        yes: 'New link',
+      },
+      on('New link made. Add it to your calendar again.'),
+    )
+  const off = () =>
+    runIf(
+      {
+        title: 'Turn the calendar off?',
+        message: 'The link stops working. Calendars that subscribed to it keep their last copy until you remove them there.',
+        yes: 'Turn off',
+        danger: true,
+      },
+      async () => setInfo(await api.calendarOff()),
+    )
 
   const base = onLaptop() ? (info?.public_origin ?? info?.private_origin ?? window.location.origin) : window.location.origin
   const url = info?.path ? base + info.path : ''
@@ -58,7 +56,7 @@ export function CalendarFeed() {
       {!info ? (
         <Spinner />
       ) : !info.enabled ? (
-        <button className="primary small" onClick={() => act(() => api.calendarOn(tz()), 'Calendar link ready.')} disabled={busy}>
+        <button className="primary small" onClick={() => run(on('Calendar link ready.'))} disabled={busy}>
           <Icon name="calendar" size={14} /> Turn on
         </button>
       ) : (

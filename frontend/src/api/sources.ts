@@ -1,5 +1,5 @@
 // Where jobs come from: how each source did on the last check, and every source there is (Discover → Sources).
-import { json, request } from './client'
+import { get, post } from './client'
 import type { Preferences } from './settings'
 
 export interface SourceReport {
@@ -108,7 +108,7 @@ export interface SourcesData {
   custom: (SourceStatus & { label: string })[]
   boards: BoardStatus[]
   feeds: { url: string; ok: boolean | null; fetched: number | null; kept: number | null; error: string | null; skipped: SkipReason | null }[]
-  alerts: { id: string; name: string; setup_url: string | null; emails: number; jobs: number; last_email: string | null }[]
+  alerts: { id: string; name: string; setup_url: string; emails: number; jobs: number; last_email: string | null }[]
   last_run: {
     ran_at: string
     seconds: number
@@ -152,7 +152,15 @@ export interface SourceCheck {
 }
 
 export const sourcesApi = {
-  jobSources: () => request<SourcesData>('/api/jobs/sources'),
-  sourceRegistry: () => request<SourceRegistry>('/api/jobs/sources/registry'),
-  checkSource: (source: string) => request<SourceCheck>('/api/jobs/sources/check', { method: 'POST', body: json({ source }) }),
+  jobSources: () => get<SourcesData>('/api/jobs/sources'),
+  sourceRegistry: () => get<SourceRegistry>('/api/jobs/sources/registry'),
+  checkSource: (source: string) => post<SourceCheck>('/api/jobs/sources/check', { source }),
 }
+
+const leftOut = (c: CatalogCompany, why: SkipReason) => c.sources.length > 0 && c.sources.every((s) => s.skipped === why)
+/** Its platform turned out to have no public feed, so it's checked by hand, like a company with its own portal. */
+export const noFeed = (c: CatalogCompany) => leftOut(c, 'no_feed')
+/** Its careers site asks automated tools not to read it. */
+export const optedOut = (c: CatalogCompany) => leftOut(c, 'robots')
+/** Its careers site couldn't be read on the last check. */
+export const failing = (c: CatalogCompany) => c.sources.some((s) => s.ok === false && !s.skipped)

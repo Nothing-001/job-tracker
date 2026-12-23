@@ -1,39 +1,47 @@
-import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, label } from '../api'
-import type { Application, RoundWithApp } from '../api'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
 import { useLoad } from '../hooks'
-import { daysUntil, fmtDate, fmtDateTime, openExternal, relDays } from '../util'
+import { dayOf, daysUntil, fmtDate, fmtDateTime, localIso, onLaptop, openExternal, relDays, timeZone } from '../util'
+
+const KINDS = { round: 'Round', deadline: 'Deadline', follow_up: 'Follow up' }
 
 interface Item {
-  key: string
-  when: number // days from today
-  sortKey: string
+  kind: keyof typeof KINDS
+  id: number // the round's, or the application's
   appId: number
   title: string
-  sub: string
-  kind: 'round' | 'deadline' | 'follow_up'
   start: string // a round's local date and time, or a date
 }
 
-const CLOSED = new Set(['rejected', 'withdrawn', 'ghosted', 'offer'])
+const CLOSED = ['rejected', 'withdrawn', 'ghosted', 'offer']
 
-const ahead = async (): Promise<Item[]> => build(...(await Promise.all([api.listRounds(), api.listApplications()])))
+/** What's on the calendar: rounds to come, and the dates of the applications still going. */
+const ahead = async (): Promise<Item[]> => {
+  const [rounds, apps] = await Promise.all([api.listRounds(), api.listApplications()])
+  const items = [
+    ...rounds
+      .filter((r) => r.outcome === 'pending')
+      .map((r) => ({ kind: 'round' as const, id: r.id, appId: r.application_id, title: `${r.company} — ${r.title || label(r.round_type)}`, start: r.scheduled_at })),
+    ...apps
+      .filter((a) => !CLOSED.includes(a.status))
+      .flatMap((a) => {
+        const one = { id: a.id, appId: a.id, title: `${a.company} — ${a.role}` }
+        return [{ ...one, kind: 'deadline' as const, start: a.deadline }, { ...one, kind: 'follow_up' as const, start: a.follow_up_on }]
+      }),
+  ]
+  return items.filter((i): i is Item => !!i.start).sort((x, y) => x.start.localeCompare(y.start))
+}
 
 export default function Upcoming() {
   const navigate = useNavigate()
-  const [error, setError] = useState<string | null>(null)
-  const { data: items } = useLoad(ahead, setError)
+  const { data: items, error } = useLoad(ahead, 'inline')
 
   if (error) return <div className="error">{error}</div>
   if (!items) return <Skeleton rows={3} />
 
-  const overdue = items.filter((i) => i.when < 0)
-  const soon = items.filter((i) => i.when >= 0 && i.when <= 14)
-  const later = items.filter((i) => i.when > 14)
-
+  const between = (from: number, to: number) => items.filter((i) => daysUntil(i.start) >= from && daysUntil(i.start) <= to)
   return (
     <div className="narrow">
       <PageHeader
@@ -50,9 +58,9 @@ export default function Upcoming() {
           Rounds with a date, deadlines and follow-up dates show up here. Interview invites in your inbox add them automatically.
         </EmptyState>
       )}
-      <Group title="Overdue" items={overdue} late />
-      <Group title="Next 14 days" items={soon} />
-      <Group title="Later" items={later} />
+      <Group title="Overdue" items={between(-Infinity, -1)} late />
+      <Group title="Next 14 days" items={between(0, 14)} />
+      <Group title="Later" items={between(15, Infinity)} />
     </div>
   )
 }
@@ -64,11 +72,11 @@ function Group({ title, items, late }: { title: string; items: Item[]; late?: bo
       <h2>{title}</h2>
       <ul>
         {items.map((i) => (
-          <li key={i.key}>
-            <span className={`when ${late ? 'late' : ''}`}>{relDays(i.when)}</span>
-            <span className={`tag k-${i.kind}`}>{i.kind === 'round' ? 'Round' : i.kind === 'deadline' ? 'Deadline' : 'Follow up'}</span>
+          <li key={i.kind + i.id}>
+            <span className={`when ${late ? 'late' : ''}`}>{relDays(daysUntil(i.start))}</span>
+            <span className={`tag k-${i.kind}`}>{KINDS[i.kind]}</span>
             <Link to={`/applications/${i.appId}`}>{i.title}</Link>
-            <span className="muted right">{i.sub}</span>
+            <span className="muted right">{i.kind === 'round' ? fmtDateTime(i.start) : fmtDate(i.start)}</span>
             <button
               className="ghost small cal-add"
               title="Add to Google Calendar"
@@ -84,67 +92,14 @@ function Group({ title, items, late }: { title: string; items: Item[]; late?: bo
   )
 }
 
-function build(rounds: RoundWithApp[], apps: Application[]): Item[] {
-  const out: Item[] = []
-  for (const r of rounds) {
-    if (!r.scheduled_at || r.outcome !== 'pending') continue
-    out.push({
-      key: `r${r.id}`,
-      when: daysUntil(r.scheduled_at),
-      sortKey: r.scheduled_at,
-      appId: r.application_id,
-      title: `${r.company} — ${r.title || label(r.round_type)}`,
-      sub: fmtDateTime(r.scheduled_at),
-      kind: 'round',
-      start: r.scheduled_at,
-    })
-  }
-  for (const a of apps) {
-    if (CLOSED.has(a.status)) continue
-    if (a.deadline)
-      out.push({
-        key: `d${a.id}`,
-        when: daysUntil(a.deadline),
-        sortKey: a.deadline,
-        appId: a.id,
-        title: `${a.company} — ${a.role}`,
-        sub: fmtDate(a.deadline),
-        kind: 'deadline',
-        start: a.deadline,
-      })
-    if (a.follow_up_on)
-      out.push({
-        key: `f${a.id}`,
-        when: daysUntil(a.follow_up_on),
-        sortKey: a.follow_up_on,
-        appId: a.id,
-        title: `${a.company} — ${a.role}`,
-        sub: fmtDate(a.follow_up_on),
-        kind: 'follow_up',
-        start: a.follow_up_on,
-      })
-  }
-  return out.sort((x, y) => x.sortKey.localeCompare(y.sortKey))
-}
-
 // Google Calendar's "new event" page, filled in: one tap to save it, at once (a subscribed calendar can lag hours).
 function googleCalendarLink(i: Item): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const day = (d: Date) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
-  const at = (d: Date) => `${day(d)}T${pad(d.getHours())}${pad(d.getMinutes())}00`
-  let dates: string
-  if (i.kind === 'round') {
-    const start = new Date(i.start) // entered as a local clock time
-    dates = `${at(start)}/${at(new Date(start.getTime() + 60 * 60 * 1000))}`
-  } else {
-    const [y, m, d] = i.start.slice(0, 10).split('-').map(Number)
-    dates = `${day(new Date(y, m - 1, d))}/${day(new Date(y, m - 1, d + 1))}`
-  }
-  const what = i.kind === 'deadline' ? 'Deadline: ' : i.kind === 'follow_up' ? 'Follow up: ' : ''
-  const params = new URLSearchParams({ action: 'TEMPLATE', text: what + i.title, dates })
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-  if (tz) params.set('ctz', tz)
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname))
-    params.set('details', `Open in Job Tracker: ${window.location.origin}/applications/${i.appId}`)
+  const round = i.kind === 'round'
+  const start = new Date(i.start) // a round's time was entered on this computer's clock; the other dates take the whole day
+  const span = round ? [start, new Date(start.getTime() + 3600_000)] : [dayOf(i.start), dayOf(i.start, 1)]
+  const dates = span.map((d) => localIso(d).slice(0, round ? 19 : 10).replace(/[-:]/g, '')).join('/')
+  const params = new URLSearchParams({ action: 'TEMPLATE', text: `${round ? '' : `${KINDS[i.kind]}: `}${i.title}`, dates })
+  if (timeZone()) params.set('ctz', timeZone())
+  if (!onLaptop()) params.set('details', `Open in Job Tracker: ${window.location.origin}/applications/${i.appId}`)
   return `https://calendar.google.com/calendar/render?${params}`
 }

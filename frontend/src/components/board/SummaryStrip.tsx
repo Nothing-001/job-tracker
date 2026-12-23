@@ -1,76 +1,37 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { api, label } from '../../api'
 import type { Application } from '../../api'
-import { fmtDateTime, utcTime } from '../../util'
-import Icon from '../Icon'
+import { useLoad } from '../../hooks'
+import { fmtDateTime, plural, utcTime } from '../../util'
+import { Figure } from '../ui'
 
-const TRACKING = new Set(['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection'])
-
-interface Summary {
-  matches: number | null
-  updates: number | null
-  next: { text: string; to: string; when: string } | null
-}
+const TRACKING = ['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection']
 
 /** The strip above the board: what's in progress, new matches, recent inbox updates, and the next scheduled round. */
 export function SummaryStrip({ apps }: { apps: Application[] }) {
-  const [summary, setSummary] = useState<Summary>({ matches: null, updates: null, next: null })
-  useEffect(() => {
-    Promise.allSettled([api.jobCount(), api.emails({}), api.listRounds()]).then(([jobs, mails, rounds]) => {
-      const weekAgo = Date.now() - 7 * 86400_000
-      const now = Date.now()
-      const next =
-        rounds.status === 'fulfilled'
-          ? rounds.value
-              .filter((r) => r.scheduled_at && r.outcome === 'pending' && new Date(r.scheduled_at).getTime() > now - 3600_000)
-              .sort((a, b) => (a.scheduled_at ?? '').localeCompare(b.scheduled_at ?? ''))[0]
-          : undefined
-      setSummary({
-        matches: jobs.status === 'fulfilled' ? jobs.value.strong : null,
-        updates:
-          mails.status === 'fulfilled'
-            ? mails.value.filter((m) => TRACKING.has(m.category) && utcTime(m.received_at) > weekAgo).length
-            : null,
-        next: next
-          ? { text: `${next.title || label(next.round_type)} · ${next.company}`, to: `/applications/${next.application_id}`, when: fmtDateTime(next.scheduled_at) }
-          : null,
-      })
-    })
-  }, [])
-  const active = apps.filter((a) => ['applied', 'oa', 'interviewing'].includes(a.status)).length
-  const offers = apps.filter((a) => a.status === 'offer').length
-
+  const { data: jobs } = useLoad(api.jobCount, 'quiet')
+  const { data: updates } = useLoad(recentUpdates, 'quiet')
+  const { data: next } = useLoad(nextRound, 'quiet')
+  const having = (...statuses: string[]) => apps.filter((a) => statuses.includes(a.status)).length
+  const offers = having('offer')
   return (
     <div className="summary">
-      <div className="card">
-        <span className="label">
-          <Icon name="board" size={14} /> In progress
-        </span>
-        <span className="summary-v">{active}</span>
-        <span className="muted small-text">{offers ? `${offers} offer${offers > 1 ? 's' : ''} received` : `${apps.filter((a) => a.status === 'wishlist').length} on the wishlist`}</span>
-      </div>
-      <Link className="card" to="/discover">
-        <span className="label">
-          <Icon name="compass" size={14} /> New matches
-        </span>
-        <span className="summary-v">{summary.matches ?? '—'}</span>
-        <span className="muted small-text">in Discover</span>
-      </Link>
-      <Link className="card" to="/inbox">
-        <span className="label">
-          <Icon name="inbox" size={14} /> Inbox updates
-        </span>
-        <span className="summary-v">{summary.updates ?? '—'}</span>
-        <span className="muted small-text">in the last 7 days</span>
-      </Link>
-      <Link className="card" to={summary.next?.to ?? '/upcoming'}>
-        <span className="label">
-          <Icon name="calendar" size={14} /> Next up
-        </span>
-        <span className="next-up">{summary.next?.text ?? 'Nothing scheduled'}</span>
-        <span className="muted small-text">{summary.next?.when ?? 'Rounds with a date show here'}</span>
-      </Link>
+      <Figure name="In progress" value={having('applied', 'oa', 'interviewing')}
+        note={offers ? `${plural(offers, 'offer')} received` : `${having('wishlist')} on the wishlist`} />
+      <Figure name="New matches" value={jobs?.strong ?? '—'} note="in Discover" to="/discover" />
+      <Figure name="Inbox updates" value={updates ?? '—'} note="in the last 7 days" to="/inbox" />
+      <Figure name="Next up" words={next ? `${next.title || label(next.round_type)} · ${next.company}` : 'Nothing scheduled'}
+        note={next ? fmtDateTime(next.scheduled_at) : 'Rounds with a date show here'} to={next ? `/applications/${next.application_id}` : '/upcoming'} />
     </div>
   )
+}
+
+const recentUpdates = async () => {
+  const weekAgo = Date.now() - 7 * 86400_000
+  return (await api.emails()).filter((m) => TRACKING.includes(m.category) && utcTime(m.received_at) > weekAgo).length
+}
+
+const nextRound = async () => {
+  const at = (r: { scheduled_at: string | null }) => (r.scheduled_at ? new Date(r.scheduled_at).getTime() : 0)
+  const ahead = (await api.listRounds()).filter((r) => r.outcome === 'pending' && at(r) > Date.now() - 3600_000)
+  return ahead.sort((a, b) => at(a) - at(b))[0]
 }

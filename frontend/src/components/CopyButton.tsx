@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { saveAs } from '../util'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false)
@@ -23,18 +24,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 
 export function DownloadButton({ text, filename }: { text: string; filename: string }) {
   return (
-    <button
-      type="button"
-      className="ghost small"
-      onClick={() => {
-        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-        const a = document.createElement('a')
-        a.href = url
-        a.download = filename
-        a.click()
-        URL.revokeObjectURL(url)
-      }}
-    >
+    <button type="button" className="ghost small" onClick={() => saveAs(new Blob([text], { type: 'text/plain;charset=utf-8' }), filename)}>
       Download
     </button>
   )

@@ -1,4 +1,4 @@
-import { json, request } from './client'
+import { del, get, patch, post, put } from './client'
 
 export interface Contact {
   id: number
@@ -56,16 +56,15 @@ export interface Suggestion {
 }
 
 export const outreachApi = {
-  // outreach
-  contacts: () => request<Contact[]>('/api/contacts'),
-  createContact: (c: ContactInput) => request<Contact>('/api/contacts', { method: 'POST', body: json(c) }),
-  updateContact: (id: number, c: ContactInput) => request<Contact>(`/api/contacts/${id}`, { method: 'PUT', body: json(c) }),
-  deleteContact: (id: number) => request<void>(`/api/contacts/${id}`, { method: 'DELETE' }),
-  drafts: (status: 'draft' | 'sent' | 'failed' | 'all' = 'draft') => request<Draft[]>(`/api/outreach/drafts?status=${status}`),
-  createDraft: (d: DraftCreate) => request<Draft>('/api/outreach/drafts', { method: 'POST', body: json(d) }),
+  contacts: () => get<Contact[]>('/api/contacts'),
+  createContact: (c: ContactInput) => post<Contact>('/api/contacts', c),
+  updateContact: (id: number, c: ContactInput) => put<Contact>(`/api/contacts/${id}`, c),
+  deleteContact: (id: number) => del<void>(`/api/contacts/${id}`),
+  drafts: (status: 'draft' | 'sent' | 'failed' | 'all' = 'draft') => get<Draft[]>(`/api/outreach/drafts?status=${status}`),
+  createDraft: (d: DraftCreate) => post<Draft>('/api/outreach/drafts', d),
   updateDraft: (id: number, d: Partial<Pick<Draft, 'to_email' | 'to_name' | 'subject' | 'body' | 'account_id'>>) =>
-    request<Draft>(`/api/outreach/drafts/${id}`, { method: 'PATCH', body: json(d) }),
-  deleteDraft: (id: number) => request<void>(`/api/outreach/drafts/${id}`, { method: 'DELETE' }),
-  sendDraft: (id: number) => request<Draft>(`/api/outreach/drafts/${id}/send`, { method: 'POST' }),
-  suggestions: () => request<Suggestion[]>('/api/outreach/suggestions'),
+    patch<Draft>(`/api/outreach/drafts/${id}`, d),
+  deleteDraft: (id: number) => del<void>(`/api/outreach/drafts/${id}`),
+  sendDraft: (id: number) => post<Draft>(`/api/outreach/drafts/${id}/send`),
+  suggestions: () => get<Suggestion[]>('/api/outreach/suggestions'),
 }

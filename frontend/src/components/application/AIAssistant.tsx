@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api } from '../../api'
-import type { AIOutput, ApplicationDetail, Resume } from '../../api'
-import { useAction } from '../../hooks'
+import type { AIKind, AIOutput, ApplicationDetail, Resume } from '../../api'
+import { useAction, useLoad } from '../../hooks'
 import { fmtUtc } from '../../util'
 import { CopyButton } from '../CopyButton'
+import { Box, Choice } from '../form'
+import { Tabs } from '../ui'
 import { PrepView, TailorView } from './AIViews'
 
-type Tab = 'tailor' | 'cover_letter' | 'screening_answer' | 'prep'
-const TABS: { k: Tab; t: string }[] = [
-  { k: 'tailor', t: 'Tailor resume' },
-  { k: 'cover_letter', t: 'Cover letter' },
-  { k: 'screening_answer', t: 'Screening answer' },
-  { k: 'prep', t: 'Interview prep' },
+const TABS: { k: AIKind; label: string }[] = [
+  { k: 'tailor', label: 'Tailor resume' },
+  { k: 'cover_letter', label: 'Cover letter' },
+  { k: 'screening_answer', label: 'Screening answer' },
+  { k: 'prep', label: 'Interview prep' },
 ]
+const TONES = [['professional', 'Professional'], ['warm and direct', 'Warm and direct'], ['concise email', 'Short email']] as const
 
 interface Props {
   app: ApplicationDetail
@@ -21,8 +23,8 @@ interface Props {
 }
 
 export default function AIAssistant({ app, resumes, onChanged }: Props) {
-  const [tab, setTab] = useState<Tab>('tailor')
-  const [outputs, setOutputs] = useState<AIOutput[]>([])
+  const [tab, setTab] = useState<AIKind>('tailor')
+  const { data: outputs, reload: loadOutputs } = useLoad(useCallback(() => api.aiOutputs(app.id), [app.id]), 'quiet')
   const { run, isBusy, error } = useAction('inline')
   const busy = isBusy('write')
   const [openId, setOpenId] = useState<number | null>(null)
@@ -30,24 +32,18 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
   // Base versions are the sensible source for tailoring; any version with content works for the rest.
   const usable = resumes.filter((r) => (r.content ?? '').trim())
   const bases = usable.filter((r) => r.parent_id === null)
-  const defaultResume = app.resume_version_id && usable.some((r) => r.id === app.resume_version_id) ? app.resume_version_id : (bases[0]?.id ?? null)
-  const [resumeId, setResumeId] = useState<number | null>(defaultResume)
+  const [chosen, setChosen] = useState(app.resume_version_id)
   const [tone, setTone] = useState('professional')
   const [words, setWords] = useState(250)
   const [question, setQuestion] = useState('')
 
-  const loadOutputs = useCallback(() => {
-    api.aiOutputs(app.id).then(setOutputs).catch(() => {})
-  }, [app.id])
-  useEffect(loadOutputs, [loadOutputs])
-
   const write = () =>
     run(async () => {
       let out: AIOutput
-      if (tab === 'tailor') out = (await api.tailor(app.id, effectiveId!)).output
-      else if (tab === 'cover_letter') out = await api.coverLetter(app.id, { resume_id: effectiveId, tone, max_words: words })
-      else if (tab === 'screening_answer') out = await api.answer(app.id, { question, resume_id: effectiveId })
-      else out = await api.prep(app.id, { resume_id: effectiveId })
+      if (tab === 'tailor') out = (await api.tailor(app.id, resumeId!)).output
+      else if (tab === 'cover_letter') out = await api.coverLetter(app.id, { resume_id: resumeId, tone, max_words: words })
+      else if (tab === 'screening_answer') out = await api.answer(app.id, { question, resume_id: resumeId })
+      else out = await api.prep(app.id, { resume_id: resumeId })
       setOpenId(out.id)
       loadOutputs()
       onChanged()
@@ -57,70 +53,39 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
     loadOutputs()
   }
 
-  // The selectable list differs per tab (tailoring starts from base versions only), so resolve the
-  // chosen id against it: a tailored version maps to its base, anything else falls back to the first option.
+  // Tailoring starts from base versions only, so there a tailored version stands for the one it was made from.
   const options = tab === 'tailor' ? bases : usable
-  const chosen = usable.find((r) => r.id === resumeId)
-  const effectiveId = options.some((r) => r.id === resumeId)
-    ? resumeId
-    : (chosen?.parent_id && options.some((r) => r.id === chosen.parent_id) ? chosen.parent_id : (options[0]?.id ?? null))
+  const parent = usable.find((r) => r.id === chosen)?.parent_id
+  const resumeId = [chosen, parent, bases[0]?.id, options[0]?.id].find((id) => options.some((r) => r.id === id)) ?? null
 
   const needsJD = (tab === 'tailor' || tab === 'prep') && !(app.jd_text ?? '').trim()
   const noResume = usable.length === 0
-  const shown = outputs.filter((o) => o.kind === tab)
+  const shown = outputs?.filter((o) => o.kind === tab) ?? []
 
   return (
     <div className="card ai-card">
       <div className="section-head">
         <h2>✦ AI assistant</h2>
       </div>
-      <div className="tabs">
-        {TABS.map((t) => (
-          <button key={t.k} className={`tab ${tab === t.k ? 'on' : ''}`} onClick={() => setTab(t.k)}>
-            {t.t}
-          </button>
-        ))}
-      </div>
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
       {noResume ? (
         <p className="muted">Paste your resume's text or LaTeX into a version on the Resumes page to use the AI tools.</p>
       ) : (
         <div className="ai-controls">
-          <label>
-            Resume
-            <select value={effectiveId ?? ''} onChange={(e) => setResumeId(Number(e.target.value))}>
-              {options.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Choice label="Resume" of={options.map((r) => [r.id, r.name])} value={resumeId ?? ''} onChange={(e) => setChosen(Number(e.target.value))} />
           {tab === 'cover_letter' && (
             <>
-              <label>
-                Tone
-                <select value={tone} onChange={(e) => setTone(e.target.value)}>
-                  <option value="professional">Professional</option>
-                  <option value="warm and direct">Warm and direct</option>
-                  <option value="concise email">Short email</option>
-                </select>
-              </label>
-              <label>
-                Max words
-                <input type="number" min={80} max={600} value={words} onChange={(e) => setWords(Number(e.target.value))} />
-              </label>
+              <Choice label="Tone" of={TONES} value={tone} onChange={(e) => setTone(e.target.value)} />
+              <Box label="Max words" type="number" min={80} max={600} value={words} onChange={(e) => setWords(Number(e.target.value))} />
             </>
           )}
           {tab === 'screening_answer' && (
-            <label className="grow">
-              Question from the form
-              <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Why do you want to work at …?" />
-            </label>
+            <Box label="Question from the form" wide value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Why do you want to work at …?" />
           )}
           <button
             className="primary"
-            disabled={busy || needsJD || effectiveId === null || (tab === 'screening_answer' && question.trim().length < 3)}
+            disabled={busy || needsJD || resumeId === null || (tab === 'screening_answer' && question.trim().length < 3)}
             onClick={write}
           >
             {busy ? 'Working… (up to a minute)' : 'Generate'}

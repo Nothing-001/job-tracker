@@ -1,59 +1,47 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, label, ROLE_TYPES } from '../api'
-import type { Resume } from '../api'
+import { api, ROLE_TYPES } from '../api'
+import type { Resume, ResumeFields } from '../api'
 import { ReviewView, Score } from '../components/application/AIViews'
 import { CopyButton, DownloadButton } from '../components/CopyButton'
 import { ExternalLink } from '../components/ExternalLink'
-import { useConfirm, useToast } from '../components/Feedback'
+import { useToast } from '../components/Feedback'
+import { Box, FormEnd, Options } from '../components/form'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
-import { useAction, useLoad } from '../hooks'
-import { resumeExt, safeHref } from '../util'
+import { orNull, useAction, useForm, useLoad } from '../hooks'
+import { fileName, isLatex, resumeExt, safeHref } from '../util'
 
-const isLatex = (s: string | null) => !!s && /\\documentclass|\\begin\{document\}/.test(s)
-
-type Draft = { name: string; description: string; link: string; content: string }
-const blank: Draft = { name: '', description: '', link: '', content: '' }
+const BLANK: ResumeFields = { name: '', description: null, link: null, content: null }
 
 export default function Resumes() {
   const toast = useToast()
-  const confirm = useConfirm()
   const pdf = useAction()
   const review = useAction('inline')
-  const { run } = useAction()
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const { data: items, reload: load } = useLoad(api.listResumes, setLoadError)
-  const [latex, setLatex] = useState<{ available: boolean; compiler: string | null } | null>(null)
+  const { runIf } = useAction()
+  const { data: items, reload: load, error: loadError } = useLoad(api.listResumes, 'inline')
+  const { data: latex } = useLoad(api.latexStatus, 'quiet')
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFor = useRef<number | null>(null)
   const [editing, setEditing] = useState<Resume | 'new' | null>(null)
   const [openReview, setOpenReview] = useState<number | null>(null)
   const [target, setTarget] = useState('')
 
-  useEffect(() => {
-    api.latexStatus().then(setLatex).catch(() => {})
-  }, [])
-
   const all = items ?? []
   const bases = all.filter((r) => r.parent_id === null)
   const children = (id: number) => all.filter((r) => r.parent_id === id)
 
-  const remove = async (r: Resume) => {
-    const ok = await confirm({
-      title: `Delete "${r.name}"?`,
-      message: 'Applications that used it will show no resume. Its uploaded PDF is deleted too.',
-      confirmLabel: 'Delete',
-      danger: true,
-    })
-    if (!ok) return
-    run(async () => {
-      await api.deleteResume(r.id)
-      toast.success('Resume deleted')
-      load()
-    }, r.id)
-  }
+  const remove = (r: Resume) =>
+    runIf(
+      { title: `Delete "${r.name}"?`, message: 'Applications that used it will show no resume. Its uploaded PDF is deleted too.' },
+      async () => {
+        await api.deleteResume(r.id)
+        toast.success('Resume deleted')
+        load()
+      },
+      r.id,
+    )
 
   const pickPdf = (r: Resume) => {
     uploadFor.current = r.id
@@ -102,13 +90,9 @@ export default function Resumes() {
           </button>
         )}
         <div className="head-actions">
-          {safeHref(r.link) && (
-            <ExternalLink href={r.link} className="small-text">
-              Open <Icon name="external" size={12} />
-            </ExternalLink>
-          )}
+          {safeHref(r.link) && <ExternalLink href={r.link} className="small-text" icon>Open</ExternalLink>}
           {r.content && <CopyButton text={r.content} />}
-          {r.content && <DownloadButton text={r.content} filename={`${r.name.replace(/\W+/g, '-')}.${resumeExt(r.content)}`} />}
+          {r.content && <DownloadButton text={r.content} filename={`${fileName(r.name)}.${resumeExt(r.content)}`} />}
           <button className="small" disabled={!r.content || review.busy} onClick={() => startReview(r)}>
             {review.isBusy(r.id) ? <Spinner /> : <Icon name="sparkle" size={14} />} {review.isBusy(r.id) ? 'Reviewing…' : r.review ? 'Re-review' : 'Review'}
           </button>
@@ -125,7 +109,7 @@ export default function Resumes() {
         {r.pdf_path ? (
           <>
             <span>PDF attached</span>
-            <button className="link small-text" onClick={() => pdf.run(() => api.downloadPdf(r.id, `${r.name.replace(/\W+/g, '-')}.pdf`), r.id)}>
+            <button className="link small-text" onClick={() => pdf.run(() => api.downloadPdf(r.id, `${fileName(r.name)}.pdf`), r.id)}>
               Download
             </button>
           </>
@@ -167,12 +151,7 @@ export default function Resumes() {
         <label className="check">
           Review for
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">any role</option>
-            {ROLE_TYPES.map((r) => (
-              <option key={r} value={r}>
-                {label(r)}
-              </option>
-            ))}
+            <Options of={ROLE_TYPES} none="any role" />
           </select>
         </label>
       </div>
@@ -189,9 +168,9 @@ export default function Resumes() {
       {editing && (
         <Modal title={editing === 'new' ? 'Add resume version' : `Edit ${editing.name}`} onClose={() => setEditing(null)}>
           <ResumeForm
-            initial={editing === 'new' ? blank : { name: editing.name, description: editing.description ?? '', link: editing.link ?? '', content: editing.content ?? '' }}
-            onSubmit={async (d) => {
-              const body = { name: d.name, description: d.description || null, link: d.link || null, content: d.content || null }
+            initial={editing === 'new' ? BLANK : editing}
+            onSubmit={async ({ name, description, link, content }) => {
+              const body = { name, description, link, content }
               if (editing === 'new') await api.createResume(body)
               else await api.updateResume(editing.id, body)
               setEditing(null)
@@ -206,37 +185,17 @@ export default function Resumes() {
   )
 }
 
-function ResumeForm({ initial, onSubmit, onCancel }: { initial: Draft; onSubmit: (d: Draft) => Promise<void>; onCancel: () => void }) {
-  const [d, setD] = useState(initial)
+function ResumeForm({ initial, onSubmit, onCancel }: { initial: ResumeFields; onSubmit: (d: ResumeFields) => Promise<void>; onCancel: () => void }) {
+  const { values, field } = useForm(initial)
   const { submit, busy, error } = useAction('inline')
-  const set = (k: keyof Draft) => (e: { target: { value: string } }) => setD((p) => ({ ...p, [k]: e.target.value }))
   return (
-    <form className="form-grid" onSubmit={submit(() => onSubmit(d))}>
-      <label>
-        Name *
-        <input value={d.name} onChange={set('name')} placeholder="ML — RL + CNN" required autoFocus />
-      </label>
-      <label>
-        Link
-        <input type="url" value={d.link} onChange={set('link')} placeholder="Drive / Overleaf link" />
-      </label>
-      <label className="span2">
-        What's different
-        <input value={d.description} onChange={set('description')} placeholder="Projects, skills emphasised…" />
-      </label>
-      <label className="span2">
-        Resume content (LaTeX, Markdown or plain text)
-        <textarea className="mono" rows={16} value={d.content} onChange={set('content')} placeholder="Paste the full resume source here" />
-      </label>
-      {error && <div className="error span2">{error}</div>}
-      <div className="actions span2">
-        <button type="button" className="ghost" onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="primary" disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-      </div>
+    <form className="form-grid" onSubmit={submit(() => onSubmit(values))}>
+      <Box label="Name *" {...field('name')} placeholder="ML — RL + CNN" required autoFocus />
+      <Box label="Link" type="url" {...field('link', orNull)} placeholder="Drive / Overleaf link" />
+      <Box label="What's different" wide {...field('description', orNull)} placeholder="Projects, skills emphasised…" />
+      <Box label="Resume content (LaTeX, Markdown or plain text)" wide className="mono" rows={16} {...field('content', orNull)}
+        placeholder="Paste the full resume source here" />
+      <FormEnd busy={busy} error={error} onCancel={onCancel} />
     </form>
   )
 }
