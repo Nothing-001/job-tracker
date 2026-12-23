@@ -71,7 +71,7 @@ export default function Login() {
           )}
           {mode === 'login' && forgot && (
             <div className="info-box">
-              On the computer that runs Job Tracker, double-click <b>Reset password</b> in the <code>job-tracker</code> folder. It
+              On the computer that runs Job Tracker, double-click <b>Reset password</b> in <code>job-tracker\scripts</code>. It
               shows your account's email and lets you choose a new password. For safety it works only on that computer.
             </div>
           )}

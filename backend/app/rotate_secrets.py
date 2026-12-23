@@ -5,8 +5,8 @@
                         encrypted again with the new one, so Gmail stays connected.
   GOOGLE_CLIENT_SECRET  optional: paste the new one you made in Google Cloud Console (it isn't echoed).
 
-Run it with the app stopped: "Rotate secrets.cmd" stops Job Tracker, runs this, and starts it again. The database
-is copied to data/backups first (jobtracker-before-rotation-*.db). From backend, with the venv:
+Run it with the app stopped: "Rotate secrets.cmd" in the scripts folder stops Job Tracker, runs this, and starts it
+again. The database is copied to data/backups first (jobtracker-before-rotation-*.db). From backend, with the venv:
 
     .venv\\Scripts\\python -m app.rotate_secrets
 """
@@ -102,7 +102,7 @@ def rotate(env: Path, factory: Callable, old: MultiFernet, google_secret: str | 
 
 def main() -> int:
     if app_running():
-        print("Job Tracker is running. Stop it first (Stop Job Tracker.cmd), or use Rotate secrets.cmd.")
+        print("Job Tracker is running. Stop it first (Stop Job Tracker.cmd), or use Rotate secrets.cmd in the scripts folder.")
         return 1
     from . import backup
     from .crypto import _fernet

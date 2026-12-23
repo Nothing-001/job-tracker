@@ -47,8 +47,9 @@ echo.
 echo.
 choice /c YN /m "Turn it off"
 if errorlevel 2 exit /b 0
-"%TS%" funnel --bg 8000 off
+"%TS%" funnel --https=443 off
 echo.
-echo The public link is off.
+"%TS%" funnel status 2>nul | findstr /i /c:"Funnel on" >nul
+if errorlevel 1 (echo The public link is off.) else (echo That didn't work: the public link is STILL ON. Try again, or sign out of Tailscale.)
 echo.
 pause

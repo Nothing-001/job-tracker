@@ -32,9 +32,9 @@ to know before changing anything, and where the work stood when it moved to Clau
   unless Kush asks, and copy it first. To look at data, read a copy from `backend\data\backups`.
 - **Email** goes out only when Kush presses Send. Never collect people's addresses.
 - **AI:** screening answers come only from the saved profile. Claude Code AI is for the owner account only.
-- **Scripts** in this folder (`Restart Job Tracker.cmd` and the rest) are Kush's to double-click. After a change the
-  running app needs, ask him to run `Restart Job Tracker.cmd`: it stops the app, installs new packages, rebuilds the
-  website if its files changed, copies and migrates the database, and starts it again.
+- **Scripts** at the top of this folder and in `scripts\` (the ones for now and then) are Kush's to double-click. After
+  a change the running app needs, ask him to run `Restart Job Tracker.cmd`: it stops the app, installs new packages,
+  rebuilds the website if its files changed, copies and migrates the database, and starts it again.
 - **Commits:** author `Kush <Nothing-001@users.noreply.github.com>`.
 - **Pull requests:** Kush has said (20 Dec 2026) not to ask before merging. Work on a branch, open a PR, and merge it
   yourself once every CI check passes. Don't merge a PR whose checks failed or haven't finished.

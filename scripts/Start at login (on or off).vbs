@@ -6,7 +6,7 @@ Dim sh, fso, here, startup, lnk, link
 
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
-here = fso.GetParentFolderName(WScript.ScriptFullName)
+here = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName)) ' the project folder, one up from scripts
 startup = sh.SpecialFolders("Startup")
 lnk = startup & "\Job Tracker.lnk"
 

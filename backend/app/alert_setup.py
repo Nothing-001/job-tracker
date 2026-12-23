@@ -5,7 +5,7 @@ Nothing here logs in, clicks or reads a page for you. It opens an address in you
 the steps; you do them. It's for the sites the app may not read (LinkedIn, Naukri, Indeed and the other job boards,
 and the careers sites that have no public feed), whose alert emails the Gmail sync reads instead.
 
-"Set up job alerts.cmd" runs it. From backend, with the venv:
+"Set up job alerts.cmd" in the scripts folder runs it. From backend, with the venv:
 
     .venv\\Scripts\\python -m app.alert_setup          the sites you haven't marked done yet
     .venv\\Scripts\\python -m app.alert_setup --all    every site again
@@ -164,7 +164,7 @@ def reminder_message(todo: list[Site]) -> dict | None:
     n = len(todo)
     names = ", ".join(s.name for s in todo[:3]) + (f" and {n - 3} more" if n > 3 else "")
     return {"title": f"Job alerts: {n} site{'s' if n > 1 else ''} still to set up",
-            "body": f"Next: {names}. On the laptop, double-click Set up job alerts.cmd.",
+            "body": f"Next: {names}. On the laptop, double-click Set up job alerts.cmd in job-tracker\\scripts.",
             "url": "/discover", "tag": "alert-setup"}
 
 
