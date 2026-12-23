@@ -1,16 +1,9 @@
-"""The years of experience a job asks for: read from its description, and too many of them keep it off your lists. The
-wordings are from real descriptions; a number that asks for nothing must not hide a job you could get."""
-
-from datetime import timedelta
+"""The years of experience a job asks for, read from its description. The wordings are from real descriptions: too many years
+keep a job off your lists (test_left_out.py), so a number that asks for nothing must not count."""
 
 import pytest
-from sqlalchemy import select
 
-from app.models import JobPosting, User, utcnow
 from app.services import fit
-
-from .conftest import register
-from .test_discovery import _prefs
 
 
 @pytest.mark.parametrize(("text", "years"), [
@@ -76,45 +69,3 @@ def test_numbers_that_ask_for_nothing(text):
 def test_three_years_are_too_many_for_an_early_search():
     assert fit.over_level(3, "fresher") and fit.over_level(3, "junior") and not fit.over_level(2, "fresher")
     assert not fit.over_level(8, "any") and not fit.over_level(None, "fresher") and not fit.over_level(0, "fresher")
-
-
-# ------------------------------------------------------------------ on Discover
-@pytest.fixture
-def shown(client, db):
-    """What a tab lists, and how many jobs it leaves out for the years they ask for."""
-    h = register(client)
-    _prefs(client, h, locations=["India"], level="fresher", min_score=0)
-    uid = db.scalar(select(User.id))
-    old = utcnow() - timedelta(days=12)  # no check has confirmed it since
-    for title, source, text, more in [
-        ("Software Engineer", "greenhouse:acme", "Python. 0-2 years of experience.", {}),
-        ("Backend Engineer", "greenhouse:acme", "Go. 5+ years of experience.", {}),
-        ("Data Engineer", "alert:linkedin", "Spark. 3-6 years of experience.", {}),
-        ("Platform Engineer", "manual", "You imported it. 8+ years of experience.", {}),
-        ("ML Engineer", "greenhouse:acme", "You saved it. 4+ years of experience.", {"status": "saved"}),
-        ("Cloud Engineer", "greenhouse:acme", "AWS. 7+ years of experience.", {"fetched_at": old}),
-    ]:
-        db.add(JobPosting(user_id=uid, source=source, dedupe_key=title, title=title, company="Acme", location="Noida, India",
-                          description=text, keyword_score=50, **more))
-    db.commit()
-
-    def ask(**params):
-        page = client.get("/api/jobs", params=params, headers=h).json()
-        return {p["title"] for p in page["items"]}, page["hidden"]
-    ask.h = h
-    return ask
-
-
-def test_a_job_asking_for_too_much_is_hidden_and_counted(client, shown):
-    assert shown() == ({"Software Engineer", "Platform Engineer"}, 2)
-    assert client.get("/api/overview/sidebar", headers=shown.h).json()["jobs"] == 2  # the badge counts what the list shows
-    assert shown(q="backend") == (set(), 1) and shown(origin="alerts") == (set(), 1)
-    assert shown(status="unverified") == (set(), 1)
-    assert shown(status="saved") == ({"ML Engineer"}, 0)
-
-
-@pytest.mark.parametrize("change", [{"hide_over_level": False}, {"level": "any"}])
-def test_showing_them_again_works_at_once(client, shown, change):
-    assert client.put("/api/settings/preferences", json=change, headers=shown.h).status_code == 200
-    assert shown() == ({"Software Engineer", "Platform Engineer", "Backend Engineer", "Data Engineer"}, 0)
-    assert shown(status="unverified") == ({"Cloud Engineer"}, 0)

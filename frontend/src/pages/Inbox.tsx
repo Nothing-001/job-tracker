@@ -69,12 +69,12 @@ export default function Inbox() {
         <div className="warn-box">
           {needsReauth.map((a) => a.email).join(', ')} needs reconnecting (Google ended the connection: a Google app still in Testing mode does this after 7 days, and so
           does a password change).{' '}
-          <Link to="/settings?tab=connections">Reconnect</Link>
+          <Link to="/settings?tab=gmail">Reconnect</Link>
         </div>
       )}
       {gmail && !connected ? (
         <EmptyState icon="inbox" title="Connect Gmail to track applications automatically"
-          action={<button className="primary" onClick={() => nav('/settings?tab=connections')}>Connect Gmail</button>}>
+          action={<button className="primary" onClick={() => nav('/settings?tab=gmail')}>Connect Gmail</button>}>
           Confirmations, assessment invites, interview invites, rejections and offers update your pipeline on their own. Only
           job-related emails are read.
         </EmptyState>

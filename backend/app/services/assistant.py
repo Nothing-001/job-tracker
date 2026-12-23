@@ -27,7 +27,7 @@ def _usable(resume: ResumeVersion | None) -> ResumeVersion:
 
 
 def _candidate(db: Session, user: User, resume: ResumeVersion) -> str:
-    """What the AI may say about you: what's on the resume, and your facts from Settings → Profile."""
+    """What the AI may say about you: what's on the resume, and your facts from Settings → Facts for the AI."""
     return P.candidate(resume.content or "", profile_of(db, user).about)
 
 

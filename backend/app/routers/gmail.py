@@ -88,7 +88,7 @@ def gmail_callback(db: Db, state: str = "", code: str | None = None, error: str 
     address the connection was started from (the app on port 8000, or the dev server)."""
     claims = read_signed_claims(state, "gmail") or {}
     origin = _return_origin(claims.get("ret")) or get_settings().frontend_url
-    front = origin.rstrip("/") + "/settings?tab=connections"
+    front = origin.rstrip("/") + "/settings?tab=gmail"
 
     def back(result: str, msg: str = "") -> RedirectResponse:
         return RedirectResponse(f"{front}&gmail={result}" + (f"&msg={quote(msg[:200])}" if msg else ""), status_code=302)

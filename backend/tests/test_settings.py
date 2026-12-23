@@ -13,6 +13,8 @@ def test_profile_validation_and_save(client, h):
     assert client.put("/api/settings/profile", json=body, headers=h).status_code == 200
     p = client.get("/api/settings", headers=h).json()["profile"]
     assert p["phone"] == "+91 99999 00000" and p["work_authorized"] is True and p["needs_sponsorship"] is None
+    p = client.put("/api/settings/profile", json={"about": "I built a tuning tool."}, headers=h).json()  # a page with only that
+    assert (p["about"], p["phone"], p["work_authorized"]) == ("I built a tuning tool.", "+91 99999 00000", True)
 
 
 def test_preferences_normalise_board_links(client, h):

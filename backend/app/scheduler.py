@@ -122,7 +122,7 @@ def _backup(db: Session, owner: User | None, done: dict) -> None:
         log.exception("Database backup failed")
         if owner is not None:
             alerts.open_alert(db, owner, "backup", "A database backup failed", str(e)[:300],
-                              "/settings?tab=connections")
+                              "/settings?tab=status")
         return
     done["backed_up"] = int(made is not None)
     if made is not None and owner is not None:
@@ -151,7 +151,7 @@ def _restore_check(db: Session, owner: User | None, done: dict) -> None:
         problem = (report.get("problems") or ["unknown"])[0]
         log.warning("Restore check failed: %s", problem)
         alerts.open_alert(db, owner, "restore", "A backup didn't restore cleanly", problem[:500],
-                          "/settings?tab=connections")
+                          "/settings?tab=status")
 
 
 def _gmail_alerts(db: Session) -> None:
@@ -161,7 +161,7 @@ def _gmail_alerts(db: Session) -> None:
     for (uid, kind), a in needing.items():
         alerts.open_alert(db, must_get(db, User, uid), kind, f"Reconnect {a.email}",
                           a.last_error or "Google stopped the connection, so this inbox isn't syncing.",
-                          "/settings?tab=connections")
+                          "/settings?tab=gmail")
     for al in db.scalars(select(Alert).where(Alert.kind.startswith("gmail:"), Alert.resolved_at.is_(None))).all():
         if (al.user_id, al.kind) not in needing:
             alerts.resolve(db, must_get(db, User, al.user_id), al.kind)
@@ -218,7 +218,7 @@ def _ai_alerts(db: Session, owner: User, llm: LLM, since: float) -> None:
     elif any(o.provider == llm_module.ALL_FAILED for o in outcomes):
         why = next(o.why for o in reversed(outcomes) if o.provider == llm_module.ALL_FAILED)
         alerts.open_alert(db, owner, "ai", "The AI isn't answering", f"Every AI provider failed: {why}"[:500],
-                          "/settings?tab=connections")
+                          "/settings?tab=status")
     main = llm.members[0]
     mine = [o for o in outcomes if o.provider == main.name]
     if any(o.ok for o in mine):
@@ -226,7 +226,7 @@ def _ai_alerts(db: Session, owner: User, llm: LLM, since: float) -> None:
     elif fails := [o for o in mine if not o.ok and not o.limit]:
         alerts.open_alert(db, owner, "ai-main", f"{main.label} isn't working",
                           f"{fails[-1].why} The other AI providers answered meanwhile."[:500],
-                          "/settings?tab=connections")
+                          "/settings?tab=status")
 
 
 async def scheduler_loop(stop: asyncio.Event) -> None:

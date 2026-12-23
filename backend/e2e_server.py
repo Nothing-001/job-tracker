@@ -53,11 +53,13 @@ with SessionLocal() as db:
             location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=20 - (i == 109) * 20, minutes=i),
             description="Build backend services in Python.", keyword_score=59 - i * 0.05,
         ))
-    # Two that ask for more years than a fresher has: hidden, until a switch in Settings shows them.
-    for i in range(2):
+    # Two that ask for more years than a fresher has, and an internship: each has its switch in Settings.
+    for company, title, asks in (("Veteran 0", "Backend Engineer", "5+ years"), ("Veteran 1", "Backend Engineer", "5+ years"),
+                                 ("Summer Labs", "Software Engineering Intern", "No")):
         db.add(JobPosting(
-            user_id=user.id, source="lever:acme", dedupe_key=f"e2e-years-{i}", title="Backend Engineer", company=f"Veteran {i}",
-            location="Noida, India", fetched_at=utcnow(), description="Build backend services. 5+ years of experience.", keyword_score=60,
+            user_id=user.id, source="lever:acme", dedupe_key=f"e2e-{company}", title=title, company=company,
+            location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=3), keyword_score=60,
+            description=f"Build backend services. {asks} experience.",
         ))
     db.commit()
 

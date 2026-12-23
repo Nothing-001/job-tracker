@@ -3,7 +3,7 @@
 Source of the names: https://github.com/Feashliaa/job-board-aggregator (its `data/` lists are CC BY-NC 4.0, used here
 for a personal, non-commercial job search). Only the board names come from it. Each board was then read once through
 its platform's public job API, and kept if it lists at least 1 engineering, data or similar jobs in India.
-None is ticked by default: tick a company, or the whole group, in Settings -> Job search.
+None is ticked by default: tick a company, or the whole group, in Settings -> Companies.
 
 Each row is (id, name, source token).
 """

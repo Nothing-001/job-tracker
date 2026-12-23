@@ -81,7 +81,7 @@ Read through each platform's public job-board feed, the one it publishes for car
 | iCIMS, Taleo, Jobvite | Not read | No public jobs API, only web pages that differ by company. |
 | Darwinbox, Keka | Not read | No documented public jobs feed. |
 
-Paste any careers link from the new platforms in **Settings → Job search → Other careers sites**. A plain company name
+Paste any careers link from the new platforms in **Settings → Companies → Other careers sites**. A plain company name
 is now also looked up on Recruitee, Breezy and Rippling.
 
 ## Startups and specialist sources

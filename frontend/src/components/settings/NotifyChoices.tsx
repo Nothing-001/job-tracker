@@ -1,49 +1,27 @@
 import type { NotifySettings } from '../../api'
-import { useAction, useForm } from '../../hooks'
 import { timeZone } from '../../util'
-import { Check, Options } from '../form'
-import { Spinner } from '../ui'
+import { Choice, Switch } from '../form'
+import { SaveBar } from './SaveBar'
+import { useSaved } from './useSaved'
 
 const HOURS = Array.from({ length: 24 }, (_, h) => [h, `${String(h).padStart(2, '0')}:00`] as const)
-const GHOST_DAYS = [0, 14, 21, 28, 42, 56, 90].map((d) => [d, d === 0 ? 'never' : d % 7 === 0 ? `${d / 7} weeks` : `${d} days`] as const)
+const GHOST_DAYS = [0, 14, 21, 28, 42, 56, 90].map((d) => [d, d === 0 ? 'Never' : d % 7 === 0 ? `${d / 7} weeks` : `${d} days`] as const)
 
-// Which notifications to get, when the morning summary comes, and when to suggest "ghosted".
-export function NotifyChoices({ value, onSave }: { value: NotifySettings; onSave: (s: NotifySettings) => Promise<void> }) {
-  const { values: s, field, tick } = useForm(value) // a new `value` remounts this (key below), so no syncing effect is needed
-  const { run, busy } = useAction()
-  const zone = s.time_zone || timeZone()
-  const changed = JSON.stringify(s) !== JSON.stringify(value) || (!value.time_zone && !!zone)
+/** Which notifications to get, when the morning summary comes, and when to suggest "ghosted". */
+export function NotifyChoices({ saved, send }: { saved: NotifySettings; send: (s: NotifySettings) => Promise<NotifySettings> }) {
+  const keep = (changes: Partial<NotifySettings>) => send({ ...saved, ...changes, time_zone: saved.time_zone || timeZone() })
+  const { values: s, field, tick, bar, onSubmit } = useSaved(saved, keep, () => {})
   return (
-    <div className="notify-choices">
-      <div className="row-title">What you're told</div>
-      <Check {...tick('matches')}>New strong matches, after each automatic check (every 12 hours while the laptop runs Job Tracker)</Check>
-      <Check {...tick('alerts')}>
-        When something stops working: Gmail needs reconnecting, a backup fails, the AI or a job check fails (at most once a day each)
-      </Check>
-      <Check {...tick('alert_setup')}>
-        A daily reminder to set up job alerts, until every site is done (run Set up job alerts.cmd on the laptop, in job-tracker\scripts)
-      </Check>
-      <div className="inline">
-        <Check {...tick('digest')}>A morning summary of the day's interviews, deadlines and follow-ups, at</Check>
-        <select aria-label="Summary time" {...field('digest_hour', Number)} disabled={!s.digest}>
-          <Options of={HOURS} />
-        </select>
+    <form onSubmit={onSubmit}>
+      <Switch {...tick('matches')} hint="After each automatic check.">New strong matches</Switch>
+      <Switch {...tick('alerts')} hint="When Gmail, a backup, the AI or a job check stops working. At most once a day each.">Problems that need you</Switch>
+      <Switch {...tick('alert_setup')} hint="Once a day, until every site is done.">Reminder to set up job alerts</Switch>
+      <Switch {...tick('digest')} hint="The day's interviews, deadlines and follow-ups.">Morning summary</Switch>
+      <div className="form-grid" style={{ margin: '14px 0' }}>
+        <Choice label="Send the summary at" of={HOURS} {...field('digest_hour', Number)} disabled={!s.digest} hint={`In ${saved.time_zone || "the laptop's time zone"}.`} />
+        <Choice label="Suggest “ghosted” when nobody replies for" of={GHOST_DAYS} {...field('ghost_after_days', Number)} />
       </div>
-      <div className="inline">
-        <span>Suggest marking an application ghosted after</span>
-        <select aria-label="Ghosted after" {...field('ghost_after_days', Number)}>
-          <Options of={GHOST_DAYS} />
-        </select>
-        <span>with no reply</span>
-      </div>
-      <div className="muted small-text">Times are in {zone || "this laptop's time zone"}.</div>
-      {changed && (
-        <div>
-          <button className="primary small" onClick={() => run(() => onSave({ ...s, time_zone: zone }))} disabled={busy}>
-            {busy && <Spinner />} Save
-          </button>
-        </div>
-      )}
-    </div>
+      <SaveBar {...bar} />
+    </form>
   )
 }

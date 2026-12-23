@@ -38,15 +38,7 @@ from . import closing, postings, texts
 from . import sources as S
 from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
-from .filters import (
-    COMPANY_KINDS,
-    EXPIRE_DAYS,
-    LAST_CONFIRMED,
-    asks_too_much,
-    company_source,
-    filter_reason,
-    location_ok,
-)
+from .filters import COMPANY_KINDS, EXPIRE_DAYS, LAST_CONFIRMED, company_source, filter_reason, left_out, location_ok
 from .matching import Progress, ai_rerank, promising
 from .registry import record_checks
 from .sources import RawPosting
@@ -57,7 +49,7 @@ Candidates = list[tuple[SourceResult, RawPosting]]
 @dataclass
 class DiscoveryResult:
     fetched: int
-    added: int  # new ones you can see: jobs hidden for the experience they ask for aren't counted
+    added: int  # new ones you can see: jobs you leave out aren't counted
     ai_scored: int
     errors: list[str]
     sources: list[dict] = field(default_factory=list)
@@ -123,8 +115,9 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
             continue
         stored.add(key)
         new.append(postings.store(db, user, raw, key, ix))
-        if asks_too_much(new[-1], prefs):
-            res.drop("level")  # stored, but not on your list
+        why = left_out(new[-1], prefs)
+        if why:
+            res.drop(why)  # stored, but not on your list
         else:
             res.kept += 1
     postings.save_sightings(db, ix)

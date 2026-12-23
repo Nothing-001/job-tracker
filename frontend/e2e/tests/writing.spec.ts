@@ -35,12 +35,12 @@ test('the AI tools start from the resume the application went out with', async (
 
 test('your facts are kept, and every version with text has a PDF until you attach one of your own', async ({ page }) => {
   await logIn(page)
-  await page.goto('/settings?tab=profile')
-  await page.getByLabel('What else is true about you, for the AI').fill('I built a tuning tool.')
-  await page.getByRole('button', { name: 'Save profile' }).click()
-  await expect(page.getByText('Profile saved')).toBeVisible()
+  await page.goto('/settings?tab=facts')
+  await page.getByLabel('What else is true about you').fill('I built a tuning tool.')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.getByLabel('What else is true about you, for the AI')).toHaveValue('I built a tuning tool.')
+  await expect(page.getByLabel('What else is true about you')).toHaveValue('I built a tuning tool.')
 
   // The page is made by a browser on the server, which this test does without.
   await page.route('**/api/resumes/*/pdf', (route) =>

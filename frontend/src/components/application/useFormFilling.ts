@@ -38,7 +38,7 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
       : !autofill.is_owner
         ? "Form filling works only for this computer's owner account."
         : !autofill.playwright_installed
-          ? 'Install Playwright first (see Settings → Connections).'
+          ? 'Install Playwright first (see Settings → Backups and status).'
           : !app?.job_url
             ? 'Add the job link (Edit) first.'
             : ''

@@ -1,37 +1,56 @@
 import { useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { SettingsData } from '../api'
 import { useToast } from '../components/Feedback'
+import Icon from '../components/Icon'
 import { Account } from '../components/settings/Account'
 import { AnswersForm } from '../components/settings/AnswersForm'
 import { Backups } from '../components/settings/Backups'
+import { BoardsPage } from '../components/settings/BoardsPage'
 import { CalendarFeed } from '../components/settings/CalendarFeed'
+import { CompaniesPage } from '../components/settings/CompaniesPage'
+import { FactsForm } from '../components/settings/FactsForm'
 import { GmailCard } from '../components/settings/GmailCard'
-import { JobSearchForm } from '../components/settings/JobSearchForm'
 import { PhoneApp } from '../components/settings/PhoneApp'
 import { Problems } from '../components/settings/Problems'
 import { ProfileForm } from '../components/settings/ProfileForm'
 import { Services } from '../components/settings/Services'
-import { PageHeader, Skeleton, Tabs } from '../components/ui'
+import { WhatToLookFor } from '../components/settings/WhatToLookFor'
+import { PageHeader, Skeleton } from '../components/ui'
 import { useLoad } from '../hooks'
 
-type Tab = 'profile' | 'answers' | 'search' | 'connections' | 'account'
-const TABS: { k: Tab; label: string }[] = [
-  { k: 'profile', label: 'Profile' },
-  { k: 'answers', label: 'Saved answers' },
-  { k: 'search', label: 'Job search' },
-  { k: 'connections', label: 'Connections' },
-  { k: 'account', label: 'Account & security' },
-]
+const MENU = [
+  { title: 'Finding jobs', pages: [
+    { k: 'search', label: 'What to look for', about: 'Roles, places and level, and what to leave out' },
+    { k: 'companies', label: 'Companies', about: 'Whose careers sites are checked' },
+    { k: 'boards', label: 'Job boards and alerts', about: 'Search services, alert emails and feeds' },
+  ] },
+  { title: 'Applying', pages: [
+    { k: 'profile', label: 'Your details', about: 'What application forms ask for' },
+    { k: 'facts', label: 'Facts for the AI', about: "What's true about you beyond your resume" },
+    { k: 'answers', label: 'Saved answers', about: 'For questions that keep coming up on forms' },
+  ] },
+  { title: 'This app', pages: [
+    { k: 'gmail', label: 'Gmail', about: 'The inboxes it reads and sends from' },
+    { k: 'phone', label: 'Phone and calendar', about: 'Installing it, notifications, your calendar' },
+    { k: 'status', label: 'Backups and status', about: 'Whether everything works' },
+    { k: 'account', label: 'Look and account', about: 'Light or dark, password, signing out' },
+  ] },
+] as const
+const PAGES = MENU.flatMap((group) => [...group.pages])
+type PageKey = (typeof PAGES)[number]['k']
+const BEFORE: Record<string, PageKey> = { connections: 'status' } // addresses in notifications sent before 24 Dec 2026
 
+/** Settings: a menu, and one short page at a time beside it. On a phone the menu comes first, and each page leads back to it. */
 export default function Settings() {
   const toast = useToast()
   const [params, setParams] = useSearchParams()
-  const tab = (TABS.find((t) => t.k === params.get('tab'))?.k ?? 'profile') as Tab
+  const asked = params.get('tab') ?? ''
+  const page = PAGES.find((p) => p.k === (BEFORE[asked] ?? asked))
+  const shown = page ?? PAGES[0]
   const { data, setData } = useLoad(api.settings)
-  // Each tab's form starts from `data` when you open it, so what a form saves has to come back here. Otherwise the tab
-  // would show the old values the next time, and saving it again would put them back.
+  // What a page saves comes back here, because its form starts from it the next time.
   const saved = (part: Partial<SettingsData>) => setData((d) => d && { ...d, ...part })
 
   // Coming back from Google's consent screen.
@@ -40,33 +59,53 @@ export default function Settings() {
     if (!g) return
     if (g === 'connected') toast.success(`Connected ${params.get('msg') ?? 'Gmail'}. The first sync runs within a minute.`)
     else toast.error(params.get('msg') ?? 'Gmail connection failed')
-    setParams({ tab: 'connections' }, { replace: true })
+    setParams({ tab: 'gmail' }, { replace: true })
   }, [params, setParams, toast])
 
   return (
-    <div className="narrow">
+    <div className={`wide settings ${page ? 'picked' : ''}`}>
       <PageHeader title="Settings" />
-      <Tabs tabs={TABS} value={tab} onChange={(k) => setParams({ tab: k })} />
-      {!data ? (
-        <Skeleton rows={4} />
-      ) : tab === 'profile' ? (
-        <ProfileForm initial={data.profile} onSaved={(profile) => saved({ profile })} />
-      ) : tab === 'answers' ? (
-        <AnswersForm initial={data.answers} onSaved={(answers) => saved({ answers })} />
-      ) : tab === 'search' ? (
-        <JobSearchForm initial={data.preferences} onSaved={(preferences) => saved({ preferences })} />
-      ) : tab === 'connections' ? (
-        <div className="settings-grid">
-          <Problems />
-          <GmailCard />
-          <PhoneApp />
-          <CalendarFeed />
-          <Backups />
-          <Services data={data} />
+      <Problems />
+      <div className="settings-columns">
+        <nav className="settings-menu" aria-label="Settings">
+          {MENU.map((group) => (
+            <div key={group.title}>
+              <h3>{group.title}</h3>
+              {group.pages.map((p) => (
+                <Link key={p.k} to={`?tab=${p.k}`} aria-current={p === shown ? 'page' : undefined}>
+                  {p.label}
+                  <span className="muted small-text">{p.about}</span>
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="settings-page">
+          <Link to="?" className="back">
+            <Icon name="arrowLeft" size={16} /> Settings
+          </Link>
+          <h2>{shown.label}</h2>
+          <p className="muted">{shown.about}</p>
+          {data ? <OnePage key={shown.k} k={shown.k} data={data} saved={saved} /> : <Skeleton rows={4} />}
         </div>
-      ) : (
-        <Account />
-      )}
+      </div>
     </div>
   )
+}
+
+function OnePage({ k, data, saved }: { k: PageKey; data: SettingsData; saved: (part: Partial<SettingsData>) => void }) {
+  const search = { saved: data.preferences, onSaved: (preferences: SettingsData['preferences']) => saved({ preferences }) }
+  const profile = { saved: data.profile, onSaved: (p: SettingsData['profile']) => saved({ profile: p }) }
+  switch (k) {
+    case 'search': return <WhatToLookFor {...search} />
+    case 'companies': return <CompaniesPage {...search} />
+    case 'boards': return <BoardsPage {...search} />
+    case 'profile': return <ProfileForm {...profile} />
+    case 'facts': return <FactsForm {...profile} />
+    case 'answers': return <AnswersForm saved={data.answers} onSaved={(answers) => saved({ answers })} />
+    case 'gmail': return <GmailCard />
+    case 'phone': return <div className="settings-grid"><PhoneApp /><CalendarFeed /></div>
+    case 'status': return <div className="settings-grid"><Backups /><Services data={data} /></div>
+    case 'account': return <Account />
+  }
 }

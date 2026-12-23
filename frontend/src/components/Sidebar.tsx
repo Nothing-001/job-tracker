@@ -86,18 +86,18 @@ function Count({ n, warn }: { n: number; warn: boolean }) {
   return <span className={warn ? 'count warn' : 'count'} title={warn ? 'Needs attention' : undefined}>{n > 99 ? '99+' : n}</span>
 }
 
-/** "Gmail synced 4 min ago" / "Gmail: reconnect needed" / "Gmail not connected", linking to the connections page. */
+/** "Gmail synced 4 min ago" / "Gmail: reconnect needed" / "Gmail not connected", linking to its settings. */
 function Inboxes({ now: { inboxes, gmail_configured } }: { now: SidebarNumbers }) {
   const broken = inboxes.filter((a) => a.status !== 'ok')
   const last = inboxes.map((a) => a.last_synced_at ?? '').sort().pop()
   const [cls, text, title] =
     inboxes.length === 0
-      ? ['off', 'Gmail not connected', gmail_configured ? 'Connect an inbox in Settings → Connections' : "Gmail isn't set up yet: see Settings → Connections"]
+      ? ['off', 'Gmail not connected', gmail_configured ? 'Connect an inbox in Settings → Gmail' : "Gmail isn't set up yet: see Settings → Gmail"]
       : broken.length > 0
         ? ['warn', 'Gmail: reconnect needed', broken.map((a) => `${a.email}: ${a.last_error || 'needs reconnecting'}`).join('\n')]
         : ['on', last ? `Gmail synced ${ago(last)}` : 'Gmail connected', inboxes.map((a) => a.email).join(', ')]
   return (
-    <Link to="/settings?tab=connections" className={`ai-status ${cls}`} title={title}>
+    <Link to="/settings?tab=gmail" className={`ai-status ${cls}`} title={title}>
       {text}
     </Link>
   )

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
 import { failing, noFeed, optedOut } from '../../api'
 import type { CatalogCompany, SourcesData } from '../../api'
 import { plural } from '../../util'
@@ -11,26 +10,26 @@ import { Section } from './Section'
 interface Props {
   data: SourcesData | null
   chosen: Set<string>
-  setChosen: Dispatch<SetStateAction<Set<string>>>
+  onChange: (now: Set<string>) => void
 }
 
 /** `ids`, ticked or not, among the ones ticked before. */
-const withThese = (ids: string[], on: boolean) => (before: Set<string>) => {
+const withThese = (ids: string[], on: boolean, before: Set<string>) => {
   const now = new Set(before)
   ids.forEach((id) => (on ? now.add(id) : now.delete(id)))
   return now
 }
 
 /** The built-in employers, by group, with a tick for each one a check reads. */
-export function CompanyPicker({ data, chosen, setChosen }: Props) {
+export function CompanyPicker({ data, chosen, onChange }: Props) {
   const toast = useToast()
   const [filter, setFilter] = useState('')
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(['big_tech', 'semis']))
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set())
 
   const companies = data?.companies ?? []
   const wanted = filter.trim().toLowerCase()
   const shown = companies.filter((c) => `${c.name} ${c.hubs.join(' ')}`.toLowerCase().includes(wanted))
-  const toggle = (ids: string[], on: boolean) => setChosen(withThese(ids, on))
+  const toggle = (ids: string[], on: boolean) => onChange(withThese(ids, on, chosen))
   const read = (c: CatalogCompany) => c.automatic && !noFeed(c)
   const autoCount = companies.filter((c) => chosen.has(c.id) && read(c)).length
   const portalCount = companies.filter((c) => chosen.has(c.id) && !read(c)).length
@@ -39,8 +38,8 @@ export function CompanyPicker({ data, chosen, setChosen }: Props) {
   const newOnes = companies.filter((c) => c.new && read(c) && !chosen.has(c.id))
   return (
     <Section
-      title={`Companies (${autoCount} read automatically${portalCount ? `, ${portalCount} to check yourself` : ''})`}
-      hint="Careers sites of employers with engineering, data and embedded teams in India. Ticked companies are checked on every run. Ones marked “alerts” run their own portals and ones marked “no feed” have no public job feed, so check their careers pages or turn on their job alerts instead."
+      title={`${plural(chosen.size, 'company', 'companies')} ticked`}
+      hint={data && `${autoCount} are read at every check. ${portalCount ? `${portalCount} can't be, and say “alerts” or “no feed”: turn on their job alerts, or look at their careers pages yourself.` : ''}`}
     >
       <div className="toolbar">
         <div className="input-icon">
@@ -50,7 +49,7 @@ export function CompanyPicker({ data, chosen, setChosen }: Props) {
         <button
           type="button"
           className="ghost small"
-          onClick={() => setChosen(new Set(companies.filter((c) => c.default && c.automatic).map((c) => c.id)))}
+          onClick={() => onChange(new Set(companies.filter((c) => c.default && c.automatic).map((c) => c.id)))}
         >
           Reset to recommended
         </button>
@@ -79,7 +78,7 @@ export function CompanyPicker({ data, chosen, setChosen }: Props) {
           return (
             <div className="group" key={g.id}>
               <div className="group-head">
-                <button type="button" className="link group-toggle" aria-expanded={isOpen} onClick={() => setOpenGroups(withThese([g.id], !openGroups.has(g.id)))}>
+                <button type="button" className="link group-toggle" aria-expanded={isOpen} onClick={() => setOpenGroups(withThese([g.id], !openGroups.has(g.id), openGroups))}>
                   <span className={`chev ${isOpen ? 'open' : ''}`}>›</span> {g.name}
                 </button>
                 <span className="muted small-text">

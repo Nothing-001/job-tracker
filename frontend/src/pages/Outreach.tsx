@@ -69,7 +69,7 @@ export default function Outreach() {
       />
       {!gmail?.accounts.length && (
         <div className="info-box" style={{ marginBottom: 16 }}>
-          Connect Gmail in <Link to="/settings?tab=connections">Settings → Connections</Link> to send from your own address. You can still
+          Connect Gmail in <Link to="/settings?tab=gmail">Settings → Gmail</Link> to send from your own address. You can still
           write and save drafts.
         </div>
       )}

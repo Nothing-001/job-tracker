@@ -62,6 +62,14 @@ def too_senior(title: str, level: str) -> bool:
     return years is not None and years >= (2 if level in ("intern", "fresher") else 3)
 
 
+# A trainee or an apprentice is often a full-time job for a fresher, so those aren't internships.
+_INTERNSHIP = re.compile(r"\b(?:intern(?:s|ship|ships)?|co-?op)\b", re.I)
+
+
+def is_internship(title: str) -> bool:
+    return bool(_INTERNSHIP.search(title))
+
+
 def non_tech(title: str, roles: list[str]) -> bool:
     t = title.lower()
     if not NON_TECH.search(t) or STRONG_TECH.search(t):

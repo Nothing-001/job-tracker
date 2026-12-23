@@ -38,11 +38,11 @@ from .services.source_labels import alert_coverage
 from .user_settings import Preferences
 
 FINISH = (
-    "Set it to Daily and to email, and use the Gmail address you connected under Settings → Connections: the app "
+    "Set it to Daily and to email, and use the Gmail address you connected under Settings → Gmail: the app "
     "can only read alerts that arrive in that inbox. Buttons are named differently from site to site: look for "
     "\"alert\", \"notify me\", \"email me\" or a bell."
 )
-SEARCH = "Search each of your roles (Settings → Job search) with the location India, or your cities."
+SEARCH = "Search each of your roles (Settings → What to look for) with the location India, or your cities."
 
 # What to do on each job board. Where a site's wording is known it's named; the rest is what to look for.
 BOARD_STEPS: dict[str, list[str]] = {

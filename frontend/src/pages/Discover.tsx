@@ -161,6 +161,10 @@ export default function Discover() {
   const page = matches.page
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
+  const leftOut = [
+    page?.hidden.level && `${plural(page.hidden.level, 'job')} asking for 3 or more years of experience`,
+    page?.hidden.internship && plural(page.hidden.internship, 'internship'),
+  ].filter(Boolean).join(' and ')
   const row = (p: Posting) => (
     <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!now?.google} estimating={isBusy(`pay ${p.id}`)}
       onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
@@ -197,7 +201,7 @@ export default function Discover() {
       {view === 'rate' ? (
         <RateJobs />
       ) : view === 'sources' ? (
-        <SourcesView key={checksSeen} onManage={() => nav('/settings?tab=search')} />
+        <SourcesView key={checksSeen} onManage={() => nav('/settings?tab=companies')} />
       ) : (
         <>
           <div className="toolbar">
@@ -238,9 +242,9 @@ export default function Discover() {
               )}
             </>
           )}
-          {page !== null && page.hidden > 0 && (
+          {leftOut && (
             <p className="muted small-text">
-              Not shown: {plural(page.hidden, 'job')} asking for 3 or more years of experience. <Link to="/settings?tab=search">Change this in Settings</Link>
+              Not shown: {leftOut}. <Link to="/settings?tab=search">Change this in Settings</Link>
             </p>
           )}
         </>
