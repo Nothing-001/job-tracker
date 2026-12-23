@@ -5,6 +5,7 @@ while it looked jobs up on their sites and waited for the AI, so anything you sa
 after 30 seconds."""
 
 import re
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -74,6 +75,14 @@ class MatchAI(FakeLLM):
         return {"jobs": [{"id": i, "score": 70, "summary": "fits", "reasons": [], "gaps": [], "pay_min": None, "pay_max": None,
                           "pay_currency": "", "pay_period": "", "pay_confidence": "", "pay_note": ""}
                          for i in re.findall(r"<job id=(\d+)>", prompt)]}
+
+
+def test_new_jobs_hidden_for_the_years_they_ask_for_are_not_counted_as_new(me, db, session_factory, monkeypatch):
+    _finds(monkeypatch, _raw(1), replace(_raw(2), description="Python APIs, 5+ years of experience"))
+    with session_factory() as s:
+        result = D.run_discovery(s, s.get(User, me[1]), None)
+    assert result.added == 1 and (result.sources[0]["kept"], result.sources[0]["dropped"]) == (1, {"level": 1})
+    assert len(db.scalars(select(JobPosting)).all()) == 2  # stored all the same, for when you want to see it
 
 
 # ------------------------------------------------------------------ nothing is left unsaved while something is asked

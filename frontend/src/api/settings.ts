@@ -35,6 +35,7 @@ export interface Preferences {
   locations: string[]
   remote_ok: boolean
   level: 'intern' | 'fresher' | 'junior' | 'any'
+  hide_over_level: boolean // leave out jobs that ask for more experience than the level
   exclude_keywords: string[]
   max_age_days: number
   companies: string[]

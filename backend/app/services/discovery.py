@@ -38,7 +38,15 @@ from . import closing, postings, texts
 from . import sources as S
 from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
-from .filters import COMPANY_KINDS, EXPIRE_DAYS, LAST_CONFIRMED, company_source, filter_reason, location_ok
+from .filters import (
+    COMPANY_KINDS,
+    EXPIRE_DAYS,
+    LAST_CONFIRMED,
+    asks_too_much,
+    company_source,
+    filter_reason,
+    location_ok,
+)
 from .matching import Progress, ai_rerank, promising
 from .registry import record_checks
 from .sources import RawPosting
@@ -49,12 +57,12 @@ Candidates = list[tuple[SourceResult, RawPosting]]
 @dataclass
 class DiscoveryResult:
     fetched: int
-    added: int
+    added: int  # new ones you can see: jobs hidden for the experience they ask for aren't counted
     ai_scored: int
     errors: list[str]
     sources: list[dict] = field(default_factory=list)
     seconds: float = 0.0
-    new_ids: list[int] = field(default_factory=list)  # postings this check added
+    new_ids: list[int] = field(default_factory=list)  # postings this check stored
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -115,7 +123,10 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
             continue
         stored.add(key)
         new.append(postings.store(db, user, raw, key, ix))
-        res.kept += 1
+        if asks_too_much(new[-1], prefs):
+            res.drop("level")  # stored, but not on your list
+        else:
+            res.kept += 1
     postings.save_sightings(db, ix)
     postings.score(db, user, prefs, new + texts.fill(db, missing), all_again=True)
     return new
@@ -165,14 +176,14 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     record_checks(db, user, [r for r, _ in results], resolved)  # 8: for the source registry
 
     report = [asdict(r) for r, _ in results]
-    fetched = sum(r.fetched for r, _ in results)
+    fetched, added = sum(r.fetched for r, _ in results), sum(r.kept for r, _ in results)
     seconds = round(time.monotonic() - started, 1)
     us.discovery_ran_at = utcnow()
     us.discovery_report = {
         "ran_at": now_iso,
         "seconds": seconds,
         "fetched": fetched,
-        "added": len(new),
+        "added": added,
         "ai_scored": scored,
         "closing": closing_report,
         "sources": report,
@@ -182,7 +193,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     db.commit()
     errors = [r.error for r, _ in results if r.error and not r.skipped]
     return DiscoveryResult(
-        fetched=fetched, added=len(new), ai_scored=scored, errors=errors,
+        fetched=fetched, added=added, ai_scored=scored, errors=errors,
         sources=report, seconds=seconds, new_ids=[p.id for p in new],
     )
 

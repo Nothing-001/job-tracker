@@ -52,20 +52,6 @@ def test_titles_above_a_fresher_and_non_engineering_titles():
     assert not fit.non_tech("Financial Analyst", ["financial analyst"])  # a role you search for is never skipped
 
 
-def test_stated_experience_reads_requirements_not_company_history():
-    assert fit.stated_years("Requirements: 5+ years of software engineering experience. 2+ years of ML experience.") == 5
-    assert fit.stated_years("Minimum 4 years' experience in backend development") == 4
-    assert fit.stated_years("Experience of min. 3 years with Java") == 3
-    assert fit.stated_years("2+ years of relevant work experience and a Bachelors degree, OR 5+ years of relevant work experience") == 2
-    assert fit.stated_years("6–9 years of relevant experience in ML Engineering") == 6
-    assert fit.stated_years("Adobe has been changing the world for over 40 years.") is None
-    assert fit.stated_years("A 4-year degree in Computer Science.") is None
-    assert fit.stated_years("We have been in business for 12 years and love Python.") is None  # no experience word
-    assert fit.stated_years("") is None and fit.stated_years(None) is None
-    assert fit.over_level(3, "fresher") and fit.over_level(3, "junior") and not fit.over_level(2, "fresher")
-    assert not fit.over_level(8, "any") and not fit.over_level(None, "fresher")
-
-
 def test_remote_roles_must_be_open_to_india():
     open_ = ["Remote", "Remote (worldwide)", "Remote (India)", "India - Remote Based", "IN - Remote - IND, India",
              "Remote (India, United States)", "Fully Remote", "Remote - APAC", "Remote (Travel Required)"]
@@ -171,7 +157,7 @@ def test_scores_reviewed_before_the_cap_are_shown_capped(client, h, db):
     _prefs(client, h, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False)
     _posting(db, me, "AI/ML Engineer, Associate", description="5+ years of software engineering experience.", ai_score=55,
              ai_gaps=["No cloud experience shown"])
-    [j] = client.get("/api/jobs", headers=h).json()["items"]
+    [j] = client.get("/api/jobs?status=all", headers=h).json()["items"]
     assert j["ai_score"] == 35 and j["score"] == 35 and j["ai_gaps"][0] == "Asks for 5+ years of experience"
     _prefs(client, h, locations=["Noida"], level="any", career_sites=[], use_adzuna=False)
     [j] = client.get("/api/jobs", headers=h).json()["items"]

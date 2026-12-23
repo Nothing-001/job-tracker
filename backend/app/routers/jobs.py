@@ -35,6 +35,7 @@ class PostingPage(BaseModel):
     counts: dict[str, int]
     waiting: int
     reviewed_below: int
+    hidden: int
 
 
 @router.get("", response_model=PostingPage)
@@ -46,7 +47,7 @@ def list_postings(db: Db, user: Me, status: str = "new", q: str | None = None, o
     page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=least, group=group,
                            origin=origin, sort=sort, offset=offset, limit=limit)
     return PostingPage(items=[posting_out(p, prefs, preview=True) for p, _ in page.rows], total=page.total, counts=page.counts,
-                       waiting=page.waiting, reviewed_below=page.reviewed_below)
+                       waiting=page.waiting, reviewed_below=page.reviewed_below, hidden=page.hidden)
 
 
 # ------------------------------------------------------------------ checking for new openings

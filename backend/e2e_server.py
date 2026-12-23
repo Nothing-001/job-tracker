@@ -53,6 +53,12 @@ with SessionLocal() as db:
             location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=20 - (i == 109) * 20, minutes=i),
             description="Build backend services in Python.", keyword_score=59 - i * 0.05,
         ))
+    # Two that ask for more years than a fresher has: hidden, until a switch in Settings shows them.
+    for i in range(2):
+        db.add(JobPosting(
+            user_id=user.id, source="lever:acme", dedupe_key=f"e2e-years-{i}", title="Backend Engineer", company=f"Veteran {i}",
+            location="Noida, India", fetched_at=utcnow(), description="Build backend services. 5+ years of experience.", keyword_score=60,
+        ))
     db.commit()
 
 uvicorn.run("app.main:app", host="127.0.0.1", port=PORT, log_level="warning")
