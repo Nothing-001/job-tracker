@@ -101,32 +101,16 @@ export async function subscribe(publicKey: string): Promise<PushSubscription> {
   return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) })
 }
 
+const SYSTEMS = [[/Android/, 'Android'], [/iPhone|iPod/, 'iPhone'], [/Windows/, 'Windows'], [/Mac OS X/, 'Mac'], [/Linux|CrOS/, 'Linux']] as const
+const BROWSERS = [
+  [/Edg(A|iOS)?\//, 'Edge'], [/SamsungBrowser/, 'Samsung Internet'], [/Firefox|FxiOS/, 'Firefox'], [/OPR\//, 'Opera'], [/Chrome|CriOS/, 'Chrome'],
+  [/Safari/, 'Safari'],
+] as const
+/** The first of these this browser says it is. */
+const saysItIs = (names: readonly (readonly [RegExp, string])[]) => names.find(([pattern]) => pattern.test(navigator.userAgent))?.[1]
+
 /** "Android · Chrome", "iPhone · Safari (app)": how this device is listed in Settings. */
 export function deviceLabel(): string {
-  const ua = navigator.userAgent
-  const os = /Android/.test(ua)
-    ? 'Android'
-    : isIOS()
-      ? /iPad/.test(ua) || !/iPhone|iPod/.test(ua) ? 'iPad' : 'iPhone'
-      : /Windows/.test(ua)
-        ? 'Windows'
-        : /Mac OS X/.test(ua)
-          ? 'Mac'
-          : /Linux|CrOS/.test(ua)
-            ? 'Linux'
-            : 'Device'
-  const browser = /Edg(A|iOS)?\//.test(ua)
-    ? 'Edge'
-    : /SamsungBrowser/.test(ua)
-      ? 'Samsung Internet'
-      : /Firefox|FxiOS/.test(ua)
-        ? 'Firefox'
-        : /OPR\//.test(ua)
-          ? 'Opera'
-          : /Chrome|CriOS/.test(ua)
-            ? 'Chrome'
-            : /Safari/.test(ua)
-              ? 'Safari'
-              : 'Browser'
-  return `${os} · ${browser}${isInstalled() ? ' (app)' : ''}`
+  const iPad = isIOS() && !/iPhone|iPod/.test(navigator.userAgent) // which may say it's a Mac
+  return `${iPad ? 'iPad' : (saysItIs(SYSTEMS) ?? 'Device')} · ${saysItIs(BROWSERS) ?? 'Browser'}${isInstalled() ? ' (app)' : ''}`
 }
