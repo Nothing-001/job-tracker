@@ -316,6 +316,7 @@ backend/app/
     listing.py         which jobs are on each Discover tab, their order, one page of them, and the counts
     posting_view.py    a posting as the website shows it
     postings.py        storing postings: one job from many sources, reposts, pay refills, alert-email jobs, imports
+    job_boards.py      the job boards read only through their alert emails: names, senders, rules, one row each
     source_labels.py   names for where a posting came from (alert senders, sources)
     closing.py         which stored jobs were taken down: listings, lookups, brakes, alert jobs' twins
     ranking.py         your ratings, the three rankers, the learned model, the measures, comparing AI providers
