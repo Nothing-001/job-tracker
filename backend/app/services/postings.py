@@ -17,7 +17,7 @@ from ..pipeline import guess_role_type, new_application
 from ..textutil import html_to_text, norm_company, norm_text
 from ..user_settings import Preferences, preferences_of
 from . import sources as S
-from .filters import company_source, passes_filters
+from .filters import company_source, filter_reason
 from .matching import ai_rerank_one, display_score, keyword_scores, resume_text_for
 from .pay import parse_pay
 from .ranking import score_new
@@ -206,7 +206,7 @@ def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Prefere
     for raw in raws:
         company = company_source(raw.source)
         # Alerts are already the searches you set up, so only seniority/keyword/age filters apply to them.
-        if not passes_filters(raw, prefs, company, check_location=company):
+        if filter_reason(raw, prefs, company, check_location=company):
             continue
         key = dedupe_key(raw.company, raw.title, raw.location, raw.url)
         if ix.known(raw, key):

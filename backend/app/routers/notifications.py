@@ -4,20 +4,18 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from ..access import owned
+from ..access import Db, Me, owned
 from ..clock import utcnow
-from ..db import get_db
 from ..models import Alert, PushSubscription, User
 from ..ratelimit import limiter
-from ..security import get_current_user
 from ..services import alerts, webpush
 from ..services.notify import send_to_user
-from ..user_settings import get_user_settings, preferences_of, valid_zone
+from ..user_settings import Preferences, Zone, get_user_settings, preferences_of
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -52,7 +50,7 @@ class NotifySettings(BaseModel):
     digest: bool = True  # the morning summary
     alert_setup: bool = True  # the daily nudge to set up job alerts, until they are
     digest_hour: int = Field(default=8, ge=0, le=23)
-    time_zone: str = Field(default="", max_length=64)
+    time_zone: Zone = Field(default="", max_length=64)
     ghost_after_days: int = Field(default=28, ge=0, le=180)
 
 
@@ -74,29 +72,28 @@ class NotificationsOut(BaseModel):
     alerts: list[AlertOut]
 
 
-def _settings(db: Session, user: User) -> NotifySettings:
-    p = preferences_of(db, user)
-    return NotifySettings(matches=p.notify_matches, alerts=p.notify_alerts, digest=p.notify_digest,
-                          alert_setup=p.notify_alert_setup, digest_hour=p.digest_hour, time_zone=p.time_zone, ghost_after_days=p.ghost_after_days)
+# Which preference each of these settings is ("matches" is notify_matches there).
+_PREFERENCE = {f: f if f in Preferences.model_fields else f"notify_{f}" for f in NotifySettings.model_fields}
 
 
 def _status(db: Session, user: User) -> NotificationsOut:
+    prefs = preferences_of(db, user)
     subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.id))
     return NotificationsOut(
         public_key=webpush.public_key(),
         devices=[DeviceOut.model_validate(s, from_attributes=True) for s in subs],
-        settings=_settings(db, user),
+        settings=NotifySettings(**{f: getattr(prefs, name) for f, name in _PREFERENCE.items()}),
         alerts=[AlertOut.model_validate(a, from_attributes=True) for a in alerts.active(db, user)],
     )
 
 
 @router.get("", response_model=NotificationsOut)
-def notifications(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def notifications(db: Db, user: Me):
     return _status(db, user)
 
 
 @router.post("/subscribe", response_model=NotificationsOut)
-def subscribe(body: SubscriptionIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def subscribe(body: SubscriptionIn, db: Db, user: Me):
     if not webpush.allowed_endpoint(body.endpoint):
         raise HTTPException(400, "This browser's notification service isn't supported. Try Chrome, Edge, Firefox or Safari.")
     if not webpush.valid_keys(body.keys.p256dh, body.keys.auth):
@@ -114,7 +111,7 @@ def subscribe(body: SubscriptionIn, db: Session = Depends(get_db), user: User = 
 
 
 @router.post("/unsubscribe", response_model=NotificationsOut)
-def unsubscribe(body: EndpointIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def unsubscribe(body: EndpointIn, db: Db, user: Me):
     db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id,
                                               PushSubscription.endpoint == body.endpoint))
     db.commit()
@@ -122,14 +119,14 @@ def unsubscribe(body: EndpointIn, db: Session = Depends(get_db), user: User = De
 
 
 @router.delete("/devices/{device_id}", response_model=NotificationsOut)
-def remove_device(device_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def remove_device(device_id: int, db: Db, user: Me):
     db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id, PushSubscription.id == device_id))
     db.commit()
     return _status(db, user)
 
 
 @router.post("/test")
-def send_test(body: EndpointIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def send_test(body: EndpointIn, db: Db, user: Me):
     """A test notification to this device (by its endpoint), or to every device when none is given."""
     limiter.check(f"push-test:{user.id}", 10, 3600)
     only = None
@@ -146,22 +143,16 @@ def send_test(body: EndpointIn, db: Session = Depends(get_db), user: User = Depe
 
 
 @router.put("/settings", response_model=NotificationsOut)
-def save_settings(body: NotifySettings, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def save_settings(body: NotifySettings, db: Db, user: Me):
     """Which notifications you get, when the morning summary comes, and when to suggest "ghosted"."""
-    if body.time_zone and not valid_zone(body.time_zone):
-        raise HTTPException(422, f"Unknown time zone: {body.time_zone}")
-    prefs = preferences_of(db, user).model_copy(update={
-        "notify_matches": body.matches, "notify_alerts": body.alerts, "notify_digest": body.digest,
-        "notify_alert_setup": body.alert_setup,
-        "digest_hour": body.digest_hour, "time_zone": body.time_zone.strip(), "ghost_after_days": body.ghost_after_days,
-    })
+    prefs = preferences_of(db, user).model_copy(update={name: getattr(body, f) for f, name in _PREFERENCE.items()})
     get_user_settings(db, user).preferences = prefs.model_dump()
     db.commit()
     return _status(db, user)
 
 
 @router.post("/alerts/{alert_id}/dismiss", response_model=NotificationsOut)
-def dismiss_alert(alert_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def dismiss_alert(alert_id: int, db: Db, user: Me):
     """Close an alert by hand (it reopens if the problem is still there at the next check)."""
     a = owned(db, user, Alert, alert_id)
     if a.resolved_at is None:
@@ -171,6 +162,6 @@ def dismiss_alert(alert_id: int, db: Session = Depends(get_db), user: User = Dep
 
 
 @router.get("/alerts", response_model=list[AlertOut])
-def open_alerts(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def open_alerts(db: Db, user: Me):
     """The open alerts, for the sidebar's Settings badge."""
     return [AlertOut.model_validate(a, from_attributes=True) for a in alerts.active(db, user)]

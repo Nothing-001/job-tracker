@@ -11,14 +11,13 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpcore
 import httpx
 
+from ...clock import retry_after
 from .. import robots as R
 from .base import (
     UA,
@@ -258,12 +257,12 @@ def _hold(host: str, seconds: float) -> None:
         _next_slot[key] = max(_next_slot.get(key, 0.0), time.monotonic() + seconds)
 
 
-def _cool_down(host: str, retry_after: str | None = None) -> None:
+def _cool_down(host: str, asked: str | None = None) -> None:
     """The site rate-limited the app even after waiting: send it nothing more for a while. When a second company
     on the same Workday data centre does the same, the whole data centre is left alone."""
     host = host.lower()
     centre = _pace_key(host)[2]
-    wait = min(max(COOLDOWN, _retry_after(retry_after) or 0.0), COOLDOWN_MAX)
+    wait = min(max(COOLDOWN, retry_after(asked) or 0.0), COOLDOWN_MAX)
     now = time.monotonic()
     whole = False
     with _pace_guard:
@@ -440,22 +439,6 @@ def _polite(request: httpx.Request) -> None:
     _pace(key, delay)
 
 
-def _retry_after(value: str | None) -> float | None:
-    """Seconds from a Retry-After header (a number of seconds or an HTTP date); None if absent or unreadable."""
-    if not value:
-        return None
-    v = value.strip()
-    if v.isdigit():
-        return float(v)
-    try:
-        when = parsedate_to_datetime(v)
-    except (TypeError, ValueError):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())
-
-
 def _start_of(r: httpx.Response) -> httpx.Response:
     """A streamed answer as a read one, with only the start of its body: enough to tell a challenge from a plain
     refusal. The rest is dropped, because a page behind a pasted link can be any length."""
@@ -484,7 +467,7 @@ class _PoliteClient(httpx.Client):
         r = self._ask(request, host, stream, **kw)
         if r.status_code != 429:
             return r
-        asked = _retry_after(r.headers.get("retry-after"))
+        asked = retry_after(r.headers.get("retry-after"))
         wait = RETRY_429_DEFAULT if asked is None else asked
         if wait <= RETRY_429_MAX and not any(_on(host, h) for h in METERED):
             log.info("%s asked to slow down; retrying in %.0fs", host, wait)

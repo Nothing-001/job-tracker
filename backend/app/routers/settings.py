@@ -1,15 +1,12 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 
 from .. import backup
+from ..access import Db, Me
 from ..config import get_settings
-from ..db import get_db
-from ..models import User
 from ..owner import is_owner
-from ..security import get_current_user
 from ..services import alerts
 from ..services.registry import BOARDS
 from ..user_settings import (
@@ -47,7 +44,7 @@ class SettingsOut(BaseModel):
 
 
 @router.get("", response_model=SettingsOut)
-def read_settings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def read_settings(db: Db, user: Me):
     s = get_settings()
     us = get_user_settings(db, user)
     db.commit()
@@ -69,21 +66,21 @@ def read_settings(db: Session = Depends(get_db), user: User = Depends(get_curren
 
 
 @router.put("/profile", response_model=Profile)
-def save_profile(body: Profile, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def save_profile(body: Profile, db: Db, user: Me):
     get_user_settings(db, user).profile = body.model_dump()
     db.commit()
     return body
 
 
 @router.put("/answers", response_model=list[Answer])
-def save_answers(body: Answers, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def save_answers(body: Answers, db: Db, user: Me):
     get_user_settings(db, user).answers = [a.model_dump() for a in body.items]
     db.commit()
     return body.items
 
 
 @router.put("/preferences", response_model=Preferences)
-def save_preferences(body: Preferences, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def save_preferences(body: Preferences, db: Db, user: Me):
     # Fields the request leaves out keep their saved values (a form that knows only some of them can't reset the
     # rest), then the whole is validated again.
     merged = {**preferences_of(db, user).model_dump(), **body.model_dump(exclude_unset=True)}
@@ -94,7 +91,7 @@ def save_preferences(body: Preferences, db: Session = Depends(get_db), user: Use
 
 
 @router.get("/backups")
-def backups(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def backups(db: Db, user: Me):
     """The newest database copy, whether it reached the mirror folder, and whether backups are working. Owner only:
     a copy holds every account's data."""
     if not is_owner(db, user):

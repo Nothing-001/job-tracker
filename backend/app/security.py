@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import User
-from .schemas import MAX_PASSWORD_BYTES
 
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -39,6 +38,7 @@ COMMON_PASSWORDS = {
 
 
 MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_BYTES = 72  # bcrypt only looks at these, and bcrypt>=5 raises on anything longer
 
 
 def password_problem(password: str, email: str | None = None) -> str | None:

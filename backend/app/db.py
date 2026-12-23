@@ -1,14 +1,17 @@
+import enum
 from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import create_engine, event, make_url
+from sqlalchemy import JSON, Enum, Float, Text, create_engine, event, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
 
 
 class Base(DeclarativeBase):
-    pass
+    # What a column is, from its annotation in models.py (Mapped[str], Mapped[dict | None]...).
+    type_annotation_map = {str: Text, float: Float, dict: JSON, list: JSON, list[str]: JSON,
+                           enum.Enum: Enum(enum.Enum, native_enum=False)}
 
 
 def make_engine(url: str, **kwargs):

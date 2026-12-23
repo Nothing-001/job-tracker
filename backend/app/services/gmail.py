@@ -13,15 +13,14 @@ import re
 import threading
 import time
 from collections import deque
-from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
+from datetime import timedelta
 from urllib.parse import urlencode
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..clock import utcnow
+from ..clock import retry_after, utcnow
 from ..config import get_settings
 from ..crypto import decrypt, encrypt
 from ..models import GmailAccount, User
@@ -93,32 +92,11 @@ def _fill_window(key: str, wait: float) -> None:
         q.append((time.monotonic() - QUOTA_WINDOW + wait, QUOTA_BUDGET))
 
 
-def reset_quota() -> None:
-    """Forget what each inbox spent (tests)."""
-    with _spent_guard:
-        _spent.clear()
-
-
 def _quota_error(r: httpx.Response) -> bool:
     if r.status_code == 429:
         return True
     text = r.text.lower()
     return r.status_code == 403 and any(k in text for k in ("ratelimitexceeded", "rate limit", "quota exceeded"))
-
-
-def _retry_after(value: str | None) -> float | None:
-    if not value:
-        return None
-    v = value.strip()
-    if v.isdigit():
-        return float(v)
-    try:
-        when = parsedate_to_datetime(v)
-    except (TypeError, ValueError):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
 def _client() -> httpx.Client:
@@ -284,7 +262,7 @@ class Gmail:
             if _quota_error(r):
                 if waits < QUOTA_RETRIES:
                     waits += 1
-                    wait = min(_retry_after(r.headers.get("retry-after")) or QUOTA_WAIT, QUOTA_WINDOW)
+                    wait = min(retry_after(r.headers.get("retry-after")) or QUOTA_WAIT, QUOTA_WINDOW)
                     log.info("Gmail asked %s to slow down; waiting %.0fs", self.account.email, wait)
                     _fill_window(key, wait)  # the next _reserve waits it out, and so does every other request
                     continue

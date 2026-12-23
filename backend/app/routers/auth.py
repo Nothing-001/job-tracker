@@ -4,14 +4,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..access import Db, Me
 from ..config import get_settings
-from ..db import get_db
 from ..models import User
 from ..ratelimit import limiter
 from ..schemas import Token, UserCreate, UserOut
 from ..security import (
     create_access_token,
-    get_current_user,
     hash_password,
     password_problem,
     verify_password,
@@ -35,12 +34,12 @@ class AuthOptions(BaseModel):
 
 
 @router.get("/options", response_model=AuthOptions)
-def options(db: Session = Depends(get_db)):
+def options(db: Db):
     return AuthOptions(registration_open=registration_open(db))
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
-def register(body: UserCreate, request: Request, db: Session = Depends(get_db)):
+def register(body: UserCreate, request: Request, db: Db):
     limiter.check(f"register:{_client_ip(request)}", 10, 3600)
     if not registration_open(db):
         raise HTTPException(
@@ -61,7 +60,7 @@ def register(body: UserCreate, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=Token)
-def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(request: Request, db: Db, form: OAuth2PasswordRequestForm = Depends()):
     per_minute = get_settings().login_attempts_per_minute
     email = form.username.strip().lower()
     limiter.check(f"login-ip:{_client_ip(request)}", per_minute * 3, 60)
@@ -73,7 +72,7 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: User = Depends(get_current_user)):
+def me(user: Me):
     return user
 
 
@@ -83,7 +82,7 @@ class PasswordChange(BaseModel):
 
 
 @router.post("/change-password", response_model=Token)
-def change_password(body: PasswordChange, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def change_password(body: PasswordChange, db: Db, user: Me):
     limiter.check(f"pwchange:{user.id}", 10, 3600)
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(403, "Current password is incorrect")
@@ -97,7 +96,7 @@ def change_password(body: PasswordChange, db: Session = Depends(get_db), user: U
 
 
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
-def logout_all(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def logout_all(db: Db, user: Me):
     user.token_version = (user.token_version or 0) + 1
     db.commit()
 
@@ -107,7 +106,7 @@ class AccountDelete(BaseModel):
 
 
 @router.post("/delete-account", status_code=status.HTTP_204_NO_CONTENT)
-def delete_account(body: AccountDelete, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_account(body: AccountDelete, db: Db, user: Me):
     """Deletes the account and everything in it: applications, resumes, emails, contacts, uploaded PDFs."""
     if not verify_password(body.password, user.password_hash):
         raise HTTPException(403, "Password is incorrect")

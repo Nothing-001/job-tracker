@@ -1,30 +1,27 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session, sessionmaker
+from pydantic import BaseModel, Field
 
-from ..access import owned, require_ai_access
+from ..access import AnyAI, Db, Me, MyAI, owned
 from ..config import get_settings
-from ..db import get_db
-from ..llm import LLM, LLMError, get_llm
-from ..models import JobPosting, User
+from ..errors import Invalid, NoAnswer
+from ..llm import LLMError
+from ..models import JobPosting
 from ..owner import use_ai
 from ..ratelimit import limiter
-from ..schemas import ApplicationOut, http_url
-from ..security import get_current_user
+from ..schemas import ApplicationOut, Link
 from ..services import listing, source_status
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
-from ..services.discovery import DiscoveryBusy, discovery_status, run_discovery, start_discovery, start_review
+from ..services.discovery import CHECKS, run_discovery, run_review
 from ..services.fetching import plan_sources
 from ..services.google_match import same_job_hits
 from ..services.matching import estimate_pay
 from ..services.posting_view import PostingOut, posting_out
 from ..services.postings import add_to_board, import_posting
 from ..services.registry import STATUSES, registry
-from ..services.sources import DiscoveryError
 from ..user_settings import get_user_settings, preferences_of
 
 router = APIRouter(prefix="/api/jobs", tags=["discovery"])
@@ -41,18 +38,9 @@ class PostingPage(BaseModel):
 
 
 @router.get("", response_model=PostingPage)
-def list_postings(
-    status: str = "new",
-    q: str | None = None,
-    origin: listing.Origin | None = None,
-    sort: listing.Sort = "match",
-    min_score: float = 0,
-    group: listing.Group = "matches",
-    offset: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
+def list_postings(db: Db, user: Me, status: str = "new", q: str | None = None, origin: listing.Origin | None = None,
+                  sort: listing.Sort = "match", min_score: float = 0, group: listing.Group = "matches",
+                  offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=500)] = 50):
     prefs = preferences_of(db, user)
     page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=min_score, group=group,
                            origin=origin, sort=sort, offset=offset, limit=limit)
@@ -61,7 +49,7 @@ def list_postings(
 
 
 @router.get("/count")
-def count_postings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def count_postings(db: Db, user: Me):
     """The sidebar badge: how many jobs Discover's New tab has, and how many of them reach your minimum score."""
     prefs = preferences_of(db, user)
     rows = listing.on_tab(db, user, prefs)
@@ -70,49 +58,29 @@ def count_postings(db: Session = Depends(get_db), user: User = Depends(get_curre
 
 # ------------------------------------------------------------------ checking for new openings
 @router.post("/refresh")
-def refresh(
-    wait: bool = False,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-    llm: LLM = Depends(get_llm),
-):
+def refresh(db: Db, user: Me, llm: AnyAI, wait: bool = False):
     """Start a check of every source in the background (or run it to completion with ?wait=true)."""
-    running = discovery_status(user.id)
-    if running and running.get("state") == "running":
-        return JSONResponse(running, status_code=202)
-    limiter.check(f"discover:{user.id}", 3, 600)
-    use_llm = use_ai(db, user, llm)
-    if wait:
-        try:
-            return run_discovery(db, user, use_llm).as_dict()
-        except DiscoveryBusy as e:
-            raise HTTPException(409, str(e)) from e
-    factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
-    status, _ = start_discovery(factory, user.id, use_llm)
-    return JSONResponse(status, status_code=202)
+    if not CHECKS.running(user.id):
+        limiter.check(f"discover:{user.id}", 3, 600)
+        mine = use_ai(db, user, llm)
+        if wait:
+            return run_discovery(db, user, mine).as_dict()
+        CHECKS.start(db, user.id, "check", lambda own, me: run_discovery(own, me, mine))
+    return JSONResponse(CHECKS.status(user.id), status_code=202)
 
 
 @router.post("/review")
-def review(
-    limit: int = Query(12, ge=1, le=40),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-    llm: LLM = Depends(require_ai_access),
-):
+def review(db: Db, user: Me, llm: MyAI, limit: int = Query(12, ge=1, le=40)):
     """Have the AI review the next postings waiting for it, in the background (progress: GET /refresh)."""
-    running = discovery_status(user.id)
-    if running and running.get("state") == "running":
-        return JSONResponse(running, status_code=202)
-    limiter.check(f"review:{user.id}", 10, 3600)
-    factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
-    status, _ = start_review(factory, user.id, llm, limit)
-    return JSONResponse(status, status_code=202)
+    if not CHECKS.running(user.id):
+        limiter.check(f"review:{user.id}", 10, 3600)
+        CHECKS.start(db, user.id, "AI review", lambda own, me: run_review(own, me, llm, limit))
+    return JSONResponse(CHECKS.status(user.id), status_code=202)
 
 
 @router.get("/refresh")
-def refresh_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    st = discovery_status(user.id)
-    if st:
+def refresh_status(db: Db, user: Me):
+    if st := CHECKS.status(user.id):
         return st
     report = get_user_settings(db, user).discovery_report or {}
     return {"state": "idle", "finished_at": report.get("ran_at"), "result": None}
@@ -120,12 +88,12 @@ def refresh_status(db: Session = Depends(get_db), user: User = Depends(get_curre
 
 # ------------------------------------------------------------------ where jobs come from
 @router.get("/sources")
-def list_sources(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_sources(db: Db, user: Me):
     return source_status.overview(db, user)
 
 
 @router.get("/sources/registry")
-def source_registry(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def source_registry(db: Db, user: Me):
     """Every source the app knows of, readable or not: how it's read, its status, cost, restrictions and numbers."""
     prefs = preferences_of(db, user)
     return {**registry(db, user, prefs, get_settings(), [p.token for p in plan_sources(prefs)]), "statuses": STATUSES}
@@ -136,7 +104,7 @@ class CheckIn(BaseModel):
 
 
 @router.post("/sources/check")
-def check_source(body: CheckIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def check_source(body: CheckIn, db: Db, user: Me):
     """Try a careers link or company name right away: which platform it is and what it lists today."""
     limiter.check(f"source-check:{user.id}", 20, 3600)
     return source_status.try_source(body.source, preferences_of(db, user))
@@ -144,47 +112,35 @@ def check_source(body: CheckIn, db: Session = Depends(get_db), user: User = Depe
 
 # ------------------------------------------------------------------ manual import
 class ImportIn(BaseModel):
-    url: str | None = None
+    url: Link = None
     text: str | None = Field(default=None, max_length=60000)
     company: str | None = Field(default=None, max_length=200)
 
-    @field_validator("url")
-    @classmethod
-    def _url(cls, v: str | None) -> str | None:
-        return http_url(v)
-
 
 @router.post("/import", response_model=PostingOut)
-def import_job(body: ImportIn, db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)):
+def import_job(body: ImportIn, db: Db, user: Me, llm: AnyAI):
     limiter.check(f"import:{user.id}", 20, 3600)
     if not body.url and not body.text:
         raise HTTPException(422, "Give a link or paste the job description.")
     try:
         p = import_posting(db, user, use_ai(db, user, llm), body.url, body.text, body.company)
-    except DiscoveryError as e:
-        raise HTTPException(422, str(e)) from e
+    except S.DiscoveryError as e:
+        raise Invalid(str(e)) from e
     return posting_out(p, preferences_of(db, user))
 
 
 class PostingUpdate(BaseModel):
-    status: str
-
-    @field_validator("status")
-    @classmethod
-    def _status(cls, v: str) -> str:
-        if v not in ("new", "saved", "dismissed"):
-            raise ValueError("status must be new, saved or dismissed")
-        return v
+    status: Literal["new", "saved", "dismissed"]
 
 
 @router.get("/{posting_id}", response_model=PostingOut)
-def get_posting(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_posting(posting_id: int, db: Db, user: Me):
     """One posting with its whole description (lists send only the opening)."""
     return posting_out(owned(db, user, JobPosting, posting_id), preferences_of(db, user))
 
 
 @router.patch("/{posting_id}", response_model=PostingOut)
-def update_posting(posting_id: int, body: PostingUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_posting(posting_id: int, body: PostingUpdate, db: Db, user: Me):
     p = owned(db, user, JobPosting, posting_id)
     if p.status == "added":
         raise HTTPException(422, "Already in your pipeline")
@@ -198,7 +154,7 @@ class ClosedIn(BaseModel):
 
 
 @router.put("/{posting_id}/closed", response_model=PostingOut)
-def mark_closed(posting_id: int, body: ClosedIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def mark_closed(posting_id: int, body: ClosedIn, db: Db, user: Me):
     """You saw that the job no longer takes applications (closed), or that it still does (then checks don't close it
     again). Unlike Dismiss, this says nothing about whether you'd like the job, so the ranking doesn't learn from it."""
     p = owned(db, user, JobPosting, posting_id)
@@ -214,7 +170,7 @@ class StillOpenOut(BaseModel):
 
 
 @router.post("/{posting_id}/still-open", response_model=StillOpenOut)
-def still_open_now(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def still_open_now(posting_id: int, db: Db, user: Me):
     """Ask the job's own site (or, for a job from an alert email, the same job on the company's site) whether it's
     still up, right now. Through the same polite client as the checks, so robots.txt and pacing apply."""
     limiter.check(f"still-open:{user.id}", 30, 3600)
@@ -240,7 +196,7 @@ class GoogleCheckOut(BaseModel):
 
 
 @router.post("/{posting_id}/google-check", response_model=GoogleCheckOut)
-def google_check(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def google_check(posting_id: int, db: Db, user: Me):
     """Is this job listed on Google for Jobs, and where from? One JSearch search, only when you press the button.
     It changes nothing about the job: a miss on Google is weak evidence, so it never closes anything."""
     limiter.check(f"google-check:{user.id}", 20, 3600)
@@ -248,22 +204,19 @@ def google_check(posting_id: int, db: Session = Depends(get_db), user: User = De
     try:
         jobs = S.google_lookup(p.title, p.company or "", p.location)
     except S.DiscoveryError as e:
-        raise HTTPException(status_code=502, detail=str(e)) from None
+        raise NoAnswer(str(e)) from None
     hits = [GoogleHit(**h) for h in same_job_hits(p.title, p.company or "", jobs)]
     return GoogleCheckOut(answer="listed" if hits else "not_listed", hits=hits)
 
 
 @router.post("/{posting_id}/add", response_model=ApplicationOut)
-def add_to_pipeline(posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def add_to_pipeline(posting_id: int, db: Db, user: Me):
     p = owned(db, user, JobPosting, posting_id)
     return ApplicationOut.model_validate(add_to_board(db, p, preferences_of(db, user)))
 
 
 @router.post("/{posting_id}/pay", response_model=PostingOut)
-def estimate_posting_pay(
-    posting_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
-    llm: LLM = Depends(require_ai_access),
-):
+def estimate_posting_pay(posting_id: int, db: Db, user: Me, llm: MyAI):
     """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced."""
     p = owned(db, user, JobPosting, posting_id)
     prefs = preferences_of(db, user)
@@ -272,7 +225,7 @@ def estimate_posting_pay(
     try:
         found = estimate_pay(db, user, llm, p)
     except LLMError:
-        raise HTTPException(502, "The AI couldn't estimate pay right now. Try again in a minute.") from None
+        raise NoAnswer("The AI couldn't estimate pay right now. Try again in a minute.") from None
     if not found:
         raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
     db.commit()

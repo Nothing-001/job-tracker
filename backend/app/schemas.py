@@ -1,23 +1,14 @@
 from datetime import date, datetime
-from typing import Any
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 from .models import Outcome, RoleType, RoundType, Status
-
-# bcrypt only looks at the first 72 bytes of a password and bcrypt>=5 raises on anything longer.
-MAX_PASSWORD_BYTES = 72
 
 
 def normalise_topics(v: list[str]) -> list[str]:
     """Lower-case, trim and de-duplicate topic tags so analytics group them correctly."""
-    seen, out = set(), []
-    for raw in v:
-        t = raw.strip().lower()
-        if t and t not in seen:
-            seen.add(t)
-            out.append(t)
-    return out
+    return list(dict.fromkeys(t for raw in v if (t := raw.strip().lower())))
 
 
 def http_url(v: str | None) -> str | None:
@@ -30,13 +21,9 @@ def http_url(v: str | None) -> str | None:
     return v
 
 
-def reject_nulls(data: Any, fields: set[str]) -> Any:
-    """PATCH bodies may omit a field, but sending null for a NOT NULL column is an error, not a 500."""
-    if isinstance(data, dict):
-        bad = sorted(k for k in fields if k in data and data[k] is None)
-        if bad:
-            raise ValueError(f"cannot be null: {', '.join(bad)}")
-    return data
+Link = Annotated[str | None, AfterValidator(http_url)]
+Topics = Annotated[list[str], AfterValidator(normalise_topics)]
+Name = Annotated[str, Field(min_length=1, max_length=200)]
 
 
 class ORM(BaseModel):
@@ -49,22 +36,8 @@ class ORM(BaseModel):
 # ---------- auth ----------
 class UserCreate(BaseModel):
     email: EmailStr
-    name: str = Field(min_length=1, max_length=120)
-    password: str = Field(min_length=8)
-
-    @field_validator("name")
-    @classmethod
-    def _name(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("cannot be blank")
-        return v
-
-    @field_validator("password")
-    @classmethod
-    def _password(cls, v: str) -> str:
-        if len(v.encode("utf-8")) > MAX_PASSWORD_BYTES:
-            raise ValueError(f"must be at most {MAX_PASSWORD_BYTES} bytes")
-        return v
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    password: str = Field(max_length=200)  # security.password_problem has the rules
 
 
 class UserOut(ORM):
@@ -88,11 +61,7 @@ class ResumeFields(BaseModel):
 
 class ResumeIn(ResumeFields):
     name: str = Field(min_length=1, max_length=120)
-
-    @field_validator("link")
-    @classmethod
-    def check_link(cls, v: str | None) -> str | None:
-        return http_url(v)
+    link: Link = None
 
 
 class ResumeOut(ORM, ResumeFields):
@@ -110,38 +79,19 @@ class RoundBase(BaseModel):
     title: str | None = None
     scheduled_at: datetime | None = None
     outcome: Outcome = Outcome.pending
-    struggled_topics: list[str] = []
+    struggled_topics: Topics = []
     questions: str | None = None
     notes: str | None = None
-
-    @field_validator("struggled_topics")
-    @classmethod
-    def _topics(cls, v: list[str]) -> list[str]:
-        return normalise_topics(v)
 
 
 class RoundIn(RoundBase):
     pass
 
 
-class RoundUpdate(BaseModel):
-    round_type: RoundType | None = None
-    title: str | None = None
-    scheduled_at: datetime | None = None
-    outcome: Outcome | None = None
-    struggled_topics: list[str] | None = None
-    questions: str | None = None
-    notes: str | None = None
+class RoundUpdate(RoundBase):
+    """Only the fields you send change (`exclude_unset`), so the defaults here are never stored."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def _no_nulls(cls, data: Any) -> Any:
-        return reject_nulls(data, {"round_type", "outcome", "struggled_topics"})
-
-    @field_validator("struggled_topics")
-    @classmethod
-    def _topics(cls, v: list[str] | None) -> list[str] | None:
-        return None if v is None else normalise_topics(v)
+    round_type: RoundType = RoundType.other
 
 
 class RoundOut(ORM, RoundBase):
@@ -172,42 +122,18 @@ class ApplicationBase(BaseModel):
 
 
 class ApplicationIn(ApplicationBase):
-    company: str = Field(min_length=1, max_length=200)
-    role: str = Field(min_length=1, max_length=200)
+    company: Name
+    role: Name
     location: str | None = Field(default=None, max_length=120)
     source: str | None = Field(default=None, max_length=60)
-    job_url: str | None = Field(default=None, max_length=1000)
-
-    @field_validator("job_url")
-    @classmethod
-    def check_url(cls, v: str | None) -> str | None:
-        return http_url(v)
+    job_url: Link = Field(default=None, max_length=1000)
 
 
-class ApplicationUpdate(BaseModel):
-    company: str | None = Field(default=None, min_length=1, max_length=200)
-    role: str | None = Field(default=None, min_length=1, max_length=200)
-    role_type: RoleType | None = None
-    location: str | None = Field(default=None, max_length=120)
-    source: str | None = Field(default=None, max_length=60)
-    job_url: str | None = Field(default=None, max_length=1000)
-    status: Status | None = None
-    resume_version_id: int | None = None
-    applied_on: date | None = None
-    deadline: date | None = None
-    follow_up_on: date | None = None
-    notes: str | None = None
-    jd_text: str | None = None
+class ApplicationUpdate(ApplicationIn):
+    """Only the fields you send change (`exclude_unset`), so the defaults here are never stored."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def _no_nulls(cls, data: Any) -> Any:
-        return reject_nulls(data, {"company", "role", "role_type", "status"})
-
-    @field_validator("job_url")
-    @classmethod
-    def check_url(cls, v: str | None) -> str | None:
-        return http_url(v)
+    company: Name = ""
+    role: Name = ""
 
 
 class EventOut(ORM):

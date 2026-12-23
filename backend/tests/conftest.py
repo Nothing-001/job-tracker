@@ -266,7 +266,7 @@ def google(monkeypatch, settings):
 
     fake = FakeGoogle()
     monkeypatch.setattr(G, "transport", httpx.MockTransport(fake.handler))
-    G.reset_quota()
+    G._spent.clear()
     settings(google_client_id="cid.apps.googleusercontent.com", google_client_secret="secret")
     return fake
 

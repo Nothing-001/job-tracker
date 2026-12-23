@@ -11,6 +11,8 @@ Glassdoor, LinkedIn and similar sites offer no salary data to other apps and for
 import re
 from dataclasses import asdict, dataclass
 
+from ..ai_models import PayFields
+
 PERIODS = ("year", "month", "week", "day", "hour")
 CONFIDENCE = ("low", "medium", "high")
 
@@ -303,13 +305,10 @@ AI_RULES = (
 )
 
 
-def from_ai(item) -> Pay | None:
-    """An AI estimate from an output item with the AI_FIELDS; confidence is capped at medium."""
-    period = getattr(item, "pay_period", None)
-    if period not in ("year", "month"):
+def from_ai(item: PayFields) -> Pay | None:
+    """The AI's estimate as a checked range; its confidence is capped at medium."""
+    if item.pay_period not in ("year", "month"):
         return None
-    confidence = "medium" if getattr(item, "pay_confidence", "") == "medium" else "low"
-    basis = (getattr(item, "pay_basis", "") or "").strip()
-    return make_pay(getattr(item, "pay_min", None), getattr(item, "pay_max", None),
-                    getattr(item, "pay_currency", "") or "INR", period, "ai", confidence,
-                    f"AI estimate: {basis}" if basis else "AI estimate")
+    basis = item.pay_basis.strip()
+    return make_pay(item.pay_min, item.pay_max, item.pay_currency or "INR", item.pay_period, "ai",
+                    "medium" if item.pay_confidence == "medium" else "low", f"AI estimate: {basis}" if basis else "AI estimate")

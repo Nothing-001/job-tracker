@@ -138,10 +138,6 @@ def filter_reason(
     return None
 
 
-def passes_filters(p: RawPosting, prefs: Preferences, company: bool, check_location: bool = True) -> bool:
-    return filter_reason(p, prefs, company, check_location) is None
-
-
 # How long since a check last confirmed a job (found it listed, or looked it up and found it open) decides where it
 # shows: tagged "not checked in N days" (from 4, in the website), then moved from New to Unverified, then expired. A site the app can't read
 # (a bot check, an outage) stops confirming its jobs, and they'd otherwise stay in New for good; a job its site still

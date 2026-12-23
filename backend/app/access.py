@@ -3,7 +3,7 @@
 A row that isn't yours is answered exactly like one that doesn't exist, so nobody can find out which ids are taken.
 """
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Depends
 from sqlalchemy.orm import Session
@@ -28,6 +28,12 @@ from .models import (
 from .owner import NO_AI_FOR_ACCOUNT, ai_for
 from .ratelimit import limiter
 from .security import get_current_user
+
+# What most routes ask for.
+Db = Annotated[Session, Depends(get_db)]
+Me = Annotated[User, Depends(get_current_user)]
+AnyAI = Annotated[LLM, Depends(get_llm)]  # the AI that's set up: use_ai or ai_for says how much of it your data may go to
+
 
 # What each kind of row is called when it isn't found. A route can only ask for a kind that's listed here.
 NAMES: dict[type, str] = {
@@ -67,12 +73,13 @@ def referred[T](db: Session, user: User, model: type[T], ident: int, field: str)
         raise Invalid(f"{field} does not belong to you") from None
 
 
-def require_ai_access(
-    db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)
-) -> LLM:
+def require_ai_access(db: Db, user: Me, llm: AnyAI) -> LLM:
     """For something you asked the AI for yourself: the AI your data may go to, counted against your hourly limit."""
     mine = ai_for(db, user, llm)
     if mine is None:
         raise NotAllowed(NO_AI_FOR_ACCOUNT)
     limiter.check(f"ai:{user.id}", get_settings().ai_requests_per_hour, 3600)
     return mine
+
+
+MyAI = Annotated[LLM, Depends(require_ai_access)]

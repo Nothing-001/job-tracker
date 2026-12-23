@@ -157,7 +157,7 @@ def test_every_check_reports_its_status(client, db, monkeypatch, settings):
     user = db.scalar(select(User))
 
     def handler(request):
-        seen.append((D.discovery_status(user.id) or {}).get("state"))
+        seen.append((D.CHECKS.status(user.id) or {}).get("state"))
         return httpx.Response(404)
 
     _transport(monkeypatch, handler, {})

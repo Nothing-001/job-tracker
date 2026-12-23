@@ -41,7 +41,7 @@ def _using(prefix: str, among) -> dict[str, list[str]]:
 
 
 def test_the_files_were_read():
-    assert len(MODULES) > 90 and "app.db" in MODULES["app.routers.jobs"]
+    assert len(MODULES) > 90 and "app.access" in MODULES["app.routers.jobs"]
     assert "app.services.gmail" in MODULES["app.routers.gmail"]  # from ..services import gmail
 
 

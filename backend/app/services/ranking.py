@@ -23,13 +23,11 @@ import hashlib
 import logging
 import math
 import random
-import threading
 import time
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
@@ -39,6 +37,7 @@ from ..models import JobPosting, User
 from ..textutil import tokens
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import semantic
+from .background import Turns
 from .filters import canon_place, city_match, company_source
 from .fit import over_level, stated_years
 from .matching import at_level, job_for_ai, pref_text, resume_text_for, role_token_sets
@@ -354,13 +353,7 @@ def next_to_rate(db: Session, user: User, skip: set[int]) -> JobPosting | None:
 
 
 # ------------------------------------------------------------------ comparing AI providers
-_compare: dict[int, dict] = {}
-_compare_guard = threading.Lock()
-
-
-def compare_status(user_id: int) -> dict | None:
-    with _compare_guard:
-        return dict(_compare[user_id]) if user_id in _compare else None
+COMPARISONS = Turns()
 
 
 def _spearman(a: list[float], b: list[float]) -> float | None:
@@ -443,63 +436,26 @@ def compare_providers(db: Session, user: User, llm: LLM, size: int = COMPARE_SIZ
             row["mean_gap"] = round(sum(abs(scores[x] - first[x]) for x in both) / len(both), 1) if both else None
             row["rank_agreement"] = _spearman([first[x] for x in both], [scores[x] for x in both])
         report["providers"].append(row)
-        _set_compare(user.id, state="running", detail=f"Scored with {m.label}")
     us = get_user_settings(db, user)
     us.ranking = {**(us.ranking or {}), "providers": report}
     db.commit()
     return report
 
 
-def _set_compare(user_id: int, **kw) -> None:
-    with _compare_guard:
-        _compare.setdefault(user_id, {}).update(kw)
-
-
-def start_compare(factory: sessionmaker, user_id: int, llm: LLM) -> dict:
-    with _compare_guard:
-        if _compare.get(user_id, {}).get("state") == "running":
-            return dict(_compare[user_id])
-        _compare[user_id] = {"state": "running", "detail": "Starting", "started": datetime.now().isoformat()}
-
-    def job():
-        with factory() as db:
-            try:
-                compare_providers(db, db.get(User, user_id), llm)
-                _set_compare(user_id, state="done", detail="")
-            except Exception as e:  # noqa: BLE001 - reported to the page
-                log.exception("Comparing AI providers failed")
-                _set_compare(user_id, state="error", detail=str(e)[:300])
-
-    threading.Thread(target=job, name=f"compare-{user_id}", daemon=True).start()
-    return compare_status(user_id) or {}
+def run_comparison(db: Session, user: User, llm: LLM) -> None:
+    with COMPARISONS.turn(user.id, "comparison"):
+        compare_providers(db, user, llm)
 
 
 # ------------------------------------------------------------------ getting the model
-_meaning_job: dict[int, threading.Thread] = {}
+MEANING = Turns()
 
 
-def start_meaning(factory: sessionmaker, user_id: int) -> None:
-    """Download the model if needed, then compute meaning scores for every posting, in the background."""
-    t = _meaning_job.get(user_id)
-    if t and t.is_alive():
-        return
-
-    def job():
-        try:
-            if semantic.status()["state"] in ("missing", "error"):
-                semantic.download()
-            with factory() as db:
-                user = db.get(User, user_id)
-                refresh_meaning(db, user)
-                rescore_all(db, user)
-                db.commit()
-        except Exception:  # noqa: BLE001 - shown through semantic.status()
-            log.exception("Preparing meaning scores failed")
-
-    _meaning_job[user_id] = threading.Thread(target=job, name=f"meaning-{user_id}", daemon=True)
-    _meaning_job[user_id].start()
-
-
-def meaning_busy(user_id: int) -> bool:
-    t = _meaning_job.get(user_id)
-    return bool(t and t.is_alive())
+def prepare_meaning(db: Session, user: User) -> None:
+    """Download the model if needed, then compute meaning scores for every posting."""
+    with MEANING.turn(user.id, "download of the meaning model"):
+        if semantic.status()["state"] in ("missing", "error"):
+            semantic.download()
+        refresh_meaning(db, user)
+        rescore_all(db, user)
+        db.commit()

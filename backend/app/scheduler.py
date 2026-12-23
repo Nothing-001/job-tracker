@@ -27,7 +27,8 @@ from .llm import LLM, get_llm
 from .models import Alert, GmailAccount, PushSubscription, User, UserSettings
 from .owner import get_owner, use_ai
 from .services import alerts, reminders
-from .services.discovery import DiscoveryBusy, run_discovery
+from .services.background import Busy
+from .services.discovery import run_discovery
 from .services.email_sync import sync_account
 from .services.fetching import has_sources
 from .services.notify import notify_new_matches, send_to_user
@@ -92,7 +93,7 @@ def _check_for(db: Session, user: User, llm: LLM) -> bool:
     """One account's job check, with what it means for its alerts and its phone. False when it didn't run."""
     try:
         result = run_discovery(db, user, use_ai(db, user, llm))
-    except DiscoveryBusy:
+    except Busy:
         return False  # a check you started is already running
     except Exception as e:
         log.exception("Scheduled discovery failed for user %s", user.id)

@@ -29,7 +29,6 @@ from .mail import (
     ParsedEmail,
     alert_postings_rules,
     assessment_link,
-    classify_rules,
     guess_company,
     guess_role,
     is_noise,
@@ -202,8 +201,8 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
     items: dict[str, M.EmailItem] = {}
     postings: list[M.AlertPosting] = []
     today = utcnow().strftime("%Y-%m-%d")
-    alerts = [p for p in parsed if classify_rules(p) == "job_alert"]
-    others = [p for p in parsed if classify_rules(p) != "job_alert"]
+    alerts = [p for p in parsed if p.category == "job_alert"]
+    others = [p for p in parsed if p.category != "job_alert"]
     for group, tier, body in ((others, None, 2500), (alerts, "light", 3000)):
         for batch in llm.batches(group, EMAIL_BATCH, EMAIL_BATCH_SMALL):
             emails = [
@@ -235,14 +234,12 @@ def ai_classify(llm: LLM, parsed: list[ParsedEmail]) -> tuple[dict[str, M.EmailI
 LIST_MAX = 20_000
 
 _sync_locks: dict[int, threading.Lock] = {}
-_sync_locks_guard = threading.Lock()
 
 
 def sync_account(db: Session, account: GmailAccount, llm: LLM | None, gmail: Gmail | None = None, limit: int = 100) -> SyncResult:
     """Read new job emails from one inbox. One sync per inbox at a time: the scheduled sync and Sync now would
     otherwise read, and try to store, the same emails twice."""
-    with _sync_locks_guard:
-        lock = _sync_locks.setdefault(account.id, threading.Lock())
+    lock = _sync_locks.setdefault(account.id, threading.Lock())
     if not lock.acquire(blocking=False):
         busy = SyncResult(account=account.email)
         busy.errors.append("This inbox is already being synced; its new emails show up when that finishes.")
@@ -337,7 +334,7 @@ class _Sorted:
         if p.gmail_id in self.alerts:
             return "job_alert"
         ai = self.by_ai.get(p.gmail_id)
-        return ai.category if ai else classify_rules(p)
+        return ai.category if ai else p.category
 
 
 def _sort(parsed: list[ParsedEmail], llm: LLM | None) -> _Sorted:
@@ -345,7 +342,7 @@ def _sort(parsed: list[ParsedEmail], llm: LLM | None) -> _Sorted:
     links the rules can read (LinkedIn, Naukri, Indeed…) are read by them."""
     noise = {p.gmail_id for p in parsed if is_noise(p)}
     alerts = {p.gmail_id: jobs for p in parsed
-              if p.gmail_id not in noise and classify_rules(p) == "job_alert" and (jobs := alert_postings_rules(p))}
+              if p.gmail_id not in noise and p.category == "job_alert" and (jobs := alert_postings_rules(p))}
     to_ai = [p for p in parsed if p.gmail_id not in noise and p.gmail_id not in alerts]
     by_ai, ai_jobs = ai_classify(llm, to_ai) if llm and to_ai else ({}, [])
     return _Sorted(noise, alerts, by_ai, ai_jobs)
@@ -353,8 +350,6 @@ def _sort(parsed: list[ParsedEmail], llm: LLM | None) -> _Sorted:
 
 def _store(db: Session, user: User, account: GmailAccount, p: ParsedEmail, found: _Sorted, result: SyncResult) -> None:
     """Keep the email with what it turned out to be, and let it update your applications."""
-    if db.scalar(select(EmailMessage.id).where(EmailMessage.account_id == account.id, EmailMessage.gmail_id == p.gmail_id)):
-        return  # stored since this sync began (another app window's sync, say)
     ai, category = found.by_ai.get(p.gmail_id), found.category(p)
     company = (ai.company if ai else None) or (guess_company(p) if category != "job_alert" else None)
     role = (ai.role if ai else None) or guess_role(p)

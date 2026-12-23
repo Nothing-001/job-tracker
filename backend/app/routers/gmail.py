@@ -1,22 +1,21 @@
 from datetime import datetime
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import public_link
-from ..access import owned, referred
+from ..access import AnyAI, Db, Me, owned, referred
 from ..config import get_settings
 from ..crypto import decrypt
-from ..db import get_db, must_get
-from ..llm import LLM, get_llm
+from ..db import must_get
 from ..models import Application, EmailMessage, GmailAccount, User
 from ..owner import use_ai
 from ..ratelimit import limiter
-from ..security import create_signed_state, get_current_user, read_signed_claims
+from ..security import create_signed_state, read_signed_claims
 from ..services import gmail as G
 from ..services.email_sync import sync_account
 
@@ -44,7 +43,7 @@ def _accounts(db: Session, user: User) -> list[GmailAccount]:
 
 
 @router.get("/gmail/status", response_model=GmailStatus)
-def gmail_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def gmail_status(db: Db, user: Me):
     s = get_settings()
     return GmailStatus(
         configured=s.gmail_configured,
@@ -72,7 +71,7 @@ def _return_origin(value: str | None) -> str | None:
 
 
 @router.get("/gmail/connect")
-def gmail_connect(return_to: str | None = Query(None, max_length=200), user: User = Depends(get_current_user)):
+def gmail_connect(user: Me, return_to: str | None = Query(None, max_length=200)):
     if not get_settings().gmail_configured:
         raise HTTPException(422, "Gmail isn't set up yet: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to backend/.env.")
     ret = _return_origin(return_to)
@@ -84,9 +83,7 @@ def gmail_connect(return_to: str | None = Query(None, max_length=200), user: Use
 
 
 @router.get("/gmail/callback", include_in_schema=False)
-def gmail_callback(
-    state: str = "", code: str | None = None, error: str | None = None, db: Session = Depends(get_db)
-):
+def gmail_callback(db: Db, state: str = "", code: str | None = None, error: str | None = None):
     """Google redirects the browser here; we store the tokens and send the browser back to Settings, at the
     address the connection was started from (the app on port 8000, or the dev server)."""
     claims = read_signed_claims(state, "gmail") or {}
@@ -94,8 +91,6 @@ def gmail_callback(
     front = origin.rstrip("/") + "/settings?tab=connections"
 
     def back(result: str, msg: str = "") -> RedirectResponse:
-        from urllib.parse import quote
-
         return RedirectResponse(f"{front}&gmail={result}" + (f"&msg={quote(msg[:200])}" if msg else ""), status_code=302)
 
     user_id = claims.get("sub")
@@ -116,7 +111,7 @@ class AccountUpdate(BaseModel):
 
 
 @router.patch("/gmail/accounts/{account_id}", response_model=AccountOut)
-def update_account(account_id: int, body: AccountUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_account(account_id: int, body: AccountUpdate, db: Db, user: Me):
     a = owned(db, user, GmailAccount, account_id)
     if body.is_default_sender:
         for other in _accounts(db, user):
@@ -128,7 +123,7 @@ def update_account(account_id: int, body: AccountUpdate, db: Session = Depends(g
 
 
 @router.delete("/gmail/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_account(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def remove_account(account_id: int, db: Db, user: Me):
     """Disconnect: revoke Google's grant and delete the stored tokens and that inbox's synced emails."""
     a = owned(db, user, GmailAccount, account_id)
     G.revoke(decrypt(a.refresh_token_enc))
@@ -137,9 +132,7 @@ def remove_account(account_id: int, db: Session = Depends(get_db), user: User = 
 
 
 @router.post("/gmail/accounts/{account_id}/sync")
-def sync_now(
-    account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), llm: LLM = Depends(get_llm)
-):
+def sync_now(account_id: int, db: Db, user: Me, llm: AnyAI):
     a = owned(db, user, GmailAccount, account_id)
     limiter.check(f"sync:{a.id}", 2, 30)
     # 60 full emails fit in one minute of Gmail's quota, so the button answers without waiting; the scheduled
@@ -169,14 +162,8 @@ class EmailOut(BaseModel):
 
 
 @router.get("/emails", response_model=list[EmailOut])
-def list_emails(
-    category: str | None = None,
-    include_other: bool = False,
-    application_id: int | None = None,
-    limit: int = Query(100, le=500),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
+def list_emails(db: Db, user: Me, category: str | None = None, include_other: bool = False,
+                application_id: int | None = None, limit: int = Query(100, le=500)):
     stmt = (
         select(EmailMessage, GmailAccount.email, Application.company, Application.role)
         .join(GmailAccount, GmailAccount.id == EmailMessage.account_id)
@@ -206,7 +193,7 @@ class EmailUpdate(BaseModel):
 
 
 @router.patch("/emails/{email_id}", response_model=EmailOut)
-def update_email(email_id: int, body: EmailUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_email(email_id: int, body: EmailUpdate, db: Db, user: Me):
     em = owned(db, user, EmailMessage, email_id)
     changes = body.model_dump(exclude_unset=True)
     if "application_id" in changes:

@@ -1,12 +1,11 @@
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..access import owned, referred
-from ..db import get_db
+from ..access import Db, Me, owned, referred
 from ..models import Application, ResumeVersion, RoleType, Round, RoundType, Status, User
 from ..pipeline import EARLY, log_event, new_application, set_status
 from ..schemas import (
@@ -19,7 +18,6 @@ from ..schemas import (
     RoundUpdate,
     RoundWithApp,
 )
-from ..security import get_current_user
 from ..services import reminders
 from ..user_settings import preferences_of
 
@@ -40,13 +38,9 @@ def _to_out(app: Application, model=ApplicationOut):
 
 # ---------------- applications ----------------
 @router.get("/applications", response_model=list[ApplicationOut])
-def list_applications(
-    status_: Status | None = Query(None, alias="status"),
-    role_type: RoleType | None = None,
-    q: str | None = Query(None, description="Search company, role, location"),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
+def list_applications(db: Db, user: Me, status_: Status | None = Query(None, alias="status"),
+                      role_type: RoleType | None = None,
+                      q: str | None = Query(None, description="Search company, role, location")):
     stmt = (
         select(Application)
         .where(Application.user_id == user.id)
@@ -66,7 +60,7 @@ def list_applications(
 
 
 @router.post("/applications", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)
-def create_application(body: ApplicationIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def create_application(body: ApplicationIn, db: Db, user: Me):
     _check_resume(db, user, body.resume_version_id)
     # A blank applied date stays blank: an application logged after the fact wasn't sent today. The form fills in
     # today's date where it's likely, and you can see and change it there.
@@ -91,7 +85,7 @@ class SnoozeIn(BaseModel):
 
 
 @router.get("/applications/quiet", response_model=list[QuietOut])
-def quiet_applications(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def quiet_applications(db: Db, user: Me):
     """Applications waiting on the employer with no news for a while: candidates for "ghosted"."""
     return [QuietOut(id=q.app.id, company=q.app.company, role=q.app.role, status=q.app.status, last_news=q.last_news,
                      days=q.days)
@@ -99,7 +93,7 @@ def quiet_applications(db: Session = Depends(get_db), user: User = Depends(get_c
 
 
 @router.post("/applications/{app_id}/ghosted", response_model=ApplicationDetail)
-def mark_ghosted(app_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def mark_ghosted(app_id: int, db: Db, user: Me):
     app = owned(db, user, Application, app_id)
     set_status(app, Status.ghosted, note=" (no reply)")
     db.commit()
@@ -107,7 +101,7 @@ def mark_ghosted(app_id: int, db: Session = Depends(get_db), user: User = Depend
 
 
 @router.post("/applications/{app_id}/snooze", response_model=ApplicationDetail)
-def snooze_quiet(app_id: int, body: SnoozeIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def snooze_quiet(app_id: int, body: SnoozeIn, db: Db, user: Me):
     """Not yet: don't suggest marking it ghosted for `days`."""
     app = owned(db, user, Application, app_id)
     app.ghost_snooze_until = date.today() + timedelta(days=body.days)
@@ -116,14 +110,12 @@ def snooze_quiet(app_id: int, body: SnoozeIn, db: Session = Depends(get_db), use
 
 
 @router.get("/applications/{app_id}", response_model=ApplicationDetail)
-def get_application(app_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_application(app_id: int, db: Db, user: Me):
     return _to_out(owned(db, user, Application, app_id), ApplicationDetail)
 
 
 @router.patch("/applications/{app_id}", response_model=ApplicationDetail)
-def update_application(
-    app_id: int, body: ApplicationUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)
-):
+def update_application(app_id: int, body: ApplicationUpdate, db: Db, user: Me):
     app = owned(db, user, Application, app_id)
     changes = body.model_dump(exclude_unset=True)
     if "resume_version_id" in changes:
@@ -138,14 +130,14 @@ def update_application(
 
 
 @router.delete("/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_application(app_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_application(app_id: int, db: Db, user: Me):
     db.delete(owned(db, user, Application, app_id))
     db.commit()
 
 
 # ---------------- rounds ----------------
 @router.get("/rounds", response_model=list[RoundWithApp])
-def list_rounds(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_rounds(db: Db, user: Me):
     rows = db.execute(
         select(Round, Application.company, Application.role)
         .join(Application)
@@ -159,7 +151,7 @@ def list_rounds(db: Session = Depends(get_db), user: User = Depends(get_current_
 
 
 @router.post("/applications/{app_id}/rounds", response_model=RoundOut, status_code=status.HTTP_201_CREATED)
-def add_round(app_id: int, body: RoundIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def add_round(app_id: int, body: RoundIn, db: Db, user: Me):
     app = owned(db, user, Application, app_id)
     r = Round(**body.model_dump())
     app.rounds.append(r)
@@ -175,9 +167,7 @@ def add_round(app_id: int, body: RoundIn, db: Session = Depends(get_db), user: U
 
 
 @router.patch("/rounds/{round_id}", response_model=RoundOut)
-def update_round(
-    round_id: int, body: RoundUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)
-):
+def update_round(round_id: int, body: RoundUpdate, db: Db, user: Me):
     r = owned(db, user, Round, round_id)
     changes = body.model_dump(exclude_unset=True)
     old_outcome = r.outcome
@@ -192,6 +182,6 @@ def update_round(
 
 
 @router.delete("/rounds/{round_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_round(round_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_round(round_id: int, db: Db, user: Me):
     db.delete(owned(db, user, Round, round_id))
     db.commit()

@@ -7,9 +7,8 @@ Texts about the same things get vectors pointing the same way, so the cosine of 
 texts are in meaning, even with different words ("PyTorch" and "deep learning frameworks").
 
 The model is downloaded once (about 30 MB) from Hugging Face into backend/data/models and works offline after
-that. It needs numpy (requirements.txt); the word pieces come from wordpiece.py, which reads the model's
-tokenizer.json in plain Python. Without numpy or the model, meaning scores are skipped and everything else works
-as before.
+that. The word pieces come from wordpiece.py, which reads the model's tokenizer.json in plain Python. Without the
+model, meaning scores are skipped and everything else works as before.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ from ..config import get_settings
 
 log = logging.getLogger("uvicorn.error")
 MODEL = "minishlab/potion-base-8M"
-FILES = ("config.json", "tokenizer.json", "model.safetensors")
+FILES = ("tokenizer.json", "model.safetensors")
 URL = "https://huggingface.co/{model}/resolve/main/{file}"
 MAX_BYTES = 200_000_000  # far above the real size; a guard against downloading something else
 MAX_CHARS = 6000  # of a text, before tokenizing
@@ -37,25 +36,15 @@ _model: Model | None = None
 
 
 class Unavailable(RuntimeError):
-    """Meaning scores can't be computed: the packages or the model are missing, or the model can't be read."""
+    """Meaning scores can't be computed: the model is missing or can't be read."""
 
 
 def folder() -> Path:
     return get_settings().data_path / "models" / MODEL.split("/")[1]
 
 
-def packages_ok() -> bool:
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
 def status() -> dict:
-    """{state: ready | missing | downloading | error | no-packages, detail}."""
-    if not packages_ok():
-        return {"state": "no-packages", "detail": "numpy isn't installed (double-click Restart Job Tracker to install it)."}
+    """{state: ready | missing | downloading | error, detail}."""
     if _state["state"] in ("downloading", "error"):
         return dict(_state)
     if all((folder() / f).is_file() for f in FILES):
@@ -103,67 +92,40 @@ def download(client: httpx.Client | None = None) -> None:
         _state.update(state="idle", detail="")
 
 
-def read_safetensors(path: Path) -> dict:
-    """The arrays in a .safetensors file: an 8-byte header length, a JSON header naming each array's type, shape
-    and byte range, then the raw bytes."""
+def _vectors(path: Path):
+    """The table of vectors in a .safetensors file: an 8-byte header length, a JSON header naming each array's type,
+    shape and byte range, then the raw bytes."""
     import numpy as np
 
     raw = path.read_bytes()
     n = int.from_bytes(raw[:8], "little")
-    header = json.loads(raw[8:8 + n])
-    types = {"F32": np.float32, "F16": np.float16, "F64": np.float64, "I64": np.int64, "I32": np.int32}
-    out = {}
-    for name, info in header.items():
-        if name == "__metadata__":
-            continue
-        if info["dtype"] not in types:
-            raise Unavailable(f"Unsupported number type {info['dtype']} in {path.name}")
-        dtype = np.dtype(types[info["dtype"]])
-        start, end = info["data_offsets"]
-        arr = np.frombuffer(raw, dtype=dtype, count=(end - start) // dtype.itemsize, offset=8 + n + start)
-        out[name] = arr.reshape(info["shape"])
-    return out
+    info = json.loads(raw[8:8 + n]).get("embeddings")
+    if not info or info["dtype"] != "F32":
+        raise Unavailable("The model file has no table of vectors the app can read")
+    start, end = info["data_offsets"]
+    return np.frombuffer(raw, dtype=np.float32, count=(end - start) // 4, offset=8 + n + start).reshape(info["shape"])
 
 
 class Model:
     def __init__(self, where: Path):
-        import numpy as np
-
         from .wordpiece import Tokenizer
 
-        self.np = np
         try:
             self.tokenizer = Tokenizer.from_file(where / "tokenizer.json")
         except ValueError as e:
             raise Unavailable(f"The model's tokenizer.json can't be used: {e}") from e
-        tensors = read_safetensors(where / "model.safetensors")
-        if "embeddings" not in tensors:
-            raise Unavailable("The model file has no embeddings")
-        self.vectors = tensors["embeddings"].astype(np.float32)
-        self.weights = tensors.get("weights")  # newer models: a weight per word piece
-        self.mapping = tensors.get("mapping")  # newer models: word piece -> row of the table
-        json.loads((where / "config.json").read_text(encoding="utf-8"))  # present and readable
-        rows = len(self.mapping) if self.mapping is not None else self.vectors.shape[0]
-        if max(self.tokenizer.vocab.values()) >= rows:
+        self.vectors = _vectors(where / "model.safetensors")
+        if max(self.tokenizer.vocab.values()) >= len(self.vectors):
             raise Unavailable("The model's tokenizer and its table of vectors don't match")
-
-    @property
-    def dim(self) -> int:
-        return int(self.vectors.shape[1])
 
     def encode(self, texts: list[str]):
         """One unit-length vector per text (a text with no known word pieces gets zeros)."""
-        np = self.np
-        out = np.zeros((len(texts), self.dim), dtype=np.float32)
+        import numpy as np
+
+        out = np.zeros((len(texts), self.vectors.shape[1]), dtype=np.float32)
         for i, text in enumerate(texts):
-            ids = self.tokenizer.ids(text[:MAX_CHARS])[:MAX_TOKENS]  # unknown pieces are already left out
-            if not ids:
-                continue
-            idx = np.asarray(ids)
-            rows = self.vectors[self.mapping[idx] if self.mapping is not None else idx]
-            if self.weights is not None:
-                rows = rows * self.weights[idx][:, None]
-            out[i] = rows.mean(axis=0)
+            if ids := self.tokenizer.ids(text[:MAX_CHARS])[:MAX_TOKENS]:  # unknown pieces are already left out
+                out[i] = self.vectors[ids].mean(axis=0)
         norms = np.linalg.norm(out, axis=1, keepdims=True)  # unit length, so a dot product is the cosine
         return out / np.where(norms == 0, 1, norms)
 

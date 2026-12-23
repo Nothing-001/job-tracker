@@ -134,7 +134,7 @@ def test_background_refresh_reports_progress(client, boards):
     user_id = client.get("/api/auth/me", headers=h).json()["id"]
     # (The test database is a single shared connection, so nothing else may touch it while the check runs.)
     r = client.post("/api/jobs/refresh", headers=h)
-    D.wait_for_discovery(user_id, timeout=20)
+    D.CHECKS.wait(user_id, timeout=20)
     assert r.status_code == 202 and r.json()["state"] in ("running", "done")
     st = client.get("/api/jobs/refresh", headers=h).json()
     assert st["state"] == "done" and st["result"]["added"] == 3
@@ -222,7 +222,7 @@ def test_postings_carry_their_origin(client):
 
 
 def test_location_level_and_age_filters():
-    from app.services.filters import location_ok, passes_filters
+    from app.services.filters import filter_reason, location_ok
     from app.user_settings import Preferences
 
     ncr = Preferences(locations=["Noida"], remote_ok=False)
@@ -234,10 +234,10 @@ def test_location_level_and_age_filters():
     assert location_ok("", india) and location_ok("3 Locations", india, india_checked=True)
     fresher = Preferences(level="fresher", roles=["software engineer"])
     raw = lambda title, **kw: S.RawPosting(source="lever:x", title=title, company="X", location="Noida", **kw)  # noqa: E731
-    assert passes_filters(raw("Software Engineer"), fresher, True)
-    assert not passes_filters(raw("Software Engineer II"), fresher, True) and not passes_filters(raw("SDE-2"), fresher, True)
-    assert not passes_filters(raw("Software Engineer", posted_at=datetime.now() - timedelta(days=90)), fresher, True)
-    assert passes_filters(raw("Firmware Engineer"), fresher, True) and not passes_filters(raw("Office Manager"), fresher, True)
+    old = raw("Software Engineer", posted_at=datetime.now() - timedelta(days=90))
+    assert [filter_reason(p, fresher, True) for p in (raw("Software Engineer"), raw("Firmware Engineer"), raw("Software Engineer II"),
+                                                      raw("SDE-2"), raw("Office Manager"), old)] == [
+        None, None, "level", "level", "level", "age"]
 
 
 def _mock(monkeypatch, handler, robots: dict[str, str | int] | None = None):

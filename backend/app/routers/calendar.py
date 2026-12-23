@@ -9,15 +9,13 @@ from __future__ import annotations
 import re
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from ..db import get_db
+from ..access import Db, Me
 from ..models import User
 from ..public_link import link, public_origin
-from ..security import get_current_user
 from ..services import calendar_feed
 from ..user_settings import valid_zone
 
@@ -47,12 +45,12 @@ def _out(user: User) -> CalendarOut:
 
 
 @router.get("", response_model=CalendarOut)
-def calendar_info(user: User = Depends(get_current_user)):
+def calendar_info(user: Me):
     return _out(user)
 
 
 @router.post("", response_model=CalendarOut)
-def calendar_on(body: CalendarIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def calendar_on(body: CalendarIn, db: Db, user: Me):
     """Turn the feed on, or give it a new address (the old one stops working)."""
     user.calendar_token = secrets.token_urlsafe(24)
     user.calendar_tz = body.tz if valid_zone(body.tz) else None
@@ -61,14 +59,14 @@ def calendar_on(body: CalendarIn, db: Session = Depends(get_db), user: User = De
 
 
 @router.delete("", response_model=CalendarOut)
-def calendar_off(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def calendar_off(db: Db, user: Me):
     user.calendar_token = None
     db.commit()
     return _out(user)
 
 
 @router.get("/{token}.ics", include_in_schema=False)
-def feed(token: str, request: Request, db: Session = Depends(get_db)):
+def feed(token: str, request: Request, db: Db):
     user = db.scalar(select(User).where(User.calendar_token == token)) if _TOKEN.fullmatch(token) else None
     if user is None:
         raise HTTPException(404, "Not found")

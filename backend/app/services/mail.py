@@ -3,10 +3,12 @@
 import base64
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from email.utils import parseaddr
+from functools import cached_property
 from urllib.parse import urlsplit
 
+from ..clock import utcnow
 from ..textutil import html_anchors, html_to_text, parse_iso
 from .sources import is_indian
 
@@ -79,6 +81,11 @@ class ParsedEmail:
     def domain(self) -> str:
         return domain_of(self.from_email)
 
+    @cached_property
+    def category(self) -> str:
+        """What the rules make of it (classify_rules), worked out once."""
+        return classify_rules(self)
+
 
 def _b64(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
@@ -118,7 +125,7 @@ def parse_gmail_message(msg: dict) -> ParsedEmail:
         from_email=(addr or "").lower(),
         to=headers.get("to", ""),
         subject=(headers.get("subject") or "").strip(),
-        date=date or datetime.now(UTC).replace(tzinfo=None),
+        date=date or utcnow(),
         message_id=headers.get("message-id"),
         snippet=msg.get("snippet") or "",
         text=text[:20000],
@@ -195,7 +202,7 @@ def is_noise(e: ParsedEmail) -> bool:
     if (is_person(e) and not marketing) or _matches(e.domain, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS):
         return False
     # (the rules read "opportunity" from what looks like a person as a recruiter; a marketing sender isn't one)
-    if classify_rules(e) not in (("other", "recruiter") if marketing else ("other",)):
+    if e.category not in (("other", "recruiter") if marketing else ("other",)):
         return False
     if _JOB_WORDS.search(e.subject):
         return False
