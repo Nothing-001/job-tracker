@@ -105,7 +105,7 @@ def _posting(db, user_id, title, location="Noida, India", description="Python an
 def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db):
     from app.llm import get_llm
     from app.main import app
-    from app.services.discovery import wait_for_discovery
+    from app.services.discovery import CHECKS
 
     llm = LenientAI()
     app.dependency_overrides[get_llm] = lambda: llm
@@ -122,7 +122,7 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     fresher = _posting(db, me, "Software Engineer, New Grad", description="0-2 years of experience. Python.", keyword_score=25)
     r = client.post("/api/jobs/review?limit=12", headers=h)
     assert r.status_code == 202
-    wait_for_discovery(me, timeout=10)
+    CHECKS.wait(me, timeout=10)
     st = client.get("/api/jobs/refresh", headers=h).json()
     assert st["state"] == "done" and st["result"] == {"kind": "review", "ai_scored": 2}
     prompt = llm.calls[-1]
@@ -138,7 +138,7 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     assert capped["ai_score"] == 35 and capped["ai_gaps"][0] == "Asks for 4+ years of experience"
     assert jobs[fresher.title]["ai_score"] == 90 and jobs[fresher.title]["experience_years"] == 0
     assert client.post("/api/jobs/review", headers=h).status_code == 202  # nothing left: finishes with 0
-    wait_for_discovery(me, timeout=10)
+    CHECKS.wait(me, timeout=10)
     assert client.get("/api/jobs/refresh", headers=h).json()["result"]["ai_scored"] == 0
 
 

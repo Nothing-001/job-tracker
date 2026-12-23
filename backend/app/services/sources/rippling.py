@@ -11,9 +11,9 @@ def fetch_rippling(slug: str, company: str | None = None) -> list[RawPosting]:
     out: list[RawPosting] = []
     with client() as c:
         for page in range(MAX_PAGES):
-            r = c.get(f"https://ats.rippling.com/api/v2/board/{slug}/jobs", params={"page": page, "pageSize": PAGE_SIZE})
             try:
-                data = _json(r, f"Rippling board '{slug}'")
+                data = _json(c.get(f"https://ats.rippling.com/api/v2/board/{slug}/jobs", params={"page": page, "pageSize": PAGE_SIZE}),
+                             f"Rippling board '{slug}'")
             except DiscoveryError as e:
                 if out:  # a later page failed: keep what the earlier pages listed
                     raise PartialResults(str(e), out) from None

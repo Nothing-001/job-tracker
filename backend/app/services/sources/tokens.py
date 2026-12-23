@@ -15,17 +15,27 @@ import httpx
 
 from .amazon import fetch_amazon
 from .ashby import fetch_ashby
-from .base import DiscoveryError, RawPosting, RobotsUnavailable, SearchTerms, SlowDown, _title, blocked_host
+from .base import (
+    BAD_DATA,
+    DiscoveryError,
+    RawPosting,
+    RobotsUnavailable,
+    SearchTerms,
+    SlowDown,
+    _title,
+    blocked_host,
+    site_host,
+)
 from .breezy import fetch_breezy
 from .careers_pages import SITES, fetch_google_careers, fetch_site
 from .eightfold import EIGHTFOLD_HOSTS, eightfold_host, fetch_eightfold
 from .greenhouse import fetch_greenhouse
-from .jibe import JIBE_JOBS_PATH, fetch_jibe, jibe_host
+from .jibe import fetch_jibe, jibe_page
 from .lever import fetch_lever
 from .oracle import fetch_oracle, is_oracle_host, oracle_site
 from .personio import fetch_personio
 from .polite import client
-from .radancy import RADANCY_HOSTS, fetch_radancy, radancy_host
+from .radancy import RADANCY_HOSTS, fetch_radancy
 from .recruitee import fetch_recruitee
 from .rippling import fetch_rippling
 from .smartrecruiters import fetch_smartrecruiters
@@ -136,9 +146,6 @@ def _site_key(key: str) -> str:
 
 
 # ------------------------------------------------------------------ hiring platforms
-Fetch = Callable[[str, str | None, SearchTerms], list[RawPosting]]
-
-
 @dataclass(frozen=True)
 class Platform:
     """All there is to say about a hiring platform whose company boards the app reads. `listing` says what a check
@@ -146,7 +153,7 @@ class Platform:
     returned, so only a lookup of the job itself can say it's gone)."""
 
     name: str
-    fetch: Fetch
+    fetch: Callable[..., list[RawPosting]]  # (board, company name) and, for one that's searched, your search terms
     careers: Callable[[str], str] | None = None  # the page people see, for a board
     listing: str = "full"
     board: LinkReader = lambda link: None  # which board a pasted link leads to
@@ -155,26 +162,21 @@ class Platform:
 
 
 PLATFORMS: dict[str, Platform] = {
-    "greenhouse": Platform("Greenhouse", lambda k, co, t: fetch_greenhouse(k, co), lambda k: f"https://boards.greenhouse.io/{k}",
-                           board=_greenhouse_board),
-    "lever": Platform("Lever", lambda k, co, t: fetch_lever(k, co), lambda k: f"https://jobs.lever.co/{k}",
+    "greenhouse": Platform("Greenhouse", fetch_greenhouse, "https://boards.greenhouse.io/{}".format, board=_greenhouse_board),
+    "lever": Platform("Lever", fetch_lever, "https://jobs.lever.co/{}".format,
                       board=_in_path("jobs.lever.co", "jobs.eu.lever.co")),
-    "ashby": Platform("Ashby", lambda k, co, t: fetch_ashby(k, co), lambda k: f"https://jobs.ashbyhq.com/{k}",
-                      board=_in_path("jobs.ashbyhq.com")),
-    "smartrecruiters": Platform("SmartRecruiters", fetch_smartrecruiters, lambda k: f"https://jobs.smartrecruiters.com/{k}",
+    "ashby": Platform("Ashby", fetch_ashby, "https://jobs.ashbyhq.com/{}".format, board=_in_path("jobs.ashbyhq.com")),
+    "smartrecruiters": Platform("SmartRecruiters", fetch_smartrecruiters, "https://jobs.smartrecruiters.com/{}".format,
                                 listing="search", case_matters=True,
                                 board=_in_path("jobs.smartrecruiters.com", "careers.smartrecruiters.com", keep_case=True)),
-    "workable": Platform("Workable", lambda k, co, t: fetch_workable(k, co), lambda k: f"https://apply.workable.com/{k}/",
-                         board=_workable_board),
-    "recruitee": Platform("Recruitee", lambda k, co, t: fetch_recruitee(k, co), lambda k: f"https://{k}.recruitee.com/",
-                          board=_in_host(".recruitee.com")),
-    "personio": Platform("Personio", lambda k, co, t: fetch_personio(k, co), lambda k: f"https://{k}.jobs.personio.de/",
+    "workable": Platform("Workable", fetch_workable, "https://apply.workable.com/{}/".format, board=_workable_board),
+    "recruitee": Platform("Recruitee", fetch_recruitee, "https://{}.recruitee.com/".format, board=_in_host(".recruitee.com")),
+    "personio": Platform("Personio", fetch_personio, "https://{}.jobs.personio.de/".format,
                          board=_in_host(".jobs.personio.de", ".jobs.personio.com")),
-    "breezy": Platform("Breezy HR", lambda k, co, t: fetch_breezy(k, co), lambda k: f"https://{k}.breezy.hr/",
-                       board=_in_host(".breezy.hr")),
-    "teamtailor": Platform("Teamtailor", lambda k, co, t: fetch_teamtailor(k, co), lambda k: f"https://{k}.teamtailor.com/jobs",
+    "breezy": Platform("Breezy HR", fetch_breezy, "https://{}.breezy.hr/".format, board=_in_host(".breezy.hr")),
+    "teamtailor": Platform("Teamtailor", fetch_teamtailor, "https://{}.teamtailor.com/jobs".format,
                            board=_in_host(".teamtailor.com")),
-    "rippling": Platform("Rippling", lambda k, co, t: fetch_rippling(k, co), lambda k: f"https://ats.rippling.com/{k}/jobs",
+    "rippling": Platform("Rippling", fetch_rippling, "https://ats.rippling.com/{}/jobs".format,
                          board=_in_path("ats.rippling.com", never=("api",))),
     "workday": Platform("Workday", fetch_workday, lambda k: workday_site(k).careers_url, listing="search",
                         board=_workday_board, key=lambda k: workday_site(k).key),
@@ -182,19 +184,17 @@ PLATFORMS: dict[str, Platform] = {
                           listing="search", board=_eightfold_board, key=_eightfold_key),
     "oracle": Platform("Oracle careers site", fetch_oracle, lambda k: oracle_site(k).careers_url, listing="search",
                        board=_oracle_board, key=lambda k: oracle_site(k).key),
-    "jibe": Platform("Careers site", fetch_jibe,
-                     lambda k: f"https://{jibe_host(k)}{JIBE_JOBS_PATH.get(jibe_host(k), '/careers-home/jobs')}?location=India",
-                     listing="search", key=jibe_host),
-    "amazon": Platform("Amazon careers", lambda k, co, t: fetch_amazon(t),
+    "jibe": Platform("Careers site", fetch_jibe, lambda k: f"{jibe_page(site_host(k))}?location=India", listing="search",
+                     key=site_host),
+    "amazon": Platform("Amazon careers", lambda _board, _company, terms: fetch_amazon(terms),
                        lambda k: "https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=IND", listing="search",
                        board=_on("www.amazon.jobs", "amazon.jobs", key=""), key=lambda k: ""),  # one site: no name needed
-    "radancy": Platform("Careers site", fetch_radancy, lambda k: f"https://{radancy_host(k)}/",
-                        board=_on(*RADANCY_HOSTS), key=radancy_host),
+    "radancy": Platform("Careers site", fetch_radancy, "https://{}/".format, board=_on(*RADANCY_HOSTS), key=site_host),
     "googlecareers": Platform("Google careers", fetch_google_careers,
                               lambda k: "https://www.google.com/about/careers/applications/jobs/results/?location=India",
                               listing="search", key=lambda k: "india"),
-    "zohorecruit": Platform("Zoho Recruit", lambda k, co, t: fetch_zohorecruit(k, co),
-                            lambda k: f"https://{zoho_site(k)[0]}/jobs/{zoho_site(k)[1]}", board=_zoho_board, key=_zoho_key),
+    "zohorecruit": Platform("Zoho Recruit", fetch_zohorecruit, lambda k: "https://{}/jobs/{}".format(*zoho_site(k)),
+                            board=_zoho_board, key=_zoho_key),
     "site": Platform("Careers page", fetch_site, lambda k: SITES[k].careers if k in SITES else "", key=_site_key),
 }
 
@@ -287,7 +287,7 @@ def fetch_token(token: str, company: str | None, terms: SearchTerms) -> list[Raw
     p = PLATFORMS.get(kind)
     if p is None:
         raise DiscoveryError(f"Unknown source '{token}'.")
-    return p.fetch(key, company, terms)
+    return p.fetch(key, company, terms) if p.listing == "search" else p.fetch(key, company)
 
 
 # ------------------------------------------------------------------ finding a company's board by its name
@@ -346,7 +346,7 @@ def detect(slug: str) -> str | None:
             try:
                 if _PROBES[kind].finds_jobs(c, name):
                     return _token(kind, name)
-            except (ValueError, TypeError, AttributeError, DiscoveryError) as e:
+            except (DiscoveryError, *BAD_DATA) as e:
                 if isinstance(e, SlowDown) or (isinstance(e, RobotsUnavailable) and e.status == 429):
                     busy = e
     if busy:

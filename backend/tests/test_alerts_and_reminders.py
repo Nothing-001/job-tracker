@@ -91,7 +91,7 @@ def test_ai_alerts_from_how_the_calls_went(me, db, pushes, monkeypatch):
     class Main:
         name, label = "claude_code", "Claude Code"
 
-    chain = llm_module.LLMChain([Main()])
+    chain = llm_module.LLM([Main()])
     t0 = 0.0
     monkeypatch.setattr(llm_module, "_outcomes", [])
     llm_module.record_outcome("claude_code", False, why="Not logged in.")

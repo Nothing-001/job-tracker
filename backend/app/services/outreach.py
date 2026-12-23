@@ -11,15 +11,15 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage as MimeMessage
 from email.utils import formataddr
 
-from sqlalchemy import CursorResult, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, CursorResult, func, select, update
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from .. import ai_models as M
 from .. import prompts as P
 from ..clock import utcnow
 from ..config import get_settings
 from ..errors import Conflict, Invalid, LimitReached, NoAnswer
-from ..llm import LLM, ask
+from ..llm import LLM
 from ..models import (
     Application,
     Contact,
@@ -46,8 +46,8 @@ BROKE = "Sending failed unexpectedly. Check your Gmail Sent folder before trying
 
 # ------------------------------------------------------------------ writing
 def write(db: Session, user: User, llm: LLM, kind: str, instructions: str | None, to_name: str | None,
-          contact: Contact | None, app: Application | None, original: EmailMessage | None) -> dict:
-    """{subject, body} by the AI, from your profile and whatever the draft is about."""
+          contact: Contact | None, app: Application | None, original: EmailMessage | None) -> M.OutreachOut:
+    """A subject and a body by the AI, from your profile and whatever the draft is about."""
     prof = profile_of(db, user)
     sender = {
         "name": f"{prof.first_name} {prof.last_name}".strip() or user.name,
@@ -63,7 +63,7 @@ def write(db: Session, user: User, llm: LLM, kind: str, instructions: str | None
         "job_description_excerpt": (app.jd_text or "")[:1500] if app else None,
         "email_being_replied_to": f"Subject: {original.subject}\n{original.snippet}" if original else None,
     }
-    return ask(llm, P.BASE_SYSTEM, P.outreach_prompt(kind, sender, about, instructions), P.OUTREACH_SCHEMA, M.OutreachOut)
+    return llm.ask(P.BASE_SYSTEM, P.outreach_prompt(kind, sender, about, instructions), M.OutreachOut, "outreach")
 
 
 def reply_subject(original: EmailMessage) -> str:
@@ -184,43 +184,37 @@ def recover_interrupted_sends(db: Session) -> int:
 def suggestions(db: Session, user: User) -> list[Suggestion]:
     """A follow-up where nobody answered for 10 days, and a thank-you after an interview in the last 2 days."""
     now = utcnow()
-    known: dict[str, Contact] = {}
-    for c in db.scalars(select(Contact).where(Contact.user_id == user.id)):
-        if c.company:
-            known.setdefault(norm_company(c.company), c)
+    wrote = _latest(db, OutboundEmail.application_id, OutboundEmail.created_at, OutboundEmail.user_id == user.id)
+    heard = _latest(db, EmailMessage.application_id, EmailMessage.received_at, EmailMessage.user_id == user.id)
+    thanked = _latest(db, OutboundEmail.application_id, OutboundEmail.created_at, OutboundEmail.user_id == user.id,
+                      OutboundEmail.kind == "thank_you", OutboundEmail.created_at >= now - timedelta(days=3))
+    met = {r.application_id: r for r in db.scalars(
+        select(Round).join(Application).where(
+            Application.user_id == user.id, Round.scheduled_at <= now, Round.scheduled_at >= now - timedelta(days=2),
+            Round.round_type != RoundType.oa,
+        ).order_by(Round.scheduled_at))}  # the last one of each application stays
+    known = {company: c for c in db.scalars(select(Contact).where(Contact.user_id == user.id).order_by(Contact.id.desc()))
+             if (company := norm_company(c.company))}
     out: list[Suggestion] = []
-    for a in db.scalars(select(Application).where(Application.user_id == user.id)).all():
+    for a in db.scalars(select(Application).where(Application.user_id == user.id).order_by(Application.id)):
+        reasons = {}
+        quiet_since = max(wrote.get(a.id, datetime.min), heard.get(a.id, datetime.min))
+        if a.status == Status.applied and a.applied_on and (now - quiet_since).days >= 10:
+            days = (now.date() - a.applied_on).days
+            if days >= 10:
+                reasons["follow_up"] = f"Applied {days} days ago with no reply yet."
+        r = met.get(a.id)
+        if r and r.outcome != Outcome.failed and a.id not in thanked:
+            reasons["thank_you"] = f"Interview on {r.scheduled_at:%d %b}. A short thank-you helps."
         contact = known.get(norm_company(a.company))
-        for kind, reason in (("follow_up", _why_follow_up(db, a, now)), ("thank_you", _why_thank(db, a, now))):
-            if reason:
-                out.append(Suggestion(
-                    kind=kind, application_id=a.id, company=a.company, role=a.role, reason=reason,
-                    contact_id=contact.id if contact else None, contact_name=contact.name if contact else None,
-                ))
+        out += [Suggestion(kind=kind, application_id=a.id, company=a.company, role=a.role, reason=reason,
+                           contact_id=contact.id if contact else None, contact_name=contact.name if contact else None)
+                for kind, reason in reasons.items()]
     return out
 
 
-def _why_follow_up(db: Session, a: Application, now: datetime) -> str | None:
-    if a.status != Status.applied or not a.applied_on:
-        return None
-    wrote = db.scalar(select(func.max(OutboundEmail.created_at)).where(OutboundEmail.application_id == a.id))
-    heard = db.scalar(select(func.max(EmailMessage.received_at)).where(EmailMessage.application_id == a.id))
-    quiet_since = max([d for d in (wrote, heard) if d] or [datetime.min])
-    days = (now.date() - a.applied_on).days
-    if days < 10 or (now - quiet_since).days < 10:
-        return None
-    return f"Applied {days} days ago with no reply yet."
-
-
-def _why_thank(db: Session, a: Application, now: datetime) -> str | None:
-    met = db.scalar(
-        select(Round).where(Round.application_id == a.id, Round.scheduled_at.is_not(None), Round.scheduled_at <= now,
-                            Round.scheduled_at >= now - timedelta(days=2), Round.round_type != RoundType.oa)
-        .order_by(Round.scheduled_at.desc()).limit(1)
-    )
-    if met is None or met.outcome == Outcome.failed:
-        return None
-    thanked = db.scalar(select(func.count(OutboundEmail.id)).where(
-        OutboundEmail.application_id == a.id, OutboundEmail.kind == "thank_you",
-        OutboundEmail.created_at >= now - timedelta(days=3)))
-    return None if thanked else f"Interview on {met.scheduled_at:%d %b}. A short thank-you helps."
+def _latest(db: Session, application: InstrumentedAttribute, when: InstrumentedAttribute,
+            *which: ColumnElement[bool]) -> dict[int, datetime]:
+    """Each application's newest of something."""
+    rows = db.execute(select(application, func.max(when)).where(application.is_not(None), *which).group_by(application))
+    return {app_id: at for app_id, at in rows}

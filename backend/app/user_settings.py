@@ -2,10 +2,10 @@
 
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,28 @@ from .services.catalog import DEFAULT_IDS
 from .services.sources import parse_source
 
 Short = Field(default="", max_length=300)
+Page = Annotated[str, AfterValidator(lambda v: http_url(v) or "")]
+
+
+def valid_zone(name: str) -> bool:
+    """An IANA time zone name like Asia/Kolkata (refused names never reach ZoneInfo's file lookup)."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+)*", name) or len(name) > 64:
+        return False
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+    return True
+
+
+def _zone(name: str) -> str:
+    name = name.strip()
+    if name and not valid_zone(name):
+        raise ValueError(f"Unknown time zone: {name}")
+    return name
+
+
+Zone = Annotated[str, AfterValidator(_zone)]  # "" = this computer's
 
 
 class Profile(BaseModel):
@@ -27,9 +49,9 @@ class Profile(BaseModel):
     phone: str = Short
     city: str = Short
     country: str = Field(default="India", max_length=100)
-    linkedin_url: str = Short
-    github_url: str = Short
-    portfolio_url: str = Short
+    linkedin_url: Page = Short
+    github_url: Page = Short
+    portfolio_url: Page = Short
     college: str = Short
     degree: str = Short
     major: str = Short
@@ -46,11 +68,6 @@ class Profile(BaseModel):
     needs_sponsorship: bool | None = None
     willing_to_relocate: bool | None = None
     how_heard: str = Short
-
-    @field_validator("linkedin_url", "github_url", "portfolio_url")
-    @classmethod
-    def _urls(cls, v: str) -> str:
-        return http_url(v) or ""
 
 
 class Answer(BaseModel):
@@ -106,21 +123,13 @@ class Preferences(BaseModel):
     notify_digest: bool = True  # the morning summary of the day's interviews, deadlines and follow-ups
     notify_alert_setup: bool = True  # a daily nudge until the job alerts are set up (alert_setup.py)
     digest_hour: int = Field(default=8, ge=0, le=23)
-    time_zone: str = Field(default="", max_length=64)  # where you are, for the morning summary; "" = this computer's
+    time_zone: Zone = Field(default="", max_length=64)  # where you are, for the morning summary
     ghost_after_days: int = Field(default=28, ge=0, le=180)  # suggest "ghosted" after this long with no reply; 0 = off
 
     @field_validator("roles", "locations", "exclude_keywords")
     @classmethod
     def _lists(cls, v: list[str]) -> list[str]:
         return _clean_list(v)
-
-    @field_validator("time_zone")
-    @classmethod
-    def _zone(cls, v: str) -> str:
-        v = v.strip()
-        if v and not valid_zone(v):
-            raise ValueError(f"Unknown time zone: {v}")
-        return v
 
     @field_validator("companies")
     @classmethod
@@ -131,10 +140,8 @@ class Preferences(BaseModel):
     @field_validator("career_sites")
     @classmethod
     def _sites(cls, v: list[str]) -> list[str]:
-        out = []
-        for s in _clean_list(v, max_items=150, max_len=300):
-            out.append(parse_source(s))  # ValueError -> a readable validation message
-        return list(dict.fromkeys(out))
+        # parse_source's ValueError becomes a readable validation message
+        return list(dict.fromkeys(parse_source(s) for s in _clean_list(v, max_items=150, max_len=300)))
 
     @field_validator("rss_feeds")
     @classmethod
@@ -173,18 +180,7 @@ def answers_of(db: Session, user: User) -> list[Answer]:
     return Answers.model_validate({"items": get_user_settings(db, user).answers or []}).items
 
 
-def valid_zone(name: str) -> bool:
-    """An IANA time zone name like Asia/Kolkata (refused names never reach ZoneInfo's file lookup)."""
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+)*", name) or len(name) > 64:
-        return False
-    try:
-        ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
-        return False
-    return True
-
-
-def zone_of(prefs: "Preferences", fallback: str | None = None):
+def zone_of(prefs: Preferences, fallback: str | None = None):
     """The time zone for your reminders: your setting, else `fallback` (the calendar's), else this computer's."""
     name = prefs.time_zone or fallback
     return ZoneInfo(name) if name else datetime.now().astimezone().tzinfo

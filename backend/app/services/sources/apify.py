@@ -57,10 +57,6 @@ def _run_limit(left: int) -> int:
     return min(RUN_LIMIT, left, max(10, -(-left // days_left)))
 
 
-def jobs_left() -> int:
-    return max(0, get_settings().apify_monthly_jobs - _usage()["jobs"])
-
-
 def _posting(j: dict[str, Any]) -> RawPosting:
     places = j.get("locations_normalized") or [
         _join([(x or {}).get("addressLocality"), (x or {}).get("addressCountry")])

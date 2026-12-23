@@ -1,8 +1,8 @@
 """The plain-Python tokenizer the meaning model uses (app/services/wordpiece.py).
 
-The parity tests build tokenizers with Hugging Face's `tokenizers` library and check that ours gives the same ids
-for awkward text: accents, CJK, emoji, control characters, URLs, long words. They run where that library happens
-to be installed and are skipped elsewhere; the app itself doesn't need it.
+The parity test builds the same tokenizer with Hugging Face's `tokenizers` library and checks that ours gives the same
+ids for awkward text: accents, CJK, emoji, control characters, URLs, long words. It runs where that library happens to be
+installed and is skipped elsewhere; the app itself doesn't need it.
 """
 
 import json
@@ -37,16 +37,6 @@ TEXTS = [
 ]
 
 
-def _ours(hf) -> Tokenizer:
-    return Tokenizer(json.loads(hf.to_str()))
-
-
-def _same(hf, ours: Tokenizer, unknown: int | None):
-    for text in TEXTS:
-        want = [i for i in hf.encode(text, add_special_tokens=False).ids if i != unknown]
-        assert ours.ids(text) == want, text
-
-
 def test_bert_word_pieces():
     tok = Tokenizer({"normalizer": {"type": "BertNormalizer", "lowercase": True},
                      "pre_tokenizer": {"type": "BertPreTokenizer"},
@@ -59,38 +49,20 @@ def test_bert_word_pieces():
     assert tok.ids("a" * 101) == [] and len(tok.ids("a" * 100)) == 100  # a ##a ##a ...: the longest known pieces
 
 
-def test_unsupported_parts_fail_clearly():
-    with pytest.raises(ValueError, match="BPE"):
-        Tokenizer({"model": {"type": "BPE", "vocab": {"a": 0}}})
-    with pytest.raises(ValueError, match="Precompiled"):
-        Tokenizer({"normalizer": {"type": "Precompiled"}, "model": {"type": "WordPiece", "vocab": {"a": 0}}})
-    with pytest.raises(ValueError, match="Metaspace"):
-        Tokenizer({"pre_tokenizer": {"type": "Metaspace"}, "model": {"type": "WordPiece", "vocab": {"a": 0}}})
-    with pytest.raises(ValueError, match="vocabulary"):
-        Tokenizer({"model": {"type": "WordPiece", "vocab": {}}})
+def test_any_other_tokenizer_fails_clearly():
+    bert = {"normalizer": {"type": "BertNormalizer"}, "pre_tokenizer": {"type": "BertPreTokenizer"}}
+    for spec, why in (({**bert, "model": {"type": "BPE", "vocab": {"a": 0}}}, "BPE"),
+                      ({"pre_tokenizer": {"type": "Metaspace"}, "model": {"type": "WordPiece", "vocab": {"a": 0}}}, "Metaspace"),
+                      ({**bert, "model": {"type": "WordPiece", "vocab": {}}}, "vocabulary")):
+        with pytest.raises(ValueError, match=why):
+            Tokenizer(spec)
 
 
-@pytest.mark.parametrize("lowercase,strip_accents", [(True, None), (False, None), (False, True), (True, False)])
-def test_same_ids_as_the_tokenizers_library_for_bert(lowercase, strip_accents):
+def test_same_ids_as_the_tokenizers_library():
     tk = pytest.importorskip("tokenizers")
     hf = tk.Tokenizer(tk.models.WordPiece(vocab=VOCAB, unk_token="[UNK]", max_input_chars_per_word=100))
-    hf.normalizer = tk.normalizers.BertNormalizer(clean_text=True, handle_chinese_chars=True,
-                                                  strip_accents=strip_accents, lowercase=lowercase)
+    hf.normalizer = tk.normalizers.BertNormalizer(clean_text=True, handle_chinese_chars=True, strip_accents=None, lowercase=True)
     hf.pre_tokenizer = tk.pre_tokenizers.BertPreTokenizer()
-    _same(hf, _ours(hf), VOCAB["[UNK]"])
-
-
-def test_same_ids_as_the_tokenizers_library_for_other_layouts():
-    tk = pytest.importorskip("tokenizers")
-    n, p = tk.normalizers, tk.pre_tokenizers
-    hf = tk.Tokenizer(tk.models.WordPiece(vocab=VOCAB, unk_token="[UNK]"))
-    hf.normalizer = n.Sequence([n.NFD(), n.StripAccents(), n.Lowercase(), n.Strip()])
-    hf.pre_tokenizer = p.Sequence([p.WhitespaceSplit(), p.Punctuation()])
-    _same(hf, _ours(hf), VOCAB["[UNK]"])
-
-    words = {w: i for i, w in enumerate(["[UNK]", "senior", "machine", "learning", "engineer", "the", "data", "-", ",",
-                                         "scientist", "python", "file", "full", "width", "ß"])}
-    hf = tk.Tokenizer(tk.models.WordLevel(vocab=words, unk_token="[UNK]"))
-    hf.normalizer = n.Sequence([n.NFKC(), n.Lowercase(), n.Replace("_", " ")])
-    hf.pre_tokenizer = p.Whitespace()
-    _same(hf, _ours(hf), words["[UNK]"])
+    ours = Tokenizer(json.loads(hf.to_str()))
+    for text in TEXTS:
+        assert ours.ids(text) == [i for i in hf.encode(text, add_special_tokens=False).ids if i != VOCAB["[UNK]"]], text

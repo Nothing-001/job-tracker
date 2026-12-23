@@ -17,19 +17,16 @@ It saves as it goes, after 4 and 5 and after each batch of reviews in 6. SQLite 
 so nothing may be left unsaved while a site or the AI is being asked: whatever you save meanwhile would have to wait
 for the check, and fail after 30 seconds.
 
-This module also runs checks and AI reviews in the background (the "Check now" and "Review now" buttons) and
-reports their progress. The curated employer list is in catalog.py; the readers for each site in sources/.
+A check and an AI review ("Review now") never run at once: both take the account's turn (CHECKS), which also keeps the
+progress Discover shows. The curated employer list is in catalog.py; the readers for each site in sources/.
 """
 
-import logging
-import threading
 import time
-from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from ..clock import utcnow
 from ..config import get_settings
@@ -38,13 +35,12 @@ from ..models import JobPosting, User
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import closing, postings
 from . import sources as S
+from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
 from .filters import COMPANY_KINDS, EXPIRE_DAYS, LAST_CONFIRMED, company_source, filter_reason, location_ok
 from .matching import Progress, ai_rerank
 from .registry import record_checks
-from .sources import DiscoveryError, RawPosting
-
-log = logging.getLogger("uvicorn.error")
+from .sources import RawPosting
 
 Candidates = list[tuple[SourceResult, RawPosting]]
 
@@ -61,10 +57,6 @@ class DiscoveryResult:
 
     def as_dict(self) -> dict:
         return asdict(self)
-
-
-class DiscoveryBusy(RuntimeError):
-    pass
 
 
 # ------------------------------------------------------------------ one check
@@ -185,132 +177,27 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     )
 
 
-# ------------------------------------------------------------------ progress and locks
-# One check or AI review per user at a time; its progress is what the Discover page shows.
-_locks: dict[int, threading.Lock] = {}
-_locks_guard = threading.Lock()
-_status: dict[int, dict] = {}
-_status_guard = threading.Lock()
-_threads: dict[int, threading.Thread] = {}
+# ------------------------------------------------------------------ a check or a review, one at a time
+CHECKS = Turns()
 
 
-def _lock_for(user_id: int) -> threading.Lock:
-    with _locks_guard:
-        return _locks.setdefault(user_id, threading.Lock())
+def _reporter(user_id: int) -> Progress:
+    return lambda phase, done, total: CHECKS.tell(user_id, phase=phase, done=done, total=total)
 
 
-def _starting(started_at: str | None = None) -> dict:
-    return {
-        "state": "running", "phase": "Starting", "done": 0, "total": 0,
-        "started_at": started_at or utcnow().isoformat(), "finished_at": None, "result": None, "error": None,
-    }
-
-
-def _set_status(user_id: int, **kw) -> None:
-    with _status_guard:
-        _status.setdefault(user_id, {}).update(kw)
-
-
-def discovery_status(user_id: int) -> dict | None:
-    with _status_guard:
-        st = _status.get(user_id)
-        return dict(st) if st else None
-
-
-def wait_for_discovery(user_id: int, timeout: float | None = None) -> None:
-    """Block until a background check for this user finishes (used by tests and the CLI)."""
-    t = _threads.get(user_id)
-    if t:
-        t.join(timeout)
-
-
-def run_discovery(db: Session, user: User, llm: LLM | None, progress: Progress | None = None) -> DiscoveryResult:
-    """Run one check now. Every run (button, ?wait=true or the scheduler) reports its progress, so the
-    Discover page shows a scheduled check while it runs."""
-    uid = user.id
-    lock = _lock_for(uid)
-    if not lock.acquire(blocking=False):
-        raise DiscoveryBusy("A check is already running.")
-    with _status_guard:
-        current = _status.get(uid) or {}
-        _status[uid] = _starting(current.get("started_at") if current.get("state") == "running" else None)
-
-    def report(phase: str, done: int, total: int) -> None:
-        _set_status(uid, phase=phase, done=done, total=total)
-        if progress:
-            progress(phase, done, total)
-
-    try:
-        result = _run(db, user, llm, report)
-        # recorded before the lock is released, so a check started right after can't be overwritten by this one
-        _set_status(uid, state="done", phase="Done", result=result.as_dict(), finished_at=utcnow().isoformat())
+def run_discovery(db: Session, user: User, llm: LLM | None) -> DiscoveryResult:
+    """Run one check now. Every run (button, ?wait=true or the scheduler) reports its progress, so the Discover page
+    shows a scheduled check while it runs."""
+    with CHECKS.turn(user.id, "check"):
+        result = _run(db, user, llm, _reporter(user.id))
+        CHECKS.tell(user.id, result=result.as_dict())
         return result
-    except Exception:
-        _set_status(uid, state="error", error="The check failed unexpectedly (details are in the server log).",
-                    finished_at=utcnow().isoformat())
-        raise
-    finally:
-        lock.release()
 
 
 def run_review(db: Session, user: User, llm: LLM, limit: int) -> int:
-    """Have the AI review the next `limit` postings waiting for it (the "Review now" button). Shares the check's
-    lock and progress, so the two never overlap and the Discover page shows either one the same way."""
-    uid = user.id
-    lock = _lock_for(uid)
-    if not lock.acquire(blocking=False):
-        raise DiscoveryBusy("A check is already running.")
-    _set_status(uid, state="running", phase="Reviewing postings with AI", done=0, total=limit,
-                started_at=utcnow().isoformat(), finished_at=None, result=None, error=None)
-    try:
-        n = ai_rerank(db, user, llm, preferences_of(db, user), limit,
-                      lambda phase, done, total: _set_status(uid, phase=phase, done=done, total=total))
+    """Have the AI review the next `limit` postings waiting for it (the "Review now" button)."""
+    with CHECKS.turn(user.id, "AI review"):
+        n = ai_rerank(db, user, llm, preferences_of(db, user), limit, _reporter(user.id))
         db.commit()
-        _set_status(uid, state="done", phase="Done", result={"kind": "review", "ai_scored": n},
-                    finished_at=utcnow().isoformat())
+        CHECKS.tell(user.id, result={"kind": "review", "ai_scored": n})
         return n
-    except Exception:
-        _set_status(uid, state="error", error="The AI review failed unexpectedly (details are in the server log).",
-                    finished_at=utcnow().isoformat())
-        raise
-    finally:
-        lock.release()
-
-
-# ------------------------------------------------------------------ in the background
-def _start(factory: sessionmaker, user_id: int, name: str, job: Callable[[Session, User], object]) -> tuple[dict, threading.Thread | None]:
-    current = discovery_status(user_id)
-    if (current and current.get("state") == "running") or _lock_for(user_id).locked():
-        return current or {"state": "running", "phase": "Already running", "done": 0, "total": 0}, None
-    with _status_guard:
-        _status[user_id] = _starting()
-
-    def work() -> None:
-        with factory() as db:
-            try:
-                user = db.get(User, user_id)
-                if user is None:
-                    raise DiscoveryError("Account not found.")
-                job(db, user)  # sets the status as it goes, including "done"
-            except DiscoveryBusy:  # the run that holds the lock reports its own progress and result
-                _set_status(user_id, phase="Another check is already running")
-            except Exception:
-                log.exception("%s failed for user %s", name, user_id)
-                db.rollback()
-                _set_status(user_id, state="error", error=f"The {name} failed unexpectedly (details are in the server log).",
-                            finished_at=utcnow().isoformat())
-
-    t = threading.Thread(target=work, name=f"{name.replace(' ', '-')}-{user_id}", daemon=True)
-    _threads[user_id] = t
-    t.start()
-    return discovery_status(user_id) or {}, t
-
-
-def start_discovery(factory: sessionmaker, user_id: int, llm: LLM | None) -> tuple[dict, threading.Thread | None]:
-    """Start a check in the background unless one is already running. Returns (status, thread)."""
-    return _start(factory, user_id, "check", lambda db, user: run_discovery(db, user, llm))
-
-
-def start_review(factory: sessionmaker, user_id: int, llm: LLM, limit: int) -> tuple[dict, threading.Thread | None]:
-    """Start an AI review of waiting postings in the background, unless a check or review is running."""
-    return _start(factory, user_id, "AI review", lambda db, user: run_review(db, user, llm, limit))

@@ -101,7 +101,7 @@ export function RankingCard({ info, rated, busy, act }: Props) {
       <button className="small" onClick={() => act(api.compareProviders)} disabled={busy || info.compare?.state === 'running' || rated < 3}>
         {info.compare?.state === 'running' ? <Spinner /> : <Icon name="sparkle" size={14} />} Compare providers
       </button>
-      {info.compare?.state === 'error' && <p className="error-text small-text">{info.compare.detail}</p>}
+      {info.compare?.state === 'error' && <p className="error-text small-text">{info.compare.error}</p>}
       {info.providers && info.providers.providers.length > 0 && (
         <div className="table-wrap">
           <table className="metrics">

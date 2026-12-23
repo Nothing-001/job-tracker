@@ -1,20 +1,32 @@
 """Job-search APIs and feeds: Adzuna, Jooble, JSearch, SerpApi, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
 
 import re
-import xml.etree.ElementTree as ET
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
 from ...blocked_sites import blocked_host
+from ...clock import utcnow
 from ...config import get_settings
 from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay, period_from
-from .base import DiscoveryError, RawPosting, SearchTerms, _epoch, _json, _text, feed_date, is_indian, parse_xml
+from .base import (
+    DiscoveryError,
+    RawPosting,
+    SearchTerms,
+    _epoch,
+    _json,
+    _text,
+    feed_date,
+    is_indian,
+    parse_xml,
+    xml_text,
+)
 from .plans import JSEARCH, SERPAPI
-from .polite import client
+from .polite import client, get_json
 from .safe import safe_get
 
 
@@ -184,12 +196,10 @@ _AGO = re.compile(r"(\d+)\+?\s*(hour|day|week|month)s?\s+ago", re.I)
 _AGO_UNIT = {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}
 
 
-def _posted_ago(text: Any) -> datetime | None:
+def _posted_ago(text: str | None) -> datetime | None:
     """Google Jobs says how long ago a job was posted ("4 days ago"); the date is worked out from that."""
-    m = _AGO.search(str(text or ""))
-    if not m:
-        return None
-    return datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=int(m.group(1)) * _AGO_UNIT[m.group(2).lower()])
+    m = _AGO.search(text or "")
+    return utcnow() - timedelta(seconds=int(m.group(1)) * _AGO_UNIT[m.group(2).lower()]) if m else None
 
 
 def _best_apply_link(options: list[dict[str, Any]], fallback: str | None) -> str | None:
@@ -304,22 +314,14 @@ _REMOTE_ELSEWHERE = re.compile(
 
 
 def fetch_hn(terms: SearchTerms) -> list[RawPosting]:
-    with client() as c:
-        stories = _json(
-            c.get("https://hn.algolia.com/api/v1/search_by_date", params={"tags": "story,author_whoishiring", "hitsPerPage": 10}),
-            "Hacker News",
-        )
-        story = next((h for h in stories.get("hits") or [] if "who is hiring" in (h.get("title") or "").lower()), None)
-        if not story:
-            return []
-        sid = str(story.get("objectID"))
-        data = _json(
-            c.get("https://hn.algolia.com/api/v1/search", params={"tags": f"comment,story_{sid}", "hitsPerPage": 1000}),
-            "Hacker News",
-        )
+    def hits(search: str, tags: str, most: int) -> list[dict]:
+        return get_json(f"https://hn.algolia.com/api/v1/{search}", "Hacker News", params={"tags": tags, "hitsPerPage": most}).get("hits") or []
+
+    threads = hits("search_by_date", "story,author_whoishiring", 10)
+    thread = next((str(h.get("objectID")) for h in threads if "who is hiring" in (h.get("title") or "").lower()), None)
     out = []
-    for h in data.get("hits") or []:
-        if str(h.get("parent_id")) != sid:
+    for h in hits("search", f"comment,story_{thread}", 1000) if thread else []:
+        if str(h.get("parent_id")) != thread:
             continue  # replies, not job posts
         text, _ = html_to_text(h.get("comment_text") or "")
         parts = [p.strip() for p in re.split(r"\s+\|\s+", text.split("\n", 1)[0]) if p.strip()]
@@ -362,19 +364,13 @@ def fetch_rss(url: str) -> list[RawPosting]:
     items = root.findall(".//item") or root.findall(f".//{_ATOM}entry")
     out = []
     for it in items[:200]:
-        def t(tag: str, it: ET.Element = it) -> str:
-            el = it.find(tag)
-            return (el.text or "").strip() if el is not None and el.text else ""
-
-        title = t("title") or t(f"{_ATOM}title")
-        link = t("link")
-        if not link:
-            el = it.find(f"{_ATOM}link")
-            link = el.get("href", "") if el is not None else ""
+        t = partial(xml_text, it)
+        atom_link = it.find(f"{_ATOM}link")
+        link = t("link") or (atom_link.get("href", "") if atom_link is not None else "")
         desc = t("description") or t(f"{_ATOM}summary") or t(f"{_ATOM}content")
         company = t("{http://purl.org/dc/elements/1.1/}creator") or t("author") or t(f"{_ATOM}author/{_ATOM}name")
-        role = title
-        m = _TITLE_AT.match(title) or _TITLE_COLON.match(title)
+        role = t("title") or t(f"{_ATOM}title")
+        m = _TITLE_AT.match(role) or _TITLE_COLON.match(role)
         if m:
             role, company = m.group("role").strip(), company or m.group("company").strip()
         if not role:

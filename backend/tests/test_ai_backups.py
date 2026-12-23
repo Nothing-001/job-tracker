@@ -10,7 +10,8 @@ import httpx
 import pytest
 
 from app import llm as L
-from app.llm import LLMChain, LLMError, LLMLimitError, LLMTooLargeError, OpenAICompatLLM
+from app.ai_models import AnswerOut
+from app.llm import LLM, LLMError, LLMLimitError, LLMTooLargeError, OpenAICompatLLM
 
 from .conftest import FakeLLM, register
 
@@ -168,25 +169,32 @@ class Member(FakeLLM):
 
 
 def test_chain_rests_a_provider_that_hit_its_limit():
-    claude = Member("claude_code", [LLMLimitError("weekly limit", time.time() + 100), {"never": "used"}])
-    backup = Member("groq", [{"a": 1}, {"a": 2}])
-    chain = LLMChain([claude, backup])
-    assert chain.complete_json("s", "p", {}) == {"a": 1}
-    assert chain.complete_json("s", "p", {}) == {"a": 2}
+    claude = Member("claude_code", [LLMLimitError("weekly limit", time.time() + 100), {"answer": "never used"}])
+    backup = Member("groq", [{"answer": "one"}, {"answer": "two"}])
+    chain = LLM([claude, backup])
+    assert [chain.ask("s", "p", AnswerOut, "check").answer for _ in range(2)] == ["one", "two"]
     assert claude.calls == 1  # resting, so not asked again
     ok_, detail = chain.status()
     assert ok_ and detail.startswith("Groq ready") and "Claude_Code resting until" in detail
 
 
 def test_chain_skips_incomplete_answers_and_reports_when_all_fail():
-    first, second = Member("groq", [{"bad": 1}]), Member("openrouter", [{"good": 1}])
-    def check(out):
-        if "good" not in out:
-            raise ValueError("incomplete")
-    assert LLMChain([first, second]).complete_json("s", "p", {}, check=check) == {"good": 1}
-    dead = LLMChain([Member("groq", [LLMError("boom")]), Member("openrouter", [LLMTooLargeError("too big")])])
+    first, second = Member("groq", [{"notes": "no answer"}]), Member("openrouter", [{"answer": "good"}])
+    assert LLM([first, second]).ask("s", "p", AnswerOut, "check").answer == "good" and first.calls == 1
+    dead = LLM([Member("groq", [LLMError("boom")]), Member("openrouter", [LLMTooLargeError("too big")])])
     with pytest.raises(LLMError, match="boom; too big"):
-        dead.complete_json("s", "p", {})
+        dead.ask("s", "p", AnswerOut, "check")
+
+
+@pytest.mark.parametrize("answers, alert", [([LLMLimitError("weekly limit", 9e9)], False), ([LLMError("not logged in")], True)])
+def test_a_lone_provider_at_its_limit_is_no_fault(monkeypatch, answers, alert):
+    """With no backups, Claude Code reaching its usage limit is normal: it rests, and only a real failure is an alert."""
+    monkeypatch.setattr(L, "_outcomes", [])
+    alone = LLM([Member("claude_code", answers)])
+    with pytest.raises(LLMError):
+        alone.ask("s", "p", AnswerOut, "check")
+    assert any(o.provider == L.ALL_FAILED for o in L.outcomes_since(0)) is alert
+    assert alone.status()[0] is alert  # resting until the limit resets
 
 
 def test_other_accounts_never_reach_claude_code(client):
@@ -196,7 +204,7 @@ def test_other_accounts_never_reach_claude_code(client):
     backup = Member("groq", [])
     backup.answers = None  # answer every call
     backup.complete_json = lambda system, prompt, schema, **kw: FakeLLM().complete_json(system, prompt, schema, **kw)
-    app.dependency_overrides[L.get_llm] = lambda: LLMChain([claude, backup])
+    app.dependency_overrides[L.get_llm] = lambda: LLM([claude, backup])
     register(client, "owner@example.com")
     friend = register(client, "friend@example.com")
     st = client.get("/api/ai/status", headers=friend).json()
@@ -217,16 +225,16 @@ def test_backups_come_from_settings_in_order(monkeypatch):
     monkeypatch.setattr(s, "cloudflare_account_id", "acct")
     cf = L.backups(s)[-1]
     assert cf.name == "cloudflare" and "/accounts/acct/ai/v1/chat/completions" in cf.url
-    assert isinstance(L.get_llm(), LLMChain)
+    assert [m.name for m in L.get_llm().members][1:] == ["openrouter", "groq", "cloudflare"]
 
 
 def test_batches_shrink_when_a_free_backup_answers():
     claude = Member("claude_code", [])
     backup = Member("groq", [])
-    chain = LLMChain([claude, backup])
-    assert chain.small_requests is False
-    L.rest("claude_code", time.time() + 60, "limit")
-    assert chain.small_requests is True
+    chain = LLM([claude, backup])
+    assert [len(b) for b in chain.batches(list(range(8)), 6, 2)] == [6, 2]
+    L._resting["claude_code"] = time.time() + 60
+    assert [len(b) for b in chain.batches(list(range(5)), 6, 2)] == [2, 2, 1]
     assert chain.for_owner(False).members == [backup] and chain.for_owner(True).members == [claude, backup]
 
 
@@ -258,7 +266,7 @@ def test_batches_shrink_mid_run_when_claude_hits_its_limit():
     emails = [ParsedEmail(f"m{i}", None, "HR", "hr@acme.com", "me", f"Update {i}", datetime(2026, 12, 10, tzinfo=UTC), None, "", "Hi")
               for i in range(20)]
     claude, groq = Claude("claude_code", []), Groq("groq", [])
-    items, _ = ai_classify(LLMChain([claude, groq]), emails)
+    items, _ = ai_classify(LLM([claude, groq]), emails)
     assert len(items) == 20
     # The batch Claude was on goes to the backup as it was; every batch after that is the smaller size.
     assert sizes[:2] == [EMAIL_BATCH, EMAIL_BATCH] and max(sizes[2:]) <= EMAIL_BATCH_SMALL < EMAIL_BATCH

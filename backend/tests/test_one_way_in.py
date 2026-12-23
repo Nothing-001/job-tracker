@@ -15,7 +15,7 @@ from app.pipeline import new_application
 from app.services import postings
 from app.services.postings import same_link
 
-from .conftest import register
+from .conftest import FakeLLM, register
 from .test_discovery import _prefs
 
 JD = ("Software Engineer at Acme Robotics\nBengaluru, India\nWe are hiring a software engineer to build Python services. "
@@ -128,12 +128,7 @@ def test_two_jobs_on_one_careers_address_are_two_jobs(client, me, db, monkeypatc
 def test_a_job_has_the_same_score_wherever_it_is_shown(client, me, db):
     """The list takes points off a job outside your cities and caps one above your level. Estimating its pay, rating it
     or adding it to the pipeline showed the score without them: 80 instead of 25."""
-    class PayAI:
-        name = "fake"
-
-        def status(self):
-            return True, "fake"
-
+    class PayAI(FakeLLM):
         def complete_json(self, system, prompt, schema, **kw):
             return {"pay_min": 1_000_000, "pay_max": 1_500_000, "pay_currency": "INR", "pay_period": "year",
                     "pay_confidence": "low", "pay_note": "a guess"}

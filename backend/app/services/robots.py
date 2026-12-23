@@ -5,6 +5,7 @@ Only parsing and matching live here; fetching, caching and pacing are in sources
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 MAX_BYTES = 512 * 1024  # RFC 9309 asks parsers to read at least 500 KiB
 
@@ -34,18 +35,10 @@ class Rules:
 ALLOW_ALL = Rules()
 
 
-_cache: dict[str, re.Pattern] = {}
-
-
+@lru_cache(maxsize=4096)
 def _compile(pattern: str) -> re.Pattern:
-    rx = _cache.get(pattern)
-    if rx is None:
-        anchored = pattern.endswith("$")
-        body = pattern[:-1] if anchored else pattern
-        rx = re.compile("".join(".*" if ch == "*" else re.escape(ch) for ch in body) + ("$" if anchored else ""))
-        if len(_cache) < 4096:
-            _cache[pattern] = rx
-    return rx
+    body = "".join(".*" if ch == "*" else re.escape(ch) for ch in pattern.removesuffix("$"))
+    return re.compile(body + ("$" if pattern.endswith("$") else ""))
 
 
 def _token(agent: str) -> str:

@@ -115,6 +115,10 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   compare the old and the new on random input (or, for a page, its HTML): that's how the 23 Dec splits were checked.
 - **The website's types follow the API.** `tests/test_website_types.py` reads every call in `frontend/src/api` and compares
   the type it expects with what the address sends, so change both together.
+- **Say each thing once.** A route asks for `Db`, `Me` and `AnyAI` or `MyAI` (`access.py`). A feature asks the AI with
+  `llm.ask(system, prompt, Shape, task)`; the shape (`ai_models.py`) also makes the schema that's sent. A source reader uses
+  `get_json`, `get_xml` and the helpers in `sources/base.py`. A column's type comes from its annotation (`db.Base`). Work
+  that runs in the background takes its turn through `services/background.py`.
 - **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
   about requests, and site readers never touch the database. A service says what went wrong with `app/errors.py`.
 - **Fix the cause, not the symptom.** The workarounds that had built up were removed on 23 Dec (long source names cut at 60

@@ -13,8 +13,8 @@ import re
 from typing import Any
 
 from ..pay import make_pay, period_from
-from .base import RawPosting, SearchTerms, _epoch, _json, _text, feed_date, parse_xml, xml_text
-from .polite import client
+from .base import RawPosting, SearchTerms, _epoch, _text, feed_date, xml_text
+from .polite import get_json, get_xml
 
 ROLE_WORDS = re.compile(
     r"engineer|developer|scien|\bml\b|machine learning|\bai\b|data|software|backend|back-end|frontend|front-end|"
@@ -42,11 +42,9 @@ def _remote(where: str | None) -> str:
 
 # ------------------------------------------------------------------ RemoteOK
 def fetch_remoteok(terms: SearchTerms) -> list[RawPosting]:
-    with client() as c:
-        data = _json(c.get("https://remoteok.com/api"), "Remote OK")
     out = []
-    for j in data if isinstance(data, list) else []:
-        if not isinstance(j, dict) or not j.get("id") or not j.get("position"):
+    for j in get_json("https://remoteok.com/api", "Remote OK"):
+        if not j.get("id") or not j.get("position"):
             continue  # the first item is the API's terms, not a job
         where = j.get("location") or ""
         if not open_to_india(where) or not _wanted(j["position"], terms):
@@ -71,10 +69,8 @@ def fetch_remoteok(terms: SearchTerms) -> list[RawPosting]:
 
 # ------------------------------------------------------------------ Jobicy
 def fetch_jobicy(terms: SearchTerms) -> list[RawPosting]:
-    with client() as c:
-        data = _json(c.get("https://jobicy.com/api/jobs", params={"count": 100, "geo": "india"}), "Jobicy")
     out = []
-    for j in data.get("jobs") or []:
+    for j in get_json("https://jobicy.com/api/jobs", "Jobicy", params={"count": 100, "geo": "india"}).get("jobs") or []:
         title = j.get("jobTitle") or ""
         where = j.get("jobGeo") or ""
         if not title or not open_to_india(where) or not _wanted(title, terms):
@@ -103,12 +99,11 @@ ARBEITNOW_PAGES = 3
 
 def fetch_arbeitnow(terms: SearchTerms) -> list[RawPosting]:
     found: list[dict[str, Any]] = []
-    with client() as c:
-        for page in range(1, ARBEITNOW_PAGES + 1):
-            data = _json(c.get("https://www.arbeitnow.com/api/job-board-api", params={"page": page}), "Arbeitnow")
-            found += data.get("data") or []
-            if not (data.get("links") or {}).get("next"):
-                break
+    for page in range(1, ARBEITNOW_PAGES + 1):
+        data = get_json("https://www.arbeitnow.com/api/job-board-api", "Arbeitnow", params={"page": page})
+        found += data.get("data") or []
+        if not (data.get("links") or {}).get("next"):
+            break
     out = []
     for j in found:
         where = j.get("location") or ""
@@ -135,12 +130,8 @@ WWR_FEED = "https://weworkremotely.com/categories/remote-programming-jobs.rss"
 
 
 def fetch_wwr(terms: SearchTerms) -> list[RawPosting]:
-    with client() as c:
-        r = c.get(WWR_FEED, headers={"Accept": "application/rss+xml, application/xml"})
-    if r.status_code != 200:
-        _json(r, "We Work Remotely")  # raises the matching error
     out = []
-    for it in parse_xml(r.content, "We Work Remotely").findall("./channel/item"):
+    for it in get_xml(WWR_FEED, "We Work Remotely").findall("./channel/item"):
         company, _, title = xml_text(it, "title").partition(": ")  # "Acme: Senior Backend Engineer"
         if not title:
             company, title = "", company

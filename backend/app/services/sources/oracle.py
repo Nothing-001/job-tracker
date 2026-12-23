@@ -2,16 +2,14 @@
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
 from functools import partial
 from urllib.parse import urlsplit
 
 import httpx
 
-from .base import RawPosting, SearchTerms, _join, _json, _text, _title
-from .polite import _save_facet, _saved_facet, _with_facet, client
+from .base import RawPosting, SearchTerms, _dated, _join, _json, _texts, _title
+from .polite import _save_facet, _saved_facet, _with_facet, client, get_json
 
-# ------------------------------------------------------------------ Oracle Recruiting Cloud
 # Texas Instruments, JPMorgan Chase, Oracle and many others run their careers sites on Oracle's "Candidate
 # Experience". Its job list comes from the same public REST API that the careers page itself calls.
 _ORACLE_HOST = re.compile(r"^[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.com$")
@@ -19,11 +17,11 @@ _ORACLE_SITE = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 # A few employers put their Oracle careers site on their own address. Only names listed here are accepted, so a
 # pasted link can't point the app at an arbitrary host.
 ORACLE_OWN_HOSTS = frozenset({"enterpriseplatform.dell.com"})
+PAGE = 25  # what the careers page itself asks for at a time
 
 
 def is_oracle_host(host: str) -> bool:
     return bool(_ORACLE_HOST.match(host)) or host in ORACLE_OWN_HOSTS
-ORACLE_PAGE = 25  # what the careers page itself asks for at a time
 
 
 @dataclass(frozen=True)
@@ -64,11 +62,10 @@ def oracle_site(key: str) -> OracleSite:
     return OracleSite(host, site)
 
 
-def _oracle_date(value: str | None) -> datetime | None:
-    try:
-        return datetime.strptime((value or "")[:10], "%Y-%m-%d") if value else None
-    except ValueError:
-        return None
+def _keyword(text: str) -> str:
+    """A search for these words, as part of a finder ('' when nothing searchable is left of them)."""
+    words = " ".join(re.sub(r"[^A-Za-z0-9+#. -]", " ", text).split())
+    return f",keyword=%22{words.replace(' ', '%20')}%22" if words else ""
 
 
 class _Search:
@@ -88,13 +85,13 @@ class _Search:
         """Read up to `limit` jobs; returns how many the search has in all."""
         offset, total = 0, 0
         while offset < limit:
-            page = self.page(f"{finder},limit={ORACLE_PAGE},offset={offset},sortBy=POSTING_DATES_DESC")
+            page = self.page(f"{finder},limit={PAGE},offset={offset},sortBy=POSTING_DATES_DESC")
             batch = page.get("requisitionList") or []
             total = int(page.get("TotalJobsCount") or 0)
             for r in batch:
                 if r.get("Id"):
                     self.found.setdefault(str(r["Id"]), r)
-            offset += ORACLE_PAGE
+            offset += PAGE
             if not batch or offset >= total:
                 break
         return total
@@ -126,23 +123,23 @@ def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None
         total = _with_facet(f"oracle:{site.key}", was_saved, lambda: search.collect(finder, max_jobs))
         if total > max_jobs and terms:  # a big employer: search for your roles as well
             for q in terms.queries[:4]:
-                kw = re.sub(r"[^A-Za-z0-9+#. -]", " ", q).strip().replace(" ", "%20")
-                if kw:
-                    search.collect(f"{finder},keyword=%22{kw}%22", ORACLE_PAGE * 2)
-    return [
-        RawPosting(
-            source=f"oracle:{site.key}",
-            external_id=job_id,
-            url=site.job_url(job_id),
-            title=r.get("Title") or "",
-            company=name,
-            location=_places(r),
-            posted_at=_oracle_date(r.get("PostedDate")),
-            india_checked=india,
-            details=partial(_details, site, what, job_id),
-        )
-        for job_id, r in search.found.items()
-    ]
+                if words := _keyword(q):
+                    search.collect(finder + words, PAGE * 2)
+    return [_posting(site, name, what, job_id, r, india) for job_id, r in search.found.items()]
+
+
+def _posting(site: OracleSite, name: str, what: str, job_id: str, r: dict, india_checked: bool) -> RawPosting:
+    return RawPosting(
+        source=f"oracle:{site.key}",
+        external_id=job_id,
+        url=site.job_url(job_id),
+        title=r.get("Title") or "",
+        company=name,
+        location=_places(r),
+        posted_at=_dated((r.get("PostedDate") or "")[:10], "%Y-%m-%d"),
+        india_checked=india_checked,
+        details=partial(_details, site, what, job_id),
+    )
 
 
 def _places(job: dict) -> str | None:
@@ -151,8 +148,16 @@ def _places(job: dict) -> str | None:
 
 def _details(site: OracleSite, what: str, job_id: str) -> dict:
     q = f"expand=all&onlyData=true&finder=ById;Id=%22{job_id}%22,siteNumber={site.site}"
+    info = (get_json(f"{site.api}/recruitingCEJobRequisitionDetails?{q}", what).get("items") or [{}])[0]
+    parts = ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr")
+    return {"description": _texts(info.get(k) for k in parts), "location": _places(info)}
+
+
+def find_oracle(key: str, company: str, title: str) -> list[RawPosting]:
+    """What the site's own search returns for a job's title, with the India filter the last check found, if any."""
+    site, what, words = oracle_site(key), f"{company} careers (Oracle)", _keyword(title)
+    if not words:
+        return []
     with client() as c:
-        d = _json(c.get(f"{site.api}/recruitingCEJobRequisitionDetails?{q}"), what)
-    info = (d.get("items") or [{}])[0]
-    parts = (info.get(k) for k in ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
-    return {"description": "\n\n".join(t for t in (_text(p) for p in parts) if t), "location": _places(info)}
+        page = _Search(c, site, what).page(f"{_saved_facet(f'oracle:{site.key}') or ''}{words},limit={PAGE},offset=0")
+    return [_posting(site, company, what, str(r["Id"]), r, False) for r in page.get("requisitionList") or [] if r.get("Id")]

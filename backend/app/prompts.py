@@ -1,4 +1,4 @@
-"""Prompts and output schemas for the AI features.
+"""The prompts of the AI features (ai_models.py says what the answers look like).
 
 The ground rule in every prompt: work only from what's in the candidate's resume. Rephrasing, reordering and
 emphasis are fine; inventing skills, projects, employers or numbers is not. Gaps are reported back to the
@@ -8,7 +8,6 @@ user as gaps, never papered over.
 import re
 
 from .services.fit import job_excerpt
-from .services.pay import AI_FIELDS as PAY_FIELDS
 from .services.pay import AI_RULES as PAY_RULES
 
 TRUTH_RULES = """Hard rules:
@@ -23,70 +22,6 @@ TRUTH_RULES = """Hard rules:
 BASE_SYSTEM = (
     "You are an experienced tech recruiter and hiring manager helping a candidate apply for software, data, "
     "ML and embedded roles, mostly in India. You are direct and specific.\n\n" + TRUTH_RULES
-)
-
-
-def _arr(items: dict | str) -> dict:
-    return {"type": "array", "items": {"type": items} if isinstance(items, str) else items}
-
-
-def _obj(props: dict, required: list[str] | None = None) -> dict:
-    # additionalProperties:false keeps the schema valid for strict structured-output modes as well.
-    return {"type": "object", "properties": props, "required": required or list(props), "additionalProperties": False}
-
-
-S = {"type": "string"}
-I = {"type": "integer"}  # noqa: E741 - I for integer, beside S for string; 0-100; range is enforced when the output is validated (ai_models.py), not in the schema
-
-REVIEW_SCHEMA = _obj(
-    {
-        "overall_score": I,
-        "summary": S,
-        "strengths": _arr("string"),
-        "issues": _arr(
-            _obj(
-                {
-                    "severity": {"type": "string", "enum": ["high", "medium", "low"]},
-                    "section": S,
-                    "problem": S,
-                    "fix": S,
-                }
-            )
-        ),
-        "bullet_rewrites": _arr(_obj({"original": S, "rewritten": S, "why": S})),
-        "missing_sections": _arr("string"),
-        "ats_notes": _arr("string"),
-    }
-)
-
-TAILOR_SCHEMA = _obj(
-    {
-        "tailored_resume": S,
-        "match_score_before": I,
-        "match_score_after": I,
-        "matched_keywords": _arr("string"),
-        "missing_keywords": _arr("string"),
-        "changes": _arr(_obj({"section": S, "change": S, "reason": S})),
-        "gaps": _arr("string"),
-        "placeholders": _arr("string"),
-    }
-)
-
-COVER_SCHEMA = _obj({"subject": S, "body": S})
-
-ANSWER_SCHEMA = _obj({"answer": S, "notes": S})
-
-PREP_SCHEMA = _obj(
-    {
-        "pitch": S,
-        "focus_topics": _arr(
-            _obj({"topic": S, "why": S, "priority": {"type": "string", "enum": ["high", "medium", "low"]}})
-        ),
-        "likely_questions": _arr(_obj({"round_type": S, "question": S, "what_they_look_for": S})),
-        "project_deep_dive": _arr(_obj({"project": S, "question": S, "answer_hint": S})),
-        "behavioral": _arr(_obj({"question": S, "story_hint": S})),
-        "questions_to_ask": _arr("string"),
-    }
 )
 
 
@@ -186,35 +121,10 @@ def prep_prompt(
 
 
 # ======================================================================= email sync
-EMAIL_CATEGORIES = [
-    "application_received", "oa_invite", "interview_invite", "rejection", "offer", "job_alert", "recruiter", "other",
-]
-
 EMAIL_SYSTEM = (
     "You sort a job seeker's emails. You extract facts that are explicitly in each email; when something isn't "
     "stated (company, role, date, link) you return an empty string rather than guessing."
 )
-
-EMAIL_SCHEMA = _obj(
-    {
-        "emails": _arr(
-            _obj(
-                {
-                    "id": S,
-                    "category": {"type": "string", "enum": EMAIL_CATEGORIES},
-                    "company": S,
-                    "role": S,
-                    "event_time": S,
-                    "deadline": S,
-                    "link": S,
-                    "summary": S,
-                }
-            )
-        ),
-        "postings": _arr(_obj({"email_id": S, "title": S, "company": S, "location": S, "url": S})),
-    }
-)
-
 
 def email_prompt(emails: list[dict], today: str) -> str:
     parts = [
@@ -244,16 +154,6 @@ def email_prompt(emails: list[dict], today: str) -> str:
 
 
 # ======================================================================= discovery
-MATCH_SCHEMA = _obj(
-    {
-        "jobs": _arr(
-            _obj({"id": S, "score": I, "summary": S, "reasons": _arr("string"), "gaps": _arr("string"), **PAY_FIELDS})
-        )
-    }
-)
-PAY_SCHEMA = _obj(dict(PAY_FIELDS))
-
-
 def reference_text(lines: list[str] | None) -> str:
     """Pay that other postings state, for the AI to calibrate against (services/pay_reference.py)."""
     if not lines:
@@ -308,9 +208,6 @@ def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
-JD_SCHEMA = _obj({"title": S, "company": S, "location": S, "description": S})
-
-
 def jd_prompt(page_text: str, url: str | None) -> str:
     return "\n\n".join(
         [
@@ -324,8 +221,6 @@ def jd_prompt(page_text: str, url: str | None) -> str:
 
 
 # ======================================================================= outreach
-OUTREACH_SCHEMA = _obj({"subject": S, "body": S})
-
 OUTREACH_KINDS = {
     "follow_up": "a polite follow-up on an application that hasn't had a response",
     "thank_you": "a short thank-you after an interview",

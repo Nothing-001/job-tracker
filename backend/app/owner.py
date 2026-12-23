@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .errors import NotAllowed
-from .llm import LLM, OWNER_ONLY, LLMChain
+from .llm import LLM
 from .models import User
 
 NO_AI_FOR_ACCOUNT = (
@@ -40,10 +40,7 @@ def require_owner(db: Session, user: User, feature: str) -> None:
 def ai_for(db: Session, user: User, llm: LLM) -> LLM | None:
     """The AI this account's data may go to: only the owner gets a personal Claude login; others get the free backups
     or the Anthropic API, or None when there's neither."""
-    owner = is_owner(db, user)
-    if isinstance(llm, LLMChain):
-        return llm.for_owner(owner)
-    return llm if owner or llm.name not in OWNER_ONLY else None
+    return llm.for_owner(is_owner(db, user))
 
 
 def use_ai(db: Session, user: User, llm: LLM) -> LLM | None:

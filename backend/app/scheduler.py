@@ -27,7 +27,8 @@ from .llm import LLM, get_llm
 from .models import Alert, GmailAccount, PushSubscription, User, UserSettings
 from .owner import get_owner, use_ai
 from .services import alerts, reminders
-from .services.discovery import DiscoveryBusy, run_discovery
+from .services.background import Busy
+from .services.discovery import run_discovery
 from .services.email_sync import sync_account
 from .services.fetching import has_sources
 from .services.notify import notify_new_matches, send_to_user
@@ -92,7 +93,7 @@ def _check_for(db: Session, user: User, llm: LLM) -> bool:
     """One account's job check, with what it means for its alerts and its phone. False when it didn't run."""
     try:
         result = run_discovery(db, user, use_ai(db, user, llm))
-    except DiscoveryBusy:
+    except Busy:
         return False  # a check you started is already running
     except Exception as e:
         log.exception("Scheduled discovery failed for user %s", user.id)
@@ -206,7 +207,7 @@ def _alert_setup_reminder(db: Session, owner: User | None) -> int:
         return 0
 
 
-def _ai_alerts(db: Session, owner: User, llm, since: float) -> None:
+def _ai_alerts(db: Session, owner: User, llm: LLM, since: float) -> None:
     """From how this tick's AI calls went: every provider failing, or Claude Code failing for a reason other than
     its usage limit (so the backups answered)."""
     outcomes = llm_module.outcomes_since(since)
@@ -218,7 +219,7 @@ def _ai_alerts(db: Session, owner: User, llm, since: float) -> None:
         why = next(o.why for o in reversed(outcomes) if o.provider == llm_module.ALL_FAILED)
         alerts.open_alert(db, owner, "ai", "The AI isn't answering", f"Every AI provider failed: {why}"[:500],
                           "/settings?tab=connections")
-    main = llm.members[0] if isinstance(llm, llm_module.LLMChain) else llm
+    main = llm.members[0]
     mine = [o for o in outcomes if o.provider == main.name]
     if any(o.ok for o in mine):
         alerts.resolve(db, owner, "ai-main")

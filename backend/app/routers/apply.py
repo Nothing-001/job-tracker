@@ -1,17 +1,15 @@
 """Start the form-filling browser for an application, and read back what it did."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 
-from ..access import owned
+from ..access import Db, Me, owned
 from ..autofill import launch
 from ..config import get_settings
-from ..db import get_db
-from ..models import Application, ResumeVersion, User
+from ..models import Application, ResumeVersion
 from ..owner import is_owner, require_owner
 from ..ratelimit import limiter
-from ..security import get_current_user, is_local
+from ..security import is_local
 
 router = APIRouter(prefix="/api", tags=["apply"])
 
@@ -21,7 +19,7 @@ class AutofillIn(BaseModel):
 
 
 @router.get("/autofill/status")
-def autofill_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def autofill_status(db: Db, user: Me):
     return {
         "enabled": get_settings().autofill_enabled,
         "playwright_installed": launch.installed(),
@@ -31,9 +29,7 @@ def autofill_status(db: Session = Depends(get_db), user: User = Depends(get_curr
 
 
 @router.post("/applications/{app_id}/autofill")
-def start_autofill(
-    app_id: int, body: AutofillIn, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)
-):
+def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user: Me):
     if not get_settings().autofill_enabled:
         raise HTTPException(403, "Form autofill is turned off on this server (AUTOFILL_ENABLED=false).")
     if not is_local(request):
@@ -58,5 +54,5 @@ def start_autofill(
 
 
 @router.get("/applications/{app_id}/autofill")
-def autofill_result(app_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def autofill_result(app_id: int, db: Db, user: Me):
     return launch.result(owned(db, user, Application, app_id))

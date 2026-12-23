@@ -64,7 +64,7 @@ def test_an_answer_given_as_json_text_is_accepted(monkeypatch):
 
 def test_an_answer_with_neither_tool_nor_json_is_an_error(monkeypatch):
     _post(monkeypatch, [{"type": "text", "text": "Sure, here you go."}])
-    with pytest.raises(L.LLMError, match="no structured output"):
+    with pytest.raises(L.LLMError, match="didn't answer with valid JSON"):
         _api("claude-sonnet-5-6").complete_json("s", "p", {"type": "object"})
 
 

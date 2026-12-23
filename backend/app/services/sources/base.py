@@ -17,6 +17,8 @@ from ...textutil import html_to_text, parse_iso, strip_tags
 from ..pay import Pay
 
 UA = "JobTracker/1.0 (personal job-search tool)"
+PAGE_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
+XML_HEADERS = {"Accept": "application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8"}
 
 INDIAN_PLACES = (
     "india", "bangalore", "bengaluru", "hyderabad", "secunderabad", "pune", "mumbai", "navi mumbai", "thane",
@@ -30,12 +32,17 @@ INDIAN_PLACES = (
 _INDIAN_RX = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in INDIAN_PLACES) + r")\b", re.I)
 _IN_CODE = re.compile(r"(?:^|[\s,/(|-])(?:IN|IND)(?=$|[\s,/)|-])")  # "Bengaluru, KA, IN", "IN, KA, Bengaluru"
 _US = re.compile(r"\b(?:USA?|United States|Indiana|Indianapolis)\b")  # "IN" is also Indiana's state code
+HOST = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
 
 
 def is_indian(location: str | None) -> bool:
     if not location:
         return False
     return bool(_INDIAN_RX.search(location) or (_IN_CODE.search(location) and not _US.search(location)))
+
+
+# What reading an answer of an unexpected shape raises.
+BAD_DATA = (ValueError, LookupError, TypeError, AttributeError)
 
 
 class DiscoveryError(RuntimeError):
@@ -146,7 +153,16 @@ def _title(slug: str) -> str:
     return re.sub(r"[-_]+", " ", slug).strip().title()
 
 
-def _json(r: httpx.Response, what: str) -> Any:
+def site_host(key: str) -> str:
+    """A careers site's address, from the address itself or a link to any page on it."""
+    host = re.sub(r"^https?://", "", key.strip().lower()).split("/")[0]
+    if not HOST.match(host):
+        raise ValueError(f"'{key}' isn't a careers site address (like careers.arm.com).")
+    return host
+
+
+def _ok(r: httpx.Response, what: str) -> httpx.Response:
+    """The answer, if it is one. Otherwise the error that says what's wrong: not found, rate-limited, refused..."""
     if r.status_code == 404:
         raise BoardNotFound(f"{what}: not found (the link or name may have changed).")
     if r.status_code == 429:
@@ -155,14 +171,23 @@ def _json(r: httpx.Response, what: str) -> Any:
         raise DiscoveryError(f"{what}: access refused ({r.status_code}).")
     if r.status_code >= 300:
         raise DiscoveryError(f"{what}: returned {r.status_code}.")
+    return r
+
+
+def _json(r: httpx.Response, what: str) -> Any:
     try:
-        return r.json()
+        return _ok(r, what).json()
     except ValueError:
         raise DiscoveryError(f"{what}: didn't return job data.") from None
 
 
 def _text(html: str | None) -> str:
     return html_to_text(html or "")[0] if html and "<" in html else (strip_tags(html) if html else "")
+
+
+def _texts(parts: Iterable[str | None]) -> str:
+    """Several pieces of HTML as one text, the empty ones left out."""
+    return "\n\n".join(t for t in map(_text, parts) if t)
 
 
 def _epoch(value: Any) -> datetime | None:
@@ -174,6 +199,19 @@ def _epoch(value: Any) -> datetime | None:
 
 def _join(parts: Iterable[str | None], sep: str = ", ") -> str:
     return sep.join(dict.fromkeys(p.strip() for p in parts if p and p.strip()))
+
+
+def _with(place: str, word: str | None) -> str:
+    """A place with a country (or "Remote") added, unless it says so already."""
+    return _join([place, word]) if word and word.lower() not in place.lower() else place
+
+
+def _dated(value: str | None, form: str) -> datetime | None:
+    """A date a site writes its own way: `form` is strptime's."""
+    try:
+        return datetime.strptime((value or "").strip(), form)
+    except ValueError:
+        return None
 
 
 def parse_xml(body: bytes, what: str) -> ET.Element:

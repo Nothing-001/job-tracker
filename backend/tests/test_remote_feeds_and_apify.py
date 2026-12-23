@@ -117,7 +117,6 @@ def test_apify_stops_at_the_monthly_cap(settings, usage):
     usage.write_text(json.dumps({"month": datetime.now(UTC).strftime("%Y-%m"), "jobs": 995}))
     with pytest.raises(S.DiscoveryError, match="used up"):
         S.fetch_apify(TERMS)
-    assert apify.jobs_left() == 5
 
 
 def test_apify_rejected_token(monkeypatch, settings, usage):

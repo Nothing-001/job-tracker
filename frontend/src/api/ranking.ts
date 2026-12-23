@@ -33,9 +33,9 @@ export interface RankingInfo {
   learned_ready: boolean
   learned_note: string
   model_trained_at: string | null
-  meaning: { state: 'ready' | 'missing' | 'downloading' | 'error' | 'no-packages'; detail: string; busy: boolean }
+  meaning: { state: 'ready' | 'missing' | 'downloading' | 'error'; detail: string; busy: boolean }
   providers: { at: string; postings: number; providers: ProviderResult[]; note?: string } | null
-  compare: { state: 'running' | 'done' | 'error'; detail: string } | null
+  compare: { state: 'running' | 'done' | 'error'; error: string | null } | null
 }
 
 export const rankingApi = {

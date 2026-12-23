@@ -475,16 +475,16 @@ def _radancy_site(pages):
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         return httpx.Response(200, text=pages[url]) if url in pages else httpx.Response(404)
-    return lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    return httpx.MockTransport(handler)
 
 
 def test_radancy_reads_the_sitemap_and_then_one_jobs_page(monkeypatch):
-    monkeypatch.setattr("app.services.sources.radancy.client", _radancy_site({
+    monkeypatch.setattr(S.polite, "transport", _radancy_site({
         "https://careers.arm.com/sitemap.xml": INDEX,
         "https://careers.arm.com/sitemap1.xml": URLSET,
         "https://careers.arm.com/job/bengaluru/senior-r-and-d-engineer-5g/33099/104468020960": JOB,
     }))
-    raws = fetch_radancy("careers.arm.com", "Arm", [])
+    raws = fetch_radancy("careers.arm.com", "Arm")
     assert [(r.title, r.location, r.india_checked, r.external_id) for r in raws] == [
         ("Senior R&D Engineer 5G", "Bengaluru", True, "104468020960"),
         ("Staff Engineer", "Cambridge", False, "104468020961"),
@@ -496,13 +496,13 @@ def test_radancy_reads_the_sitemap_and_then_one_jobs_page(monkeypatch):
 
 
 def test_radancy_with_an_empty_or_missing_sitemap_is_an_error_not_an_empty_board(monkeypatch):
-    monkeypatch.setattr("app.services.sources.radancy.client", _radancy_site({
+    monkeypatch.setattr(S.polite, "transport", _radancy_site({
         "https://careers.arm.com/sitemap.xml": "<urlset></urlset>"}))
     with pytest.raises(DiscoveryError):
-        fetch_radancy("careers.arm.com", "Arm", [])
-    monkeypatch.setattr("app.services.sources.radancy.client", _radancy_site({}))
+        fetch_radancy("careers.arm.com", "Arm")
+    monkeypatch.setattr(S.polite, "transport", _radancy_site({}))
     with pytest.raises(DiscoveryError):
-        fetch_radancy("careers.arm.com", "Arm", [])
+        fetch_radancy("careers.arm.com", "Arm")
 
 
 # ------------------------------------------------------------------ title searches on a company's own site
@@ -521,12 +521,12 @@ def _search_site(seen):
             return httpx.Response(200, json={"items": [{"requisitionList": [
                 {"Id": "77", "Title": "RF Engineer", "PrimaryLocation": "Hyderabad, India"}]}]})
         return httpx.Response(404)
-    return lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    return httpx.MockTransport(handler)
 
 
 def test_find_by_title_asks_each_sites_own_search(monkeypatch):
     seen = []
-    monkeypatch.setattr("app.services.sources.find.client", _search_site(seen))
+    monkeypatch.setattr(S.polite, "transport", _search_site(seen))
     wd = S.find_by_title("workday:acme.wd5/External", "Acme", "RF Engineer")
     assert [(r.title, r.location, r.url) for r in wd] == [
         ("RF Engineer", "Bengaluru", "https://acme.wd5.myworkdayjobs.com/External/job/Bengaluru/RF-Engineer_R1")]
