@@ -67,8 +67,8 @@ export function CalendarFeed() {
           </div>
           {!reachable && (
             <p className="hint-text">
-              This link works only on this laptop. Turn on the public link (Public link (on or off).cmd), then open this page
-              again, so Google Calendar and your phone can reach it.
+              This link works only on this laptop. Turn on the public link (Public link (on or off).cmd in job-tracker\scripts), then open
+              this page again, so Google Calendar and your phone can reach it.
             </p>
           )}
           {reachable && !forGoogle && (

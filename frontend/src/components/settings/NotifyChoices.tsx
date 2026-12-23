@@ -21,7 +21,7 @@ export function NotifyChoices({ value, onSave }: { value: NotifySettings; onSave
         When something stops working: Gmail needs reconnecting, a backup fails, the AI or a job check fails (at most once a day each)
       </Check>
       <Check {...tick('alert_setup')}>
-        A daily reminder to set up job alerts, until every site is done (run Set up job alerts.cmd on the laptop)
+        A daily reminder to set up job alerts, until every site is done (run Set up job alerts.cmd on the laptop, in job-tracker\scripts)
       </Check>
       <div className="inline">
         <Check {...tick('digest')}>A morning summary of the day's interviews, deadlines and follow-ups, at</Check>

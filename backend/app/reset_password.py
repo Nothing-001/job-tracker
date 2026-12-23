@@ -1,5 +1,5 @@
 """Forgot your email or password? Run this on the computer the app runs on (or double-click "Reset password" in the
-project folder). It shows the accounts in your database and lets you choose a new password for one of them.
+scripts folder). It shows the accounts in your database and lets you choose a new password for one of them.
 
     .venv\\Scripts\\python -m app.reset_password
 

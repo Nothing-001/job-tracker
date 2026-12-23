@@ -159,8 +159,8 @@ def verdict(r: dict) -> str:
     if r.get("backend_state") != "Running":
         return "Tailscale isn't connected. Open Tailscale, sign in and switch it on."
     if not r.get("funnel_on") and not r.get("private_on"):
-        return ("Both links are off. Double-click Public link (on or off).cmd, or Private link (on or off).cmd to "
-                "reach the app only from your own devices signed in to Tailscale.")
+        return ("Both links are off. In the scripts folder, double-click Public link (on or off).cmd, or Private link (on or "
+                "off).cmd to reach the app only from your own devices signed in to Tailscale.")
     if not r.get("app_ok"):
         return "Job Tracker isn't running. Double-click Start in background.vbs and give it a minute."
     if not r.get("local_ok"):

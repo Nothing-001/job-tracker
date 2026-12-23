@@ -6,6 +6,7 @@ rem Google Calendar's servers can't reach a private link, so a Google Calendar s
 rem only updates while the public link is on. Turning this on turns the public link off, and the other way round.
 rem Needs Tailscale (https://tailscale.com/download/windows), signed in. No administrator rights needed.
 setlocal
+cd /d "%~dp0..\backend"
 set "TS=%ProgramFiles%\Tailscale\tailscale.exe"
 if not exist "%TS%" set "TS=tailscale"
 "%TS%" version >nul 2>&1
@@ -17,12 +18,12 @@ if errorlevel 1 (
     exit /b 1
 )
 set "MODE=off"
-for /f %%m in ('"%~dp0backend\.venv\Scripts\python.exe" -m app.public_link 2^>nul') do set "MODE=%%m"
+for /f %%m in ('.venv\Scripts\python.exe -m app.public_link 2^>nul') do set "MODE=%%m"
 if "%MODE%"=="private" goto isOn
 
 if "%MODE%"=="public" (
     echo The public link is on: turning it off first...
-    "%TS%" funnel --bg 8000 off >nul
+    "%TS%" funnel --https=443 off >nul
 )
 echo Turning on Job Tracker's private link...
 "%TS%" serve --bg 8000
@@ -49,6 +50,7 @@ choice /c YN /m "Turn it off"
 if errorlevel 2 exit /b 0
 "%TS%" serve --https=443 off
 echo.
-echo The private link is off.
+for /f %%m in ('.venv\Scripts\python.exe -m app.public_link 2^>nul') do set "MODE=%%m"
+if "%MODE%"=="off" (echo The private link is off.) else (echo That didn't work: the private link is STILL ON. Try again, or sign out of Tailscale.)
 echo.
 pause

@@ -10,12 +10,19 @@ __pycache__/
 .env
 data/
 
+.mypy_cache/
+.ruff_cache/
+*.log
+
 # Node
 node_modules/
 dist/
 *.tsbuildinfo
-.mypy_cache/
-.ruff_cache/
+*.local
+
+# Editors
+.vscode/
+.idea/
 
 # End-to-end test output
 frontend/e2e/test-results/
