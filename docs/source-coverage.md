@@ -76,7 +76,7 @@ Read through each platform's public job-board feed, the one it publishes for car
 | **Personio** | `<company>.jobs.personio.de/xml` | **New**: Personio, 74 jobs. Some companies' sites opt out in robots.txt (GoStudent does); the app skips those. |
 | **Breezy HR** | `<company>.breezy.hr/json` | **New**: read (demo board, 3 jobs) |
 | **Teamtailor** | `<company>.teamtailor.com/jobs.rss` | **New**: Teamtailor, 11 jobs with locations |
-| **Rippling** | `ats.rippling.com/api/v2/board/<company>/jobs` | **New**: Rippling, 755 jobs (88 in India) over 8 pages |
+| **Rippling** | `ats.rippling.com/api/v2/board/<company>/jobs`; each job's description from its public API, `api.rippling.com` | **New**: Rippling, 755 jobs (88 in India) over 8 pages |
 | SAP SuccessFactors | Not read | Its RSS link answers 404 on the sites tried (SAP, Siemens, Nutanix). |
 | iCIMS, Taleo, Jobvite | Not read | No public jobs API, only web pages that differ by company. |
 | Darwinbox, Keka | Not read | No documented public jobs feed. |

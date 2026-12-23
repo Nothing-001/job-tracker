@@ -8,6 +8,7 @@ from .eightfold import eightfold_details
 from .lookup import eightfold_job, oracle_job, smartrecruiters_posting, workday_path
 from .oracle import oracle_details, oracle_site
 from .radancy import radancy_details
+from .rippling import rippling_details
 from .smartrecruiters import smartrecruiters_details
 from .workday import workday_details, workday_site
 
@@ -41,6 +42,7 @@ READERS: dict[str, Callable[[str, str, str | None, str], Details]] = {
     "eightfold": _eightfold,
     "smartrecruiters": _smartrecruiters,
     "radancy": lambda _key, url, _external_id, _what: radancy_details(url),
+    "rippling": lambda slug, url, _external_id, what: rippling_details(slug, url, what),
 }
 
 

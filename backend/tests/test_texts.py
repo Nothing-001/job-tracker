@@ -26,6 +26,7 @@ SITES = {
         {"items": [{"ExternalDescriptionStr": TEXT, "PrimaryLocation": "Noida, India"}]}),
     "eightfold:acme.com": ("https://acme.eightfold.ai/careers/job/563121777082903", {"data": {"jobDescription": TEXT}}),
     "smartrecruiters:acme": ("https://jobs.smartrecruiters.com/acme/7444", {"jobAd": {"sections": {"job": {"text": TEXT}}}}),
+    "rippling:acme": ("https://ats.rippling.com/acme/jobs/854ee9f5-885b-4c76", {"description": {"role": TEXT, "company": ""}}),
     "radancy:careers.arm.com": ("https://careers.arm.com/job/noida/sde/33099/104468020960", PAGE),
 }
 

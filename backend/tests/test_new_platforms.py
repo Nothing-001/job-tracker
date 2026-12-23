@@ -5,6 +5,7 @@ import pytest
 
 from app.services import closing, filters
 from app.services import sources as S
+from app.services.sources.rippling import rippling_details
 
 from .test_discovery import TERMS, _mock
 
@@ -136,6 +137,20 @@ def test_rippling_pages_through_the_board(monkeypatch):
     _mock(monkeypatch, handler)
     raws = S.fetch_rippling("acme", "Acme")
     assert len(raws) == 6 and raws[0].location == "Bengaluru, India"
+
+
+def test_a_rippling_job_says_what_the_role_is_before_what_the_company_is(monkeypatch):
+    def handler(request):
+        if request.url.host == "ats.rippling.com":
+            return httpx.Response(200, json={"items": [{"id": "x", "name": "SDE", "url": "https://ats.rippling.com/acme/jobs/854ee9f5-885b"}], "totalPages": 1})
+        assert str(request.url) == "https://api.rippling.com/platform/api/ats/v1/board/acme/jobs/854ee9f5-885b"
+        return httpx.Response(200, json={"createdOn": "2026-01-02T03:04:05-08:00", "description": {
+            "company": "<p>Founded 15 years ago.</p>", "role": "<ul><li>Java</li><li>1+ years of experience</li></ul>"}})
+
+    _mock(monkeypatch, handler)
+    [raw] = S.fetch_rippling("acme", "Acme")
+    assert raw.details() == {"description": "Java\n\n1+ years of experience\n\nFounded 15 years ago."}
+    assert rippling_details("acme", "https://ats.rippling.com/acme/jobs", "Acme") == {}  # no job in the link
 
 
 def test_rippling_keeps_earlier_pages_when_a_later_one_fails(monkeypatch):
