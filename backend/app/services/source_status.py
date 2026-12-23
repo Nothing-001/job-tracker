@@ -11,8 +11,9 @@ from . import catalog
 from . import sources as S
 from .fetching import plan_sources, search_terms
 from .filters import DROP_REASONS
+from .job_boards import JOB_BOARDS
 from .registry import BOARDS
-from .source_labels import ALERT_PLATFORMS, alert_coverage
+from .source_labels import alert_coverage
 from .sources import DiscoveryError
 
 
@@ -94,8 +95,7 @@ def _boards(prefs: Preferences, last: _LastCheck) -> list[dict]:
 def _alerts(db: Session, user: User) -> list[dict]:
     coverage = alert_coverage(db, user.id)
     none_yet = {"emails": 0, "jobs": 0, "last_email": None}
-    return [{"id": pid, "name": name, "setup_url": url, **none_yet, **coverage.get(pid, {})}
-            for pid, name, _, url in ALERT_PLATFORMS]
+    return [{"id": b.id, "name": b.name, "setup_url": b.url, **none_yet, **coverage.get(b.id, {})} for b in JOB_BOARDS]
 
 
 def last_run(report: dict) -> dict | None:

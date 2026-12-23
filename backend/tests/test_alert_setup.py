@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from app import alert_setup as A
 from app.services import catalog
-from app.services.source_labels import ALERT_PLATFORMS
+from app.services.job_boards import JOB_BOARDS
 
 
 def test_every_job_board_with_a_page_and_every_unreadable_company_is_listed_once():
@@ -12,7 +12,7 @@ def test_every_job_board_with_a_page_and_every_unreadable_company_is_listed_once
     ids = [s.id for s in got]
     assert len(ids) == len(set(ids))
     boards = {s.id for s in got if s.kind == "board"}
-    assert boards == {f"board:{pid}" for pid, _, _, url in ALERT_PLATFORMS if url}
+    assert boards == {f"board:{b.id}" for b in JOB_BOARDS if b.url}
     companies = {s.id for s in got if s.kind == "company"}
     unreadable = {f"company:{c.id}" for c in catalog.CATALOG if not c.sources}
     assert companies <= unreadable

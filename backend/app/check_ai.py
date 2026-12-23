@@ -8,16 +8,17 @@ It reads the same .env as the server and makes one small real request to each pr
 import sys
 import time
 
+from pydantic import BaseModel
+
+from .ai_models import schema
 from .config import get_settings
 from .llm import LLMError, get_llm
 from .textutil import console_safe
 
-SCHEMA = {
-    "type": "object",
-    "properties": {"rewritten": {"type": "string"}, "score": {"type": "integer"}},
-    "required": ["rewritten", "score"],
-    "additionalProperties": False,
-}
+
+class Rewritten(BaseModel):
+    rewritten: str
+    score: int
 
 
 def try_one(llm) -> bool:
@@ -31,7 +32,7 @@ def try_one(llm) -> bool:
             "You review resume bullets. Never invent facts.",
             "Rewrite this bullet to be concise and give the original a 0-100 score:\n"
             "'Was responsible for working on making a web dashboard for tracking things'",
-            SCHEMA,
+            schema(Rewritten),
             task="check",
         )
     except LLMError as e:

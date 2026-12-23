@@ -17,6 +17,8 @@ import logging
 import os
 import shutil
 import sqlite3
+import sys
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -76,17 +78,10 @@ def _copy(src: Path, dest: Path) -> tuple[Path, dict]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     part.unlink(missing_ok=True)
-    source = sqlite3.connect(src, timeout=30)
-    try:
-        target = sqlite3.connect(part)
-        try:
-            source.backup(target)
-            # The live database uses a write-ahead log; the copy shouldn't need one, so it stays a single file.
-            target.execute("PRAGMA journal_mode=DELETE")
-        finally:
-            target.close()
-    finally:
-        source.close()
+    with closing(sqlite3.connect(src, timeout=30)) as source, closing(sqlite3.connect(part)) as target:
+        source.backup(target)
+        # The live database uses a write-ahead log; the copy shouldn't need one, so it stays a single file.
+        target.execute("PRAGMA journal_mode=DELETE")
     try:
         check = verify(part, src)
     except BackupError:
@@ -100,24 +95,16 @@ def verify(copy: Path, live: Path | None = None) -> dict:
     """Open a copy read-only and check it: SQLite's integrity check, every table readable, and (given the live
     database) the same tables and at least as many applications and users. Raises BackupError if it fails."""
     try:
-        con = sqlite3.connect(f"file:{copy.as_posix()}?mode=ro", uri=True)
-    except sqlite3.Error as e:
-        raise BackupError(f"The copy can't be opened: {e}") from e
-    try:
-        result = con.execute("PRAGMA integrity_check").fetchone()
-        if not result or result[0] != "ok":
-            raise BackupError(f"The copy failed SQLite's integrity check: {result[0] if result else 'no answer'}")
-        rows = _table_rows(con)
+        with closing(read_only(copy)) as con:
+            result = con.execute("PRAGMA integrity_check").fetchone()
+            if not result or result[0] != "ok":
+                raise BackupError(f"The copy failed SQLite's integrity check: {result[0] if result else 'no answer'}")
+            rows = table_rows(con)
     except sqlite3.Error as e:
         raise BackupError(f"The copy can't be read: {e}") from e
-    finally:
-        con.close()
     if live is not None and live.is_file():
-        lcon = sqlite3.connect(live, timeout=30)  # read only; a plain connection works while the app has it open
-        try:
-            live_rows = _table_rows(lcon)
-        finally:
-            lcon.close()
+        with closing(sqlite3.connect(live, timeout=30)) as con:  # a plain connection works while the app has it open
+            live_rows = table_rows(con)
         missing = sorted(set(live_rows) - set(rows))
         if missing:
             raise BackupError(f"The copy lacks tables: {', '.join(missing)}")
@@ -128,7 +115,12 @@ def verify(copy: Path, live: Path | None = None) -> dict:
     return {"tables": len(rows), "rows": rows, "bytes": copy.stat().st_size}
 
 
-def _table_rows(con: sqlite3.Connection) -> dict[str, int]:
+def read_only(file: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{file.as_posix()}?mode=ro", uri=True, timeout=10)
+
+
+def table_rows(con: sqlite3.Connection) -> dict[str, int]:
+    """How many rows each table has."""
     names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
     return {n: con.execute(f'SELECT count(*) FROM "{n}"').fetchone()[0] for n in names}
 
@@ -158,28 +150,21 @@ def status() -> dict:
     """The newest automatic copy, whether the mirror has it, and the last restore check, for Settings."""
     from .check_restore import last_result
 
-    copies = automatic_copies()
-    target = mirror_folder()
-    if not copies:
-        return {"enabled": sqlite_file(get_settings().database_url) is not None and get_settings().backup_keep > 0,
-                "newest": None, "count": 0, "mirror": str(target) if target else None, "mirrored": False,
-                "restore": last_result()}
-    newest = copies[-1]
+    s, copies, target = get_settings(), automatic_copies(), mirror_folder()
+    newest = copies[-1] if copies else None
     return {
-        "restore": last_result(),
-        "enabled": True,
-        "newest": {"name": newest.name, "at": datetime.fromtimestamp(newest.stat().st_mtime).isoformat(timespec="seconds"),
-                   "bytes": newest.stat().st_size},
+        "enabled": newest is not None or (sqlite_file(s.database_url) is not None and s.backup_keep > 0),
+        "newest": newest and {"name": newest.name, "bytes": newest.stat().st_size,
+                              "at": datetime.fromtimestamp(newest.stat().st_mtime).isoformat(timespec="seconds")},
         "count": len(copies),
         "mirror": str(target) if target else None,
-        "mirrored": bool(target and (target / newest.name).exists()),
+        "mirrored": bool(target and newest and (target / newest.name).exists()),
+        "restore": last_result(),
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     """python -m app.backup [--verify]: check every copy in data/backups (and the mirror), or make one now."""
-    import sys
-
     args = sys.argv[1:] if argv is None else argv
     if "--verify" in args:
         found = automatic_copies() + sorted(folder().glob("jobtracker-before-*.db"))
@@ -197,7 +182,6 @@ def main(argv: list[str] | None = None) -> int:
     made = backup_if_due(force=True)
     print(f"Made {made}" if made else "Nothing to copy (not a SQLite database file, or backups are off).")
     return 0
-
 
 
 def mirror_folder() -> Path | None:

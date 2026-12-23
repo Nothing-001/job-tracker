@@ -22,7 +22,7 @@ def fetch_greenhouse(slug: str, company: str | None = None) -> list[RawPosting]:
             title=j.get("title") or "",
             company=j.get("company_name") or company or _title(slug),
             location=(j.get("location") or {}).get("name"),
-            description=html_to_text(htmllib.unescape(j.get("content") or ""))[0],
+            description=html_to_text(htmllib.unescape(j.get("content") or "")),
             posted_at=parse_iso(j.get("first_published") or j.get("updated_at")),
         )
         for j in data.get("jobs", [])

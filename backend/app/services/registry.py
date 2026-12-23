@@ -24,7 +24,8 @@ from ..config import Settings
 from ..models import JobPosting, SourceStat, User
 from ..user_settings import Preferences
 from . import sources as S
-from .sources import RawPosting, SearchTerms
+from .job_boards import JOB_BOARDS
+from .sources import RawPosting, SearchTerms, kind_of
 
 
 # ------------------------------------------------------------------ search APIs and feeds a check reads
@@ -123,7 +124,7 @@ class Entry:
     cost: str
     restrictions: str  # the site's own rules the app keeps to
     kinds: tuple[str, ...] = ()  # source-token kinds whose jobs and checks count for this entry
-    alert: str | None = None  # alert-email platform id (source_labels.ALERT_PLATFORMS) whose jobs count here
+    alert: str | None = None  # the job board (job_boards.py) whose alert jobs count here
     reason: str = ""  # why it isn't read directly (empty when it is)
     url: str | None = None
 
@@ -137,51 +138,17 @@ GROUPS = {
 }
 
 _ALERTS_ONLY = "Read through its job-alert emails (Gmail), which the app reads like any other email."
-_TERMS = "Its terms forbid automated collection, so the app doesn't read the site. "
 _FREE = "Free"
 
 REGISTRY: tuple[Entry, ...] = (
     # Job boards: none can be read directly. Each is covered by its alert emails, and many of their jobs also reach
     # the app from the company's own board, JSearch (Google for Jobs) or the twin lookup.
-    Entry("linkedin", "LinkedIn", "boards", "Job-alert emails", _FREE, "No scraping or automation (User Agreement 8.2).",
-          kinds=(), alert="linkedin", url="https://www.linkedin.com/jobs/",
-          reason=_TERMS + "Its job API is only for posting jobs, by approved partners. " + _ALERTS_ONLY +
-          " Jobs from LinkedIn alerts are matched to the company's own careers site where possible."),
-    Entry("naukri", "Naukri", "boards", "Job-alert emails", _FREE, "No robots or crawling (Info Edge terms).",
-          alert="naukri", url="https://www.naukri.com/", reason=_TERMS + "No public API. " + _ALERTS_ONLY),
-    Entry("indeed", "Indeed", "boards", "Job-alert emails", _FREE, "No scraping; its Publisher API closed to new users.",
-          alert="indeed", url="https://in.indeed.com/", reason=_TERMS + "No open API. " + _ALERTS_ONLY),
-    Entry("glassdoor", "Glassdoor", "boards", "Job-alert emails", _FREE, "No scraping; its API is closed.",
-          alert="glassdoor", url="https://www.glassdoor.co.in/Job/index.htm", reason=_TERMS + "No open API. " + _ALERTS_ONLY),
-    Entry("instahyre", "Instahyre", "boards", "Job-alert emails", _FREE, "Its terms page refuses automated readers (403).",
-          alert="instahyre", url="https://www.instahyre.com/",
-          reason="Jobs are shown to signed-in candidates, and its terms couldn't be confirmed to allow reading. " + _ALERTS_ONLY),
-    Entry("cutshort", "Cutshort", "boards", "Job-alert emails", _FREE,
-          "Terms §7: no systematic or automated data collection. Its API is for approved customers.",
-          alert="cutshort", url="https://cutshort.io/jobs", reason=_TERMS + _ALERTS_ONLY),
-    Entry("hirist", "hirist", "boards", "Job-alert emails", _FREE, "Info Edge terms: no robots or crawling.",
-          alert="hirist", url="https://www.hirist.tech/", reason=_TERMS + _ALERTS_ONLY),
-    Entry("iimjobs", "iimjobs", "boards", "Job-alert emails", _FREE, "Info Edge terms: no robots or crawling.",
-          alert="iimjobs", url="https://www.iimjobs.com/", reason=_TERMS + _ALERTS_ONLY),
-    Entry("wellfound", "Wellfound (AngelList Talent)", "boards", "Job-alert emails", _FREE,
-          "Terms §III: no automated harvesting.", alert="wellfound", url="https://wellfound.com/jobs",
-          reason=_TERMS + _ALERTS_ONLY + " Many of its startups also post on Greenhouse, Lever or Ashby, which the app reads."),
+    *(Entry(b.id, b.name, "boards", "Job-alert emails", _FREE, b.rules, alert=b.id, url=b.url, reason=b.why + _ALERTS_ONLY)
+      for b in JOB_BOARDS if b.why),
     Entry("yc", "Y Combinator: Work at a Startup", "boards", "Company boards (YC startups group)", _FREE,
           "Its terms forbid scraping; it has no public jobs API.", url="https://www.workatastartup.com/jobs",
           reason="The site isn't read. Instead, YC startups hiring in India are in the catalog (the \"Y Combinator "
           "startups\" group) and read from their own Greenhouse, Lever, Ashby or other boards."),
-    Entry("foundit", "foundit (Monster India)", "boards", "Job-alert emails", _FREE, "Refuses automated readers (403).",
-          alert="foundit", url="https://www.foundit.in/", reason="Its site refuses the app (HTTP 403). " + _ALERTS_ONLY),
-    Entry("internshala", "Internshala", "boards", "Job-alert emails", _FREE, "No public API.", alert="internshala",
-          url="https://internshala.com/", reason="No public API, and its terms couldn't be read. " + _ALERTS_ONLY),
-    Entry("unstop", "Unstop", "boards", "Job-alert emails", _FREE, "No public API.", alert="unstop",
-          url="https://unstop.com/jobs", reason="No public API, and its terms couldn't be read. " + _ALERTS_ONLY),
-    Entry("peerlist", "Peerlist", "boards", "Job-alert emails", _FREE, "Its terms page refuses automated readers (403).",
-          alert="peerlist", url="https://peerlist.io/jobs", reason="No public API, and its terms couldn't be read. " + _ALERTS_ONLY),
-    *(Entry(pid, name, "boards", "Job-alert emails", _FREE, "No public API.", alert=pid, url=url,
-            reason="No public API. " + _ALERTS_ONLY)
-      for pid, name, url in (("apna", "apna", "https://apna.co/"), ("shine", "Shine", "https://www.shine.com/"),
-                             ("timesjobs", "TimesJobs", "https://www.timesjobs.com/"))),
     Entry("remotive", "Remotive", "remote", "Not read", _FREE, "robots.txt disallows its API for automated tools.",
           url="https://remotive.com/", reason="Its robots.txt asks automated tools not to read its API, so the app doesn't."),
     Entry("themuse", "The Muse", "search", "Not read", _FREE, "", url="https://www.themuse.com/",
@@ -264,10 +231,6 @@ def record_checks(db: Session, user: User, results: list, resolved: dict | None 
 
 
 # ------------------------------------------------------------------ the registry view
-def _kind(source: str) -> str:
-    return source.split(":", 1)[0]
-
-
 def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt else None
 
@@ -276,7 +239,7 @@ def registry(db: Session, user: User, prefs: Preferences, s: Settings, planned: 
     """Every registry entry with its status and numbers. `planned` are the tokens your settings select now."""
     stats: dict[str, list[SourceStat]] = defaultdict(list)
     for st in db.scalars(select(SourceStat).where(SourceStat.user_id == user.id)):
-        stats[_kind(st.source)].append(st)
+        stats[kind_of(st.source)].append(st)
     jobs: dict[str, int] = defaultdict(int)
     alert_jobs: dict[str, int] = defaultdict(int)
     for source, n in db.execute(
@@ -288,11 +251,11 @@ def registry(db: Session, user: User, prefs: Preferences, s: Settings, planned: 
             alert_jobs[key] += n
     also: dict[str, int] = defaultdict(int)
     for (on,) in db.execute(select(JobPosting.also_on).where(JobPosting.user_id == user.id, JobPosting.also_on.is_not(None))):
-        for src in set(map(_kind, on or [])):
+        for src in set(map(kind_of, on or [])):
             also[src] += 1
     planned_kinds: dict[str, int] = defaultdict(int)
     for t in planned:
-        planned_kinds[_kind(t)] += 1
+        planned_kinds[kind_of(t)] += 1
     alert_ids = {e.alert for e in REGISTRY if e.alert}
 
     out = []

@@ -30,7 +30,6 @@ also be marked closed by hand, which, unlike Dismiss, says nothing about whether
 """
 
 import logging
-import re
 from collections import Counter
 from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
@@ -46,7 +45,7 @@ from sqlalchemy.orm import Session
 from ..clock import utcnow
 from ..config import get_settings
 from ..models import JobPosting, User
-from ..textutil import norm_company
+from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences, preferences_of
 from .fetching import SourceResult
 from .filters import fits_settings
@@ -60,8 +59,10 @@ from .sources import (
     RawPosting,
     blocked_host,
     find_by_title,
+    kind_of,
     lookup_resting,
     parse_source,
+    polite,
     still_open,
 )
 
@@ -90,7 +91,6 @@ SITE_LIMITS = {"himalayas.app": 15}  # a job board holding many of your jobs, no
 TOTAL = 40  # and in all
 SILENT = 3  # lookups a site leaves unanswered in one check before it's asked about one job a check, until it answers
 ACTIVE = ("new", "saved", "added")
-_WD_CENTRE = re.compile(r"\.(wd\d{1,3})\.myworkday(?:jobs|site)\.com$")
 
 Lookup = Callable[[str, str | None, str | None], bool | None]
 Resting = Callable[[str, str | None], bool]
@@ -100,19 +100,11 @@ Results = list[tuple[SourceResult, list[RawPosting]]]
 ANSWER = {True: "open", False: "gone", None: "unclear"}
 
 
-def norm_title(title: str | None) -> str:
-    return " ".join(re.findall(r"[a-z0-9+#]+", (title or "").lower()))
-
-
-def _kind(source: str) -> str:
-    return source.split(":", 1)[0]
-
-
 def _site(url: str | None, source: str) -> str:
     """What a lookup counts against: the host, or for Workday the data centre its rate limits apply to."""
     host = urlsplit(url or "").hostname or source
-    m = _WD_CENTRE.search(host)
-    return f"workday-{m.group(1)}" if m else host
+    centre = polite.workday_centre(host)
+    return f"workday-{centre}" if centre else host
 
 
 def _close(p: JobPosting, now: datetime, by: str = "check") -> None:
@@ -139,16 +131,16 @@ def set_closed(p: JobPosting, closed: bool, now: datetime | None = None) -> None
 def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
     """The same job on the company's own site: the same title (or nearly, for a long one), and when several
     match, the one in the same city. Ambiguous means none."""
-    want = norm_title(p.title)
+    want = norm_text(p.title)
     if not want:
         return None
-    same = [r for r in raws if norm_title(r.title) == want]
+    same = [r for r in raws if norm_text(r.title) == want]
     if not same and len(want.split()) >= 6:
         w = set(want.split())
-        same = [r for r in raws if len(w & set(norm_title(r.title).split())) / len(w | set(norm_title(r.title).split())) >= 0.9]
+        same = [r for r in raws if len(w & set(norm_text(r.title).split())) / len(w | set(norm_text(r.title).split())) >= 0.9]
     if len(same) > 1 and p.location:
-        city = norm_title(p.location.split(",")[0])
-        near = [r for r in same if city and city in norm_title(r.location)]
+        city = norm_text(p.location.split(",")[0])
+        near = [r for r in same if city and city in norm_text(r.location)]
         same = near or same
     return same[0] if len(same) == 1 else None
 
@@ -165,7 +157,7 @@ def _followed(p: JobPosting) -> tuple[str, str | None, str | None] | None:
             token = parse_source(p.url or "")
         except ValueError:
             token = "page"  # a careers site the app has no reader for: the job's own page
-        return (token, p.url, None) if _kind(token) in CHECKS or _kind(token) in LISTED_ONLY else None
+        return (token, p.url, None) if kind_of(token) in CHECKS or kind_of(token) in LISTED_ONLY else None
     return p.source, p.url, p.external_id
 
 
@@ -186,13 +178,13 @@ def check_now(p: JobPosting, lookup: Lookup | None = None, now: datetime | None 
     "open" counts as seeing the job and reopens one a check had closed. "gone" only reports: a check closes a job
     on answers from different days, or you do."""
     followed = _followed(p)
-    if followed is None or _kind(followed[0]) not in CHECKS:
+    if followed is None or kind_of(followed[0]) not in CHECKS:
         return "unsupported", None
     src, url, eid = followed
     still = (lookup or still_open)(src, url, eid)
     if still is True:
         _open(p, now or utcnow())
-    return ANSWER[still], _where(_kind(src), p.company)
+    return ANSWER[still], _where(kind_of(src), p.company)
 
 
 @dataclass
@@ -242,9 +234,9 @@ def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
             keys.add(dedupe_key(raw.company, raw.title, raw.location, raw.url))
             out.counts[raw.source] += 1
             out.whole[raw.source] = out.whole.get(raw.source, True) and complete
-            if raw.url and _kind(raw.source) in COMPANY_SITES:
+            if raw.url and kind_of(raw.source) in COMPANY_SITES:
                 out.by_company.setdefault(norm_company(raw.company), []).append(raw)
-                if res.ok and _kind(raw.source) in SEARCHABLE:
+                if res.ok and kind_of(raw.source) in SEARCHABLE:
                     out.searchable.setdefault(norm_company(raw.company), raw.source)
     out.suspect = sorted(s for s, n in out.counts.items() if previous.get(s, 0) >= 10 and n < previous[s] * SHRINK)
     for s in out.suspect:
@@ -271,7 +263,7 @@ def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: 
         if twin := _twin(p, seen.by_company.get(norm_company(p.company), [])):
             _follow(p, twin)
             twins += 1
-    waiting = [p for p in _without_twin(db, user) if norm_company(p.company) in seen.searchable and norm_title(p.title)
+    waiting = [p for p in _without_twin(db, user) if norm_company(p.company) in seen.searchable and norm_text(p.title)
                and (p.checked_at is None or now - p.checked_at >= TWIN_RETRY)]
     waiting = sorted(waiting, key=lambda p: p.checked_at or datetime.min)[:TWIN_SEARCHES]
     if not waiting:
@@ -305,7 +297,7 @@ def _follow(p: JobPosting, twin: RawPosting) -> None:
 def _judge(p: JobPosting, ask: _Ask, seen: _Listed, now: datetime) -> _Ask | Literal["close"] | None:
     """What this check says about a job its site didn't list: close it, ask its site (`ask`), or neither. Counts the
     listings in a row that didn't have it."""
-    kind = _kind(ask.src)
+    kind = kind_of(ask.src)
     if p.closed_at:  # closed by a check: looked up once more, in case its site erred
         ask.confirm = True
         due = now - p.closed_at >= CONFIRM and (p.checked_at or p.closed_at) <= p.closed_at
@@ -398,7 +390,7 @@ class _Tracker:
             answers = list(pool.map(lambda a: lookup(a.src, a.url, a.eid), picked))
         for a, still in zip(picked, answers, strict=True):
             a.p.checked_at = self.now
-            self.tally.setdefault(_kind(a.src), Counter())[ANSWER[still]] += 1
+            self.tally.setdefault(kind_of(a.src), Counter())[ANSWER[still]] += 1
             if still is not None:
                 self.answered.add(a.site)
             if still is True:

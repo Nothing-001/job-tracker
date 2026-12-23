@@ -229,12 +229,18 @@ def _documented_api(host: str, path: str) -> bool:
     return any(_on(host, h) and path.startswith(p) for h, p in DOCUMENTED_APIS)
 
 
+def workday_centre(host: str) -> str | None:
+    """The Workday data centre a company's site runs on (wd5 for adobe.wd5.myworkdayjobs.com)."""
+    m = _WD_CENTRE.match(host.lower())
+    return m.group(1) if m else None
+
+
 def _pace_key(host: str) -> tuple[str, float, str | None]:
     """Which queue a request waits in, how far apart its requests go, and the Workday data centre if any. Queues
     are per site, except that Workday companies on one data centre (wd1, wd5...) share one."""
     host = host.lower()
-    if m := _WD_CENTRE.match(host):
-        return m.group(1), max(WORKDAY_INTERVAL, HOST_INTERVALS.get(host, 0.0)), m.group(1)
+    if centre := workday_centre(host):
+        return centre, max(WORKDAY_INTERVAL, HOST_INTERVALS.get(host, 0.0)), centre
     return host, HOST_INTERVALS.get(host, MIN_INTERVAL), None
 
 
@@ -261,7 +267,7 @@ def _cool_down(host: str, asked: str | None = None) -> None:
     """The site rate-limited the app even after waiting: send it nothing more for a while. When a second company
     on the same Workday data centre does the same, the whole data centre is left alone."""
     host = host.lower()
-    centre = _pace_key(host)[2]
+    centre = workday_centre(host)
     wait = min(max(COOLDOWN, retry_after(asked) or 0.0), COOLDOWN_MAX)
     now = time.monotonic()
     whole = False
@@ -302,7 +308,7 @@ def _bot_checked_by(host: str) -> None:
     with one and none has worked in between, the data centre is refusing the app: all of it is left alone too, so
     the app stops asking a site that has said no again and again."""
     host = host.lower()
-    centre = _pace_key(host)[2]
+    centre = workday_centre(host)
     whole = False
     with _pace_guard:
         until = time.monotonic() + BOT_CHECK_WAIT
@@ -321,7 +327,7 @@ def _bot_checked_by(host: str) -> None:
 
 def _bot_check_cleared(host: str) -> None:
     """A Workday company answered normally: its data centre isn't refusing the app, so the count starts again."""
-    centre = _pace_key(host.lower())[2]
+    centre = workday_centre(host)
     if centre:
         with _pace_guard:
             _bot_centres.pop(centre, None)
@@ -330,7 +336,7 @@ def _bot_check_cleared(host: str) -> None:
 def _rest(host: str, now: float) -> DiscoveryError | None:
     """Why the app is leaving this site alone right now, if it is: a bot check (the site's own, or its whole Workday
     data centre's) or a cool-down after being rate-limited. Call with _pace_guard held."""
-    centre = _pace_key(host)[2]
+    centre = workday_centre(host)
     if _bot_checked.get(host, 0.0) > now or (centre and _bot_centre_until.get(centre, 0.0) > now):
         return BotCheck(host)
     if centre and _cooldown.get(centre, 0.0) > now:
@@ -349,7 +355,7 @@ def resting(host: str) -> bool:
 
 def _check_cooldown(host: str) -> None:
     host = host.lower()
-    centre = _pace_key(host)[2]
+    centre = workday_centre(host)
     now = time.monotonic()
     with _pace_guard:
         if centre and centre in _bot_centre_until and _bot_centre_until[centre] <= now:

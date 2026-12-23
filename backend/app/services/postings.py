@@ -224,8 +224,7 @@ def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Prefere
 def safe_fetch(url: str, max_bytes: int = 2_000_000) -> tuple[str, str]:
     """Fetch a public web page, re-checking every redirect hop. Returns (final_url, visible_text)."""
     final, body, encoding = S.safe_get(url, ("html", "text"), max_bytes)
-    text, _ = html_to_text(body.decode(encoding or "utf-8", errors="replace"))
-    return final, text
+    return final, html_to_text(body.decode(encoding or "utf-8", errors="replace"))
 
 
 def _have_already(db: Session, user: User, raw: RawPosting, key: str) -> JobPosting | None:

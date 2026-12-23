@@ -24,6 +24,7 @@ from .base import (
     SlowDown,
     _title,
     blocked_host,
+    kind_of,
     site_host,
 )
 from .breezy import fetch_breezy
@@ -266,7 +267,7 @@ def board_label(token: str) -> str:
 
 
 def platform_name(token: str) -> str:
-    kind = token.split(":", 1)[0]
+    kind = kind_of(token)
     if kind == "auto":
         return "auto-detect"
     p = PLATFORMS.get(kind)

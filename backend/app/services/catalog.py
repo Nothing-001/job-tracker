@@ -11,8 +11,9 @@ tools to stay away are listed as portals instead. Companies move platforms now a
 Discover shows any that stopped working.
 """
 
-from dataclasses import dataclass, field, replace
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from urllib.parse import urlencode
 
 from .catalog_boards import BOARDS
 from .catalog_yc import YC
@@ -42,7 +43,6 @@ class Company:
     portal: str | None = None
     default: bool = True  # selected unless you change your list
     note: str = ""
-    tags: tuple[str, ...] = field(default=())
     added: str = ""  # the day it joined the list, for the "new employers" button in Settings
 
 
@@ -56,10 +56,7 @@ NEW_FOR_DAYS = 60
 
 def is_new(c: Company, today: date | None = None) -> bool:
     """Joined the list in the last NEW_FOR_DAYS days, so Settings offers to tick it."""
-    try:
-        return bool(c.added) and ((today or date.today()) - date.fromisoformat(c.added)).days < NEW_FOR_DAYS
-    except ValueError:
-        return False
+    return c.added > ((today or date.today()) - timedelta(days=NEW_FOR_DAYS)).isoformat()
 
 
 WD = "workday:"
@@ -319,8 +316,6 @@ CATALOG: list[Company] = [
 
 def portal_of(c: Company) -> str:
     """Where to look at a company's openings yourself: its portal, its job board, or failing that a web search."""
-    from urllib.parse import urlencode
-
     from .sources import careers_page
 
     if c.portal:

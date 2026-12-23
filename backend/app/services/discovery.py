@@ -62,7 +62,7 @@ class DiscoveryResult:
 # ------------------------------------------------------------------ one check
 def _company_first(item: tuple[SourceResult, list[RawPosting]]) -> int:
     """Company boards before search APIs: when both list a job, keep the copy that links to the application."""
-    return 0 if item[0].token.split(":", 1)[0] in COMPANY_KINDS + ("auto",) else 1
+    return 0 if S.kind_of(item[0].token) in COMPANY_KINDS + ("auto",) else 1
 
 
 def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex, db: Session) -> Candidates:

@@ -149,6 +149,11 @@ class PartialResults(DiscoveryError):
         self.raws = raws
 
 
+def kind_of(source: str) -> str:
+    """What reads a source: "workday" for workday:adobe.wd5/External, "alert" for alert:linkedin, "adzuna" for itself."""
+    return source.split(":", 1)[0]
+
+
 def _title(slug: str) -> str:
     return re.sub(r"[-_]+", " ", slug).strip().title()
 
@@ -182,7 +187,7 @@ def _json(r: httpx.Response, what: str) -> Any:
 
 
 def _text(html: str | None) -> str:
-    return html_to_text(html or "")[0] if html and "<" in html else (strip_tags(html) if html else "")
+    return html_to_text(html) if html and "<" in html else strip_tags(html)
 
 
 def _texts(parts: Iterable[str | None]) -> str:

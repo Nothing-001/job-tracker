@@ -93,13 +93,10 @@ def plan_sources(prefs: Preferences) -> list[PlannedSource]:
     plan += [PlannedSource(b.id, b.name) for b in BOARDS if b.planned(prefs, s)]
     for url in prefs.rss_feeds:
         plan.append(PlannedSource(f"rss:{url}", "Feed: " + re.sub(r"^https?://(www\.)?", "", url).split("/")[0]))
-    seen: set[str] = set()
-    out = []
+    once: dict[str, PlannedSource] = {}
     for p in plan:
-        if p.token not in seen:
-            seen.add(p.token)
-            out.append(p)
-    return out
+        once.setdefault(p.token, p)
+    return list(once.values())
 
 
 def has_sources(prefs: Preferences) -> bool:

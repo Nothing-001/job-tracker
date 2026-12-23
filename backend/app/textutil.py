@@ -14,7 +14,6 @@ class _Extractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self.links: list[str] = []
         self._skip = 0
 
     def handle_starttag(self, tag, attrs):
@@ -22,10 +21,6 @@ class _Extractor(HTMLParser):
             self._skip += 1
         elif tag in _BLOCK:
             self.parts.append("\n")
-        if tag == "a":
-            href = dict(attrs).get("href")
-            if href and href.startswith(("http://", "https://")) and href not in self.links:
-                self.links.append(href)
 
     def handle_endtag(self, tag):
         if tag in _SKIP and self._skip:
@@ -48,20 +43,20 @@ def console_safe() -> None:
             reconfigure(errors="replace")
 
 
-def html_to_text(html: str | None) -> tuple[str, list[str]]:
-    """Visible text (with paragraph breaks) and the http(s) links in the document."""
+def html_to_text(html: str | None) -> str:
+    """The visible text, with paragraph breaks."""
     if not html:
-        return "", []
+        return ""
     p = _Extractor()
     try:
         p.feed(html)
         p.close()
     except Exception:  # malformed markup: fall back to a crude strip
-        return re.sub(r"<[^>]+>", " ", html), []
+        return re.sub(r"<[^>]+>", " ", html)
     text = "".join(p.parts)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n\s*(\n\s*)+", "\n\n", text)
-    return text.strip(), p.links
+    return text.strip()
 
 
 class _AnchorExtractor(HTMLParser):
@@ -101,7 +96,7 @@ class _AnchorExtractor(HTMLParser):
             self.anchors[-1][2] += data
 
 
-def html_anchors(html: str | None, limit: int = 120) -> list[tuple[str, str, str]]:
+def html_anchors(html: str | None) -> list[tuple[str, str, str]]:
     """(href, link text, text that follows the link) for each http(s) link, in document order."""
     if not html:
         return []
@@ -112,7 +107,7 @@ def html_anchors(html: str | None, limit: int = 120) -> list[tuple[str, str, str
     except Exception:
         return []
     out = []
-    for href, text, tail in p.anchors[:limit]:
+    for href, text, tail in p.anchors:
         lines = [" ".join(ln.split()) for ln in tail.splitlines()]
         out.append((href, " ".join(text.split()), "\n".join(ln for ln in lines if ln)))
     return out
