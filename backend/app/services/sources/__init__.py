@@ -46,6 +46,7 @@ from .base import (
     SlowDown,
     blocked_host,
     is_indian,
+    kind_of,
 )
 from .boards import (
     fetch_adzuna,

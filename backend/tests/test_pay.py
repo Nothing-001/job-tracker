@@ -6,6 +6,9 @@ import httpx
 import pytest
 
 from app import ai_models as M
+from app.llm import get_llm
+from app.main import app
+from app.models import JobPosting, User
 from app.services import sources as S
 from app.services.pay import from_ai, make_pay, parse_pay
 
@@ -173,9 +176,6 @@ class PayAI(FakeLLM):
 
 
 def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
-    from app.llm import get_llm
-    from app.main import app
-
     def handler(request):
         url = str(request.url)
         if url.startswith("https://boards-api.greenhouse.io/v1/boards/acme/jobs"):
@@ -217,10 +217,6 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
 
 
 def test_estimate_endpoint_reports_when_the_ai_cant(client, monkeypatch, db):
-    from app.llm import get_llm
-    from app.main import app
-    from app.models import JobPosting, User
-
     class NoIdea(FakeLLM):
         def complete_json(self, system, prompt, schema, **kw):
             return {"pay_min": None, "pay_max": None, "pay_currency": "", "pay_period": "none", "pay_confidence": "low",
@@ -241,8 +237,6 @@ def test_estimate_endpoint_reports_when_the_ai_cant(client, monkeypatch, db):
 
 def test_a_later_check_fills_in_listed_pay(client, monkeypatch, db):
     """A posting stored without pay (or with only an AI guess) picks up the pay a platform lists on a later check."""
-    from app.models import JobPosting
-
     salary = {}
 
     def handler(request):

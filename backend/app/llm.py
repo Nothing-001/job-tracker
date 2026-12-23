@@ -34,6 +34,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from .ai_models import schema
+from .clock import retry_after
 from .config import Settings, get_settings
 from .errors import NoAnswer
 
@@ -388,15 +389,10 @@ JSON_ONLY = (
 
 def _retry_after(r: httpx.Response) -> float | None:
     """Seconds until the provider takes requests again: Retry-After, OpenRouter's reset time, or 'try again in 1m2s'."""
-    h = r.headers
-    try:
-        if h.get("retry-after"):
-            return max(0.0, float(h["retry-after"]))
-        if h.get("x-ratelimit-reset"):
-            reset = float(h["x-ratelimit-reset"])
-            return max(0.0, (reset / 1000 if reset > 1e11 else reset) - time.time())
-    except ValueError:
-        pass
+    if (wait := retry_after(r.headers.get("retry-after"))) is not None:
+        return wait
+    if reset := retry_after(r.headers.get("x-ratelimit-reset")):  # a moment, in seconds or milliseconds
+        return max(0.0, (reset / 1000 if reset > 1e11 else reset) - time.time())
     if m := re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", r.text or ""):
         hours, minutes, secs = (float(x) if x else 0.0 for x in m.groups())
         if hours or minutes or secs:

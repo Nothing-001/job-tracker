@@ -6,9 +6,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from app import scheduler
+from app.models import PushSubscription, User
 from app.services import notify, webpush
+from app.services.discovery import DiscoveryResult
 
-from .conftest import register
+from .test_efficiency import _me, _posting
 
 
 def _browser():
@@ -86,8 +89,7 @@ def test_only_browser_push_services_are_contacted():
 
 
 # ------------------------------------------------------------------ turning it on and off
-def test_devices_can_turn_notifications_on_and_off(client):
-    h = register(client)
+def test_devices_can_turn_notifications_on_and_off(client, h):
     start = client.get("/api/notifications", headers=h).json()
     assert start["devices"] == [] and len(webpush.b64d(start["public_key"])) == 65
     endpoint, out = _subscribe(client, h)
@@ -101,8 +103,7 @@ def test_devices_can_turn_notifications_on_and_off(client):
     assert client.delete(f"/api/notifications/devices/{left['devices'][0]['id']}", headers=h).json()["devices"] == []
 
 
-def test_unusable_subscriptions_are_refused(client):
-    h = register(client)
+def test_unusable_subscriptions_are_refused(client, h):
     _, p256dh, auth = _browser()
     bad_host = {"endpoint": "https://192.168.1.5/push", "keys": {"p256dh": p256dh, "auth": auth}}
     assert client.post("/api/notifications/subscribe", json=bad_host, headers=h).status_code == 400
@@ -111,10 +112,7 @@ def test_unusable_subscriptions_are_refused(client):
     assert client.post("/api/notifications/test", json={}, headers=h).status_code == 400  # nothing to test yet
 
 
-def test_sending_handles_delivered_expired_and_failing_devices(client, db, monkeypatch):
-    from app.models import PushSubscription, User
-
-    h = register(client)
+def test_sending_handles_delivered_expired_and_failing_devices(client, h, db, monkeypatch):
     for n, label in ((1, "Phone"), (2, "Old tablet"), (3, "Laptop")):
         _subscribe(client, h, n=n, label=label)
 
@@ -146,10 +144,6 @@ def test_sending_handles_delivered_expired_and_failing_devices(client, db, monke
 
 # ------------------------------------------------------------------ after a scheduled check
 def test_a_scheduled_check_names_its_new_strong_matches(client, db, monkeypatch):
-    from app.models import User
-
-    from .test_efficiency import _me, _posting
-
     h, me = _me(client)
     _subscribe(client, h)
     fit = "Python, SQL. 0-1 years of experience."
@@ -177,16 +171,10 @@ def test_many_matches_are_summed_up():
     assert notify.matches_message([(P(0), 70)])["title"] == "1 new strong match"
 
 
-def test_the_scheduler_notifies_after_its_own_checks(client, session_factory, monkeypatch, db):
-    from app import scheduler
-    from app.models import User
-    from app.services.discovery import DiscoveryResult
-
-    h = register(client)
+def test_the_scheduler_notifies_after_its_own_checks(client, h, session_factory, monkeypatch, db):
     uid = db.query(User).one().id
     client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     told = []
-    monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "run_discovery", lambda db, user, llm: DiscoveryResult(3, 2, 0, [], new_ids=[7, 8]))
     monkeypatch.setattr(scheduler, "notify_new_matches", lambda db, user, ids: told.append((user.id, ids)))
     scheduler.run_due_jobs()

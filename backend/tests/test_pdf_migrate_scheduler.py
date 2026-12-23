@@ -4,14 +4,17 @@ from datetime import timedelta
 
 import pytest
 
+from app import scheduler
+from app.models import GmailAccount, ResumeVersion, User, UserSettings, utcnow
+from app.services.discovery import DiscoveryResult
+
 from .conftest import register
 
 PDF = b"%PDF-1.4\n% tiny test pdf\n"
 
 
 # ------------------------------------------------------------------ PDFs
-def test_pdf_upload_download_and_validation(client, settings):
-    h = register(client)
+def test_pdf_upload_download_and_validation(client, h, settings):
     r = client.post("/api/resumes", json={"name": "ML resume", "content": "plain text"}, headers=h).json()
     bad = client.post(f"/api/resumes/{r['id']}/pdf", files={"file": ("cv.pdf", b"not a pdf", "application/pdf")}, headers=h)
     assert bad.status_code == 422
@@ -25,10 +28,7 @@ def test_pdf_upload_download_and_validation(client, settings):
     assert client.post(f"/api/resumes/{r['id']}/pdf", files={"file": ("cv.pdf", PDF, "application/pdf")}, headers=h).status_code == 413
 
 
-def test_stored_path_cannot_escape_data_dir(client, db):
-    from app.models import ResumeVersion
-
-    h = register(client)
+def test_stored_path_cannot_escape_data_dir(client, h, db):
     r = client.post("/api/resumes", json={"name": "x"}, headers=h).json()
     row = db.get(ResumeVersion, r["id"])
     row.pdf_path = "../../../../etc/passwd"
@@ -57,12 +57,7 @@ def test_compile_latex_owner_only(client, settings, tmp_path):
 
 
 # ------------------------------------------------------------------ scheduler
-def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, settings):
-    from app import scheduler
-    from app.models import GmailAccount, User, UserSettings, utcnow
-    from app.services.discovery import DiscoveryResult
-
-    h = register(client)
+def test_scheduler_runs_only_due_jobs(client, h, session_factory, monkeypatch, db, settings):
     uid = db.query(User).one().id
     db.add_all([
         GmailAccount(user_id=uid, email="due@gmail.com", refresh_token_enc="x", status="ok"),
@@ -72,7 +67,6 @@ def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, 
     db.commit()
     client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     synced, discovered = [], []
-    monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "sync_account", lambda db, acct, llm: synced.append(acct.email))
     monkeypatch.setattr(scheduler, "run_discovery",
                         lambda db, user, llm: discovered.append(user.id) or DiscoveryResult(0, 0, 0, []))

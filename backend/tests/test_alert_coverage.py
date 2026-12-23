@@ -1,11 +1,15 @@
 """The Sources tab says which job-alert emails have come in, so it's clear which sites still need an alert switched on."""
 
+from datetime import date
+from datetime import date as real_date
+
+from app.services import catalog
+
 from .conftest import connect_gmail, gmail_message, register
 from .test_efficiency import LINKEDIN_ALERT
 
 
-def test_sources_tab_shows_which_alerts_have_arrived(client, google):
-    h = register(client)
+def test_sources_tab_shows_which_alerts_have_arrived(client, h, google):
     before = {a["id"]: a for a in client.get("/api/jobs/sources", headers=h).json()["alerts"]}
     assert before["linkedin"]["emails"] == 0 and before["linkedin"]["last_email"] is None and before["naukri"]["jobs"] == 0
 
@@ -22,10 +26,6 @@ def test_sources_tab_shows_which_alerts_have_arrived(client, google):
 
 
 def test_new_employers_are_flagged_for_sixty_days():
-    from datetime import date
-
-    from app.services import catalog
-
     amex = catalog.BY_ID["amex"]
     assert amex.added == "2026-12-21"
     assert catalog.is_new(amex, date(2026, 12, 22)) and catalog.is_new(amex, date(2027, 2, 18))
@@ -34,10 +34,6 @@ def test_new_employers_are_flagged_for_sixty_days():
 
 
 def test_sources_list_says_which_employers_are_new(client, monkeypatch):
-    from datetime import date as real_date
-
-    from app.services import catalog
-
     class FixedDate(real_date):
         @classmethod
         def today(cls):

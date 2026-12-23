@@ -1,10 +1,14 @@
 """JSearch (Google for Jobs via OpenWeb Ninja): off without a key, India-only pay, a daily cap, no key in errors."""
 
+import json
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
 from app.services import sources as S
 from app.services.fetching import plan_sources
+from app.user_settings import Preferences
 
 from .test_discovery import RECENT, _mock
 
@@ -60,9 +64,6 @@ def test_checks_rotate_through_the_roles_and_make_at_most_three_searches_a_day(m
 
 
 def test_the_plan_is_counted_by_the_month_and_kept_over_a_restart(monkeypatch, settings, tmp_path):
-    import json
-    from datetime import UTC, datetime
-
     settings(jsearch_api_key="k")
     month = datetime.now(UTC).strftime("%Y-%m")
     usage = tmp_path / "jsearch-usage.json"
@@ -94,8 +95,6 @@ def test_an_used_up_plan_is_a_retry_later_not_a_failure_of_the_key(monkeypatch, 
 
 
 def test_the_source_is_planned_only_with_a_key_and_the_switch_on(settings):
-    from app.user_settings import Preferences
-
     settings(jsearch_api_key=None)
     assert "jsearch" not in [p.token for p in plan_sources(Preferences())]
     settings(jsearch_api_key="k")

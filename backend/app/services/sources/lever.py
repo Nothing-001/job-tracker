@@ -14,7 +14,7 @@ def fetch_lever(slug: str, company: str | None = None) -> list[RawPosting]:
                 break
     out = []
     for j in _json(r, f"Lever site '{slug}'"):
-        lists = [f"{x.get('text', '')}\n{html_to_text(x.get('content') or '')[0]}" for x in j.get("lists") or []]
+        lists = [f"{x.get('text', '')}\n{html_to_text(x.get('content'))}" for x in j.get("lists") or []]
         parts = [j.get("descriptionPlain") or "", *lists, j.get("additionalPlain") or ""]
         cats, salary = j.get("categories") or {}, j.get("salaryRange") or {}
         loc = _join([cats.get("location"), *(cats.get("allLocations") or [])], "; ")

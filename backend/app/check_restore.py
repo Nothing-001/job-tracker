@@ -24,12 +24,12 @@ import sqlite3
 import sys
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from . import backup, migrate
@@ -100,16 +100,15 @@ def newest_copy() -> Path | None:
 
 
 def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
     with path.open("rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _count(con, report: dict) -> dict[str, int]:
-    tables = set(inspect(con).get_table_names())
-    return {t: int(con.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar_one()) for t, _ in COUNTED if t in tables}
+def _count(database: Path) -> dict[str, int]:
+    """How many of each thing it holds."""
+    with closing(backup.read_only(database)) as con:
+        rows = backup.table_rows(con)
+    return {t: rows[t] for t, _ in COUNTED if t in rows}
 
 
 def _tokens(factory: sessionmaker, report: dict) -> None:
@@ -188,13 +187,7 @@ def _live(report: dict) -> None:
     if live is None or not live.is_file():
         return
     try:
-        con = sqlite3.connect(f"file:{live.as_posix()}?mode=ro", uri=True, timeout=10)
-        try:
-            names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            report["live"] = {t: con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t, _ in COUNTED
-                              if t in names}
-        finally:
-            con.close()
+        report["live"] = _count(live)
     except sqlite3.Error:
         pass
 
@@ -224,13 +217,8 @@ def rehearse(copy: Path, *, pages: bool = True) -> dict:
     with tempfile.TemporaryDirectory(prefix="jobtracker-restore-check-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp) / "jobtracker.db"
         try:
-            source = sqlite3.connect(f"file:{copy.as_posix()}?mode=ro", uri=True)
-            target = sqlite3.connect(work)
-            try:
+            with closing(backup.read_only(copy)) as source, closing(sqlite3.connect(work)) as target:
                 source.backup(target)
-            finally:
-                target.close()
-                source.close()
         except sqlite3.Error as e:
             report["problems"].append(f"The copy can't be read: {e}")
             return report
@@ -241,8 +229,7 @@ def rehearse(copy: Path, *, pages: bool = True) -> dict:
             except Exception as e:  # noqa: BLE001 - whatever stops the upgrade is the finding
                 report["problems"].append(f"The app couldn't bring the copy up to date: {e}")
                 return report
-            with engine.connect() as con:
-                report["rows"] = _count(con, report)
+            report["rows"] = _count(work)
             if not report["rows"].get("users"):
                 report["warnings"].append("The copy holds no account.")
             factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

@@ -2,11 +2,12 @@
 
 import base64
 import hashlib
+import re
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import webui
+from app import deps, webui
 from app.models import User, UserSettings, utcnow
 from app.user_settings import get_user_settings
 
@@ -68,8 +69,6 @@ def test_racing_first_requests_share_one_settings_row(db, session_factory, monke
 
 
 def test_packages_are_installed_once_per_requirements_change(monkeypatch):
-    from app import deps
-
     runs = []
 
     class Done:
@@ -84,10 +83,6 @@ def test_packages_are_installed_once_per_requirements_change(monkeypatch):
 
 def test_every_package_the_app_needs_is_pinned():
     """Each package in requirements.txt (and requirements-dev.txt) has an exact version in constraints.txt."""
-    import re
-
-    from app import deps
-
     pins = {deps.normalise(m[1]) for line in deps.CONSTRAINTS.read_text().splitlines() if (m := deps.PIN.match(line))}
     wanted = set()
     for f in (deps.REQUIREMENTS, deps.BACKEND / "requirements-dev.txt"):
@@ -99,8 +94,6 @@ def test_every_package_the_app_needs_is_pinned():
 
 
 def test_freezing_records_installed_versions_and_keeps_the_rest(tmp_path):
-    from app import deps
-
     f = tmp_path / "constraints.txt"
     f.write_text("# header\n# kept\nfastapi==0.1\nuvloop==0.24.0\n")
     changed = deps.freeze(f, installed={"fastapi": "0.2", "pip": "26.0", "numpy": "2.5.5"})

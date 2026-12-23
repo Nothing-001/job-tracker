@@ -1,10 +1,20 @@
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
+from app.llm import get_llm
+from app.main import app
+from app.models import utcnow
+from app.ratelimit import limiter
+from app.services import catalog
+from app.services import discovery as D
 from app.services import sources as S
+from app.services.fetching import PlannedSource, fetch_one
+from app.services.filters import COMPANY_KINDS, filter_reason, location_ok, origin_of
+from app.user_settings import Preferences
 
 from .conftest import FakeLLM, register
 
@@ -50,7 +60,6 @@ def boards(monkeypatch, settings):
 class MatchAI(FakeLLM):
     def complete_json(self, system, prompt, schema, **kw):
         if "jobs" in schema["properties"]:
-            import re
             ids = re.findall(r"job id=(\d+)", prompt)
             return {"jobs": [{"id": i, "score": 91 if n == 0 else 40, "summary": "Strong overlap", "reasons": ["Python"], "gaps": []}
                              for n, i in enumerate(ids)]}
@@ -76,8 +85,7 @@ def _refresh(client, h):
     return r.json()
 
 
-def test_refresh_filters_dedupes_and_scores(client, boards):
-    h = register(client)
+def test_refresh_filters_dedupes_and_scores(client, h, boards):
     client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning PyTorch"}, headers=h)
     _prefs(client, h)
     r = _refresh(client, h)
@@ -91,15 +99,11 @@ def test_refresh_filters_dedupes_and_scores(client, boards):
     assert next(j for j in jobs if j["source"] == "adzuna")["title"] == "Software Developer"  # tags stripped
     report = {s["token"]: s for s in r["sources"]}
     assert report["greenhouse:acme"]["fetched"] == 4 and report["greenhouse:acme"]["kept"] == 1
-    from app.ratelimit import limiter
     limiter.reset()
     assert _refresh(client, h)["added"] == 0  # nothing duplicated
 
 
 def test_ai_rerank_and_add_to_pipeline(client, boards):
-    from app.llm import get_llm
-    from app.main import app
-
     app.dependency_overrides[get_llm] = lambda: MatchAI()
     h = register(client)
     client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning"}, headers=h)
@@ -116,8 +120,7 @@ def test_ai_rerank_and_add_to_pipeline(client, boards):
     assert client.patch(f"/api/jobs/{other['id']}", json={"status": "dismissed"}, headers=h).json()["status"] == "dismissed"
 
 
-def test_missing_board_is_reported_not_fatal(client, boards):
-    h = register(client)
+def test_missing_board_is_reported_not_fatal(client, h, boards):
     _prefs(client, h, career_sites=["greenhouse:doesnotexist"])
     r = _refresh(client, h)
     assert any("doesnotexist" in e for e in r["errors"]) and r["added"] == 1  # Adzuna still worked
@@ -126,10 +129,7 @@ def test_missing_board_is_reported_not_fatal(client, boards):
     assert bad["ok"] is False and "not found" in bad["error"]
 
 
-def test_background_refresh_reports_progress(client, boards):
-    from app.services import discovery as D
-
-    h = register(client)
+def test_background_refresh_reports_progress(client, h, boards):
     _prefs(client, h)
     user_id = client.get("/api/auth/me", headers=h).json()["id"]
     # (The test database is a single shared connection, so nothing else may touch it while the check runs.)
@@ -142,9 +142,6 @@ def test_background_refresh_reports_progress(client, boards):
 
 
 def test_import_from_text_with_ai(client):
-    from app.llm import get_llm
-    from app.main import app
-
     app.dependency_overrides[get_llm] = lambda: MatchAI()
     h = register(client)
     text = "Backend Engineer at Razorpay\n" + "We build payments infrastructure in Go and Kubernetes. " * 5
@@ -152,8 +149,7 @@ def test_import_from_text_with_ai(client):
     assert (p["title"], p["company"], p["location"]) == ("Backend Engineer", "Razorpay", "Bengaluru")
 
 
-def test_import_url_guards(client, monkeypatch):
-    h = register(client)
+def test_import_url_guards(client, h, monkeypatch):
     page = "<html><body><h1>ML Engineer</h1><p>" + ("Train models with PyTorch. " * 30) + "</p></body></html>"
 
     def handler(request):
@@ -203,18 +199,13 @@ def test_parse_source_links_and_names():
 
 def test_origin_comes_from_the_platform_list_the_filters_use():
     """Discover's "where from" filter follows COMPANY_KINDS, so a new platform needs adding in one place only."""
-    from app.services.filters import COMPANY_KINDS, origin_of
-
     assert all(origin_of(f"{kind}:acme") == "company" for kind in COMPANY_KINDS)
     assert origin_of("workday:acme.wd5/External") == "company" and origin_of("amazon") == "company"
     assert origin_of("alert:linkedin") == "alerts" and origin_of("email") == "alerts"
     assert {origin_of(s) for s in ("adzuna", "jooble", "himalayas", "hn", "rss:https://x.example/feed", "manual")} == {"boards"}
 
 
-def test_postings_carry_their_origin(client):
-    from .conftest import register
-
-    h = register(client)
+def test_postings_carry_their_origin(client, h):
     # an imported job has no platform: it is listed with the boards
     r = client.post("/api/jobs/import", json={"text": "Software Engineer\n" + "Build and ship Python services. " * 8,
                                                 "company": "Acme"}, headers=h)
@@ -222,9 +213,6 @@ def test_postings_carry_their_origin(client):
 
 
 def test_location_level_and_age_filters():
-    from app.services.filters import filter_reason, location_ok
-    from app.user_settings import Preferences
-
     ncr = Preferences(locations=["Noida"], remote_ok=False)
     assert location_ok("Gurgaon, Haryana", ncr) and location_ok("New Delhi", ncr) and not location_ok("Pune", ncr)
     india = Preferences(locations=["India"], remote_ok=True)
@@ -435,8 +423,6 @@ def test_jooble_finds_the_country_host_for_the_key(monkeypatch, settings):
 
 
 def test_catalog_companies_and_auto_detection(client, monkeypatch, settings):
-    from app.services import catalog
-
     settings(adzuna_app_id=None, adzuna_app_key=None)
     lever_calls = []
 
@@ -467,14 +453,12 @@ def test_catalog_companies_and_auto_detection(client, monkeypatch, settings):
     apple = next(c for c in src["companies"] if c["id"] == "apple")
     assert apple["selected"] and not apple["automatic"] and apple["portal"].startswith("https://jobs.apple.com/")
     assert {g["id"] for g in src["groups"]} >= {"big_tech", "semis", "quant"} and any(a["id"] == "internshala" for a in src["alerts"])
-    from app.ratelimit import limiter
     limiter.reset()
     _refresh(client, h)
     assert len(lever_calls) == detected + 1  # the board found last time is reused: no second detection
 
 
-def test_check_source_endpoint(client, boards):
-    h = register(client)
+def test_check_source_endpoint(client, h, boards):
     r = client.post("/api/jobs/sources/check", json={"source": "https://jobs.lever.co/beta"}, headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -484,8 +468,6 @@ def test_check_source_endpoint(client, boards):
 
 
 def test_auto_source_follows_a_company_that_moved(monkeypatch):
-    from app.services.fetching import PlannedSource, fetch_one
-
     state = {"moved": False}
 
     def handler(request):
@@ -521,11 +503,6 @@ def test_qualcomm_uses_its_own_eightfold_site():
 def test_detection_needs_a_board_that_lists_something(monkeypatch):
     """Workable answers any account name with an empty list; an empty board elsewhere is usually one a company
     left behind. Neither counts as found."""
-    from datetime import timedelta
-
-    from app.models import utcnow
-    from app.services.fetching import PlannedSource, fetch_one
-
     def handler(request):
         url = str(request.url)
         if request.url.host == "apply.workable.com":

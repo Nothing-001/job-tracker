@@ -30,6 +30,11 @@ from .polite import client, get_json
 from .safe import safe_get
 
 
+def _ad(source: str, title: str | None, company: str | None, place: str | None, text: str | None, **more: Any) -> RawPosting:
+    """An ad from a search API, whose texts come with bits of HTML."""
+    return RawPosting(source, strip_tags(title), strip_tags(company), strip_tags(place) or None, description=strip_tags(text), **more)
+
+
 # ------------------------------------------------------------------ Adzuna
 def fetch_adzuna(terms: SearchTerms) -> list[RawPosting]:
     s = get_settings()
@@ -58,20 +63,11 @@ def fetch_adzuna(terms: SearchTerms) -> list[RawPosting]:
                     pay = make_pay(j.get("salary_min"), j.get("salary_max"), "INR", "year",
                                    source="adzuna" if predicted else "posting", confidence="low" if predicted else "high",
                                    note="Adzuna's estimate (the ad states no salary)" if predicted else "Stated in the ad")
-                    out.append(
-                        RawPosting(
-                            source="adzuna",
-                            external_id=str(j.get("id") or ""),
-                            url=j.get("redirect_url"),
-                            title=strip_tags(j.get("title")),
-                            company=strip_tags((j.get("company") or {}).get("display_name")),
-                            location=strip_tags((j.get("location") or {}).get("display_name")) or None,
-                            description=strip_tags(j.get("description")),
-                            posted_at=parse_iso(j.get("created")),
-                            india_checked=True,
-                            pay=pay,
-                        )
-                    )
+                    out.append(_ad(
+                        "adzuna", j.get("title"), (j.get("company") or {}).get("display_name"),
+                        (j.get("location") or {}).get("display_name"), j.get("description"), external_id=str(j.get("id") or ""),
+                        url=j.get("redirect_url"), posted_at=parse_iso(j.get("created")), india_checked=True, pay=pay,
+                    ))
     return out
 
 
@@ -110,20 +106,11 @@ def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
                 if r.status_code == 429:
                     raise DiscoveryError("Jooble's daily limit is used up; it resets at midnight UTC.")
                 for j in _json(r, "Jooble").get("jobs") or []:
-                    out.append(
-                        RawPosting(
-                            source="jooble",
-                            external_id=str(j.get("id") or ""),
-                            url=j.get("link"),
-                            title=strip_tags(j.get("title")),
-                            company=strip_tags(j.get("company")),
-                            location=strip_tags(j.get("location")) or None,
-                            description=strip_tags(j.get("snippet")),
-                            posted_at=parse_iso(j.get("updated")),
-                            india_checked=True,
-                            pay=parse_pay(strip_tags(j.get("salary")), assume_pay=True),
-                        )
-                    )
+                    out.append(_ad(
+                        "jooble", j.get("title"), j.get("company"), j.get("location"), j.get("snippet"),
+                        external_id=str(j.get("id") or ""), url=j.get("link"), posted_at=parse_iso(j.get("updated")),
+                        india_checked=True, pay=parse_pay(strip_tags(j.get("salary")), assume_pay=True),
+                    ))
     return out
 
 
@@ -163,20 +150,11 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
         # The feed gives no currency: figures count only for jobs in India, where they are rupees.
         pay = make_pay(j.get("job_min_salary"), j.get("job_max_salary"), "INR", period_from(j.get("job_salary_period")),
                        note="Stated in the ad") if in_india else None
-        out.append(
-            RawPosting(
-                source="jsearch",
-                external_id=str(j.get("job_id") or ""),
-                url=j.get("job_apply_link"),
-                title=strip_tags(j.get("job_title")),
-                company=strip_tags(j.get("employer_name")),
-                location=strip_tags(j.get("job_location")) or None,
-                description=strip_tags(j.get("job_description")),
-                posted_at=parse_iso(j.get("job_posted_at_datetime_utc")),
-                india_checked=in_india,
-                pay=pay,
-            )
-        )
+        out.append(_ad(
+            "jsearch", j.get("job_title"), j.get("employer_name"), j.get("job_location"), j.get("job_description"),
+            external_id=str(j.get("job_id") or ""), url=j.get("job_apply_link"),
+            posted_at=parse_iso(j.get("job_posted_at_datetime_utc")), india_checked=in_india, pay=pay,
+        ))
     return out
 
 
@@ -243,20 +221,12 @@ def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
     out: list[RawPosting] = []
     for j in data.get("jobs_results") or []:
         extras = j.get("detected_extensions") or {}
-        out.append(
-            RawPosting(
-                source="serpapi",
-                external_id=str(j.get("job_id") or ""),
-                url=_best_apply_link(j.get("apply_options") or [], j.get("share_link")),
-                title=strip_tags(j.get("title")),
-                company=strip_tags(j.get("company_name")),
-                location=strip_tags(j.get("location")) or None,
-                description=strip_tags(j.get("description")),
-                posted_at=_posted_ago(extras.get("posted_at")),
-                india_checked=False,  # the search asks for India, but each job's own place decides
-                pay=parse_pay(strip_tags(extras.get("salary")), assume_pay=True),
-            )
-        )
+        # india_checked stays False: the search asks for India, but each job's own place decides
+        out.append(_ad(
+            "serpapi", j.get("title"), j.get("company_name"), j.get("location"), j.get("description"),
+            external_id=str(j.get("job_id") or ""), url=_best_apply_link(j.get("apply_options") or [], j.get("share_link")),
+            posted_at=_posted_ago(extras.get("posted_at")), pay=parse_pay(strip_tags(extras.get("salary")), assume_pay=True),
+        ))
     return [p for p in out if p.title and p.url and is_indian(p.location)]
 
 
@@ -323,7 +293,7 @@ def fetch_hn(terms: SearchTerms) -> list[RawPosting]:
     for h in hits("search", f"comment,story_{thread}", 1000) if thread else []:
         if str(h.get("parent_id")) != thread:
             continue  # replies, not job posts
-        text, _ = html_to_text(h.get("comment_text") or "")
+        text = html_to_text(h.get("comment_text"))
         parts = [p.strip() for p in re.split(r"\s+\|\s+", text.split("\n", 1)[0]) if p.strip()]
         if len(parts) < 2:
             continue

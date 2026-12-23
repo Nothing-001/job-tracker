@@ -1,5 +1,6 @@
 """Check on Google: finds the same job in Google for Jobs' answer, says where from, and never changes the job."""
 
+import json
 from datetime import UTC, datetime
 
 import httpx
@@ -9,6 +10,7 @@ from app.models import User
 from app.services import sources as S
 from app.services.google_match import same_job_hits
 
+from .conftest import register
 from .test_closing import GH, GH_URL, _posting
 from .test_discovery import _mock
 
@@ -33,7 +35,6 @@ def fresh_budget(monkeypatch, settings, tmp_path):
 
 
 def _ask(client, session_factory):
-    from .conftest import register
     h = register(client)
     with session_factory() as db:
         pid = _posting(db, db.query(User).one(), GH, GH_URL.format(1), title="Senior ML Engineer", company="Acme").id
@@ -76,8 +77,6 @@ def test_a_miss_is_reported_as_weak_evidence_and_closes_nothing(client, session_
 
 
 def test_it_counts_against_the_months_200_and_stops_at_190(client, session_factory, monkeypatch, settings, tmp_path):
-    import json
-
     settings(jsearch_api_key="k")
     (tmp_path / "jsearch-usage.json").write_text(json.dumps({"month": datetime.now(UTC).strftime("%Y-%m"), "used": 190}))
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"data": {"jobs": []}}))

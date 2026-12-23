@@ -2,6 +2,14 @@ import base64
 import email
 from datetime import date, datetime, timedelta
 
+import httpx
+
+from app.llm import get_llm
+from app.main import app
+from app.models import Application, OutboundEmail
+from app.services import gmail as G
+from app.services.outreach import INTERRUPTED, recover_interrupted_sends
+
 from .conftest import FakeLLM, connect_gmail, gmail_message, register
 
 
@@ -9,8 +17,7 @@ def _decode(raw: str) -> email.message.Message:
     return email.message_from_bytes(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
 
 
-def test_contacts_crud_and_validation(client):
-    h = register(client)
+def test_contacts_crud_and_validation(client, h):
     c = client.post("/api/contacts", json={"name": "Priya", "email": "Priya@Samsung.com", "company": "Samsung", "relation": "recruiter"}, headers=h)
     assert c.status_code == 201 and c.json()["email"] == "priya@samsung.com"
     assert client.post("/api/contacts", json={"name": "P", "email": "priya@samsung.com"}, headers=h).status_code == 409
@@ -25,15 +32,13 @@ def test_contacts_crud_and_validation(client):
     assert client.delete(f"/api/contacts/{cid}", headers=h).status_code == 204
 
 
-def test_send_requires_connected_account(client):
-    h = register(client)
+def test_send_requires_connected_account(client, h):
     d = client.post("/api/outreach/drafts", json={"to_email": "hr@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
     r = client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h)
     assert r.status_code == 422 and "Connect a Gmail account" in r.json()["detail"]
 
 
-def test_draft_edit_send_and_log(client, google):
-    h = register(client)
+def test_draft_edit_send_and_log(client, h, google):
     connect_gmail(client, h, google)
     app_ = client.post("/api/applications", json={"company": "Adobe", "role": "MTS", "status": "applied"}, headers=h).json()
     c = client.post("/api/contacts", json={"name": "Ravi", "email": "ravi@adobe.com", "company": "Adobe"}, headers=h).json()
@@ -54,8 +59,7 @@ def test_draft_edit_send_and_log(client, google):
     assert client.get("/api/contacts", headers=h).json()[0]["last_contacted_at"]
 
 
-def test_reply_threads_and_daily_cap(client, google, settings):
-    h = register(client)
+def test_reply_threads_and_daily_cap(client, h, google, settings):
     acct = connect_gmail(client, h, google)
     google.messages["r1"] = gmail_message("r1", "Ana <ana@stripe.com>", "Quick chat about the SWE role?", "Are you free Friday?", thread="thr-9")
     client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h)
@@ -79,9 +83,6 @@ class DraftAI(FakeLLM):
 
 
 def test_ai_draft(client):
-    from app.llm import get_llm
-    from app.main import app
-
     app.dependency_overrides[get_llm] = lambda: DraftAI()
     h = register(client)
     a = client.post("/api/applications", json={"company": "Adobe", "role": "MTS"}, headers=h).json()
@@ -89,10 +90,7 @@ def test_ai_draft(client):
     assert d.status_code == 201 and d.json()["subject"].startswith("Thank you")
 
 
-def test_suggestions(client, db):
-    from app.models import Application
-
-    h = register(client)
+def test_suggestions(client, h, db):
     a = client.post("/api/applications", json={"company": "Adobe", "role": "MTS", "status": "applied"}, headers=h).json()
     row = db.get(Application, a["id"])
     row.applied_on = date.today() - timedelta(days=12)
@@ -104,10 +102,9 @@ def test_suggestions(client, db):
     assert kinds == {("Adobe", "follow_up"), ("Cars24", "thank_you")}
 
 
-def test_a_second_send_while_the_first_is_under_way_sends_nothing(client, google, monkeypatch):
+def test_a_second_send_while_the_first_is_under_way_sends_nothing(client, h, google, monkeypatch):
     """Two Sends of one draft at once (a double tap, two tabs): the first claims it before asking Gmail, so the
     second finds it taken. Here the second arrives while Gmail is handling the first."""
-    h = register(client)
     connect_gmail(client, h, google)
     d = client.post("/api/outreach/drafts", json={"to_email": "hr@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
     during = {}
@@ -120,9 +117,7 @@ def test_a_second_send_while_the_first_is_under_way_sends_nothing(client, google
             during["delete"] = client.delete(f"/api/outreach/drafts/{d['id']}", headers=h).status_code
         return real(request)
 
-    import httpx
 
-    from app.services import gmail as G
 
     monkeypatch.setattr(G, "transport", httpx.MockTransport(handler))
     r = client.post(f"/api/outreach/drafts/{d['id']}/send", headers=h)
@@ -130,10 +125,7 @@ def test_a_second_send_while_the_first_is_under_way_sends_nothing(client, google
     assert during == {"send": 409, "edit": 409, "delete": 409} and len(google.sent) == 1
 
 
-def test_sends_under_way_count_toward_the_daily_limit(client, google, db, settings):
-    from app.models import OutboundEmail
-
-    h = register(client)
+def test_sends_under_way_count_toward_the_daily_limit(client, h, google, db, settings):
     connect_gmail(client, h, google)
     settings(outreach_daily_limit=1)
     a = client.post("/api/outreach/drafts", json={"to_email": "a@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
@@ -145,11 +137,7 @@ def test_sends_under_way_count_toward_the_daily_limit(client, google, db, settin
     assert db.get(OutboundEmail, b["id"]).status == "draft" and google.sent == []  # its claim was let go
 
 
-def test_a_send_cut_off_by_a_stop_reopens_as_failed(client, google, db):
-    from app.models import OutboundEmail
-    from app.services.outreach import INTERRUPTED, recover_interrupted_sends
-
-    h = register(client)
+def test_a_send_cut_off_by_a_stop_reopens_as_failed(client, h, google, db):
     connect_gmail(client, h, google)
     d = client.post("/api/outreach/drafts", json={"to_email": "hr@acme.io", "subject": "Hi", "body": "Hello"}, headers=h).json()
     db.get(OutboundEmail, d["id"]).status = "sending"  # the app stopped mid-send

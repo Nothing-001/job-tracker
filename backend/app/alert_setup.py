@@ -32,13 +32,10 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .services import catalog
+from .services.job_boards import JOB_BOARDS
 from .services.reminders import LATEST_HOUR
-from .services.source_labels import ALERT_PLATFORMS, alert_coverage
+from .services.source_labels import alert_coverage
 from .user_settings import Preferences
-
-# Job boards, in the order worth doing them. The rest of ALERT_PLATFORMS follow if they have a page to open.
-BOARD_ORDER = ("linkedin", "naukri", "indeed", "glassdoor", "wellfound", "cutshort", "instahyre", "foundit", "hirist",
-               "iimjobs", "internshala", "unstop", "peerlist", "apna", "shine", "timesjobs", "amazon")
 
 FINISH = (
     "Set it to Daily and to email, and use the Gmail address you connected under Settings → Connections: the app "
@@ -105,14 +102,8 @@ def _search_url(name: str) -> str:
 
 def sites() -> list[Site]:
     """Every site that needs an alert: the job boards that have a page, then the companies the app can't read."""
-    out: list[Site] = []
-    boards = {pid: (name, url) for pid, name, _, url in ALERT_PLATFORMS if url}
-    for pid in [*BOARD_ORDER, *[p for p in boards if p not in BOARD_ORDER]]:
-        if pid not in boards:
-            continue
-        name, url = boards[pid]
-        steps = BOARD_STEPS.get(pid) or GENERIC_BOARD
-        out.append(Site(f"board:{pid}", name, "board", url, (*steps, FINISH)))
+    out = [Site(f"board:{b.id}", b.name, "board", b.url, (*BOARD_STEPS.get(b.id, GENERIC_BOARD), FINISH))
+           for b in JOB_BOARDS if b.url]
     seen = {urlparse(s.url).netloc for s in out}
     for c in catalog.CATALOG:
         if c.sources:

@@ -17,6 +17,7 @@ from app.services.postings import same_link
 
 from .conftest import FakeLLM, register
 from .test_discovery import _prefs
+from .test_efficiency import MatchAI
 
 JD = ("Software Engineer at Acme Robotics\nBengaluru, India\nWe are hiring a software engineer to build Python services. "
       "You will work on backend APIs, SQL and testing. 0-1 years of experience.\nSalary: INR 12,00,000 - 18,00,000 per year.\n")
@@ -58,8 +59,6 @@ def test_an_imported_job_keeps_the_pay_it_states(client, me):
 
 def test_stated_pay_beats_the_ais_guess_on_an_imported_job(client, me):
     """The review that follows an import also guesses pay; the job's own figure stays."""
-    from .test_efficiency import MatchAI
-
     class Guesses(MatchAI):
         def complete_json(self, system, prompt, schema, **kw):
             if "jobs" not in schema["properties"]:  # reading the page: leave the title to the rules

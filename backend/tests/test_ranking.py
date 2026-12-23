@@ -7,6 +7,7 @@ import httpx
 import numpy as np
 import pytest
 
+from app.llm import LLM
 from app.models import JobPosting, ResumeVersion, User, utcnow
 from app.services import ranking, semantic
 from app.services.matching import display_score
@@ -190,8 +191,6 @@ class FakeProvider:
 
 
 def test_comparing_providers_reports_gaps_and_agreement(db, jobs, monkeypatch):
-    from app.llm import LLM
-
     _, uid, made = jobs
     for i, p in enumerate(made[:8]):
         p.label = 2 if i % 2 == 0 else 0

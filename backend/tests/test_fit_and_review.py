@@ -2,6 +2,7 @@
 is capped, the list following current settings, "Review now", drop reasons, partial reads, the website served
 by the API, and the Gmail return address."""
 
+import os
 import re
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -9,9 +10,18 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app import reset_password as R
+from app import webui
+from app.config import get_settings
+from app.llm import get_llm
+from app.models import JobPosting
+from app.services import discovery as D
 from app.services import fit
 from app.services import sources as S
+from app.services.discovery import CHECKS
 
 from .conftest import FakeLLM, register
 from .test_discovery import RECENT, TERMS, _mock, _prefs, _refresh, boards  # noqa: F401  (boards is a fixture)
@@ -92,8 +102,6 @@ class LenientAI(FakeLLM):
 
 
 def _posting(db, user_id, title, location="Noida, India", description="Python and C++", **kw):
-    from app.models import JobPosting
-
     jp = JobPosting(user_id=user_id, source=kw.pop("source", "greenhouse:acme"), dedupe_key=f"k|{title}|{location}",
                     url=kw.pop("url", None), title=title, company=kw.pop("company", "Acme"), location=location,
                     description=description, status=kw.pop("status", "new"), keyword_score=kw.pop("keyword_score", 30.0), **kw)
@@ -103,9 +111,7 @@ def _posting(db, user_id, title, location="Noida, India", description="Python an
 
 
 def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db):
-    from app.llm import get_llm
     from app.main import app
-    from app.services.discovery import CHECKS
 
     llm = LenientAI()
     app.dependency_overrides[get_llm] = lambda: llm
@@ -142,8 +148,7 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     assert client.get("/api/jobs/refresh", headers=h).json()["result"]["ai_scored"] == 0
 
 
-def test_new_list_follows_current_settings(client, db):
-    h = register(client)
+def test_new_list_follows_current_settings(client, h, db):
     me = client.get("/api/auth/me", headers=h).json()["id"]
     _prefs(client, h, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False)
     _posting(db, me, "Software Engineer")
@@ -161,8 +166,7 @@ def test_new_list_follows_current_settings(client, db):
     assert len(client.get("/api/jobs?status=all", headers=h).json()["items"]) == 7  # nothing is deleted
 
 
-def test_scores_reviewed_before_the_cap_are_shown_capped(client, db):
-    h = register(client)
+def test_scores_reviewed_before_the_cap_are_shown_capped(client, h, db):
     me = client.get("/api/auth/me", headers=h).json()["id"]
     _prefs(client, h, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False)
     _posting(db, me, "AI/ML Engineer, Associate", description="5+ years of software engineering experience.", ai_score=55,
@@ -175,8 +179,7 @@ def test_scores_reviewed_before_the_cap_are_shown_capped(client, db):
 
 
 # ------------------------------------------------------------------ checks: drop reasons and partial reads
-def test_check_reports_why_openings_were_left_out(client, boards):  # noqa: F811
-    h = register(client)
+def test_check_reports_why_openings_were_left_out(client, h, boards):  # noqa: F811
     _prefs(client, h, locations=["Noida"], career_sites=["greenhouse:acme"], use_adzuna=False)
     r = _refresh(client, h)
     acme = next(s for s in r["sources"] if s["token"] == "greenhouse:acme")
@@ -217,8 +220,6 @@ def test_microsoft_retries_once_when_rate_limited_and_keeps_partial_results(monk
 
 
 def test_partial_source_counts_as_read_with_a_note(client, monkeypatch):
-    from app.services import discovery as D
-
     def partial(*a, **kw):
         raws = [S.RawPosting(source="eightfold:microsoft.com", title="Software Engineer", company="Microsoft", location="Noida, India",
                              url="https://apply.careers.microsoft.com/careers/job/1", description="Python", india_checked=True)]
@@ -252,11 +253,6 @@ def test_hn_titles_are_never_links(monkeypatch):
 
 # ------------------------------------------------------------------ the website, served by the API
 def test_api_serves_the_website_with_page_addresses(tmp_path):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from app import webui
-
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<html>app</html>")
@@ -280,10 +276,6 @@ def test_api_serves_the_website_with_page_addresses(tmp_path):
 
 
 def test_website_rebuilds_only_when_its_source_changed(tmp_path):
-    import os
-
-    from app import webui
-
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.tsx").write_text("x")
     assert webui.stale(tmp_path)  # never built
@@ -299,8 +291,6 @@ def test_website_rebuilds_only_when_its_source_changed(tmp_path):
 @pytest.fixture
 def frontend(tmp_path, monkeypatch):
     """A website folder and a fake npm: `npm(...)` says which steps fail; `.steps` lists the ones that ran."""
-    from app import webui
-
     class Npm:
         steps: list[str] = []
         fails: set[str] = set()
@@ -323,8 +313,6 @@ def frontend(tmp_path, monkeypatch):
 
 
 def test_an_update_that_adds_a_website_package_installs_it_first(frontend):
-    from app import webui
-
     folder, npm = frontend
     assert webui.build(folder) and npm.steps == ["install", "run"]  # not known to be installed yet
     assert webui.build(folder) and npm.steps[2:] == ["run"]  # installed: only the build
@@ -335,8 +323,6 @@ def test_an_update_that_adds_a_website_package_installs_it_first(frontend):
 
 
 def test_a_failed_install_is_tried_again_and_does_not_stop_the_build(frontend):
-    from app import webui
-
     folder, npm = frontend
     npm.fails = {"install"}  # offline
     assert webui.build(folder) and npm.steps == ["install", "run"]  # built with the packages already here
@@ -346,8 +332,7 @@ def test_a_failed_install_is_tried_again_and_does_not_stop_the_build(frontend):
 
 
 # ------------------------------------------------------------------ Gmail: back to where you started
-def test_gmail_returns_to_the_address_the_connection_started_from(client, google):
-    h = register(client)
+def test_gmail_returns_to_the_address_the_connection_started_from(client, h, google):
 
     def callback_location(return_to):
         url = client.get("/api/gmail/connect", params={"return_to": return_to}, headers=h).json()["url"]
@@ -358,7 +343,6 @@ def test_gmail_returns_to_the_address_the_connection_started_from(client, google
 
     assert callback_location("http://localhost:8000").startswith("http://localhost:8000/settings?tab=connections&gmail=error")
     assert callback_location("http://localhost:5173").startswith("http://localhost:5173/settings?")
-    from app.config import get_settings
 
     fallback = get_settings().frontend_url
     assert callback_location("https://evil.example").startswith(fallback + "/settings?")  # never somewhere else
@@ -367,11 +351,7 @@ def test_gmail_returns_to_the_address_the_connection_started_from(client, google
 
 
 # ------------------------------------------------------------------ forgotten email or password
-def test_reset_password_from_this_computer(client, monkeypatch, session_factory):
-    from app import reset_password as R
-
-    h = register(client)
-    monkeypatch.setattr(R, "SessionLocal", session_factory)
+def test_reset_password_from_this_computer(client, h, monkeypatch, session_factory):
     out: list[str] = []
     answers = iter(["short", "password123", "brand-new-pass-1", "brand-new-pass-1"])
     assert R.run(ask=lambda _: "1", ask_secret=lambda _: next(answers), say=out.append) == 0

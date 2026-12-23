@@ -13,7 +13,7 @@ from app.services.registry import BOARDS, GROUPS, REGISTRY
 from app.services.source_labels import source_label
 from app.user_settings import Preferences
 
-from .conftest import SOURCE_KEYS, register
+from .conftest import SOURCE_KEYS
 
 KEYED = [b for b in BOARDS if b.keys]
 
@@ -45,8 +45,7 @@ def test_each_row_says_what_the_registry_and_the_job_list_show():
         assert b.about and (b.key_from or not b.keys)
 
 
-def test_settings_shows_every_source_that_needs_a_key(client, settings):
-    h = register(client)
+def test_settings_shows_every_source_that_needs_a_key(client, h, settings):
     shown = client.get("/api/settings", headers=h).json()["keyed_sources"]
     assert [s["id"] for s in shown] == [b.id for b in KEYED] and not any(s["ready"] for s in shown)
     assert {"apify", "adzuna", "serpapi"} <= {s["id"] for s in shown}
@@ -56,8 +55,7 @@ def test_settings_shows_every_source_that_needs_a_key(client, settings):
     assert "k" not in [v for s in client.get("/api/settings", headers=h).json()["keyed_sources"] for v in s.values()]
 
 
-def test_the_sources_tab_shows_every_source_with_its_switch(client):
-    h = register(client)
+def test_the_sources_tab_shows_every_source_with_its_switch(client, h):
     client.put("/api/settings/preferences", json={"use_hn": False}, headers=h)
     boards = {b["id"]: b for b in client.get("/api/jobs/sources", headers=h).json()["boards"]}
     assert list(boards) == [b.id for b in BOARDS]

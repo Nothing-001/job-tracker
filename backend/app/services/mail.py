@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from ..clock import utcnow
 from ..textutil import html_anchors, html_to_text, parse_iso
+from .job_boards import JOB_BOARDS
 from .sources import is_indian
 
 # Applicant-tracking systems and assessment platforms send on behalf of employers: never the "company".
@@ -22,10 +23,8 @@ PLATFORM_DOMAINS = (
     "cloud.oracle.com", "oraclecloud.com",  # Oracle Recruiting Cloud sends mail for JPMorgan and many others
 )
 JOB_BOARD_DOMAINS = (
-    "linkedin.com", "naukri.com", "instahyre.com", "indeed.com", "glassdoor.com", "glassdoor.co.in", "iimjobs.com",
-    "hirist.tech", "hirist.com", "cutshort.io", "wellfound.com", "angel.co", "foundit.in", "monsterindia.com",
-    "shine.com", "apna.co", "unstop.com", "dare2compete.com", "internshala.com", "adzuna.in", "peerlist.io",
-    "timesjobs.com", "hirect.in", "freshersworld.com", "jooble.org", "amazon.jobs", "eightfold.ai",
+    *(d for b in JOB_BOARDS for d in b.domains if d not in PLATFORM_DOMAINS),
+    "adzuna.in", "hirect.in", "freshersworld.com", "jooble.org",
 )
 ASSESSMENT_DOMAINS = (
     "hackerrank.com", "hackerearth.com", "codesignal.com", "codility.com", "mettl.com", "shl.com", "imocha.io",
@@ -58,7 +57,8 @@ def domain_of(email_addr: str) -> str:
     return email_addr.rsplit("@", 1)[-1].lower() if "@" in email_addr else ""
 
 
-def _matches(domain: str, domains: tuple[str, ...]) -> bool:
+def from_any(domain: str, domains: tuple[str, ...]) -> bool:
+    """One of these domains, or a subdomain of one."""
     return any(domain == d or domain.endswith("." + d) for d in domains)
 
 
@@ -109,14 +109,10 @@ def parse_gmail_message(msg: dict) -> ParsedEmail:
     plain: list[str] = []
     html: list[str] = []
     _walk(payload, plain, html)
-    links: list[str] = []
-    anchors: list[tuple[str, str, str]] = []
-    if html:
-        html_text, links = html_to_text("\n".join(html))
-        anchors = html_anchors("\n".join(html))
-    text = "\n".join(plain).strip() or (html_text if html else "")
-    if not links:
-        links = re.findall(r"https?://[^\s<>\"')\]]+", text)[:50]
+    page = "\n".join(html)
+    text = "\n".join(plain).strip() or html_to_text(page)
+    anchors = html_anchors(page)
+    links = list(dict.fromkeys(href for href, _, _ in anchors)) or re.findall(r"https?://[^\s<>\"')\]]+", text)[:50]
     date = parse_iso(int(msg["internalDate"])) if msg.get("internalDate") else None
     return ParsedEmail(
         gmail_id=msg["id"],
@@ -130,7 +126,7 @@ def parse_gmail_message(msg: dict) -> ParsedEmail:
         snippet=msg.get("snippet") or "",
         text=text[:20000],
         links=links[:60],
-        anchors=anchors,
+        anchors=anchors[:120],
     )
 
 
@@ -196,10 +192,10 @@ def is_noise(e: ParsedEmail) -> bool:
     """Mail the AI needn't read: LinkedIn's account notices and marketing that only matched the search by a word like
     "offer" or "opportunity". Anything the rules read as job mail (an application, test, interview, offer, alert),
     anything from a person, a hiring platform or a job board, and anything naming a job is never noise."""
-    if e.from_email in NOISE_SENDERS or _matches(e.domain, NOISE_DOMAINS):
+    if e.from_email in NOISE_SENDERS or from_any(e.domain, NOISE_DOMAINS):
         return True
     marketing = bool(_MARKETING_SENDER.search(e.from_email.split("@")[0]))
-    if (is_person(e) and not marketing) or _matches(e.domain, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS):
+    if (is_person(e) and not marketing) or from_any(e.domain, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS):
         return False
     # (the rules read "opportunity" from what looks like a person as a recruiter; a marketing sender isn't one)
     if e.category not in (("other", "recruiter") if marketing else ("other",)):
@@ -211,19 +207,19 @@ def is_noise(e: ParsedEmail) -> bool:
 
 def is_person(e: ParsedEmail) -> bool:
     local = e.from_email.split("@")[0]
-    return not re.search(r"no-?reply|do-?not-?reply|notification|alerts?|jobs?|careers?|talent|recruit|hr\b|info|team|support|mailer|updates?", local) and not _matches(e.domain, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS)
+    return not re.search(r"no-?reply|do-?not-?reply|notification|alerts?|jobs?|careers?|talent|recruit|hr\b|info|team|support|mailer|updates?", local) and not from_any(e.domain, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS)
 
 
 def classify_rules(e: ParsedEmail) -> str:
     subj = e.subject.lower()
     both = subj + "\n" + e.text[:6000].lower()
-    if _matches(e.domain, JOB_BOARD_DOMAINS) and (_RX["alert_subject"].search(subj) or "alert" in e.from_email):
+    if from_any(e.domain, JOB_BOARD_DOMAINS) and (_RX["alert_subject"].search(subj) or "alert" in e.from_email):
         return "job_alert"
     if _RX["rejection"].search(both):
         return "rejection"
     if _RX["offer"].search(both):
         return "offer"
-    if _matches(e.domain, ASSESSMENT_DOMAINS) or _RX["oa_invite"].search(both):
+    if from_any(e.domain, ASSESSMENT_DOMAINS) or _RX["oa_invite"].search(both):
         return "oa_invite"
     if _RX["received"].search(subj) or _RX["action"].search(both):
         return "application_received"
@@ -278,7 +274,7 @@ def guess_company(e: ParsedEmail) -> str | None:
         if c and not is_person(e):
             return c
     d = e.domain
-    if d and not _matches(d, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS + PERSONAL_DOMAINS):
+    if d and not from_any(d, PLATFORM_DOMAINS + JOB_BOARD_DOMAINS + PERSONAL_DOMAINS):
         label = d.split(".")[-3] if d.count(".") >= 2 and d.split(".")[-2] in {"co", "com", "ac", "org"} else d.split(".")[-2]
         return label.capitalize()
     return None
@@ -302,7 +298,7 @@ def guess_role(e: ParsedEmail) -> str | None:
 def assessment_link(e: ParsedEmail) -> str | None:
     for link in e.links:
         host = link.split("/")[2].lower() if link.count("/") >= 2 else ""
-        if _matches(host, ASSESSMENT_DOMAINS):
+        if from_any(host, ASSESSMENT_DOMAINS):
             return link
     return None
 

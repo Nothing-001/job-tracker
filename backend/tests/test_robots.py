@@ -9,6 +9,7 @@ from app.services import discovery as D
 from app.services import robots as R
 from app.services import sources as S
 from app.services.fetching import PlannedSource, fetch_one
+from app.services.source_status import last_run
 
 from .conftest import register
 from .test_discovery import TERMS, _prefs, _refresh
@@ -120,8 +121,7 @@ def test_detection_skips_a_platform_that_opts_out(monkeypatch):
     assert S.detect("acme") == "smartrecruiters:acme"
 
 
-def test_import_respects_robots(client, monkeypatch):
-    h = register(client)
+def test_import_respects_robots(client, h, monkeypatch):
     page = "<html><body><h1>ML Engineer</h1><p>" + "Train models. " * 40 + "</p></body></html>"
     _transport(monkeypatch, lambda r: httpx.Response(200, html=page), {"jobs.example.com": "User-agent: *\nDisallow: /jobs/\n"})
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
@@ -282,7 +282,6 @@ def test_a_bot_check_on_robots_txt_is_a_bot_check(monkeypatch):
 
 
 def test_a_check_reports_bot_checks_among_its_failures(client, monkeypatch):
-    from app.services.source_status import last_run
     run = last_run({"ran_at": "x", "sources": [
         {"ok": False, "error": "intel.wd1.myworkdayjobs.com answered with a bot check instead of its jobs."},
         {"ok": False, "error": "timed out"}, {"ok": True}]})

@@ -2,11 +2,10 @@
 
 from app.models import JobPosting, User, utcnow
 from app.services import fetching
-from app.services.filters import location_ok, outside_cities, wants_all_india
+from app.services.filters import filter_reason, location_ok, outside_cities, wants_all_india
 from app.services.matching import OUTSIDE_CITIES_PENALTY, display_score, pref_text
+from app.services.sources.base import RawPosting
 from app.user_settings import Preferences
-
-from .conftest import register
 
 NCR_ONLY = Preferences(locations=["Noida", "Gurugram", "Delhi"])
 ALL_INDIA = Preferences(locations=["Noida", "Gurugram", "Delhi", "India"])
@@ -61,8 +60,7 @@ def test_searches_by_place_go_country_wide_when_you_track_all_of_india():
     assert fetching.search_terms(ALL_INDIA).india
 
 
-def test_discover_lists_jobs_outside_your_cities_lower_and_marked(client, session_factory):
-    h = register(client)
+def test_discover_lists_jobs_outside_your_cities_lower_and_marked(client, h, session_factory):
     client.put("/api/settings/preferences", json={"roles": ["software engineer"], "locations": ["Noida", "India"],
                                                   "min_score": 0}, headers=h)
     with session_factory() as db:
@@ -90,9 +88,6 @@ def test_an_office_in_an_indian_city_that_allows_remote_is_kept_when_you_track_a
 
 
 def test_engineer_titles_written_in_short_form_are_not_dropped_as_other_departments():
-    from app.services.filters import filter_reason
-    from app.services.sources.base import RawPosting
-
     for title in ("SDET", "Systems Engr I", "Application Engr II", "QNX / Linux Expert"):
         p = RawPosting(source="workday:x", external_id="1", url="https://x.example/1", title=title, company="Acme",
                        location="Noida, India", description="")

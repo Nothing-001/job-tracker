@@ -17,8 +17,8 @@ MAX_LINES = 3
 _SAME_TITLE = 0.5  # how alike two titles must be (shared words / all words) for a different company's pay to count
 
 
-def _title_words(title: str | None) -> set[str]:
-    return {w for w in tokens(title or "") if len(w) > 1 and not w.isdigit()}
+def _words(title: str | None) -> set[str]:
+    return set(tokens(title))
 
 
 def _alike(a: set[str], b: set[str]) -> float:
@@ -26,9 +26,7 @@ def _alike(a: set[str], b: set[str]) -> float:
 
 
 def _money(n: float | None, currency: str) -> str:
-    if n is None:
-        return "?"
-    return f"{currency} {n:,.0f}"
+    return "?" if n is None else f"{currency} {n:,.0f}"
 
 
 class PayReference:
@@ -46,7 +44,7 @@ class PayReference:
 
     def lines(self, jp: JobPosting, limit: int = MAX_LINES) -> list[str]:
         """Up to `limit` short lines about stated pay for `jp`'s company or for similar jobs, most useful first."""
-        company, words = norm_company(jp.company), _title_words(jp.title)
+        company, words = norm_company(jp.company), _words(jp.title)
         place = bool(jp.location)
         indian = is_indian(jp.location)
         scored: list[tuple[int, float, tuple[int, str, str, str | None, dict]]] = []
@@ -55,7 +53,7 @@ class PayReference:
             if jid == jp.id:
                 continue
             same_country = (pay.get("currency") == "INR") == indian  # pay in two countries isn't comparable
-            similar = _alike(words, _title_words(title))
+            similar = _alike(words, _words(title))
             if company and row_company == company and (same_country or not place):
                 scored.append((0, similar, row))  # the same employer: always relevant
             elif place and same_country and similar >= _SAME_TITLE:

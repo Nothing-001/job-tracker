@@ -14,8 +14,7 @@ from ..clock import utcnow
 from ..models import JobPosting
 from ..user_settings import Preferences
 from .fit import non_tech, remote_open_to_india, too_senior
-from .sources import RawPosting, is_indian
-from .sources.tokens import PLATFORMS
+from .sources import PLATFORMS, RawPosting, is_indian, kind_of
 
 TECH_TITLE = re.compile(
     r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|data|software|\bsde\b|\bswe\b|embedded|"
@@ -104,7 +103,7 @@ def outside_cities(location: str | None, prefs: Preferences) -> bool:
 def origin_of(source: str) -> str:
     """Where a posting came from, for Discover's "where from" filter: a company's own careers site ("company"), a
     job-alert email ("alerts"), or a job board or feed ("boards")."""
-    kind = source.split(":", 1)[0]
+    kind = kind_of(source)
     if kind in COMPANY_KINDS:
         return "company"
     return "alerts" if kind in ("alert", "email") else "boards"
@@ -112,7 +111,7 @@ def origin_of(source: str) -> str:
 
 def company_source(source: str) -> bool:
     """Whether a source lists every department of one employer, so non-engineering titles need filtering out."""
-    return source.split(":", 1)[0] in COMPANY_KINDS + ("hn", "rss", "himalayas")
+    return kind_of(source) in COMPANY_KINDS + ("hn", "rss", "himalayas")
 
 
 def filter_reason(
@@ -162,7 +161,7 @@ def unverified_days(p: JobPosting, now: datetime | None = None) -> int:
 
 def fits_settings(p: JobPosting, prefs: Preferences) -> bool:
     """Whether a stored posting still fits your current settings. Jobs you imported yourself always do."""
-    kind = p.source.split(":", 1)[0]
+    kind = kind_of(p.source)
     if kind == "manual":
         return True
     return filter_reason(p, prefs, company_source(p.source), check_location=kind not in ("alert", "email")) is None

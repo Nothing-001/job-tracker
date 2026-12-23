@@ -10,7 +10,7 @@ from app.services import closing
 from app.services import sources as S
 from app.services.fetching import SourceResult
 from app.services.postings import dedupe_key, store
-from app.services.sources import DiscoveryError, RawPosting, fetch_radancy, still_open
+from app.services.sources import DiscoveryError, RawPosting, fetch_radancy, lookup_resting, polite, still_open
 
 
 @pytest.fixture()
@@ -166,8 +166,6 @@ def test_a_site_refusing_the_app_gives_its_lookups_to_sites_that_can_answer(db, 
 
 
 def test_a_lookup_knows_the_site_it_asks(monkeypatch):
-    from app.services.sources import lookup_resting, polite
-
     asked = []
     monkeypatch.setattr(polite, "resting", lambda host: asked.append(host) or host == "boards-api.greenhouse.io")
     monkeypatch.setattr("app.services.sources.lookup.resting", polite.resting)
@@ -180,8 +178,6 @@ def test_a_lookup_knows_the_site_it_asks(monkeypatch):
 
 
 def test_a_bot_checked_site_is_resting_until_its_wait_ends():
-    from app.services.sources import lookup_resting, polite
-
     polite.reset_politeness()
     assert not lookup_resting("himalayas", "https://himalayas.app/companies/acme/jobs/x")
     polite._bot_checked_by("himalayas.app")
@@ -369,9 +365,7 @@ def test_still_open_now_asks_the_jobs_own_site(db, user):
     assert closing.check_now(li, lookup=_never) == ("unsupported", None)
 
 
-def test_still_open_api(client, session_factory, monkeypatch):
-    from .conftest import register
-    h = register(client)
+def test_still_open_api(client, h, session_factory, monkeypatch):
     with session_factory() as db:
         u = db.query(User).one()
         pid = _posting(db, u, GH, GH_URL.format(1)).id
@@ -381,9 +375,7 @@ def test_still_open_api(client, session_factory, monkeypatch):
     assert client.post("/api/jobs/999999/still-open", headers=h).status_code == 404
 
 
-def test_the_api_keeps_closed_jobs_out_of_new_and_lists_them_under_closed(client, session_factory):
-    from .conftest import register
-    h = register(client)
+def test_the_api_keeps_closed_jobs_out_of_new_and_lists_them_under_closed(client, h, session_factory):
     with session_factory() as db:
         u = db.query(User).one()
         ids = (_posting(db, u, GH, GH_URL.format(1)).id, _posting(db, u, GH, GH_URL.format(2), title="Data Engineer").id)
@@ -445,14 +437,12 @@ HIM = "https://himalayas.app/companies/acme/jobs/ml-engineer?utm_source=api"
     ("page", "https://www.linkedin.com/jobs/view/77/", _site(404), None),  # never fetched
 ])
 def test_lookups_answer_only_on_a_clear_reply(monkeypatch, source, url, reply, expect):
-    from app.services import sources as S
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
     monkeypatch.setattr("app.services.sources.lookup.client", reply)
     assert still_open(source, url) is expect
 
 
 def test_an_imported_page_on_a_private_address_is_never_fetched(monkeypatch):
-    from app.services import sources as S
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["10.0.0.7"])
     monkeypatch.setattr("app.services.sources.lookup.client", _never)
     assert still_open("page", "https://intranet.example.com/jobs/1") is None

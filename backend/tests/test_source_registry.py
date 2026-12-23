@@ -4,11 +4,12 @@ unified job store: the same job from two sources, and jobs put up again after th
 import httpx
 from sqlalchemy import select
 
-from app.models import JobPosting, SourceStat
+from app.models import JobPosting, SourceStat, User, utcnow
 from app.ratelimit import limiter
 from app.services import postings
 from app.services import sources as S
 from app.services.fetching import SourceResult
+from app.services.postings import dedupe_key
 from app.services.registry import BOARDS, REGISTRY, record_checks
 
 from .conftest import register
@@ -75,8 +76,6 @@ def test_failing_and_blocked_sources_are_reported(client, monkeypatch, settings)
 
 
 def test_record_checks_counts_and_error_rate(db):
-    from app.models import User
-
     user = User(email="r@x.io", name="R", password_hash="x")
     db.add(user)
     db.flush()
@@ -124,8 +123,6 @@ def test_the_same_job_from_two_sources_is_stored_once_and_both_are_noted(client,
 
 
 def test_a_job_put_up_again_after_it_closed_links_to_the_old_posting(db):
-    from app.models import User, utcnow
-
     user = User(email="p@x.io", name="P", password_hash="x")
     db.add(user)
     db.flush()
@@ -151,8 +148,6 @@ def test_link_keys_keep_job_ids_but_drop_tracking():
 
 
 def test_jobs_without_a_company_keep_their_job_id_in_the_key():
-    from app.services.postings import dedupe_key
-
     a = dedupe_key("", "", None, "https://in.indeed.com/rc/clk?jk=111&from=alert")
     b = dedupe_key("", "", None, "https://in.indeed.com/rc/clk?jk=222&from=alert")
     assert a != b and a == dedupe_key("", "", None, "https://www.in.indeed.com/rc/clk?jk=111")

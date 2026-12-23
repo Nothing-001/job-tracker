@@ -79,7 +79,8 @@ own version: update the CLI (`claude update`) to move it. Model names live in `c
 
 In Git Bash, use forward slashes (`.venv/Scripts/python`). From `backend`:
 
-- Tests: `.venv\Scripts\python -m pytest -q` (each test gets a throwaway database; about a minute)
+- Tests: `.venv\Scripts\python -m pytest -q` (each test gets a throwaway database, which the app uses too; `h` is a
+  signed-in account's headers; about a minute)
 - Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy`
 - On Postgres: set `TEST_DATABASE_URL` to an empty database, e.g.
   `postgresql+psycopg://user:pass@localhost:5432/jobtracker_test` (CI always does)
