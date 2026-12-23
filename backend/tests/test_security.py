@@ -1,7 +1,7 @@
 from app.models import Application, User
 from app.security import create_signed_state, password_problem
 
-from .conftest import PASSWORD, register
+from .conftest import PASSWORD, REAL_HASHER, register
 
 
 def test_security_headers(client):
@@ -82,3 +82,7 @@ def test_delete_account_removes_everything(client, h, db):
     assert client.post("/api/auth/delete-account", json={"password": PASSWORD}, headers=h).status_code == 204
     assert db.query(User).count() == 0 and db.query(Application).count() == 0
     assert client.get("/api/auth/me", headers=h).status_code == 401
+
+
+def test_passwords_are_hashed_at_full_strength_outside_the_tests():
+    assert REAL_HASHER.hash("a password").startswith("$2b$12$")  # bcrypt, 2^12 rounds

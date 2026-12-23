@@ -175,7 +175,6 @@ def test_the_scheduler_notifies_after_its_own_checks(client, h, session_factory,
     uid = db.query(User).one().id
     client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     told = []
-    monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "run_discovery", lambda db, user, llm: DiscoveryResult(3, 2, 0, [], new_ids=[7, 8]))
     monkeypatch.setattr(scheduler, "notify_new_matches", lambda db, user, ids: told.append((user.id, ids)))
     scheduler.run_due_jobs()

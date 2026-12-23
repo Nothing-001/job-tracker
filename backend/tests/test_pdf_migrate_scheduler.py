@@ -67,7 +67,6 @@ def test_scheduler_runs_only_due_jobs(client, h, session_factory, monkeypatch, d
     db.commit()
     client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     synced, discovered = [], []
-    monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "sync_account", lambda db, acct, llm: synced.append(acct.email))
     monkeypatch.setattr(scheduler, "run_discovery",
                         lambda db, user, llm: discovered.append(user.id) or DiscoveryResult(0, 0, 0, []))

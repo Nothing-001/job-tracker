@@ -352,7 +352,6 @@ def test_gmail_returns_to_the_address_the_connection_started_from(client, h, goo
 
 # ------------------------------------------------------------------ forgotten email or password
 def test_reset_password_from_this_computer(client, h, monkeypatch, session_factory):
-    monkeypatch.setattr(R, "SessionLocal", session_factory)
     out: list[str] = []
     answers = iter(["short", "password123", "brand-new-pass-1", "brand-new-pass-1"])
     assert R.run(ask=lambda _: "1", ask_secret=lambda _: next(answers), say=out.append) == 0

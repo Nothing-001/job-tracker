@@ -372,7 +372,6 @@ def test_a_failed_scheduled_sync_doesnt_stop_the_rest(client, h, google, db, mon
         db.add(GmailAccount(user_id=user_id, email=email, refresh_token_enc="x"))
         db.flush()  # a write that fails: the session can't load anything until it's rolled back
 
-    monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "sync_account", broken)
     monkeypatch.setattr(scheduler, "_gmail_alerts", lambda db: ran.append("alerts"))
     done = scheduler.run_due_jobs()  # used to fail as a whole while logging the error

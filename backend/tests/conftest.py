@@ -9,6 +9,7 @@ Every table in that database is dropped between tests, so use a dedicated test d
 """
 
 import os
+import shutil
 import tempfile
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
@@ -30,13 +31,23 @@ os.environ["AI_BACKUPS"] = ""  # ...nor a real free backup (Groq, OpenRouter, Cl
 PASSWORD = "Tr4cker-test-pass"
 
 import pytest  # noqa: E402
+from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
-from app.db import Base, get_db, make_engine  # noqa: E402
+from app import main, security  # noqa: E402
+from app.db import Base, SessionLocal, make_engine  # noqa: E402
+from app.db import engine as app_engine  # noqa: E402
 from app.llm import LLM, get_llm  # noqa: E402
 from app.main import app  # noqa: E402
+from app.migrate import _apply, _config, run_migrations  # noqa: E402
 from app.ratelimit import limiter  # noqa: E402
+
+# Hashing a password takes a quarter of a second on purpose, and nearly every test makes an account. Tests hash with the
+# fewest rounds instead (test_security checks the real setting).
+REAL_HASHER = security.password_hash
+security.password_hash = security.PasswordHash((security.BcryptHasher(rounds=4),))
+security._DUMMY_HASH = security.password_hash.hash("nobody's password")
 
 
 @pytest.fixture(autouse=True)
@@ -44,12 +55,9 @@ def _polite_fetching_without_waits(monkeypatch):
     """Discovery spaces out requests to each site; tests talk to mocks, so no waiting and no cached robots.txt."""
     from app.services import sources as S
 
-    monkeypatch.setattr(S.polite, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr(S.polite, "HOST_INTERVALS", {})
-    monkeypatch.setattr(S.polite, "WORKDAY_INTERVAL", 0.0)
-    monkeypatch.setattr(S.polite, "WORKDAY_PAUSE", 0.0)
-    monkeypatch.setattr(S.polite, "MAX_CRAWL_DELAY", 0.0)
-    monkeypatch.setattr(S.polite, "RETRY_429_DEFAULT", 0.0)
+    for wait in ("MIN_INTERVAL", "WORKDAY_INTERVAL", "WORKDAY_PAUSE", "MAX_CRAWL_DELAY", "RETRY_429_DEFAULT"):
+        monkeypatch.setattr(S.polite, wait, 0.0)
     S.reset_politeness()
     yield
     S.reset_politeness()
@@ -65,24 +73,33 @@ def _no_tailscale(monkeypatch):
     monkeypatch.setattr(PL, "_cache", (float("-inf"), (None, None)))
 
 
+@pytest.fixture(scope="session")
+def ready_database(tmp_path_factory):
+    """A database with every table, made the way the app makes it. Each test gets a copy (on Postgres, fresh tables)."""
+    file = tmp_path_factory.mktemp("ready") / "ready.db"
+    engine = make_engine(f"sqlite:///{file}")
+    run_migrations(engine)
+    engine.dispose()
+    return file
+
+
 @pytest.fixture()
-def session_factory(tmp_path):
-    # A database file per test, so a request and a background job (a check, a review) each get their own
-    # connection, as in the app. (One shared in-memory connection let a finishing request roll back a background
-    # job's unfinished transaction, which made the tests that start one flaky.)
-    engine = make_engine(TEST_DB) if TEST_DB else make_engine(f"sqlite:///{tmp_path / 'test.db'}")
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+def session_factory(tmp_path, ready_database, monkeypatch):
+    """The test's own database, which the app uses too: a request and a background job (a check, a review) each get their
+    own connection to it, as they do in the app."""
     if TEST_DB:
-        # On a shared test database the app's own start-up (run_migrations) sees these tables too: mark them as
-        # made by the newest migration, as they are, so it doesn't apply the migrations to them again.
-        from alembic import command
-
-        from app.migrate import _apply, _config
-
-        _apply(engine, _config(), lambda cfg: command.stamp(cfg, "head", purge=True))
+        engine = make_engine(TEST_DB)
+        Base.metadata.drop_all(engine)
+        Base.metadata.create_all(engine)
+        _apply(engine, _config(), lambda cfg: command.stamp(cfg, "head", purge=True))  # as made by the newest migration
+    else:
+        engine = make_engine(f"sqlite:///{shutil.copyfile(ready_database, tmp_path / 'test.db')}")
+    monkeypatch.setattr(main, "engine", engine)
+    SessionLocal.configure(bind=engine)
     yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    Base.metadata.drop_all(engine)
+    SessionLocal.configure(bind=app_engine)
+    if TEST_DB:
+        Base.metadata.drop_all(engine)
     engine.dispose()
 
 
@@ -95,16 +112,6 @@ def db(session_factory):
 
 @pytest.fixture()
 def client(session_factory):
-    TestSession = session_factory
-
-    def override():
-        db = TestSession()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override
     limiter.reset()
     with TestClient(app) as c:
         yield c

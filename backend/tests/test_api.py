@@ -1,7 +1,5 @@
 from datetime import date
 
-from app.db import get_db
-from app.main import app as fastapi_app
 from app.models import ResumeVersion
 
 from .conftest import PASSWORD, register
@@ -151,14 +149,12 @@ def test_applied_date_is_only_set_when_it_is_known(client, h):
     assert kept["applied_on"] == "2026-11-18"
 
 
-def test_deleting_base_resume_keeps_tailored_children(client, h):
+def test_deleting_base_resume_keeps_tailored_children(client, h, db):
     base = client.post("/api/resumes", json={"name": "base", "content": "x"}, headers=h).json()
     a = client.post("/api/applications", json={"company": "Q", "role": "R"}, headers=h).json()
     # simulate a tailored child the way the AI endpoint creates it
-    db = next(fastapi_app.dependency_overrides[get_db]())
     db.add(ResumeVersion(user_id=1, name="base → Q", content="y", parent_id=base["id"], application_id=a["id"]))
     db.commit()
-    db.close()
     assert client.delete(f"/api/resumes/{base['id']}", headers=h).status_code == 204
     left = client.get("/api/resumes", headers=h).json()
     assert [(r["name"], r["parent_id"]) for r in left] == [("base → Q", None)]
