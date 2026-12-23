@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from ..clock import utcnow
 from ..config import get_settings
 from ..llm import LLM
-from ..models import Application, EmailMessage, GmailAccount, Outcome, Round, User
+from ..models import Application, EmailMessage, GmailAccount, Round, User
 from ..owner import ai_status
+from ..pipeline import STILL_ON
 from ..user_settings import get_user_settings, preferences_of
 from . import alerts, listing, outreach
 from .discovery import CHECKS
@@ -46,7 +47,7 @@ def board(db: Session, user: User) -> dict:
         EmailMessage.received_at > utcnow() - timedelta(days=7)))
     upcoming = db.execute(
         select(Round, Application.company).join(Application)
-        .where(Application.user_id == user.id, Round.outcome == Outcome.pending,
+        .where(Application.user_id == user.id, STILL_ON,
                Round.scheduled_at > datetime.now() - timedelta(hours=1))  # as you typed it: this computer's own time
         .order_by(Round.scheduled_at, Round.id).limit(1)
     ).first()

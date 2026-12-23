@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..access import Db, Me, owned, referred
 from ..models import Application, ResumeVersion, RoleType, Round, RoundType, Status, User
-from ..pipeline import EARLY, log_event, new_application, set_status
+from ..pipeline import EARLY, STILL_ON, log_event, new_application, set_status
 from ..schemas import (
     ApplicationDetail,
     ApplicationIn,
@@ -136,11 +136,11 @@ def delete_application(app_id: int, db: Db, user: Me):
 
 # ---------------- rounds ----------------
 @router.get("/rounds", response_model=list[RoundWithApp])
-def list_rounds(db: Db, user: Me):
+def rounds_ahead(db: Db, user: Me):
     rows = db.execute(
         select(Round, Application.company, Application.role)
         .join(Application)
-        .where(Application.user_id == user.id)
+        .where(Application.user_id == user.id, STILL_ON)
         .order_by(Round.scheduled_at.is_(None), Round.scheduled_at, Round.id)
     ).all()
     return [

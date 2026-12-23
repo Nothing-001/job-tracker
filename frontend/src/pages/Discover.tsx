@@ -57,6 +57,7 @@ export default function Discover() {
   const [importing, setImporting] = useState(false)
   const [sort, setSort] = useState<PostingQuery['sort']>('match')
   const [showWaiting, setShowWaiting] = useState(false)
+  const [filtering, setFiltering] = useState(false) // on a phone, where the filters wait behind a button
 
   // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
   const search = useSettled(q)
@@ -128,7 +129,7 @@ export default function Discover() {
     leaves(p)
     if (!(await run(() => api.setPostingStatus(p.id, status), `move ${p.id}`))) reload()
   }
-  // Closed jobs leave New, and Not closed takes one off the Closed list; anywhere else the row just updates.
+  // One you mark as closed leaves New, and one you mark as open leaves Closed; anywhere else the row just updates.
   const markClosed = async (p: Posting, closed: boolean) => {
     const gone = (view === 'new' && closed) || (view === 'closed' && !closed)
     if (gone) leaves(p)
@@ -156,6 +157,7 @@ export default function Discover() {
       nav(`/applications/${app.id}`)
     }, `add ${p.id}`)
 
+  const filtersOn = [from !== 'all', sort !== 'match', view === 'new' && chosenMin !== null].filter(Boolean).length
   const running = check?.state === 'running'
   const lastRan = now?.last_checked ?? null
   const page = matches.page
@@ -176,8 +178,8 @@ export default function Discover() {
         title="Discover"
         subtitle={
           <>
-            Openings from {now ? `${now.planned} sources` : 'your sources'}, matched to your resume.
-            {lastRan && <> Last checked {fmtUtc(lastRan)}.</>}
+            <span className="roomy">Openings from {now ? `${now.planned} sources` : 'your sources'}, matched to your resume. </span>
+            {lastRan && <>Last checked {fmtUtc(lastRan)}.</>}
           </>
         }
         actions={
@@ -204,11 +206,14 @@ export default function Discover() {
         <SourcesView key={checksSeen} onManage={() => nav('/settings?tab=companies')} />
       ) : (
         <>
-          <div className="toolbar">
+          <div className={`toolbar folds ${filtering ? 'open' : ''}`}>
             <div className="input-icon">
               <Icon name="search" />
               <input placeholder="Search title, company, location" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
+            <button className="filters" onClick={() => setFiltering(!filtering)} aria-expanded={filtering}>
+              Filters{filtersOn > 0 && ` (${filtersOn})`}
+            </button>
             <select value={from} onChange={(e) => setFrom(e.target.value as From)} aria-label="Where from">
               <Options of={FROM.map(([k, name]) => [k, page ? `${name} (${page.counts[k]})` : name])} />
             </select>

@@ -50,7 +50,7 @@ def read_now(db: Session, user: User, p: JobPosting, llm: LLM | None) -> None:
         said = S.describe(src, url, eid, where)
     except (DiscoveryError, httpx.HTTPError, *S.BAD_DATA) as e:
         if S.still_open(src, url, eid) is False:
-            raise NoAnswer(f"{where} no longer has this job. Press Closed to take it off your list.") from e
+            raise NoAnswer(f"{where} no longer has this job. Press Mark as closed to take it off your list.") from e
         raise NoAnswer(str(e) if isinstance(e, DiscoveryError) else f"{where} didn't answer. Try again, or open the job.") from e
     if not fill_in(p, RawPosting(src, p.title, p.company or "", location=said.get("location"), description=said.get("description"))):
         raise NoAnswer(f"{where} sent no description. Open the job to read it there.")

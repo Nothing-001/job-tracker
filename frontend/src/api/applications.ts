@@ -91,7 +91,8 @@ export const applicationsApi = {
   updateApplication: (id: number, body: Partial<ApplicationFields>) => patch<ApplicationDetail>(`/api/applications/${id}`, body),
   deleteApplication: (id: number) => del<void>(`/api/applications/${id}`),
 
-  listRounds: () => get<RoundWithApp[]>('/api/rounds'),
+  /** Those still ahead of you: no outcome yet, and the application isn't over. */
+  roundsAhead: () => get<RoundWithApp[]>('/api/rounds'),
   addRound: (appId: number, body: RoundFields) => post<Round>(`/api/applications/${appId}/rounds`, body),
   updateRound: (id: number, body: Partial<RoundFields>) => patch<Round>(`/api/rounds/${id}`, body),
   deleteRound: (id: number) => del<void>(`/api/rounds/${id}`),

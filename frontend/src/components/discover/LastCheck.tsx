@@ -1,5 +1,5 @@
 import type { SourcesData } from '../../api'
-import { joined, plural } from '../../util'
+import { fmtUtc, joined, plural } from '../../util'
 import Icon from '../Icon'
 import { Figure } from '../ui'
 
@@ -13,12 +13,15 @@ function answered({ answers }: Run['closing']): string {
   return said.length ? ` (${said.map(([n, k]) => `${n} ${k}`).join(', ')})` : ''
 }
 
+const duration = (s: number) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`)
+
 /** The last check in numbers. */
 export function LastCheck({ last, onManage }: { last: SourcesData['last_run']; onManage: () => void }) {
   return (
     <div className="card">
       <div className="section-head">
         <h2>Last check</h2>
+        {last && <span className="muted small-text grow">{fmtUtc(last.ran_at)}, in {duration(last.seconds)}</span>}
         <button className="small" onClick={onManage}>
           <Icon name="settings" size={14} /> Choose sources
         </button>
@@ -35,7 +38,7 @@ function Numbers({ last }: { last: Run }) {
     <div className="summary" style={{ marginBottom: 0 }}>
       <Figure name="Sources read" value={last.read}
         note={joined([
-          last.failed && `${last.failed} failed${last.bot_checks ? ` (${last.bot_checks} at a bot check)` : ''}`,
+          last.failed && `${last.failed} failed`,
           last.no_feed && `${last.no_feed} to check yourself`,
           last.opted_out && `${last.opted_out} opted out`,
         ], 'all of them')} />
@@ -49,7 +52,6 @@ function Numbers({ last }: { last: Run }) {
           c.twins && `${c.twins} alert jobs matched to company sites`,
           heldBack && `${plural(heldBack, 'site')} held back after a sudden change`,
         ], 'since the check before')} />
-      <Figure name="Took" value={`${Math.round(last.seconds)}s`} />
     </div>
   )
 }

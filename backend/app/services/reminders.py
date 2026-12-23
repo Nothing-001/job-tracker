@@ -17,7 +17,8 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import Application, Outcome, Round, Status, User, UserSettings
+from ..models import Application, Round, Status, User, UserSettings
+from ..pipeline import STILL_ON
 from ..user_settings import Preferences
 
 WAITING = (Status.applied, Status.oa, Status.interviewing)
@@ -70,8 +71,7 @@ def summary(db: Session, user: User, prefs: Preferences, today: date) -> dict | 
     start, end = datetime.combine(today, time.min), datetime.combine(today + timedelta(days=1), time.min)
     rounds = db.execute(
         select(Round, Application).join(Application, Round.application_id == Application.id)
-        .where(Application.user_id == user.id, Round.scheduled_at >= start, Round.scheduled_at < end,
-               Round.outcome == Outcome.pending)
+        .where(Application.user_id == user.id, Round.scheduled_at >= start, Round.scheduled_at < end, STILL_ON)
         .order_by(Round.scheduled_at)
     ).all()
     open_apps = db.scalars(select(Application).where(Application.user_id == user.id, Application.status.in_(OPEN))).all()

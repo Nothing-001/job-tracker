@@ -38,6 +38,7 @@ export default function Board() {
     return m
   }, [apps])
   const closed = CLOSED.flatMap((s) => byStatus[s] ?? [])
+  const empty = data && !ACTIVE.some((s) => byStatus[s]) && !(showClosed && closed.length > 0)
 
   const move = async (id: number, status: Status) => {
     const prev = apps
@@ -116,10 +117,11 @@ export default function Board() {
         {ACTIVE.map((s) => column(s, label(s), byStatus[s] ?? [], s))}
         {showClosed && column('rejected', 'Closed', closed, 'rejected')}
       </div>
-      {data?.length === 0 && !q && !roleType && (
+      {empty && (
         <p className="muted hint">
-          No applications yet. Add your first one, then drag cards between columns as things move. Adding an interview round
-          moves a card forward on its own.
+          {q || roleType ? 'No application matches.'
+            : closed.length > 0 ? 'Nothing in progress. Show closed lists the applications that are over.'
+              : 'No applications yet. Add your first one, then drag cards between columns as things move. Adding an interview round moves a card forward on its own.'}
         </p>
       )}
       {adding && (

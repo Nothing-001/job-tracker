@@ -1,9 +1,9 @@
 """Your calendar feed: interview rounds, deadlines and follow-ups, as events a phone or Google Calendar subscribes to."""
 
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .. import pipeline
@@ -37,7 +37,9 @@ def _rounds(db: Session, user: User, origin: str) -> list[ical.Event]:
     here = ZoneInfo(user.calendar_tz) if user.calendar_tz else None
     rows = db.execute(
         select(Round, Application).join(Application, Round.application_id == Application.id)
-        .where(Application.user_id == user.id, Round.scheduled_at.is_not(None), Round.scheduled_at >= utcnow() - HISTORY)
+        .where(Application.user_id == user.id, Round.scheduled_at >= utcnow() - HISTORY,
+               # What's past or decided stays, as history. A round to come goes once the application is over.
+               or_(Round.scheduled_at < datetime.now(), Round.outcome != Outcome.pending, pipeline.STILL_ON))
         .order_by(Round.scheduled_at, Round.id)
     ).all()
     events = []

@@ -1,4 +1,4 @@
-// A job's pay, said two ways. Stated pay looks settled; an estimate is marked ≈ and says whose it is.
+// A job's pay. Stated pay looks settled; an estimate is marked ≈ and says whose it is.
 import type { Pay } from '../../api'
 import { formatPay } from '../../util'
 
@@ -14,26 +14,10 @@ export function PayInline({ pay }: { pay: Pay }) {
   )
 }
 
-/** The range, then where it came from: stated pay looks settled; estimates say whose, how sure, and on what basis. */
-export function PayBadge({ pay }: { pay: Pay }) {
-  const stated = pay.source === 'posting'
+/** What an estimate rests on, and how sure it is. Nothing for pay the posting states. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function payBasis(pay: Pay): string {
+  if (pay.source === 'posting') return ''
   const basis = pay.source === 'ai' ? pay.note.replace(/^AI estimate:\s*/, '') : ''
-  return (
-    <>
-      <span className={`pay ${stated ? 'pay-stated' : 'pay-estimate'}`} title={pay.note || undefined}>
-        <b>
-          {stated ? '' : '≈ '}
-          {formatPay(pay)}
-        </b>
-        <span className="pay-meta">
-          {stated ? 'from the posting' : `${pay.source === 'adzuna' ? 'Adzuna' : 'AI'} estimate · ${pay.confidence} confidence`}
-        </span>
-      </span>
-      {basis && (
-        <span className="muted small-text pay-basis" title={basis}>
-          {basis}
-        </span>
-      )}
-    </>
-  )
+  return `Pay is ${pay.source === 'adzuna' ? "Adzuna's" : "the AI's"} estimate, ${pay.confidence} confidence${basis && `: ${basis}`}`
 }

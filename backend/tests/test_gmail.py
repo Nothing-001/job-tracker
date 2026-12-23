@@ -143,9 +143,12 @@ def test_sync_updates_pipeline_with_rules(client, h, google, db):
     assert "Samsung" not in apps  # a recruiter email becomes a contact, not an application
     assert db.query(Contact).one().email == "priya.sharma@samsung.com"
 
-    inbox = client.get("/api/emails", headers=h).json()
-    assert len(inbox) == 6 and all(e["category"] != "other" for e in inbox)
-    assert len(client.get("/api/emails?include_other=true", headers=h).json()) == 7
+    def inbox(**which):
+        return sorted(e["category"] for e in client.get("/api/emails", params=which, headers=h).json())
+
+    about_you = ["application_received", "interview_invite", "oa_invite", "recruiter", "rejection"]
+    assert inbox() == about_you and inbox(category="job_alert") == ["job_alert"]
+    assert inbox(include_other=True) == sorted([*about_you, "job_alert", "other"])
 
     # A second sync sees the same messages and changes nothing.
     r2 = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h)

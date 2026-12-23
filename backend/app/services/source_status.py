@@ -59,7 +59,7 @@ class _LastCheck:
             "token": token, "platform": S.platform_name(found or token), "board": S.board_label(found or token),
             "careers_url": S.careers_page(found or token) or portal,
             **self.numbers(token), "skipped": r.get("skipped"), "resolved": found, "note": r.get("note"),
-            "dropped": r.get("dropped") or {}, "unreachable": bool(r.get("unreachable")),
+            "dropped": r.get("dropped") or {},
         }
 
 
@@ -87,7 +87,7 @@ def _your_sites(prefs: Preferences, last: _LastCheck) -> list[dict]:
 def _boards(prefs: Preferences, last: _LastCheck) -> list[dict]:
     s = get_settings()
     return [{
-        "id": b.id, "name": b.label, "enabled": b.enabled(prefs), "configured": b.configured(s), "about": b.about,
+        "id": b.id, "name": b.label, "enabled": b.enabled(prefs), "configured": b.configured(s), "in_use": b.planned(prefs, s), "about": b.about,
         "key_from": b.key_from, "remote_only": b.remote_only, **last.numbers(b.id), "dropped": last.of(b.id).get("dropped") or {},
     } for b in BOARDS]
 
@@ -110,7 +110,6 @@ def last_run(report: dict) -> dict | None:
         "no_feed": sum(1 for r in runs if r.get("skipped") == "no_feed"),
         "opted_out": sum(1 for r in runs if r.get("skipped") == "robots"),
         "failed": sum(1 for r in failed if not r.get("skipped")),
-        "bot_checks": sum(1 for r in failed if "answered with a bot check" in (r.get("error") or "")),
     }
 
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
@@ -68,7 +69,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { k: T
 }
 
 /** The buttons that show part of a list. */
-export function Filters<T extends string>({ of, value, onChange }: { of: (readonly [T, string])[]; value: T; onChange: (v: T) => void }) {
+export function Filters<T extends string>({ of, value, onChange }: { of: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void }) {
   return (
     <div className="filter-row">
       {of.map(([k, name]) => (
@@ -111,6 +112,20 @@ export function Figure({ name, value, words, note, to }: { name: ReactNode; valu
     </>
   )
   return to ? <Link className="card" to={to}>{inside}</Link> : <div className="card">{inside}</div>
+}
+
+/** A card that says in one line what it holds, and shows it once you open it. What's inside is only made then. */
+export function Fold({ title, note, children }: { title: string; note: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="card fold" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <h2>{title}</h2>
+        <span className="muted small-text">{note}</span>
+      </summary>
+      {open && children}
+    </details>
+  )
 }
 
 /** One line of a settings card: what it is, how it stands, and what you can do about it. */

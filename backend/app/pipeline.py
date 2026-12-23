@@ -3,15 +3,18 @@
 from datetime import date
 from typing import Any
 
-from sqlalchemy import String
+from sqlalchemy import String, and_
 
-from .models import Application, ApplicationEvent, RoleType, Status
+from .models import Application, ApplicationEvent, Outcome, RoleType, Round, Status
 
 # Statuses that mean "nothing has happened yet", so adding a round should advance them.
 EARLY = {Status.wishlist, Status.applied}
 # Forward progress order; closed states sit outside it.
 RANK = {Status.wishlist: 0, Status.applied: 1, Status.oa: 2, Status.interviewing: 3, Status.offer: 4}
 CLOSED = {Status.rejected, Status.withdrawn, Status.ghosted}
+# In a query over rounds and their applications: the rounds still ahead of you. Nobody has said how they went, and the
+# application isn't over: a company that turned you down won't hold them.
+STILL_ON = and_(Round.outcome == Outcome.pending, Application.status.not_in(CLOSED))
 
 
 # How much each text column of an application holds, read from the table itself.

@@ -32,7 +32,7 @@ test('a job stored without its description gets it as you open it, or says why n
   await expect(rows(page).nth(1)).toContainText('Its site no longer has this job.')
 })
 
-const rows = (page: Page) => page.locator('.item.compact')
+const rows = (page: Page) => page.locator('.posting')
 const showMore = (page: Page) => page.getByRole('button', { name: /^Show \d+ more/ })
 /** How many jobs the tab has, from the "All sources (112)" choice. */
 const onTab = async (page: Page) => Number((await page.getByLabel('Where from').locator('option').first().innerText()).match(/\d+/)![0])
@@ -150,7 +150,68 @@ test('an alert about the sources opens their tab, with times in your own zone', 
     await route.fulfill({ json: body })
   })
   await page.goto('/discover?view=sources')
+  await page.getByText('Job-alert emails').click()
   await expect(page.getByText('5 jobs from 3 emails, last email 10 min ago')).toBeVisible()
+})
+
+test('Sources says once what went wrong, and fetches a part when you open it', async ({ page }) => {
+  await logIn(page)
+  await page.route('**/api/jobs/sources', async (route) => {
+    const body = await (await route.fetch()).json()
+    const site = (name: string, error: string | null) => ({ token: `lever:${name}`, label: name, platform: 'Lever', board: name,
+      careers_url: 'https://jobs.lever.co/acme', ok: !error, fetched: 0, kept: 0, error, skipped: null, resolved: null, note: null, dropped: {} })
+    const busy = 'connected but didn\'t answer in time.'
+    body.custom = [site('Acme', `Acme: ${busy}`), site('Bolt', `Bolt: ${busy}`), site('Core', null),
+      site('Dyno', 'dyno.wd1.myworkdayjobs.com answered with a bot check instead of its jobs.')]
+    await route.fulfill({ json: body })
+  })
+  const asked: string[] = []
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname))
+  await page.goto('/discover?view=sources')
+  const card = page.locator('.not-read')
+  await expect(card.getByRole('heading')).toHaveText('Not read last time (3)')
+  await expect(card.getByText('Connected but didn\'t answer in time.')).toHaveCount(1) // for Acme and Bolt together
+  await expect(card.getByText('Answered with a bot check instead of its jobs.')).toHaveCount(1)
+  await expect(card.getByRole('link')).toHaveText(['Acme', 'Bolt', 'Dyno'])
+  expect(asked).not.toContain('/api/jobs/sources/registry')
+  await page.getByText('Every source').click()
+  await expect(page.getByText(/places jobs could come from/)).toBeVisible()
+})
+
+for (const [size, viewport] of [['a laptop', { width: 1280, height: 720 }], ['a phone', { width: 360, height: 740 }]] as const) {
+  test(`on ${size}, a job says why it fits in full, and its buttons stay put as it opens`, async ({ page }) => {
+    const why = 'An early-career role in Noida that matches your Python and PyTorch projects, though it asks for some Kubernetes, which your resume does not show.'
+    await page.setViewportSize(viewport)
+    await page.route('**/api/jobs?**', async (route) => {
+      const list = await (await route.fetch()).json()
+      Object.assign(list.items[0], { ai_summary: why, ai_reasons: ['Python'], ai_gaps: ['Kubernetes'] })
+      await route.fulfill({ json: list })
+    })
+    await logIn(page)
+    await page.goto('/discover')
+    const job = rows(page).first()
+    await expect(job.getByText(why)).toBeVisible()
+    expect(await job.locator('.why').evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true)
+    const add = job.getByRole('button', { name: 'Add to pipeline' })
+    const before = await add.boundingBox()
+    await job.getByRole('button', { name: 'Details' }).click()
+    await expect(job.getByText('Kubernetes', { exact: true })).toBeVisible()
+    expect(await add.boundingBox()).toEqual(before)
+  })
+}
+
+test('a job you mark as closed is on the Closed tab, where you can open it again', async ({ page }) => {
+  await logIn(page)
+  await page.goto('/discover')
+  await page.getByPlaceholder('Search title, company, location').fill('Paged 77')
+  const job = page.locator('.posting', { hasText: 'Paged 77' })
+  await job.getByRole('button', { name: 'Details' }).click()
+  await job.getByRole('button', { name: 'Mark as closed' }).click()
+  await expect(job).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Closed', exact: true }).click()
+  await job.getByRole('button', { name: 'Details' }).click()
+  await job.getByRole('button', { name: 'Mark as open' }).click()
+  await expect(job).toHaveCount(0)
 })
 
 test('rating a job on the Rate tab counts it', async ({ page }) => {

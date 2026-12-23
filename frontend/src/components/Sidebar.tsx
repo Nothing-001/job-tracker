@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import type { SidebarNumbers } from '../api'
@@ -16,11 +17,17 @@ export interface MenuItem {
   count?: 'jobs' | 'outreach' | 'alerts'
 }
 
-/** The menu, with what waits on each page, and how the AI and your inboxes are doing. */
+const IN_BAR = 4 // pages with a place in a phone's bar
+
+/**
+ * The menu, with what waits on each page, and how the AI and your inboxes are doing. On a phone it's a bar at the bottom with
+ * the first pages; the others, and the foot of the menu, open above it when you press More.
+ */
 export function Sidebar({ pages }: { pages: readonly MenuItem[] }) {
   const { user, logout } = useAuth()
   const { pathname } = useLocation()
   const [now, setNow] = useState<SidebarNumbers | null>(null)
+  const [more, setMore] = useState(false)
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
 
   // Asked for with every page you open, and every few minutes while one stays open, so an inbox that Google has cut
@@ -40,17 +47,25 @@ export function Sidebar({ pages }: { pages: readonly MenuItem[] }) {
     setTheme(dark ? 'light' : 'dark')
     setDark(!dark)
   }
+  const entry = (p: MenuItem) => (
+    <NavLink key={p.to} to={p.to} end={p.to === '/'} title={p.label}>
+      <Icon name={p.icon} />
+      <span>{p.label}</span>
+      {p.count && now && <Count n={now[p.count]} warn={p.count === 'alerts'} />}
+    </NavLink>
+  )
+  const closes = (e: MouseEvent) => e.target === e.currentTarget || (e.target as Element).closest('a') // beside what More opened, or a page
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${more ? 'open' : ''}`} onClick={(e) => closes(e) && setMore(false)}>
       <Brand />
       <nav className="nav" aria-label="Main">
-        {pages.map((p) => (
-          <NavLink key={p.to} to={p.to} end={p.to === '/'} title={p.label}>
-            <Icon name={p.icon} />
-            <span className="label">{p.label}</span>
-            {p.count && now && <Count n={now[p.count]} warn={p.count === 'alerts'} />}
-          </NavLink>
-        ))}
+        {pages.slice(0, IN_BAR).map(entry)}
+        <button className="more" onClick={() => setMore(!more)} aria-expanded={more}>
+          <Icon name="more" />
+          <span>More</span>
+          {now && <Count n={now.outreach + now.alerts} warn={now.alerts > 0} />}
+        </button>
+        <div className="rest">{pages.slice(IN_BAR).map(entry)}</div>
       </nav>
       <div className="sidebar-foot">
         {now && (

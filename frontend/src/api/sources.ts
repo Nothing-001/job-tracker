@@ -17,8 +17,6 @@ export interface SourceStatus {
   skipped: SkipReason | null
   resolved: string | null
   note: string | null
-  /** No connection, or connected and no answer. */
-  unreachable: boolean
   dropped: Record<string, number>
 }
 export interface CatalogCompany {
@@ -41,6 +39,8 @@ export interface BoardStatus {
   name: string
   enabled: boolean
   configured: boolean
+  /** a check reads it: it's on, has its key if it needs one, and doesn't list only remote jobs while you leave those out */
+  in_use: boolean
   /** what it finds, and how much of its plan the checks use */
   about: string
   /** where its key comes from, and where it goes; empty when it needs none */
@@ -115,8 +115,6 @@ export interface SourcesData {
     no_feed: number
     opted_out: number
     failed: number
-    /** of the failed: sources that answered with a bot check (Cloudflare's "Just a moment..." page) */
-    bot_checks: number
   } | null
   planned: number
   /** What each reason an opening was left out means, e.g. location → "somewhere else". */

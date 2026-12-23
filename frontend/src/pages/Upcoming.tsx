@@ -19,11 +19,9 @@ const CLOSED = ['rejected', 'withdrawn', 'ghosted', 'offer']
 
 /** What's on the calendar: rounds to come, and the dates of the applications still going. */
 const ahead = async (): Promise<Item[]> => {
-  const [rounds, apps] = await Promise.all([api.listRounds(), api.listApplications()])
+  const [rounds, apps] = await Promise.all([api.roundsAhead(), api.listApplications()])
   const items = [
-    ...rounds
-      .filter((r) => r.outcome === 'pending')
-      .map((r) => ({ kind: 'round' as const, id: r.id, appId: r.application_id, title: `${r.company} — ${r.title || label(r.round_type)}`, start: r.scheduled_at })),
+    ...rounds.map((r) => ({ kind: 'round' as const, id: r.id, appId: r.application_id, title: `${r.company} — ${r.title || label(r.round_type)}`, start: r.scheduled_at })),
     ...apps
       .filter((a) => !CLOSED.includes(a.status))
       .flatMap((a) => {
