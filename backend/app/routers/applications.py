@@ -18,7 +18,7 @@ from ..schemas import (
     RoundUpdate,
     RoundWithApp,
 )
-from ..services import reminders
+from ..services import postings, reminders
 from ..user_settings import preferences_of
 
 router = APIRouter(prefix="/api", tags=["applications"])
@@ -131,8 +131,7 @@ def update_application(app_id: int, body: ApplicationUpdate, db: Db, user: Me):
 
 @router.delete("/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_application(app_id: int, db: Db, user: Me):
-    db.delete(owned(db, user, Application, app_id))
-    db.commit()
+    postings.take_off_board(db, owned(db, user, Application, app_id))
 
 
 # ---------------- rounds ----------------
