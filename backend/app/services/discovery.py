@@ -135,7 +135,6 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     before = dict(us.discovery_report or {})
     resolved: dict = dict(before.get("resolved") or {})
     S.load_facets(before.get("facets"))  # India filters found by earlier checks, also before a restart
-    S.load_waits(before.get("waits"))  # sites still resting after a bot check or rate limit, also before a restart
     workers = max(1, get_settings().discovery_workers)
 
     results = fetch_all(plan_sources(prefs), search_terms(prefs), resolved, workers, progress)  # 1
@@ -172,7 +171,6 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
         "sources": report,
         "resolved": resolved,
         "facets": S.facet_snapshot(),
-        "waits": S.wait_snapshot(),
     }
     db.commit()
     errors = [r.error for r, _ in results if r.error and not r.skipped]

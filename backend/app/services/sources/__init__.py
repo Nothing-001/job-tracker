@@ -68,14 +68,7 @@ from .lever import fetch_lever
 from .lookup import CHECKS, lookup_resting, still_open
 from .oracle import fetch_oracle
 from .personio import fetch_personio
-from .polite import (
-    facet_snapshot,
-    load_facets,
-    load_waits,
-    reset_politeness,
-    robots_rules,
-    wait_snapshot,
-)
+from .polite import facet_snapshot, load_facets, reset_politeness, robots_rules
 from .radancy import fetch_radancy
 from .recruitee import fetch_recruitee
 from .remote_boards import fetch_arbeitnow, fetch_jobicy, fetch_remoteok, fetch_wwr

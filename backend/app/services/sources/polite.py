@@ -4,6 +4,7 @@ that just calls client().get(...) keeps them too, and it refuses the sites the a
 Its connections go only to public internet addresses (_PublicOnly)."""
 
 import ipaddress
+import json
 import logging
 import re
 import socket
@@ -12,6 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Self
 from urllib.parse import urljoin, urlsplit
 
@@ -19,8 +21,10 @@ import httpcore
 import httpx
 
 from ...clock import retry_after
+from ...config import get_settings
 from .. import robots as R
 from .base import (
+    BAD_DATA,
     UA,
     XML_HEADERS,
     BlockedSite,
@@ -130,11 +134,8 @@ _robots: dict[str, tuple[float, R.Rules | None, int]] = {}  # rules None: robots
 _robots_locks: dict[str, threading.Lock] = {}
 _robots_guard = threading.Lock()
 _next_slot: dict[str, float] = {}
-_cooldown: dict[str, float] = {}  # a site, or a Workday data centre -> until when it's left alone
 _limited: dict[str, dict[str, float]] = {}  # Workday data centre -> {site: when it rate-limited the app}
-_bot_checked: dict[str, float] = {}  # a site -> until when it's left alone after answering with a bot check
 _bot_centres: dict[str, set[str]] = {}  # Workday data centre -> companies that gave a bot check since one last worked
-_bot_centre_until: dict[str, float] = {}  # data centre -> until when all of it is left alone for that
 _pace_guard = threading.Lock()
 
 
@@ -179,46 +180,54 @@ def load_facets(saved: dict | None) -> None:
             _india_facets.setdefault(key, (float(item[0]), item[1]))
 
 
-# Waits after a bot check or a rate limit are kept on the monotonic clock, which starts again when the app does, so
-# they're saved as wall-clock times (in the check report, like the India filters) and put back by the next check:
-# a restart doesn't make the app ask a site again that has just said no. What isn't saved: the short pauses between
-# requests, and the count of Workday companies that gave a bot check (it starts again, so a data centre needs
-# BOT_CENTRE_LIMIT fresh bot checks to be left alone as a whole; each company's own wait is kept).
-_SAVED_WAITS = {"cooldown": _cooldown, "bot_checked": _bot_checked, "bot_centre_until": _bot_centre_until}
-_MAX_SAVED_WAITS = 2000
+# Which sites are being left alone, and until when (time.time()). A site that has said no has said it to all of the app:
+# to the server, to check_sources running beside it, and to either after a restart. So the waits are in a file, written
+# when one starts and read before a request whenever it has changed. What isn't shared: the pace of requests, and the
+# count of Workday companies that gave a bot check (each program needs BOT_CENTRE_LIMIT of its own to leave a whole data
+# centre alone, and then the others do too).
+WAITS_FILE = get_settings().data_path / "site-waits.json"
+_cooldown: dict[str, float] = {}  # after a rate limit: a site, or a Workday data centre
+_bot_checked: dict[str, float] = {}  # after a bot check: a site
+_bot_centre_until: dict[str, float] = {}  # after bot checks from several of its companies: a Workday data centre
+_WAITS = {"cooldown": (_cooldown, COOLDOWN_MAX), "bot_checked": (_bot_checked, BOT_CHECK_WAIT),
+          "bot_centre_until": (_bot_centre_until, BOT_CHECK_WAIT)}  # each with the longest one the app would set
+_waits_read: dict[Path, tuple[int, int]] = {}  # the file as it was when last read: when it changed, and its size
 
 
-def wait_snapshot() -> dict[str, dict[str, float]]:
-    """The waits still running, as wall-clock times, for the check report."""
-    mono, wall = time.monotonic(), time.time()
-    with _pace_guard:
-        return {name: {k: round(wall + (until - mono), 1) for k, until in list(waits.items()) if until > mono}
-                for name, waits in _SAVED_WAITS.items()}
+def _read_waits() -> None:
+    """Take in the waits in the file, if it has changed. None that's known already gets shorter, and none is longer than
+    the app would make it. Call with _pace_guard held."""
+    try:
+        about = WAITS_FILE.stat()
+        version = (about.st_mtime_ns, about.st_size)
+        if _waits_read.get(WAITS_FILE) == version:
+            return
+        saved = json.loads(WAITS_FILE.read_text(encoding="utf-8"))
+        found = {name: {host: float(until) for host, until in saved.get(name, {}).items()} for name in _WAITS}
+    except (OSError, *BAD_DATA):
+        return  # there is none yet, or it's being written this very moment: the next request looks again
+    now = time.time()
+    for name, (waits, longest) in _WAITS.items():
+        for host, until in found[name].items():
+            if until > now:
+                waits[host] = max(waits.get(host, 0.0), min(until, now + longest))
+    _waits_read[WAITS_FILE] = version
 
 
-def load_waits(saved: dict | None) -> None:
-    """Put back the waits an earlier run of the app saved. A wait already running here is never shortened, and
-    expired or malformed entries are ignored."""
-    if not isinstance(saved, dict):
-        return
-    mono, wall = time.monotonic(), time.time()
-    with _pace_guard:
-        for name, waits in _SAVED_WAITS.items():
-            items = saved.get(name)
-            if not isinstance(items, dict):
-                continue
-            for host, until in list(items.items())[:_MAX_SAVED_WAITS]:
-                if not isinstance(host, str) or not isinstance(until, (int, float)) or isinstance(until, bool):
-                    continue
-                left = min(until - wall, COOLDOWN_MAX if name == "cooldown" else BOT_CHECK_WAIT)  # never trust more
-                if left > 0:
-                    waits[host.lower()] = max(waits.get(host.lower(), 0.0), mono + left)
+def _save_waits() -> None:
+    """Call with _pace_guard held and after _read_waits, since the file is written whole."""
+    now = time.time()
+    running = {name: {host: until for host, until in waits.items() if until > now} for name, (waits, _) in _WAITS.items()}
+    try:
+        WAITS_FILE.write_text(json.dumps(running), encoding="utf-8")
+    except OSError as e:
+        log.warning("Couldn't save which sites are being left alone, so a restart would forget them: %s", e)
 
 
 def reset_politeness() -> None:
-    """Forget cached robots.txt files, pacing, cool-downs and India filters (tests)."""
+    """Forget what's in memory, as a restart does: robots.txt files, pacing, waits and India filters (tests)."""
     for kept in (_india_facets, _robots, _robots_locks, _next_slot, _cooldown, _limited, _bot_checked, _bot_centres,
-                 _bot_centre_until):
+                 _bot_centre_until, _waits_read):
         kept.clear()
 
 
@@ -270,9 +279,10 @@ def _cool_down(host: str, asked: str | None = None) -> None:
     host = host.lower()
     centre = workday_centre(host)
     wait = min(max(COOLDOWN, retry_after(asked) or 0.0), COOLDOWN_MAX)
-    now = time.monotonic()
+    now = time.time()
     whole = False
     with _pace_guard:
+        _read_waits()
         _cooldown[host] = max(_cooldown.get(host, 0.0), now + wait)
         if centre:
             sites = _limited.setdefault(centre, {})
@@ -280,8 +290,9 @@ def _cool_down(host: str, asked: str | None = None) -> None:
             if sum(1 for t in sites.values() if now - t < COOLDOWN) >= 2:
                 _cooldown[centre] = max(_cooldown.get(centre, 0.0), now + wait)
                 whole = True
-            else:
-                _next_slot[centre] = max(_next_slot.get(centre, 0.0), now + WORKDAY_PAUSE)
+        _save_waits()
+    if centre and not whole:
+        _hold(host, WORKDAY_PAUSE)
     log.info("%s rate-limited the app; leaving %s alone for %.0f minutes", host,
              f"all of Workday's {centre}" if whole else "it", wait / 60)
 
@@ -312,14 +323,16 @@ def _bot_checked_by(host: str) -> None:
     centre = workday_centre(host)
     whole = False
     with _pace_guard:
-        until = time.monotonic() + BOT_CHECK_WAIT
-        _bot_checked[host] = until
+        _read_waits()
+        now = time.time()
+        _bot_checked[host] = now + BOT_CHECK_WAIT
         if centre:
             hosts = _bot_centres.setdefault(centre, set())
             hosts.add(host)
-            if len(hosts) >= BOT_CENTRE_LIMIT and _bot_centre_until.get(centre, 0.0) <= time.monotonic():
-                _bot_centre_until[centre] = until
+            if len(hosts) >= BOT_CENTRE_LIMIT and _bot_centre_until.get(centre, 0.0) <= now:
+                _bot_centre_until[centre] = now + BOT_CHECK_WAIT
                 whole = True
+        _save_waits()
     log.info("%s answered with a bot check; leaving it alone for %.0f hours", host, BOT_CHECK_WAIT / 3600)
     if whole:
         log.info("Workday's %s has now answered with a bot check for %d companies; leaving all of it alone for %.0f "
@@ -351,14 +364,16 @@ def resting(host: str) -> bool:
     """Whether a request to this site would be refused before it's sent (see _rest): for callers choosing what to
     ask, so they spend their requests on sites that can answer."""
     with _pace_guard:
-        return _rest(host.lower(), time.monotonic()) is not None
+        _read_waits()
+        return _rest(host.lower(), time.time()) is not None
 
 
 def _check_cooldown(host: str) -> None:
     host = host.lower()
     centre = workday_centre(host)
-    now = time.monotonic()
+    now = time.time()
     with _pace_guard:
+        _read_waits()
         if centre and centre in _bot_centre_until and _bot_centre_until[centre] <= now:
             del _bot_centre_until[centre]  # the data centre's wait is over: ask again, counting from none
             _bot_centres.pop(centre, None)
