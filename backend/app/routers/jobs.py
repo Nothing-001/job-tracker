@@ -35,7 +35,7 @@ class PostingPage(BaseModel):
     counts: dict[str, int]
     waiting: int
     reviewed_below: int
-    hidden: int
+    hidden: dict[str, int]
 
 
 @router.get("", response_model=PostingPage)

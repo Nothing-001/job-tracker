@@ -29,7 +29,7 @@ def _sha(text: str) -> str:
 
 def test_every_page_gets_a_strict_policy(tmp_path):
     site = _site(tmp_path)
-    for path in ("/", "/discover", "/settings?tab=connections"):
+    for path in ("/", "/discover", "/settings?tab=status"):
         policy = site.get(path).headers["content-security-policy"]
         assert "script-src 'self';" in policy and "frame-ancestors 'none'" in policy and "object-src 'none'" in policy
         assert "unsafe-inline" not in policy and "unsafe-eval" not in policy

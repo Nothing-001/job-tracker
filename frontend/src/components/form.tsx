@@ -1,4 +1,5 @@
 // The parts forms are made of. A box gets what it shows from useForm (hooks.ts): <Box label="City" {...field('city')} />.
+import { useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { label as nameOf } from '../api'
 
@@ -79,18 +80,16 @@ interface EndProps {
   saving?: string
   disabled?: boolean
   onCancel?: () => void
-  /** Kept in view at the bottom of a form longer than the screen. */
-  sticky?: boolean
   /** Another button, at the start of the line. */
   children?: ReactNode
 }
 
 /** The end of a form: what went wrong, Cancel, and the button that sends it. */
-export function FormEnd({ busy, error, save = 'Save', saving = 'Saving…', disabled, onCancel, sticky, children }: EndProps) {
+export function FormEnd({ busy, error, save = 'Save', saving = 'Saving…', disabled, onCancel, children }: EndProps) {
   return (
     <>
       {error && <div className="error span2">{error}</div>}
-      <div className={`actions ${sticky ? 'sticky-actions' : 'span2'}`}>
+      <div className="actions span2">
         {children}
         {onCancel && (
           <button type="button" className="ghost" onClick={onCancel}>
@@ -103,4 +102,34 @@ export function FormEnd({ busy, error, save = 'Save', saving = 'Saving…', disa
       </div>
     </>
   )
+}
+
+/** Something that's on or off, as a line of its own: what it is, a hint, and a switch at the end. */
+export function Switch({ children, hint, ...box }: { hint?: ReactNode } & ComponentProps<'input'>) {
+  return (
+    <label className="switch-row">
+      <span className="grow">
+        <span className="switch-name">{children}</span>
+        {hint && <span className="hint-text">{hint}</span>}
+      </span>
+      <input type="checkbox" role="switch" className="switch" {...box} />
+    </label>
+  )
+}
+
+interface ListProps extends Omit<ComponentProps<typeof Box>, 'value' | 'onChange' | 'rows'> {
+  value: string[]
+  onChange: (list: string[]) => void
+  /** One per line, in a box this many lines high. Otherwise separated by commas, on one line. */
+  rows?: number
+}
+
+/** A box for several things. What you type stays as you typed it: give it another `key` to start again from `value`. */
+export function ListBox({ value, onChange, rows, ...box }: ListProps) {
+  const [text, setText] = useState(value.join(rows ? '\n' : ', '))
+  const type = (now: string) => {
+    setText(now)
+    onChange(now.split(rows ? '\n' : /[,\n]/).map((x) => x.trim()).filter(Boolean))
+  }
+  return <Box {...box} rows={rows} value={text} onChange={(e) => type(e.target.value)} />
 }

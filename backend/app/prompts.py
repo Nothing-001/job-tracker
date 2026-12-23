@@ -33,7 +33,7 @@ def block(tag: str, text: str | None) -> str:
 
 
 def candidate(resume: str, about: str) -> str:
-    """Who's applying: their resume, and what they wrote about themselves (Settings → Profile)."""
+    """Who's applying: their resume, and what they wrote about themselves (Settings → Facts for the AI)."""
     return block("resume", resume) + (f"\n\n{block('more_about_the_candidate', about)}" if about.strip() else "")
 
 

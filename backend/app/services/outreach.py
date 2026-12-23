@@ -130,7 +130,7 @@ def send(db: Session, user: User, d: OutboundEmail, account: GmailAccount | None
     """Send one draft from `account`, once. A Problem says why when it can't be sent."""
     require_editable(d)
     if account is None:
-        raise Invalid("Connect a Gmail account first (Settings → Connections).")
+        raise Invalid("Connect a Gmail account first (Settings → Gmail).")
     if account.status == "reauth":
         raise Invalid(f"{account.email} needs to be reconnected before it can send.")
     before = _claim(db, d)

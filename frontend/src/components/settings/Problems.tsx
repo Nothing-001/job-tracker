@@ -19,7 +19,7 @@ export function Problems() {
         <Row key={a.id} title={<span className="warn-text">{a.title}</span>}
           actions={
             <>
-              {a.url && !a.url.startsWith('/settings') && (
+              {a.url && a.url !== '/settings' && (
                 <button className="small" onClick={() => nav(a.url)}>
                   Open
                 </button>

@@ -27,8 +27,8 @@ GROUPS = [
     ("software", "Global software & SaaS"),
     ("ai", "AI & data science"),
     ("quant", "Quant & trading"),
-    ("yc", "Y Combinator startups hiring in India (none ticked)"),
-    ("more", "More employers: from public board lists (none ticked)"),
+    ("yc", "Y Combinator startups hiring in India"),
+    ("more", "More employers, from public board lists"),
     ("alerts", "No public feed: covered by alerts and Google"),
 ]
 

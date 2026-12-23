@@ -84,65 +84,69 @@ export function PhoneApp() {
   const here = info?.devices.find((d) => d.endpoint === mine)
 
   return (
-    <div className="card">
-      <h2>On your phone</h2>
-      <Row title="Install the app" tag={installed && <span className="tag st-ok">Installed</span>}
-        actions={!installed && canPromptInstall() && (
-          <button className="primary small" onClick={install} disabled={isBusy('install')}>
-            <Icon name="download" size={14} /> Install
-          </button>
-        )}>
-        {installText}
-      </Row>
-      <Row title="Notifications" tag={mine && <span className="tag st-ok">On here</span>}
-        actions={
-          !info ? (
-            <Spinner />
-          ) : mine ? (
-            <>
-              <button className="small" onClick={test} disabled={busy}>
-                {isBusy('test') ? <Spinner /> : <Icon name="send" size={14} />} Send a test
-              </button>
-              <button className="ghost small" onClick={turnOff} disabled={busy}>
-                Turn off here
-              </button>
-            </>
-          ) : (
-            <button className="primary small" onClick={turnOn} disabled={!supported || blocked || busy}>
-              {isBusy('on') ? <Spinner /> : <Icon name="bolt" size={14} />} Turn on here
+    <>
+      <div className="card">
+        <h2>On this device</h2>
+        <Row title="Install the app" tag={installed && <span className="tag st-ok">Installed</span>}
+          actions={!installed && canPromptInstall() && (
+            <button className="primary small" onClick={install} disabled={isBusy('install')}>
+              <Icon name="download" size={14} /> Install
             </button>
-          )
-        }>
-        Your phone hears about new strong matches, problems that need you, and the day ahead, as you choose below.
-        Each device you turn on gets every notification.
-        {!supported &&
-          (isIOS() && !installed
-            ? ' On iPhone, install the app first (Share → Add to Home Screen), then turn notifications on from the app.'
-            : " This browser can't show notifications from websites.")}
-        {blocked && " Notifications are blocked for this site: allow them in the browser's site settings."}
-        {here?.last_error && <div className="fail-text">Last attempt: {here.last_error}</div>}
-      </Row>
-      {others.map((d) => (
-        <Row key={d.id} title={d.label || 'Another device'}
-          actions={
-            <button className="ghost small danger" onClick={() => remove(d.id, d.label || 'that device')} disabled={isBusy(d.id)}>
-              Remove
-            </button>
-          }>
-          {d.last_sent_at ? `Last notified ${fmtUtc(d.last_sent_at)}` : `On since ${fmtUtc(d.created_at)}`}
-          {d.last_error && ` · ${d.last_error}`}
+          )}>
+          {installText}
         </Row>
-      ))}
-      {info && (
-        <NotifyChoices
-          key={JSON.stringify(info.settings)}
-          value={info.settings}
-          onSave={async (s) => {
-            setInfo(await api.notifySettings(s))
-            toast.success('Saved.')
-          }}
-        />
-      )}
-    </div>
+        <Row title="Notifications" tag={mine && <span className="tag st-ok">On here</span>}
+          actions={
+            !info ? (
+              <Spinner />
+            ) : mine ? (
+              <>
+                <button className="small" onClick={test} disabled={busy}>
+                  {isBusy('test') ? <Spinner /> : <Icon name="send" size={14} />} Send a test
+                </button>
+                <button className="ghost small" onClick={turnOff} disabled={busy}>
+                  Turn off here
+                </button>
+              </>
+            ) : (
+              <button className="primary small" onClick={turnOn} disabled={!supported || blocked || busy}>
+                {isBusy('on') ? <Spinner /> : <Icon name="bolt" size={14} />} Turn on here
+              </button>
+            )
+          }>
+          New strong matches, problems that need you, and the day ahead. Turn them on once on each device that should get them.
+          {!supported &&
+            (isIOS() && !installed
+              ? ' On iPhone, install the app first (Share → Add to Home Screen), then turn notifications on from the app.'
+              : " This browser can't show notifications from websites.")}
+          {blocked && " Notifications are blocked for this site: allow them in the browser's site settings."}
+          {here?.last_error && <div className="fail-text">Last attempt: {here.last_error}</div>}
+        </Row>
+        {others.map((d) => (
+          <Row key={d.id} title={d.label || 'Another device'}
+            actions={
+              <button className="ghost small danger" onClick={() => remove(d.id, d.label || 'that device')} disabled={isBusy(d.id)}>
+                Remove
+              </button>
+            }>
+            {d.last_sent_at ? `Last notified ${fmtUtc(d.last_sent_at)}` : `On since ${fmtUtc(d.created_at)}`}
+            {d.last_error && ` · ${d.last_error}`}
+          </Row>
+        ))}
+      </div>
+      <div className="card">
+        <h2>What you're told</h2>
+        {info && (
+          <NotifyChoices
+            saved={info.settings}
+            send={async (s) => {
+              const now = await api.notifySettings(s)
+              setInfo(now)
+              return now.settings
+            }}
+          />
+        )}
+      </div>
+    </>
   )
 }

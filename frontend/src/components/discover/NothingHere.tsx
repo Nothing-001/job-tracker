@@ -23,7 +23,7 @@ export function NothingHere({ view, noSources, minScore, reviewedBelow }: Props)
   if (view !== 'new') return <EmptyState icon="compass" title="Nothing here">{WHY[view] ?? ''}</EmptyState>
   if (noSources)
     return (
-      <EmptyState icon="compass" title="Choose where to look" action={<button className="primary" onClick={() => nav('/settings?tab=search')}>Set up job search</button>}>
+      <EmptyState icon="compass" title="Choose where to look" action={<button className="primary" onClick={() => nav('/settings?tab=companies')}>Choose companies</button>}>
         Pick companies, careers sites and job boards in Settings. Job-alert emails from LinkedIn, Naukri, Internshala and
         others also land here once Gmail is connected.
       </EmptyState>

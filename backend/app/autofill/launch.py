@@ -51,7 +51,7 @@ def _missing(profile: Profile, pdf: Path | None) -> list[str]:
     if pdf is None:
         out.append("No resume PDF: pick a version with text or a PDF on the Resumes page.")
     if not (profile.phone and profile.first_name):
-        out.append("Your profile is missing basics (name/phone): fill it in under Settings → Profile.")
+        out.append("Your profile is missing basics (name/phone): fill it in under Settings → Your details.")
     return out
 
 

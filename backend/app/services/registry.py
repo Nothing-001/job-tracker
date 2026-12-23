@@ -308,9 +308,9 @@ def _status(e: Entry, prefs: Preferences, s: Settings, planned: dict[str, int], 
     if board and not board.configured(s):
         return "needs_key", f"{board.about} {board.key_from}"
     if board and not board.enabled(prefs):
-        return "off", "Turned off in Settings → Job search."
+        return "off", "Turned off in Settings → Job boards and alerts."
     if board and board.remote_only and not prefs.remote_ok:
-        return "remote_off", "Allow remote roles in Settings → Job search to read it."
+        return "remote_off", "Allow remote jobs in Settings → What to look for to read it."
     if not any(planned.get(k) for k in e.kinds):
         return "off", "None of your selected companies or careers links use it."
     if not rows:

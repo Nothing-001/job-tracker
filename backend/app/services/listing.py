@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..models import JobPosting, User
 from ..user_settings import Preferences
-from .filters import asks_too_much, fits_search, is_unverified, origin_of
+from .filters import fits_search, is_unverified, left_out, origin_of
 from .matching import awaits_review, display_score
 from .pay import yearly_inr
 
@@ -27,7 +27,7 @@ Group = Literal["matches", "waiting", "below"]
 @dataclass
 class Tab:
     rows: list[Row]  # best match first
-    hidden: list[JobPosting]  # they'd be here too, but ask for more experience than your level
+    hidden: list[tuple[JobPosting, str]]  # they'd be here too, but you leave them out; and why (filters.left_out)
 
 
 def on_tab(db: Session, user: User, prefs: Preferences, status: str = "new", q: str | None = None) -> Tab:
@@ -45,11 +45,11 @@ def on_tab(db: Session, user: User, prefs: Preferences, status: str = "new", q: 
         like = f"%{q.strip()}%"
         stmt = stmt.where(JobPosting.title.ilike(like) | JobPosting.company.ilike(like) | JobPosting.location.ilike(like))
     jobs = list(db.scalars(stmt))
-    hidden: list[JobPosting] = []
+    hidden: list[tuple[JobPosting, str]] = []
     if status in ("new", "unverified"):  # these follow your current settings: jobs that no longer fit them drop off
         jobs = [p for p in jobs if is_unverified(p) == (status == "unverified") and fits_search(p, prefs)]
-        hidden = [p for p in jobs if asks_too_much(p, prefs)]
-        jobs = [p for p in jobs if not asks_too_much(p, prefs)]
+        hidden = [(p, why) for p in jobs if (why := left_out(p, prefs))]
+        jobs = [p for p in jobs if left_out(p, prefs) is None]
     return Tab(sorted(((p, display_score(p, prefs)) for p in jobs), key=lambda row: (-row[1], row[0].id)), hidden)
 
 
@@ -60,7 +60,7 @@ class Page:
     counts: dict[str, int]  # on the tab by origin, plus "all", whichever origin is asked for
     waiting: int  # below the minimum score, and the AI hasn't reviewed them yet
     reviewed_below: int  # below it for good: reviewed, or asking for more experience than your level
-    hidden: int  # not listed at all, for the experience they ask for
+    hidden: dict[str, int]  # not listed at all, because you leave them out: how many, by why
 
 
 def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, group: Group = "matches",
@@ -71,7 +71,7 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, group: Group 
     counts = {"all": len(rows), **{o: by_origin[o] for o in ("company", "alerts", "boards")}}
     if origin:
         rows = [row for row in rows if origin_of(row[0].source) == origin]
-        hidden = [p for p in hidden if origin_of(p.source) == origin]
+        hidden = [(p, why) for p, why in hidden if origin_of(p.source) == origin]
     below = [row for row in rows if row[1] < min_score]
     waiting = [row for row in below if awaits_review(row[0], prefs)]
     chosen = {"matches": [row for row in rows if row[1] >= min_score], "waiting": waiting, "below": below}[group]
@@ -81,4 +81,4 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, group: Group 
     elif sort == "newest":
         chosen = sorted(chosen, key=lambda row: row[0].posted_at or row[0].fetched_at, reverse=True)
     return Page(rows=chosen[offset : offset + limit], total=len(chosen), counts=counts, waiting=len(waiting),
-                reviewed_below=len(below) - len(waiting), hidden=len(hidden))
+                reviewed_below=len(below) - len(waiting), hidden=dict(Counter(why for _, why in hidden)))

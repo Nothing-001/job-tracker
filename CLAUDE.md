@@ -31,8 +31,8 @@ to know before changing anything, and where the work stood when it moved to Clau
 - **Database:** the app migrates it on start (Alembic, after a checked copy). Don't write to `jobtracker.db` by hand
   unless Kush asks, and copy it first. To look at data, read a copy from `backend\data\backups`.
 - **Email** goes out only when Kush presses Send. Never collect people's addresses.
-- **AI:** what it writes about Kush comes only from his resume and his own facts (`Profile.about`, "More about you" in
-  Settings → Profile; `prompts.candidate`). `services/claims.py` points out any number or name in a tailored resume that's
+- **AI:** what it writes about Kush comes only from his resume and his own facts (`Profile.about`, in Settings →
+  Facts for the AI; `prompts.candidate`). `services/claims.py` points out any number or name in a tailored resume that's
   in neither. Claude Code AI is for the owner account only.
 - **Resume PDFs:** a version's PDF is made from its text each time it's needed (`files.pdf_of`, `services/typeset.py`:
   HTML printed by Edge through Playwright, the largest text that fits one page), so it can't go stale; one that Kush
@@ -121,8 +121,10 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   often it's pressed, with what went wrong shown; `runIf` asks first, and a question's usual answer is a red Delete).
   `npm run lint` fails on an error toast written by hand. A form is `useForm` with `Box`, `Choice`, `Check` and `FormEnd`
   from `components/form.tsx`: `<Box label="Notes" {...field('notes', orNull)} />`. A line of a card is `Row`, a number in a
-  strip `Figure` (`components/ui.tsx`), and "3 jobs" or "a · b" come from `plural` and `joined` in `util.ts`. A settings form
-  sends only what changed and hands what was saved back to the page. Discover's lists are sorted, filtered and counted
+  strip `Figure` (`components/ui.tsx`), and "3 jobs" or "a · b" come from `plural` and `joined` in `util.ts`. A page of
+  settings is `useSaved` with a `SaveBar` (`components/settings/`): it sends only what changed, shows Save once something has,
+  and asks before you leave it unsaved. Its place in the menu is a line of `MENU` in `pages/Settings.tsx`. On or off is a
+  `Switch`, several things in one box a `ListBox`. Discover's lists are sorted, filtered and counted
   on the server (`services/listing.py`), a page at a time.
 - **A page opens with few, small calls**, because it's often opened over the phone link: the numbers around the pages come
   from `/api/overview/…` (`services/overview.py`), counted on the server, and the sources report (half a megabyte) only
@@ -189,9 +191,10 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   "Up to 3 years", a degree's length, "a degree or 5 years", the company's history and what stands under "Preferred…"
   don't. When a job is read wrongly, add its wording to `tests/test_years_asked.py` first. From 3 years on, a job is
   above an intern, fresher or junior search (`over_level`): it's stored, but left out of New and Unverified, with their
-  number under the list (`filters.asks_too_much`; the switch `hide_over_level` in Settings → Job search, on by default).
+  number under the list (`filters.left_out`; the switch `hide_over_level` in Settings → What to look for, on by default).
   No lookup or AI review is spent on it, and a check doesn't count it as new. Kush asked for this on 23 Dec: 701 of
-  his 1,719 jobs in New asked for that much.
+  his 1,719 jobs in New asked for that much. The same rule hides internships, by the title (`fit.is_internship`), when he
+  turns `hide_internships` on; it's off by default. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
   AI.
 

@@ -102,8 +102,8 @@ export interface PostingPage {
   waiting: number
   /** below min_score for good: reviewed, or asking for more experience than your level */
   reviewed_below: number
-  /** not listed at all, because they ask for more experience than your level (a switch in Settings) */
-  hidden: number
+  /** not listed at all, because you leave them out in Settings: how many, by why */
+  hidden: { level?: number; internship?: number }
 }
 /** What a check found. */
 export interface CheckResult {

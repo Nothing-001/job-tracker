@@ -27,7 +27,7 @@ export function CareersSites({ auto, data }: { auto: CatalogCompany[]; data: Sou
           {failing.length}{' '}
           {unreachable >= failing.length / 2
             ? "couldn't be reached last time, which usually means the internet connection dropped or a firewall/VPN blocked them. They're retried on every check."
-            : "couldn't be read last time. Companies sometimes move to a new careers site: open it, copy a job link, and add it under Settings → Job search → Other careers sites."}
+            : "couldn't be read last time. Companies sometimes move to a new careers site: open it, copy a job link, and add it under Settings → Companies."}
         </div>
       )}
       <table className="table">

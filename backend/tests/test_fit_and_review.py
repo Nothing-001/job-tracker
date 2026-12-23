@@ -327,7 +327,7 @@ def test_gmail_returns_to_the_address_the_connection_started_from(client, h, goo
         assert r.status_code == 302
         return r.headers["location"]
 
-    assert callback_location("http://localhost:8000").startswith("http://localhost:8000/settings?tab=connections&gmail=error")
+    assert callback_location("http://localhost:8000").startswith("http://localhost:8000/settings?tab=gmail&gmail=error")
     assert callback_location("http://localhost:5173").startswith("http://localhost:5173/settings?")
 
     fallback = get_settings().frontend_url

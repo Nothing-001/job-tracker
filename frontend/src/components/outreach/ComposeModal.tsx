@@ -72,7 +72,7 @@ export function ComposeModal({ seed, accounts, apps, contacts, onClose, onChange
   }
 
   const sendNow = () => {
-    if (!account) return toast.error('Connect a Gmail account first (Settings → Connections).')
+    if (!account) return toast.error('Connect a Gmail account first (Settings → Gmail).')
     const to = v.to_name ? `${v.to_name} <${v.to_email}>` : v.to_email
     runIf(
       {

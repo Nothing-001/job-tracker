@@ -165,7 +165,7 @@ def fetch_one(src: PlannedSource, terms: S.SearchTerms, resolved: dict) -> tuple
         else:
             res.error = (
                 f"{src.label}: couldn't find its job board automatically. Paste a link to one of its job postings in "
-                "Settings → Job search."
+                "Settings → Companies."
             )
     except S.RobotsDisallowed as e:
         res.skipped, res.error = "robots", str(e)

@@ -50,10 +50,11 @@ test('what went wrong is said where you pressed', async ({ page }) => {
   await logIn(page)
   const busy = { status: 429, json: { detail: 'Too many requests. Try again in 20 s.' } }
   await page.route('**/api/notifications/settings', (route) => route.fulfill(busy))
-  await page.goto('/settings?tab=connections')
-  await page.getByRole('checkbox', { name: /New strong matches/ }).click()
-  await page.locator('.notify-choices').getByRole('button', { name: 'Save' }).click()
+  await page.goto('/settings?tab=phone')
+  await page.getByRole('switch', { name: 'New strong matches' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.locator('.toast.error')).toContainText('Try again in 20 s')
+  await expect(page.locator('.save-bar')).toContainText('Try again in 20 s') // still there, so it can be pressed again
 
   await page.route('**/api/jobs/*/still-open', (route) => route.fulfill(busy))
   await page.goto('/discover')

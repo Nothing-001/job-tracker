@@ -81,7 +81,7 @@ def test_connect_from_the_tailscale_address_comes_back_there(client, google, mon
     q = parse_qs(url.split("?", 1)[1])
     assert q["redirect_uri"] == [f"{HOSTED}/api/gmail/callback"]  # Google sends the phone back to the phone's site
     r = client.get(f"/api/gmail/callback?code=good-code&state={q['state'][0]}", follow_redirects=False)
-    assert r.headers["location"].startswith(f"{HOSTED}/settings?tab=connections&gmail=connected")
+    assert r.headers["location"].startswith(f"{HOSTED}/settings?tab=gmail&gmail=connected")
     assert exchanged == [f"{HOSTED}/api/gmail/callback"]  # and the code is exchanged with that same address
 
 

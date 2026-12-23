@@ -97,6 +97,7 @@ class Preferences(BaseModel):
     remote_ok: bool = True
     level: Literal["intern", "fresher", "junior", "any"] = "fresher"
     hide_over_level: bool = True  # leave out jobs whose description asks for more experience than the level (fit.over_level)
+    hide_internships: bool = False  # leave out internships, unless the level is "intern"
     exclude_keywords: list[str] = Field(default_factory=list)
     max_age_days: int = Field(default=45, ge=1, le=365)  # skip postings older than this
     # Employers from the built-in list (services/catalog.py), by id.

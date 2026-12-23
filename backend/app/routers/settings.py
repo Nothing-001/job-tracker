@@ -6,7 +6,6 @@ from ..access import Db, Me
 from ..config import get_settings
 from ..owner import is_owner
 from ..services import alerts
-from ..services.registry import BOARDS
 from ..user_settings import (
     Answer,
     Answers,
@@ -21,23 +20,12 @@ from ..user_settings import (
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
-class KeyedSource(BaseModel):
-    """A search API that needs a key in backend/.env, and whether it has one."""
-
-    id: str
-    name: str
-    ready: bool
-    about: str
-    key_from: str
-
-
 class SettingsOut(BaseModel):
     profile: Profile
     answers: list[Answer]
     preferences: Preferences
     is_owner: bool
     features: dict[str, bool]
-    keyed_sources: list[KeyedSource]
 
 
 @router.get("", response_model=SettingsOut)
@@ -56,16 +44,21 @@ def read_settings(db: Db, user: Me):
             "autofill": s.autofill_enabled,
             "scheduler": s.scheduler_enabled,
         },
-        keyed_sources=[KeyedSource(id=b.id, name=b.name, ready=b.configured(s), about=b.about, key_from=b.key_from)
-                       for b in BOARDS if b.keys],
     )
+
+
+def _with[T: BaseModel](saved: T, changes: T) -> T:
+    """What was saved, with the fields a request names changed: a page that shows only some of them can't reset the rest.
+    Then the whole is validated again."""
+    return type(saved).model_validate(saved.model_dump() | changes.model_dump(exclude_unset=True))
 
 
 @router.put("/profile", response_model=Profile)
 def save_profile(body: Profile, db: Db, user: Me):
-    get_user_settings(db, user).profile = body.model_dump()
+    saved = _with(profile_of(db, user), body)
+    get_user_settings(db, user).profile = saved.model_dump()
     db.commit()
-    return body
+    return saved
 
 
 @router.put("/answers", response_model=list[Answer])
@@ -77,10 +70,7 @@ def save_answers(body: Answers, db: Db, user: Me):
 
 @router.put("/preferences", response_model=Preferences)
 def save_preferences(body: Preferences, db: Db, user: Me):
-    # Fields the request leaves out keep their saved values (a form that knows only some of them can't reset the
-    # rest), then the whole is validated again.
-    merged = {**preferences_of(db, user).model_dump(), **body.model_dump(exclude_unset=True)}
-    saved = Preferences.model_validate(merged)
+    saved = _with(preferences_of(db, user), body)
     get_user_settings(db, user).preferences = saved.model_dump()
     db.commit()
     return saved

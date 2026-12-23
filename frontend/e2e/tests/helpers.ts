@@ -4,7 +4,10 @@ import type { Page } from '@playwright/test'
 
 export const EMAIL = 'e2e@example.com'
 export const PASSWORD = 'E2e-test-password-1'
-export const PAGES = ['/', '/discover', '/inbox', '/outreach', '/upcoming', '/analytics', '/resumes', '/settings?tab=connections']
+export const SETTINGS = ['search', 'companies', 'boards', 'profile', 'facts', 'answers', 'gmail', 'phone', 'status', 'account']
+export const PAGES = [
+  '/', '/discover', '/inbox', '/outreach', '/upcoming', '/analytics', '/resumes', '/settings', ...SETTINGS.map((tab) => `/settings?tab=${tab}`),
+]
 
 /** Ask the server directly, as the account that's signed in: say, what another device did meanwhile. */
 export async function api(page: Page, method: string, path: string, data?: unknown) {
