@@ -1,25 +1,9 @@
 // The one place that talks to the server: the address, the sign-in token, errors, and get(), post() and the rest.
 
-const BASE = import.meta.env.VITE_API_URL ?? ''
-const TOKEN_KEY = 'jt_token'
+import { remembered } from '../util'
 
-export const tokenStore = {
-  get: () => {
-    try {
-      return localStorage.getItem(TOKEN_KEY)
-    } catch {
-      return null
-    }
-  },
-  set: (t: string | null) => {
-    try {
-      if (t) localStorage.setItem(TOKEN_KEY, t)
-      else localStorage.removeItem(TOKEN_KEY)
-    } catch {
-      /* storage unavailable */
-    }
-  },
-}
+const BASE = import.meta.env.VITE_API_URL ?? ''
+export const tokenStore = remembered('jt_token')
 
 export class ApiError extends Error {
   status: number

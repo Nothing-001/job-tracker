@@ -59,6 +59,25 @@ export const fileName = (name: string) => name.replace(/\W+/g, '-')
 export const isLatex = (text: string | null) => !!text && /\\documentclass|\\begin\{document\}/.test(text)
 export const resumeExt = (text: string) => (isLatex(text) ? 'tex' : /^#|\n#{1,3} /.test(text) ? 'md' : 'txt')
 
+/** Something this browser remembers, until you close the tab or for good, where it may (a private window can refuse). */
+export const remembered = (key: string, where: 'localStorage' | 'sessionStorage' = 'localStorage') => ({
+  get: () => {
+    try {
+      return window[where].getItem(key)
+    } catch {
+      return null
+    }
+  },
+  set: (value: string | null) => {
+    try {
+      if (value === null) window[where].removeItem(key)
+      else window[where].setItem(key, value)
+    } catch {
+      /* not remembered: it still holds until the page is closed */
+    }
+  },
+})
+
 /** Download something the page holds. */
 export const saveAs = (what: Blob, filename: string) => {
   const url = URL.createObjectURL(what)

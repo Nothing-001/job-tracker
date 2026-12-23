@@ -1,6 +1,5 @@
 import type { Application } from './applications'
 import { get, patch, post, put, query } from './client'
-import type { SourceReport } from './sources'
 
 export interface StillOpen {
   answer: 'open' | 'gone' | 'unclear' | 'unsupported'
@@ -87,7 +86,7 @@ export interface PostingQuery {
   q?: string
   origin?: Origin
   sort?: 'match' | 'pay' | 'newest'
-  min_score?: number
+  min_score?: number | 'yours' // your own, from Settings
   /** the jobs reaching min_score (the default), the ones below it the AI hasn't reviewed yet, or all the ones below it */
   group?: 'matches' | 'waiting' | 'below'
   offset?: number
@@ -104,14 +103,13 @@ export interface PostingPage {
   /** below min_score for good: reviewed, or asking for more experience than your level */
   reviewed_below: number
 }
-/** The result of a check. */
-export interface DiscoveryResult {
+/** What a check found. */
+export interface CheckResult {
+  sources: number
+  failed: number
   fetched: number
   added: number
   ai_scored: number
-  errors: string[]
-  sources: SourceReport[]
-  seconds: number
 }
 export interface RefreshStatus {
   state: 'idle' | 'running' | 'done' | 'error'
@@ -120,7 +118,7 @@ export interface RefreshStatus {
   total?: number
   started_at?: string | null
   finished_at?: string | null
-  result: DiscoveryResult | ReviewResult | null
+  result: CheckResult | ReviewResult | null
   error?: string | null
 }
 /** The result of "Review now": how many waiting postings the AI reviewed. */
@@ -131,7 +129,6 @@ export interface ReviewResult {
 export const jobsApi = {
   postings: (which: PostingQuery) => get<PostingPage>(`/api/jobs${query(which)}`),
   posting: (id: number) => get<Posting>(`/api/jobs/${id}`),
-  jobCount: () => get<{ new: number; strong: number }>('/api/jobs/count'),
   refreshJobs: () => post<RefreshStatus>('/api/jobs/refresh'),
   refreshStatus: () => get<RefreshStatus>('/api/jobs/refresh'),
   reviewJobs: (limit = 12) => post<RefreshStatus>(`/api/jobs/review?limit=${limit}`),

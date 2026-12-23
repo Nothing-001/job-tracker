@@ -39,21 +39,14 @@ class PostingPage(BaseModel):
 
 @router.get("", response_model=PostingPage)
 def list_postings(db: Db, user: Me, status: str = "new", q: str | None = None, origin: listing.Origin | None = None,
-                  sort: listing.Sort = "match", min_score: float = 0, group: listing.Group = "matches",
+                  sort: listing.Sort = "match", min_score: float | Literal["yours"] = 0, group: listing.Group = "matches",
                   offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=500)] = 50):
     prefs = preferences_of(db, user)
-    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=min_score, group=group,
+    least = prefs.min_score if min_score == "yours" else min_score
+    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=least, group=group,
                            origin=origin, sort=sort, offset=offset, limit=limit)
     return PostingPage(items=[posting_out(p, prefs, preview=True) for p, _ in page.rows], total=page.total, counts=page.counts,
                        waiting=page.waiting, reviewed_below=page.reviewed_below)
-
-
-@router.get("/count")
-def count_postings(db: Db, user: Me):
-    """The sidebar badge: how many jobs Discover's New tab has, and how many of them reach your minimum score."""
-    prefs = preferences_of(db, user)
-    rows = listing.on_tab(db, user, prefs)
-    return {"new": len(rows), "strong": sum(score >= prefs.min_score for _, score in rows)}
 
 
 # ------------------------------------------------------------------ checking for new openings
@@ -82,8 +75,7 @@ def review(db: Db, user: Me, llm: MyAI, limit: int = Query(12, ge=1, le=40)):
 def refresh_status(db: Db, user: Me):
     if st := CHECKS.status(user.id):
         return st
-    report = get_user_settings(db, user).discovery_report or {}
-    return {"state": "idle", "finished_at": report.get("ran_at"), "result": None}
+    return {"state": "idle", "finished_at": get_user_settings(db, user).discovery_ran_at, "result": None}
 
 
 # ------------------------------------------------------------------ where jobs come from

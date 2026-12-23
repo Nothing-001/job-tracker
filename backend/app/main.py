@@ -30,6 +30,7 @@ from .routers import (
     jobs,
     notifications,
     outreach,
+    overview,
     ranking,
     resumes,
     settings,
@@ -160,7 +161,7 @@ def _set_headers(h: MutableHeaders, path: str, status: int) -> None:
 app.add_middleware(Guard)
 
 for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, notifications,
-          ranking):
+          ranking, overview):
     app.include_router(r.router)
 
 

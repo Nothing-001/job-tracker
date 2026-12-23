@@ -43,7 +43,12 @@ def ai_for(db: Session, user: User, llm: LLM) -> LLM | None:
     return llm.for_owner(is_owner(db, user))
 
 
+def ai_status(db: Session, user: User, llm: LLM) -> tuple[bool, str]:
+    """Whether this account can use the AI right now, and what there is to say about it."""
+    mine = ai_for(db, user, llm)
+    return mine.status() if mine else (False, NO_AI_FOR_ACCOUNT)
+
+
 def use_ai(db: Session, user: User, llm: LLM) -> LLM | None:
     """For background work (email sync, job checks): the AI for this account's data, or None to go without."""
-    mine = ai_for(db, user, llm)
-    return mine if mine is not None and mine.status()[0] else None
+    return ai_for(db, user, llm) if ai_status(db, user, llm)[0] else None

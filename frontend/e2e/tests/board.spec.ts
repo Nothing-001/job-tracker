@@ -13,6 +13,20 @@ test('a wrong password is refused, the right one signs in, and Log out signs out
   await expect(page.locator('input[type="email"]')).toBeVisible()
 })
 
+test('the app opens at once and stays signed in while the server is away, but not with a token it refuses', async ({ page }) => {
+  await logIn(page)
+  await page.route('**/api/**', (route) => route.abort())
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Pipeline' })).toBeVisible() // it used to sign you out
+  await page.unroute('**/api/**')
+  await page.reload()
+  await expect(page.locator('.app-card').first()).toBeVisible()
+  await page.evaluate(() => localStorage.setItem('jt_token', 'not-a-token'))
+  await page.reload()
+  await expect(page.locator('input[type="email"]')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.length)).toBe(0) // nothing of yours is left behind
+})
+
 test('an application added on the board shows up as a card', async ({ page }) => {
   await logIn(page)
   await page.getByRole('button', { name: 'Add application' }).click()

@@ -61,10 +61,13 @@ test('a check is followed by one loop and reported once, whatever you open meanw
   await logIn(page)
   let asked = 0
   let running = true
+  await page.route('**/api/overview/discover', async (route) => {
+    await route.fulfill({ json: { ...(await (await route.fetch()).json()), checking: running } })
+  })
   await page.route('**/api/jobs/refresh', async (route) => {
     asked += 1
     await new Promise((r) => setTimeout(r, 300)) // long enough to change tab while an answer is on its way
-    const result = running ? null : { sources: [], fetched: 10, added: 2, ai_scored: 0, errors: [], seconds: 1 }
+    const result = running ? null : { sources: 0, failed: 0, fetched: 10, added: 2, ai_scored: 0 }
     await route.fulfill({ json: { state: running ? 'running' : 'done', phase: 'Reading', done: 1, total: 9, result } })
   })
   await page.goto('/discover')

@@ -33,7 +33,8 @@ def test_badge_count_matches_the_list(client, db):
     h = _postings(client, db)
     client.put("/api/settings/preferences", json={"roles": ["engineer"], "locations": ["Noida"], "min_score": 50},
                headers=h)
-    assert client.get("/api/jobs/count", headers=h).json() == {"new": 2, "strong": 1}
+    assert client.get("/api/jobs?min_score=yours", headers=h).json()["total"] == 1
+    assert client.get("/api/overview/sidebar", headers=h).json()["jobs"] == 1
 
 
 def test_big_responses_are_compressed(client, db):

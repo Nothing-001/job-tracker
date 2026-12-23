@@ -2,25 +2,7 @@
 import { get, post } from './client'
 import type { Preferences } from './settings'
 
-export interface SourceReport {
-  token: string
-  label: string
-  company_id: string | null
-  ok: boolean
-  fetched: number
-  kept: number
-  error: string | null
-  seconds: number
-  resolved: string | null
-  /** Left out on purpose: 'robots' (the site asks automated tools not to read it) or 'no_feed' (no public job feed). */
-  skipped: SkipReason | null
-  /** Read only in part (e.g. rate-limited after the first pages): what happened. */
-  note: string | null
-  /** No connection, or connected and no answer. */
-  unreachable: boolean
-  /** Openings left out, by reason (keys of SourcesData.drop_reasons). */
-  dropped: Record<string, number>
-}
+/** Left out on purpose: 'robots' (the site asks automated tools not to read it) or 'no_feed' (no public job feed). */
 export type SkipReason = 'robots' | 'no_feed'
 export interface SourceStatus {
   token: string
