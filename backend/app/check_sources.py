@@ -7,7 +7,9 @@
     python -m app.check_sources --json report.json   # also save the full results
 
 Nothing is stored in the database. Use it after changing the company list, or when Discover's Sources tab
-shows a source failing. Sites whose robots.txt asks automated tools to stay away are reported as "skip".
+shows a source failing. Sites whose robots.txt asks automated tools to stay away are reported as "skip". A site the
+app is leaving alone after a bot check or a rate limit isn't asked here either, and the app keeps to the waits that
+start here (sources/polite.py). The pace of requests isn't shared, so don't run it while the app is checking.
 """
 
 import argparse

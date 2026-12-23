@@ -48,7 +48,9 @@ sites and Kush's own keys and data. In practice Claude Code:
 - **Won't weaken the polite fetching** in `sources/polite.py`. Every request still goes through robots.txt,
   per-site pacing, a retry and cool-down on HTTP 429, and bot-check detection (`BotCheck`: that one site waits 6
   hours; once 3 companies on one Workday data centre have answered with one and none has worked in between, the whole
-  data centre waits too, and a normal answer resets the count; these waits and rate-limit cool-downs are saved with each check, so a restart keeps them).
+  data centre waits too, and a normal answer resets the count). These waits and rate-limit cool-downs are written to
+  `backend/data/site-waits.json` as they start and read before every request, so they hold after a restart and for every
+  program that uses the client. The pace isn't shared: don't read many sites while the app is checking.
   The HTTP client applies all of it itself (`_PoliteClient`), so a reader that calls `client().get(...)` can't skip it;
   `tests/test_site_rules.py` runs every reader in the source tables against a bot check and a 429.
 - **Won't try to get past** a CAPTCHA, Cloudflare or any other bot check, and won't write code that does.
@@ -182,7 +184,7 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    from Eightfold, and Nasdaq from Greenhouse (PR #13).
    **21 Dec:** a full `python -m app.check_sources` run (741 sources, 433 s, no keys spent) read all 66 Workday sites
    with no bot check, so the refusals come and go; the app still never tries to get past one when it happens. That run
-   started with no saved waits, so it asked every site; the app itself keeps them (#26). Results: 671 read, 67 with no
+   started with no saved waits, so it asked every site (since 23 Dec it keeps to the app's). Results: 671 read, 67 with no
    public feed (the `auto:` startups), 3 failed: AMD and Schneider (see 4 below) and one Workable rate limit.
    - **Since 19 Dec, merged:** Unverified tab and closed-page text (PR #9); screen sizes (#10); JSearch, Google for
      Jobs, optional with `JSEARCH_API_KEY`, capped at 130 automatic and 190 total searches a month in
@@ -197,8 +199,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
      date, lookups skip resting sites (#22); one blocked-sites list refused by the HTTP client, connections only to
      the checked public address, every website link through `ExternalLink` (#23); SerpApi apply links to LinkedIn and the
      other `NO_FETCH` sites ranked last, and tests blanking every source key so a key in `.env` never reaches one (#25);
-     bot-check waits and rate-limit cool-downs saved with each check (`wait_snapshot`, `load_waits` in `polite.py`) so a
-     restart keeps them (#26); a 10 second connect limit, `unreachable` on a source's result and clearer messages (#27).
+     bot-check waits and rate-limit cool-downs saved, so a restart keeps them (#26; in one file for every program since
+     #69); a 10 second connect limit, `unreachable` on a source's result and clearer messages (#27).
      Added 21 Dec (PR below): American Express, EXL, Honeywell and Dell on Oracle sites (Dell's own address is the one
      entry in `ORACLE_OWN_HOSTS`), Expedia on Workday, Thoughtworks on Ashby, ten startups from a probe of 241 names, and
      per-site counts of alert emails in Discover → Sources → Job-alert emails (`alert_coverage`).

@@ -51,10 +51,12 @@ security._DUMMY_HASH = security.password_hash.hash("nobody's password")
 
 
 @pytest.fixture(autouse=True)
-def _polite_fetching_without_waits(monkeypatch):
-    """Discovery spaces out requests to each site; tests talk to mocks, so no waiting and no cached robots.txt."""
+def _polite_fetching_without_waits(monkeypatch, tmp_path):
+    """Discovery spaces out requests to each site; tests talk to mocks, so no waiting, no cached robots.txt, and no site
+    left alone because of another test."""
     from app.services import sources as S
 
+    monkeypatch.setattr(S.polite, "WAITS_FILE", tmp_path / "site-waits.json")
     monkeypatch.setattr(S.polite, "HOST_INTERVALS", {})
     for wait in ("MIN_INTERVAL", "WORKDAY_INTERVAL", "WORKDAY_PAUSE", "MAX_CRAWL_DELAY", "RETRY_429_DEFAULT"):
         monkeypatch.setattr(S.polite, wait, 0.0)

@@ -1,76 +1,108 @@
-"""A site that answered with a bot check, or rate-limited the app, stays left alone across a restart of the app."""
+"""A site that answered with a bot check, or rate-limited the app, is left alone by every program that reads job sites, and
+across a restart: the waits are in one file (polite.WAITS_FILE)."""
 
+import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
+import httpx
 import pytest
 
-from app.ratelimit import limiter
+from app import check_sources
 from app.services import sources as S
 from app.services.sources import polite
 
-from .test_discovery import _prefs, _refresh, boards  # noqa: F401  (the boards fixture)
+BOARD = "boards-api.greenhouse.io"
 
 
 def _restart():
-    S.reset_politeness()  # the app's clocks and in-memory waits start again
+    S.reset_politeness()  # what's in memory is gone; the file stays
 
 
-def test_a_bot_check_wait_outlasts_a_restart():
-    _restart()
+@pytest.fixture()
+def asked(monkeypatch) -> list[str]:
+    """The sites that got a request (robots.txt included). Each answers with an empty job board."""
+    hosts: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(200, json={"jobs": []})
+
+    monkeypatch.setattr(polite, "transport", httpx.MockTransport(answer))
+    return hosts
+
+
+def test_a_bot_check_wait_outlasts_a_restart(asked):
     polite._bot_checked_by("jobs.example.com")
-    saved = S.wait_snapshot()
     _restart()
-    assert not S.polite.resting("jobs.example.com")
-    S.load_waits(saved)
-    assert S.polite.resting("jobs.example.com")
-    with pytest.raises(S.BotCheck):
-        polite._check_cooldown("jobs.example.com")
-    left = polite._bot_checked["jobs.example.com"] - time.monotonic()
+    assert polite.resting("jobs.example.com")
+    with polite.client() as c, pytest.raises(S.BotCheck):
+        c.get("https://jobs.example.com/openings")  # no check has to run first: the client looks for itself
+    assert asked == []
+    left = polite._bot_checked["jobs.example.com"] - time.time()
     assert 0.99 * polite.BOT_CHECK_WAIT < left <= polite.BOT_CHECK_WAIT  # the time left, not a fresh wait
 
 
 def test_a_whole_data_centres_wait_and_a_rate_limit_cool_down_outlast_a_restart():
-    _restart()
     for host in ("a", "b", "c"):
         polite._bot_checked_by(f"{host}.wd1.myworkdayjobs.com")
     polite._cool_down("slow.example.com", "120")
-    saved = S.wait_snapshot()
     _restart()
-    S.load_waits(saved)
-    assert S.polite.resting("d.wd1.myworkdayjobs.com")  # never asked: the data centre as a whole is resting
-    assert S.polite.resting("slow.example.com")
-    assert not S.polite.resting("other.example.com")
+    assert polite.resting("d.wd1.myworkdayjobs.com")  # never asked: the data centre as a whole is resting
+    assert polite.resting("slow.example.com")
+    assert not polite.resting("other.example.com")
 
 
-def test_a_wait_that_ran_out_while_the_app_was_off_is_not_put_back():
+def test_check_sources_leaves_alone_what_the_app_leaves_alone(asked, capsys):
+    polite._bot_checked_by(BOARD)
+    _restart()  # check_sources is a program of its own: it has only the file
+    assert check_sources.main(["--source", "greenhouse:acme"]) == 1
+    assert asked == [] and "bot check" in capsys.readouterr().out
+
+
+def test_programs_running_side_by_side_share_their_waits(tmp_path):
+    """The app and check_sources, each in a process of its own: neither has to start again to learn of the other's."""
+    polite._bot_checked_by("refused-the-app.example.com")
+    code = ("from app.services.sources import polite; print(polite.resting('refused-the-app.example.com'), polite.WAITS_FILE); "
+            "polite._bot_checked_by('refused-the-tool.example.com')")
+    tool = subprocess.run([sys.executable, "-c", code], env={**os.environ, "DATA_DIR": str(tmp_path)}, timeout=60,
+                          cwd=Path(__file__).parents[1], capture_output=True, text=True, check=True)
+    assert tool.stdout.strip() == f"True {polite.WAITS_FILE}"
+    assert polite.resting("refused-the-tool.example.com") and polite.resting("refused-the-app.example.com")
     _restart()
-    S.load_waits({"bot_checked": {"old.example.com": time.time() - 5}, "cooldown": {"gone.example.com": 0}})
-    assert not S.polite.resting("old.example.com") and not S.polite.resting("gone.example.com")
+    assert polite.resting("refused-the-app.example.com")  # the other program wrote the file last, and kept this one
 
 
-def test_loading_never_shortens_a_wait_and_never_trusts_a_longer_one_than_the_app_sets():
-    _restart()
+def test_a_wait_that_ran_out_while_the_app_was_off_is_over():
+    polite.WAITS_FILE.write_text(json.dumps({"bot_checked": {"old.example.com": time.time() - 5}, "cooldown": {"gone.example.com": 0}}))
+    assert not polite.resting("old.example.com") and not polite.resting("gone.example.com")
+    polite._bot_checked_by("new.example.com")
+    assert list(json.loads(polite.WAITS_FILE.read_text())["bot_checked"]) == ["new.example.com"]  # and is dropped from the file
+
+
+def test_the_file_never_shortens_a_wait_and_is_never_trusted_with_a_longer_one_than_the_app_sets():
     polite._bot_checked_by("jobs.example.com")
-    S.load_waits({"bot_checked": {"jobs.example.com": time.time() + 60}})  # a shorter saved wait
-    assert polite._bot_checked["jobs.example.com"] - time.monotonic() > 0.99 * polite.BOT_CHECK_WAIT
-    S.load_waits({"bot_checked": {"far.example.com": time.time() + 10 * 86400}})  # a tampered or buggy file
-    assert polite._bot_checked["far.example.com"] - time.monotonic() <= polite.BOT_CHECK_WAIT
+    polite.WAITS_FILE.write_text(json.dumps({"bot_checked": {
+        "jobs.example.com": time.time() + 60, "far.example.com": time.time() + 10 * 86400}}))
+    assert polite.resting("jobs.example.com") and polite.resting("far.example.com")
+    assert polite._bot_checked["jobs.example.com"] - time.time() > 0.99 * polite.BOT_CHECK_WAIT
+    assert polite._bot_checked["far.example.com"] - time.time() <= polite.BOT_CHECK_WAIT
 
 
-@pytest.mark.parametrize("junk", [None, "x", [], {"bot_checked": "x"}, {"bot_checked": {"h": "soon", 3: 1e18}},
-                                  {"cooldown": {"h.example.com": True}}, {"nope": {"h.example.com": 9e18}}])
-def test_malformed_saved_waits_are_ignored(junk):
+@pytest.mark.parametrize("junk", ["", "null", "[]", '{"bot_che', '{"bot_checked": "x"}', '{"bot_checked": {"h.example.com": "soon"}}',
+                                  '{"cooldown": {"h.example.com": null}}', '{"nope": {"h.example.com": 9e18}}'])
+def test_a_damaged_file_is_ignored_and_then_replaced(junk):
+    polite.WAITS_FILE.write_text(junk)
+    assert not polite.resting("h.example.com")
+    polite._bot_checked_by("h.example.com")
     _restart()
-    S.load_waits(junk)
-    assert not S.polite.resting("h.example.com")
+    assert polite.resting("h.example.com")
 
 
-def test_a_check_saves_the_waits_and_the_next_check_after_a_restart_keeps_to_them(client, h, boards):  # noqa: F811
-    _prefs(client, h)
-    polite._bot_checked_by("careers.example.com")
-    _refresh(client, h)
-    _restart()
-    assert not S.polite.resting("careers.example.com")
-    limiter.reset()
-    _refresh(client, h)  # loads what the first check saved
-    assert S.polite.resting("careers.example.com")
+def test_a_wait_still_holds_when_it_cant_be_saved(monkeypatch, tmp_path):
+    monkeypatch.setattr(polite, "WAITS_FILE", tmp_path / "no-such-folder" / "site-waits.json")
+    polite._cool_down("slow.example.com")
+    assert polite.resting("slow.example.com")

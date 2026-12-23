@@ -1,5 +1,6 @@
 """Jobs nobody can confirm, pages that say a job is closed, and a Workday data centre that keeps refusing the app."""
 
+import time
 from datetime import timedelta
 
 import httpx
@@ -36,13 +37,13 @@ def test_a_company_that_answers_normally_clears_the_count():
     polite._check_cooldown("d.wd1.myworkdayjobs.com")
 
 
-def test_a_paused_data_centre_is_asked_again_when_the_wait_is_over():
+def test_a_paused_data_centre_is_asked_again_when_the_wait_is_over(monkeypatch):
     for host in ("a", "b", "c"):
         polite._bot_checked_by(f"{host}.wd1.myworkdayjobs.com")
-    polite._bot_centre_until["wd1"] = 0.001  # the wait ended
-    polite._bot_checked.clear()  # and so did each company's own
+    later = time.time() + polite.BOT_CHECK_WAIT + 1
+    monkeypatch.setattr(time, "time", lambda: later)
     polite._check_cooldown("d.wd1.myworkdayjobs.com")
-    assert "wd1" not in polite._bot_centre_until
+    assert "wd1" not in polite._bot_centre_until and "wd1" not in polite._bot_centres  # counted from none again
 
 
 def test_a_normal_answer_reaches_the_caller_and_resets_the_count(monkeypatch):
