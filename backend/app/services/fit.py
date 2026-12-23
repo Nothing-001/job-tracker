@@ -69,10 +69,27 @@ def non_tech(title: str, roles: list[str]) -> bool:
     return not any(r.strip() and r.strip().lower() in t for r in roles)
 
 
-# "5+ years of experience", "Minimum 4 years' experience", "3-5 yrs exp", "experience of min. 4 years". A number
-# counts only with an experience word next to it, so "for over 40 years" or "a 4-year degree" don't.
-_EXP_YEARS = re.compile(r"(?<![\d.])(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?)\b", re.I)
-_EXP_WORD = re.compile(r"experience|\bexp\b|\byoe\b", re.I)
+# The years of experience a job asks for, read from its description: "5+ years", "3–5 yrs", "0.5 - 2 years", "two (2)
+# years", "four or more years". Jobs that ask for too many are hidden, so a number that asks for nothing mustn't count.
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_NUMBER = rf"(?:(?<!\d)(?<!\d\.)\d{{1,2}}(?:\.\d+)?|\b(?:{'|'.join(_NUMBERS)}))"
+_YEARS = re.compile(r"(?<![a-z])(?:years?|yrs?)\b")
+_HOW_MANY = re.compile(
+    rf"({_NUMBER})\s*(?:\(\d+\))?\s*(\+|plus|or more)?\s*((?:[-\u2010-\u2015\u2212~]|to|or)\s*{_NUMBER}\s*\+?)?[\s)]*$")
+_EXP_WORD = re.compile(r"experience|\bexp\b|\byoe\b")
+_AT_LEAST = re.compile(r"\b(?:min(?:imum)?\.?(?: of)?|at ?least)\s*$")
+# "Up to 3 years" and "fresher to 3 years" are open to someone with none.
+_AT_MOST = re.compile(r"(?:\b(?:up ?to|(?:less|fewer|(?:no|not) more) than|under|below|at most|max(?:imum)?\.?(?: of)?|"
+                      r"(?:freshers?|months?)\s*(?:-|\u2013|to|or))|<)\s*$")
+# "For over 10 years we have…" is the company's history, and "a degree or 5 years of experience" is met by the degree.
+_NOT_ASKED = re.compile(r"\b(?:for (?:over|more than|nearly|almost)|last|past|next|every|within|or(?: at least| a minimum of)?)\s*$")
+# "A 4 year Bachelor's degree"; "3 years of experience would be a plus".
+_NOT_NEEDED = re.compile(r"[\s'\u2019]*(?:of )?(?:full[- ]time )?(?:bachelor|master|degree|diploma|education\b(?!\s*[:\u2013-]))|"
+                         r"[^.,;:\n]*\b(?:a plus|preferred|desirable|an advantage|a bonus)\b")
+# A heading that introduces wishes ("Preferred qualifications", "Nice to have"), at most two lines above. Further down it's
+# mostly a section of its own ("Experience: 5–9 years").
+_WISH = re.compile(r"^[^\w\n]*(?:the |what would be )?(?:prefer|desirable|bonus|(?:nice|good|great) to have)[^.:\n]*"
+                   r"(?::?[^\S\n]*\n\s*(?:[^\n]+\n\s*){0,2}|:)[^\n]*\Z", re.M)
 MAX_STATED_YEARS = 15  # above this it's company history ("with 20+ years of experience serving clients")
 
 
@@ -80,21 +97,27 @@ MAX_STATED_YEARS = 15  # above this it's company history ("with 20+ years of exp
 # a tab: a smaller one would have forgotten each by the time the list is loaded again.
 @lru_cache(maxsize=4096)
 def stated_years(text: str | None) -> int | None:
-    """The years of experience a job description asks for, or None when it states none.
+    """The years of experience a job description asks for, or None when it asks for none.
 
     Descriptions state the overall requirement first and narrower ones after it ("5+ years of software
     engineering … 2+ years of machine learning"), and alternatives in the same order ("2+ years with a degree,
-    OR 5+ years"), so the first stated figure is the one that counts."""
-    if not text:
-        return None
-    for m in _EXP_YEARS.finditer(text):
-        n = int(m.group(1))
-        if n > MAX_STATED_YEARS:
+    OR 5+ years"), so the first figure that asks for something is the one that counts. It asks for something with the
+    word experience or "minimum" next to it, or when it's written like a demand: "5+ years", "3–5 years"."""
+    low = (text or "").lower()
+    for unit in _YEARS.finditer(low):
+        found = _HOW_MANY.search(low, max(0, unit.start() - 40), unit.start())
+        if not found:
             continue
-        before = text[max(0, m.start() - 40) : m.start()]
-        after = text[m.end() : m.end() + 80]
-        if _EXP_WORD.search(after) or _EXP_WORD.search(before):
-            return n
+        first, more, upper = found.groups()
+        years = _NUMBERS.get(first) or int(float(first))
+        before, after = low[max(0, found.start() - 40) : found.start()], low[unit.end() : unit.end() + 80]
+        if years > MAX_STATED_YEARS or _NOT_ASKED.search(before) or (not more and _NOT_NEEDED.match(after)):
+            continue
+        demand = (more or (upper and first[0].isdigit())) and unit.group().endswith("s")
+        if not (demand or _AT_LEAST.search(before) or _EXP_WORD.search(after) or _EXP_WORD.search(before)):
+            continue
+        if not _WISH.search(low, max(0, found.start() - 600), found.start()):
+            return 0 if _AT_MOST.search(before) else years
     return None
 
 

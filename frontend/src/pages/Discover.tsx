@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Posting, PostingQuery, RefreshStatus } from '../api'
 import { CheckProgress } from '../components/discover/CheckProgress'
@@ -67,7 +67,7 @@ export default function Discover() {
   }, [view, search, from, sort, min])
   // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
   // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
-  // more experience than your level, which the AI doesn't review (their score would be capped below it anyway).
+  // more experience than your level when Settings shows them (the AI doesn't review those: their score is capped).
   const waitingQuery = useMemo<PostingQuery | null>(
     () => (query && view === 'new' && showWaiting ? { ...query, group: aiReady ? 'waiting' : 'below' } : null),
     [query, view, showWaiting, aiReady],
@@ -237,6 +237,11 @@ export default function Discover() {
                   running={running} shown={showWaiting} onToggle={() => setShowWaiting(!showWaiting)} onReview={() => begin(() => api.reviewJobs(12))} />
               )}
             </>
+          )}
+          {page !== null && page.hidden > 0 && (
+            <p className="muted small-text">
+              Not shown: {plural(page.hidden, 'job')} asking for 3 or more years of experience. <Link to="/settings?tab=search">Change this in Settings</Link>
+            </p>
           )}
         </>
       )}

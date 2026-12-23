@@ -1,7 +1,7 @@
 // Discover: its lists, a check, its Sources and Rate tabs.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { logIn } from './helpers'
+import { api, logIn } from './helpers'
 
 test('Discover lists postings and opens a full description', async ({ page }) => {
   await logIn(page)
@@ -59,6 +59,28 @@ test('Discover reaches every job, page by page', async ({ page }) => {
   await expect(rows(page).last()).toContainText('Paged 109')
   await page.getByLabel('Sort').selectOption('newest')
   await expect(rows(page).first()).toContainText('Paged 109')
+})
+
+test('jobs asking for too much experience are hidden, until Settings shows them again', async ({ page }) => {
+  const find = async () => {
+    await page.goto('/discover')
+    await page.getByPlaceholder('Search title, company, location').fill('Veteran')
+  }
+  await logIn(page)
+  await find()
+  await expect(page.getByText('Nothing new right now')).toBeVisible()
+  await expect(page.getByText('Not shown: 2 jobs asking for 3 or more years of experience.')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Change this in Settings' }).click()
+  await page.getByLabel('Hide jobs that ask for 3 or more years of experience').uncheck()
+  await page.getByRole('button', { name: 'Save job search' }).click()
+  await expect(page.getByText(/^Job search saved/)).toBeVisible()
+  await find()
+  await page.getByRole('button', { name: 'Show them' }).click()
+  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page).first()).toContainText('asks 5+ yrs')
+  await expect(page.getByText('Not shown:')).toHaveCount(0)
+  await api(page, 'PUT', '/api/settings/preferences', { hide_over_level: true }) // as the other tests expect it
 })
 
 test('a slow answer for the tab you left never shows under the one you are on', async ({ page }) => {

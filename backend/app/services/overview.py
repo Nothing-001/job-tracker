@@ -24,7 +24,7 @@ ABOUT_YOURS = ("application_received", "oa_invite", "interview_invite", "offer",
 def strong_matches(db: Session, user: User) -> int:
     """How many jobs on Discover's New tab reach your minimum score."""
     prefs = preferences_of(db, user)
-    return sum(score >= prefs.min_score for _, score in listing.on_tab(db, user, prefs))
+    return sum(score >= prefs.min_score for _, score in listing.on_tab(db, user, prefs).rows)
 
 
 def sidebar(db: Session, user: User, llm: LLM) -> dict:

@@ -13,7 +13,7 @@ from sqlalchemy import func
 from ..clock import utcnow
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .fit import non_tech, remote_open_to_india, too_senior
+from .fit import non_tech, over_level, remote_open_to_india, stated_years, too_senior
 from .sources import PLATFORMS, RawPosting, is_indian, kind_of
 
 TECH_TITLE = re.compile(
@@ -159,12 +159,23 @@ def unverified_days(p: JobPosting, now: datetime | None = None) -> int:
     return max(0, ((now or utcnow()) - last).days) if last else 0
 
 
-def fits_settings(p: JobPosting, prefs: Preferences) -> bool:
-    """Whether a stored posting still fits your current settings. Jobs you imported yourself always do."""
+def fits_search(p: JobPosting, prefs: Preferences) -> bool:
+    """Whether a stored posting's title, age and place still fit your search. Jobs you imported yourself always do."""
     kind = kind_of(p.source)
     if kind == "manual":
         return True
     return filter_reason(p, prefs, company_source(p.source), check_location=kind not in ("alert", "email")) is None
+
+
+def asks_too_much(p: JobPosting, prefs: Preferences) -> bool:
+    """Whether a job's description asks for more experience than your level, and you leave such jobs hidden. They stay
+    stored, so showing them again (Settings → Job search) works at once. Jobs you imported yourself always show."""
+    return prefs.hide_over_level and kind_of(p.source) != "manual" and over_level(stated_years(p.description), prefs.level)
+
+
+def fits_settings(p: JobPosting, prefs: Preferences) -> bool:
+    """Whether a stored posting still fits your current settings."""
+    return fits_search(p, prefs) and not asks_too_much(p, prefs)
 
 
 def is_unverified(p: JobPosting, now: datetime | None = None) -> bool:

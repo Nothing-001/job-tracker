@@ -179,6 +179,13 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   them: when Kush added India, 1,340 jobs came in and 856 in New had no text, on top of the list, because a bare title
   covers all of its few words. `keyword_scores` now counts under `ENOUGH_WORDS` in proportion, and each check scores
   every listed job again on one scale. The AI isn't asked about a job whose description can still be read.
+- Experience: `stated_years` (`services/fit.py`) reads the years a description asks for: the first number that really asks.
+  "Up to 3 years", a degree's length, "a degree or 5 years", the company's history and what stands under "Preferred…"
+  don't. When a job is read wrongly, add its wording to `tests/test_years_asked.py` first. From 3 years on, a job is
+  above an intern, fresher or junior search (`over_level`): it's stored, but left out of New and Unverified, with their
+  number under the list (`filters.asks_too_much`; the switch `hide_over_level` in Settings → Job search, on by default).
+  No lookup or AI review is spent on it, and a check doesn't count it as new. Kush asked for this on 23 Dec: 701 of
+  his 1,719 jobs in New asked for that much.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
   AI.
 
@@ -277,4 +284,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #72.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 23 Dec, up to and including #73.

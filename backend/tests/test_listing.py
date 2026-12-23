@@ -59,6 +59,7 @@ def test_sorting_covers_every_job_not_one_page(client, me, sort, first):
 def test_jobs_below_your_minimum_are_counted_and_listed_apart(client, me, db):
     """With AI on, a job it hasn't reviewed waits in its own group. One it scored low, or that asks for more experience
     than your level, doesn't."""
+    _prefs(client, me, locations=["India"], level="fresher", min_score=50, hide_over_level=False)
     low = db.scalars(select(JobPosting).where(JobPosting.keyword_score < 50).order_by(JobPosting.id)).all()
     low[0].ai_score, low[1].description = 20, "Python. 6+ years of experience."
     db.commit()

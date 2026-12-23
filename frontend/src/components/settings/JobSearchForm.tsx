@@ -66,7 +66,7 @@ export function JobSearchForm({ initial, onSaved }: { initial: Preferences; onSa
           <Choice label="Level" of={LEVELS} {...field('level')} />
           <Box label="Ignore postings older than (days)" type="number" min={1} max={365} {...field('max_age_days', Number)} />
           <Check {...tick('remote_ok')}>Include remote roles open to India</Check>
-          <span />
+          <Check {...tick('hide_over_level')} disabled={p.level === 'any'}>Hide jobs that ask for 3 or more years of experience</Check>
           <Box label="Skip titles containing" wide {...box('exclude')} placeholder="sales, support"
             hint="Senior, lead, manager and VP titles, level 2+ titles (II, SDE-2, L2, Engineer 3) and titles asking for 2+ years are skipped for intern and fresher levels. Sales, marketing, finance, HR and other non-engineering titles are always skipped." />
         </div>

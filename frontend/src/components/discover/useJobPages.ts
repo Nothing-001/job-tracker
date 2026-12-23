@@ -64,6 +64,7 @@ export function useJobPages(query: PostingQuery | null): JobPages {
       return {
         ...h,
         page: {
+          ...h.page,
           items: left,
           total: total - (mine ? 1 : 0),
           counts: { ...counts, all: counts.all - 1, [p.origin]: counts[p.origin] - 1 },

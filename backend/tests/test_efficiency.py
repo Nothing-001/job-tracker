@@ -223,7 +223,7 @@ def test_a_garbled_review_goes_to_the_next_provider(client, db):
 def test_jobs_above_your_level_are_shown_capped_and_not_waiting_for_the_ai(client, db):
     h, me = _me(client)
     _posting(db, me, "Backend Engineer", "5+ years of experience building services.", 80)
-    p = client.get("/api/jobs", headers=h).json()["items"][0]
+    p = client.get("/api/jobs?status=all", headers=h).json()["items"][0]
     assert p["over_level"] is True and p["score"] <= 35 and p["ai_score"] is None
 
 
