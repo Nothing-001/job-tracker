@@ -36,6 +36,24 @@ test('an application added on the board shows up as a card', async ({ page }) =>
   await expect(page.locator('.column').getByText('Globex')).toBeVisible()
 })
 
+test('a job you delete from the pipeline is back in Discover, where you can dismiss it', async ({ page }) => {
+  const job = page.locator('.item.compact', { hasText: 'Paged 42' })
+  const find = async () => {
+    await page.goto('/discover')
+    await page.getByPlaceholder('Search title, company, location').fill('Paged 42')
+  }
+  await logIn(page)
+  await find()
+  await job.getByRole('button', { name: 'Add to pipeline' }).click()
+  await expect(page.getByRole('heading', { name: 'Paged 42' })).toBeVisible() // its own page
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('Application deleted')).toBeVisible()
+  await find()
+  await job.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(job).toHaveCount(0)
+})
+
 test('an application with no reply for weeks is offered as ghosted', async ({ page }) => {
   await logIn(page)
   await expect(page.getByText(/no reply for \d+\+ days/)).toBeVisible()

@@ -113,6 +113,20 @@ def test_source_names_that_were_cut_get_their_end_back(empty):
         assert [tuple(r) for r in c.execute(names)] == [(r[0], r[2]) for r in rows]
 
 
+def test_jobs_whose_application_was_deleted_go_back_to_new(empty):
+    _to(empty, "0007")
+    _run(empty, USER, "INSERT INTO applications (id, user_id, company, role, role_type, status, created_at, updated_at) "
+                      "VALUES (5, 1, 'Acme', 'SDE', 'sde', 'wishlist', '2026-12-01', '2026-12-01')")
+    with empty.begin() as c:
+        for i, (status, application) in enumerate([("added", None), ("added", 5), ("dismissed", None)]):
+            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, "
+                           "ai_gaps, status, application_id) VALUES (1, 'lever:acme', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', :s, :a)"),
+                      {"k": f"k{i}", "s": status, "a": application})
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0008"):]
+    with empty.connect() as c:
+        assert list(c.execute(text("SELECT status FROM job_postings ORDER BY id")).scalars()) == ["new", "added", "dismissed"]
+
+
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
     """SQLite changes a column by copying the table and dropping the old one; with foreign keys on, the drop would
     delete every application of every user. Migrations run with them off."""

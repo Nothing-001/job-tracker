@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlsplit
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
@@ -351,3 +351,10 @@ def add_to_board(db: Session, p: JobPosting, prefs: Preferences) -> Application:
     db.commit()
     db.refresh(app)
     return app
+
+
+def take_off_board(db: Session, app: Application) -> None:
+    """Delete an application. The job it was made from goes back to New, as if you'd never added it."""
+    db.execute(update(JobPosting).where(JobPosting.application_id == app.id).values(status="new", application_id=None))
+    db.delete(app)
+    db.commit()

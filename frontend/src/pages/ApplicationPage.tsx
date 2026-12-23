@@ -45,7 +45,7 @@ function Details({ id }: { id: number }) {
   }
   const remove = () =>
     runIf(
-      { title: `Delete ${app.company} – ${app.role}?`, message: 'This also deletes its rounds and timeline. Emails stay in your inbox view.' },
+      { title: `Delete ${app.company} – ${app.role}?`, message: 'This also deletes its rounds and timeline. Emails stay in your inbox view, and a job from Discover goes back to New there.' },
       async () => {
         await api.deleteApplication(id)
         toast.success('Application deleted')

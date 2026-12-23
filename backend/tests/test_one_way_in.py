@@ -152,6 +152,21 @@ def test_a_job_has_the_same_score_wherever_it_is_shown(client, me, db):
 
 
 # ------------------------------------------------------------------ into the pipeline
+def test_a_job_whose_application_you_delete_goes_back_to_new(client, me, db):
+    """It stayed under In pipeline, where it could only be added again: Dismiss said it was in the pipeline already."""
+    h, uid = me
+    p = _store(db, uid)
+    app_id = client.post(f"/api/jobs/{p.id}/add", headers=h).json()["id"]
+
+    def listed(tab):
+        return [x["id"] for x in client.get("/api/jobs", params={"status": tab}, headers=h).json()["items"]]
+
+    assert (listed("new"), listed("added")) == ([], [p.id])
+    assert client.delete(f"/api/applications/{app_id}", headers=h).status_code == 204
+    assert (listed("new"), listed("added")) == ([p.id], [])
+    assert client.patch(f"/api/jobs/{p.id}", json={"status": "dismissed"}, headers=h).status_code == 200
+
+
 def test_a_job_with_a_very_long_title_can_be_added(client, me, db):
     """A title longer than an application holds used to fail after the row was saved, and then every list of
     applications failed with it."""
