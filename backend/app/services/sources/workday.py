@@ -175,7 +175,7 @@ def _posting(site: WorkdaySite, name: str, what: str, path: str, p: dict, india_
     if re.fullmatch(r"\d+\s+locations?", location.strip(), re.I):
         location = ""  # "3 Locations": the details call fills in the real list
     return RawPosting(
-        source=f"workday:{site.key}"[:60],
+        source=f"workday:{site.key}",
         external_id=(p.get("bulletFields") or [None])[0] or path,
         url=site.job_url(path),
         title=p.get("title") or "",

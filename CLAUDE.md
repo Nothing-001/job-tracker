@@ -96,8 +96,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 
 ## Conventions
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0007`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0007 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0008`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0008 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
@@ -117,6 +117,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   the type it expects with what the address sends, so change both together.
 - **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
   about requests, and site readers never touch the database. A service says what went wrong with `app/errors.py`.
+- **Fix the cause, not the symptom.** The workarounds that had built up were removed on 23 Dec (long source names cut at 60
+  characters, a framework error hidden in `main.py`, fallbacks for older Claude Code, older settings and older databases).
+  One stays because its cause is in Python itself: `quiet_connection_resets` in `main.py`.
 - **Tests come with every behaviour change.** Network calls in tests go through `httpx.MockTransport`.
 - **Words on screen and in docs:** plain, specific, second person, short sentences.
 

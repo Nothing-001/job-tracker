@@ -263,7 +263,7 @@ class JobPosting(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    source: Mapped[str] = mapped_column(String(60))  # e.g. workday:<tenant>/<site>, lever:<site>, adzuna, alert:linkedin, manual
+    source: Mapped[str] = mapped_column(String(300))  # e.g. workday:<tenant>/<site>, lever:<site>, adzuna, alert:linkedin, manual
     external_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     dedupe_key: Mapped[str] = mapped_column(String(400))
     url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
@@ -304,7 +304,7 @@ class JobPosting(Base):
     closed_by: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # For a job from an alert email (LinkedIn...): the same job on the company's own careers site, which the checks
     # follow instead. The app never reads LinkedIn itself.
-    twin_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    twin_source: Mapped[str | None] = mapped_column(String(300), nullable=True)
     twin_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     # The other sources that list this same job (by link, or company + title + place), e.g. ["jsearch",
     # "alert:linkedin"]. `source` stays the first one that found it.

@@ -52,22 +52,22 @@ export interface Posting {
   experience_years: number | null
   over_level: boolean // asks for more experience than your level: the AI doesn't review it
   /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
-  description_full?: boolean
+  description_full: boolean
   /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */
-  label?: number | null
-  semantic_sim?: number | null
+  label: number | null
+  semantic_sim: number | null
   /** When the job was taken down. closed_by: 'check' (a check saw it go), 'you' (marked closed), or 'open' (you said
    * it's still open, so checks don't close it again). */
-  closed_at?: string | null
-  closed_by?: 'check' | 'you' | 'open' | null
+  closed_at: string | null
+  closed_by: 'check' | 'you' | 'open' | null
   /** When a check last found it listed. */
-  seen_at?: string | null
+  seen_at: string | null
   /** Days since a check last confirmed the job was open; a few when its site is being read. */
-  unverified_days?: number
+  unverified_days: number
   /** Tracking all of India: the job is in a place that isn't one of your cities, so it scores lower. */
-  outside_cities?: boolean
+  outside_cities: boolean
   /** A job from an alert email (LinkedIn...): the same job on the company's own site, which the checks follow. */
-  twin_url?: string | null
+  twin_url: string | null
 }
 
 /** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */

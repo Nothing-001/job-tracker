@@ -21,8 +21,7 @@ NO_AI_FOR_ACCOUNT = (
 
 
 def get_owner(db: Session) -> User | None:
-    s = get_settings()
-    email = (s.owner_email or s.claude_code_owner_email or "").strip().lower()
+    email = (get_settings().owner_email or "").strip().lower()
     if email:
         return db.scalar(select(User).where(User.email == email))
     return db.scalar(select(User).order_by(User.id).limit(1))

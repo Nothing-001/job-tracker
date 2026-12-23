@@ -114,7 +114,7 @@ def test_backup_and_job_check_failures_raise_alerts(client, me, db, pushes, sess
     from app.services.discovery import DiscoveryResult
 
     h, user = me
-    client.put("/api/settings/preferences", json={"greenhouse_boards": ["acme"]}, headers=h)
+    client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
 
     def broken():

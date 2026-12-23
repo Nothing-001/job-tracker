@@ -8,7 +8,7 @@ import { droppedText } from './types'
 export function CareersSites({ auto, data }: { auto: CatalogCompany[]; data: SourcesData }) {
   const [showAll, setShowAll] = useState(false)
   const failing = auto.filter((c) => c.sources.some((s) => s.ok === false && !s.skipped))
-  const unreachable = failing.filter((c) => c.sources.some((s) => s.unreachable || /couldn't connect|timed out/.test(s.error ?? ''))).length
+  const unreachable = failing.filter((c) => c.sources.some((s) => s.unreachable)).length
   const rows = showAll ? auto : [...failing, ...auto.filter((c) => !failing.includes(c))].slice(0, 25)
   return (
     <div className="card">

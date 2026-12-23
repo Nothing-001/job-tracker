@@ -16,8 +16,8 @@ export interface SourceReport {
   skipped: SkipReason | null
   /** Read only in part (e.g. rate-limited after the first pages): what happened. */
   note: string | null
-  /** No connection, or connected and no answer. Reports from before this field was added don't have it. */
-  unreachable?: boolean
+  /** No connection, or connected and no answer. */
+  unreachable: boolean
   /** Openings left out, by reason (keys of SourcesData.drop_reasons). */
   dropped: Record<string, number>
 }
@@ -35,8 +35,8 @@ export interface SourceStatus {
   skipped: SkipReason | null
   resolved: string | null
   note: string | null
-  /** No connection, or connected and no answer. Reports from before this field was added don't have it. */
-  unreachable?: boolean
+  /** No connection, or connected and no answer. */
+  unreachable: boolean
   dropped: Record<string, number>
 }
 export interface CatalogCompany {
@@ -117,24 +117,24 @@ export interface SourcesData {
     ai_scored: number
     /** Jobs taken down since the check before, ones listed again, ones looked up one by one, and alert jobs matched
      * to the same job on the company's own site. */
-    closing?: {
+    closing: {
       closed: number
       reopened: number
       looked_up: number
-      waiting?: number // lookups put off: their site is refusing the app for now (a bot check or a cool-down)
+      waiting: number // lookups put off: their site is refusing the app for now (a bot check or a cool-down)
       twins: number
-      held?: string[] // sources whose check would have closed too many jobs at once
-      suspect?: string[] // sources that listed under half as many jobs as the time before
+      held: string[] // sources whose check would have closed too many jobs at once
+      suspect: string[] // sources that listed under half as many jobs as the time before
       /** what each platform's lookups answered, e.g. { workday: { open: 3, gone: 1, unclear: 2 } } */
-      answers?: Record<string, { open?: number; gone?: number; unclear?: number }>
-    } | null
+      answers: Record<string, { open?: number; gone?: number; unclear?: number }>
+    }
     /** Sources read; companies with no public feed or that opted out aren't counted as read or failed. */
-    read?: number
-    no_feed?: number
-    opted_out?: number
-    failed?: number
+    read: number
+    no_feed: number
+    opted_out: number
+    failed: number
     /** of the failed: sources that answered with a bot check (Cloudflare's "Just a moment..." page) */
-    bot_checks?: number
+    bot_checks: number
   } | null
   planned: number
   /** What each reason an opening was left out means, e.g. location → "somewhere else". */

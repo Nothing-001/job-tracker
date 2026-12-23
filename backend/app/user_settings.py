@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -62,9 +62,6 @@ class Answers(BaseModel):
     items: list[Answer] = Field(default_factory=list, max_length=200)
 
 
-_SLUG = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
-
-
 def _clean_list(values: list[str], max_items: int = 20, max_len: int = 80) -> list[str]:
     out: list[str] = []
     for v in values:
@@ -85,9 +82,6 @@ class Preferences(BaseModel):
     companies: list[str] = Field(default_factory=lambda: list(DEFAULT_IDS))
     # Other careers sites: pasted links or 'platform:name' tokens, stored as tokens like 'lever:cred'.
     career_sites: list[str] = Field(default_factory=list)
-    # Older versions stored these two separately; they're folded into career_sites when read.
-    greenhouse_boards: list[str] = Field(default_factory=list, exclude=True)
-    lever_sites: list[str] = Field(default_factory=list, exclude=True)
     use_adzuna: bool = True
     use_jooble: bool = True
     use_jsearch: bool = True
@@ -147,28 +141,6 @@ class Preferences(BaseModel):
     def _feeds(cls, v: list[str]) -> list[str]:
         return list(dict.fromkeys(url for u in _clean_list(v, max_items=20, max_len=500) if (url := http_url(u))))
 
-    @field_validator("greenhouse_boards", "lever_sites")
-    @classmethod
-    def _slugs(cls, v: list[str]) -> list[str]:
-        out = []
-        for s in _clean_list(v, max_items=60):
-            s = s.strip().lower()
-            # Accept a pasted board URL too: boards.greenhouse.io/<slug>, jobs.lever.co/<slug>
-            m = re.search(r"(?:greenhouse\.io/(?:embed/job_board\?for=)?|lever\.co/)([a-z0-9._-]+)", s)
-            s = m.group(1) if m else s
-            if not _SLUG.match(s):
-                raise ValueError(f"'{s}' doesn't look like a board name (letters, digits, - . _)")
-            out.append(s)
-        return out
-
-    @model_validator(mode="after")
-    def _fold_legacy(self) -> "Preferences":
-        legacy = [f"greenhouse:{b}" for b in self.greenhouse_boards] + [f"lever:{b}" for b in self.lever_sites]
-        if legacy:
-            self.career_sites = list(dict.fromkeys(self.career_sites + legacy))
-            self.greenhouse_boards, self.lever_sites = [], []
-        return self
-
 
 def get_user_settings(db: Session, user: User) -> UserSettings:
     us = db.get(UserSettings, user.id)
@@ -208,23 +180,14 @@ def valid_zone(name: str) -> bool:
     try:
         ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError):
-        return name in COMMON_ZONES  # without time zone data (Windows without tzdata), accept the usual names
+        return False
     return True
 
 
-COMMON_ZONES = {"Asia/Kolkata", "Asia/Calcutta", "UTC", "Etc/UTC", "Europe/London", "America/New_York",
-                "America/Los_Angeles", "Asia/Singapore", "Asia/Dubai", "Europe/Berlin", "Asia/Tokyo"}
-
-
 def zone_of(prefs: "Preferences", fallback: str | None = None):
-    """The time zone for your reminders: your setting, else `fallback` (e.g. the calendar's), else this computer's."""
-    for name in (prefs.time_zone, fallback):
-        if name:
-            try:
-                return ZoneInfo(name)
-            except (ZoneInfoNotFoundError, ValueError):
-                continue
-    return datetime.now().astimezone().tzinfo
+    """The time zone for your reminders: your setting, else `fallback` (the calendar's), else this computer's."""
+    name = prefs.time_zone or fallback
+    return ZoneInfo(name) if name else datetime.now().astimezone().tzinfo
 
 
 def preferences_of(db: Session, user: User) -> Preferences:

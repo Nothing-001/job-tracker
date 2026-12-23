@@ -66,7 +66,7 @@ def test_an_older_copy_is_brought_up_to_date_on_the_way(tmp_path, monkeypatch):
     monkeypatch.setattr(s, "data_dir", str(tmp_path / "data"))
     old = tmp_path / "old.db"
     eng = make_engine(f"sqlite:///{old}")
-    migrate._apply(eng, migrate._config(), lambda cfg: command.upgrade(cfg, migrate.BASELINE))
+    migrate._apply(eng, migrate._config(), lambda cfg: command.upgrade(cfg, "0001"))
     with eng.begin() as c:
         c.execute(text("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
                        "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')"))
@@ -76,10 +76,10 @@ def test_an_older_copy_is_brought_up_to_date_on_the_way(tmp_path, monkeypatch):
     report = check_restore.rehearse(old)
     assert report["ok"], report["problems"]
     assert report["migrations"] == migrate._pending(migrate.ScriptDirectory.from_config(migrate._config()),
-                                                    migrate.BASELINE)
+                                                    "0001")
     assert report["rows"]["applications"] == 1 and report["pages_ok"] == report["pages"]
     with make_engine(f"sqlite:///{old}").connect() as c:  # the copy itself wasn't upgraded
-        assert migrate.current_revision(c) == migrate.BASELINE
+        assert migrate.current_revision(c) == "0001"
 
 
 def test_tokens_from_before_a_secrets_rotation_are_a_warning_not_a_failure(live, db):

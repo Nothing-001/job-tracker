@@ -19,11 +19,11 @@ from ..models import User
 from ..public_link import link, public_origin
 from ..security import get_current_user
 from ..services import calendar_feed
+from ..user_settings import valid_zone
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{20,64}")
-_TZ = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){0,2}")
 
 
 class CalendarOut(BaseModel):
@@ -55,7 +55,7 @@ def calendar_info(user: User = Depends(get_current_user)):
 def calendar_on(body: CalendarIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Turn the feed on, or give it a new address (the old one stops working)."""
     user.calendar_token = secrets.token_urlsafe(24)
-    user.calendar_tz = body.tz if _TZ.fullmatch(body.tz) else None
+    user.calendar_tz = body.tz if valid_zone(body.tz) else None
     db.commit()
     return _out(user)
 

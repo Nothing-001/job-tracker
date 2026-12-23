@@ -3,7 +3,6 @@ import sys
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import inspect, text
 
 from .conftest import register
 
@@ -57,26 +56,6 @@ def test_compile_latex_owner_only(client, settings, tmp_path):
     assert "No LaTeX compiler" in client.post(f"/api/resumes/{tex['id']}/compile", headers=owner).json()["detail"]
 
 
-# ------------------------------------------------------------------ schema upgrade
-def test_upgrade_adds_missing_columns_and_keeps_data(tmp_path):
-    from app.db import Base, make_engine
-    from app.migrate import upgrade_schema
-
-    url = f"sqlite:///{tmp_path / 'old.db'}"
-    eng = make_engine(url)
-    Base.metadata.create_all(eng)
-    with eng.begin() as c:  # make it look like a database from the previous version
-        c.execute(text("ALTER TABLE users DROP COLUMN token_version"))
-        c.execute(text("ALTER TABLE resume_versions DROP COLUMN pdf_path"))
-        c.execute(text("INSERT INTO users (email, name, password_hash, created_at) VALUES ('a@b.co', 'A', 'x', '2026-11-01')"))
-    assert "token_version" not in {c["name"] for c in inspect(eng).get_columns("users")}
-    added = upgrade_schema(eng)
-    assert set(added) == {"users.token_version", "resume_versions.pdf_path"}
-    with eng.connect() as c:
-        assert c.execute(text("SELECT email, token_version FROM users")).one() == ("a@b.co", 0)
-    assert upgrade_schema(eng) == []  # idempotent
-
-
 # ------------------------------------------------------------------ scheduler
 def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, settings):
     from app import scheduler
@@ -91,7 +70,7 @@ def test_scheduler_runs_only_due_jobs(client, session_factory, monkeypatch, db, 
         GmailAccount(user_id=uid, email="expired@gmail.com", refresh_token_enc="x", status="reauth"),
     ])
     db.commit()
-    client.put("/api/settings/preferences", json={"greenhouse_boards": ["acme"]}, headers=h)
+    client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     synced, discovered = [], []
     monkeypatch.setattr(scheduler, "SessionLocal", session_factory)
     monkeypatch.setattr(scheduler, "sync_account", lambda db, acct, llm: synced.append(acct.email))

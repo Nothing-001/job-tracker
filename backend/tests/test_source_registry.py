@@ -109,7 +109,7 @@ def test_the_same_job_from_two_sources_is_stored_once_and_both_are_noted(client,
     monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(handler))
     settings(adzuna_app_id="aid", adzuna_app_key="akey", jooble_api_key=None)
     h = register(client)
-    _prefs(client, h, lever_sites=[])
+    _prefs(client, h, career_sites=["greenhouse:acme"])
     _refresh(client, h)
     same = select(JobPosting).where(JobPosting.title == "Software Engineer, New Grad")
     rows = db.scalars(same).all()

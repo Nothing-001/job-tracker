@@ -4,10 +4,12 @@ import re
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import (
     models,  # noqa: F401  (registers tables on Base.metadata)
@@ -88,8 +90,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
-# Compress anything over 1 KB (job lists, the website's script), which matters on the phone link. Added before the
-# guard below, so it sees whole responses (and can leave small ones alone) while the guard still sets headers.
+# Compress anything over 1 KB (job lists, the website's script), which matters on the phone link.
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 
@@ -102,9 +103,27 @@ def tell_the_problem(_: Request, problem: Problem) -> JSONResponse:
 _UPLOAD_PATH = re.compile(r"^/api/resumes/\d+/pdf$")
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
-@app.middleware("http")
-async def guard(request: Request, call_next):
-    s = get_settings()
+
+class Guard:
+    """What every request passes on its way in, and what every answer carries on its way out."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                _set_headers(MutableHeaders(scope=message), scope["path"], message["status"])
+            await send(message)
+
+        await (_refusal(Request(scope)) or self.app)(scope, receive, with_headers)
+
+
+def _refusal(request: Request) -> JSONResponse | None:
+    s, path = get_settings(), request.url.path
     if not is_local(request):
         # Through a public link: never with the built-in development secret (anyone could forge a sign-in with
         # it), and no API docs.
@@ -114,36 +133,31 @@ async def guard(request: Request, call_next):
                            "computer. Set JWT_SECRET in backend/.env and restart it."},
                 status_code=503,
             )
-        if request.url.path.startswith(_DOCS_PATHS):
+        if path.startswith(_DOCS_PATHS):
             return JSONResponse({"detail": "Not Found"}, status_code=404)
-    # Refuse oversized bodies before they're read (uploads get their own, larger limit).
-    limit = s.max_upload_bytes + 200_000 if _UPLOAD_PATH.match(request.url.path) else s.max_body_bytes
+    # Oversized bodies are refused before they're read (uploads get their own, larger limit).
+    limit = s.max_upload_bytes + 200_000 if _UPLOAD_PATH.match(path) else s.max_body_bytes
     length = request.headers.get("content-length")
     if length and length.isdigit() and int(length) > limit:
         return JSONResponse({"detail": f"Request too large (limit {limit // 1_000_000} MB)."}, status_code=413)
-    try:
-        response = await call_next(request)
-    except RuntimeError as e:
-        if str(e) != "No response returned.":
-            raise
-        # Starlette's middleware says this when the browser hung up before the answer was ready (a closed tab, a
-        # cancelled load). Nobody is left to answer, so it's a one-line note rather than an error with a traceback.
-        log.info("The browser left before %s %s was answered", request.method, request.url.path)
-        return Response(status_code=499)  # "client closed request", as nginx calls it
-    h = response.headers
+    return None
+
+
+def _set_headers(h: MutableHeaders, path: str, status: int) -> None:
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
     h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-    if request.url.path.startswith("/api/"):
+    if path.startswith("/api/"):
         h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         h.setdefault("Cache-Control", "no-store")
-    elif request.url.path.startswith("/assets/") and response.status_code == 200:
+    elif path.startswith("/assets/") and status == 200:
         # Built files carry a hash of their content in the name, so a browser can keep them for good.
         h["Cache-Control"] = "public, max-age=31536000, immutable"
-    return response
 
+
+app.add_middleware(Guard)
 
 for r in (auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, notifications,
           ranking):

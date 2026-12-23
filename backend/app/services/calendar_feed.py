@@ -1,7 +1,6 @@
 """Your calendar feed: interview rounds, deadlines and follow-ups, as events a phone or Google Calendar subscribes to."""
 
 from datetime import UTC, timedelta
-from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -34,17 +33,8 @@ def feed(db: Session, user: User, origin: str) -> str:
                          "Interview rounds, deadlines and follow-ups from Job Tracker", user.calendar_tz)
 
 
-@lru_cache(maxsize=16)
-def zone(name: str | None) -> ZoneInfo | None:
-    """The time zone dates were entered in; None (times stay as entered) if this computer lacks time zone data."""
-    try:
-        return ZoneInfo(name) if name else None
-    except (KeyError, ValueError, OSError):
-        return None
-
-
 def _rounds(db: Session, user: User, origin: str) -> list[ical.Event]:
-    here = zone(user.calendar_tz)
+    here = ZoneInfo(user.calendar_tz) if user.calendar_tz else None
     rows = db.execute(
         select(Round, Application).join(Application, Round.application_id == Application.id)
         .where(Application.user_id == user.id, Round.scheduled_at.is_not(None), Round.scheduled_at >= utcnow() - HISTORY)
@@ -54,7 +44,7 @@ def _rounds(db: Session, user: User, origin: str) -> list[ical.Event]:
     for r, a in rows:
         if r.scheduled_at is None:  # the query asks for dated rounds only
             continue
-        # Rounds are entered as clock times where you are; with your time zone they're placed exactly.
+        # Rounds are entered as clock times where you are: placed exactly with your time zone, else shown as entered.
         start = r.scheduled_at.replace(tzinfo=here).astimezone(UTC) if here else r.scheduled_at
         done = "" if r.outcome == Outcome.pending else f" ({r.outcome.value})"
         events.append(ical.Event(

@@ -131,7 +131,7 @@ def fetch_oracle(key: str, company: str | None = None, terms: SearchTerms | None
                     search.collect(f"{finder},keyword=%22{kw}%22", ORACLE_PAGE * 2)
     return [
         RawPosting(
-            source=f"oracle:{site.key}"[:60],
+            source=f"oracle:{site.key}",
             external_id=job_id,
             url=site.job_url(job_id),
             title=r.get("Title") or "",

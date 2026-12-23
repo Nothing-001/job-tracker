@@ -1,11 +1,8 @@
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
-from app.services import calendar_feed as C
 from app.services import ical
 
 from .conftest import register
-
-IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def unfold(text: str) -> str:
@@ -44,8 +41,7 @@ def test_the_feed_is_off_until_turned_on_and_needs_no_sign_in(client):
     assert "X-WR-TIMEZONE:Asia/Kolkata" in r.text and r.headers["cache-control"] == "no-store"
 
 
-def test_the_feed_lists_rounds_deadlines_and_follow_ups_of_open_applications(client, monkeypatch):
-    monkeypatch.setattr(C, "zone", lambda name: IST)
+def test_the_feed_lists_rounds_deadlines_and_follow_ups_of_open_applications(client):
     h = register(client)
     day, a, _ = _schedule(client, h)
     text = unfold(client.get(_feed_path(client, h)).text)
@@ -62,11 +58,10 @@ def test_the_feed_lists_rounds_deadlines_and_follow_ups_of_open_applications(cli
     assert all(len(line.encode()) <= 75 for line in client.get(_feed_path(client, h)).text.split("\r\n"))
 
 
-def test_without_time_zone_data_times_stay_as_entered(client, monkeypatch):
-    monkeypatch.setattr(C, "zone", lambda name: None)
+def test_without_a_time_zone_times_stay_as_entered(client):
     h = register(client)
     day, _, _ = _schedule(client, h)
-    assert f"DTSTART:{day:%Y%m%d}T100000\r\n" in client.get(_feed_path(client, h)).text  # floating: 10:00 wherever you are
+    assert f"DTSTART:{day:%Y%m%d}T100000\r\n" in client.get(_feed_path(client, h, tz="Mars/Olympus")).text  # floating: 10:00 wherever you are
 
 
 def test_resetting_or_turning_off_stops_the_old_address(client):
@@ -123,11 +118,3 @@ def test_the_link_and_whether_it_is_public_come_from_tailscale(monkeypatch):
     # Serve without Funnel: the same address, for your Tailscale devices only
     assert PL.mode_from({"Web": {"laptop.tail1.ts.net:443": {}}}) == ("https://laptop.tail1.ts.net", "private")
     assert PL.mode_from({}) == (None, None)
-
-
-def test_round_times_convert_with_real_time_zone_data_when_present():
-    zone = C.zone("Asia/Kolkata")
-    if zone is None:  # this computer has no time zone data (Windows gets it with psycopg's tzdata)
-        return
-    start = datetime(2026, 12, 12, 10, 0).replace(tzinfo=zone).astimezone(UTC)
-    assert start == datetime(2026, 12, 12, 4, 30, tzinfo=UTC)

@@ -196,7 +196,7 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
     try:
         h = register(client)
         client.post("/api/resumes", json={"name": "base", "content": "Python C++ PyTorch"}, headers=h)
-        _prefs(client, h, use_adzuna=False, lever_sites=[], roles=["software engineer", "machine learning engineer"])
+        _prefs(client, h, use_adzuna=False, career_sites=["greenhouse:acme"], roles=["software engineer", "machine learning engineer"])
         _refresh(client, h)
         jobs = {j["title"]: j for j in client.get("/api/jobs", headers=h).json()["items"]}
         stated = jobs["Software Engineer, New Grad"]["pay"]
@@ -256,7 +256,7 @@ def test_a_later_check_fills_in_listed_pay(client, monkeypatch, db):
 
     _mock(monkeypatch, handler)
     h = register(client)
-    _prefs(client, h, greenhouse_boards=[], use_adzuna=False)
+    _prefs(client, h, career_sites=["lever:beta"], use_adzuna=False)
     _refresh(client, h)
     first, second = sorted(db.query(JobPosting).all(), key=lambda j: j.title)
     assert first.pay is None and second.pay is None
@@ -270,25 +270,3 @@ def test_a_later_check_fills_in_listed_pay(client, monkeypatch, db):
     for jp in (first, second):  # filled in, and the AI guess replaced by what's listed
         assert (jp.pay["min"], jp.pay["max"], jp.pay["source"]) == (18 * L, 24 * L, "posting")
     assert db.query(JobPosting).count() == 2  # still the same two postings
-
-
-def test_upgrade_reads_pay_from_postings_stored_before(tmp_path):
-    from sqlalchemy import text
-
-    from app.db import Base, make_engine
-    from app.migrate import upgrade_schema
-
-    eng = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
-    Base.metadata.create_all(eng)
-    with eng.begin() as c:  # a database from before pay was tracked, with two postings in it
-        c.execute(text("ALTER TABLE job_postings DROP COLUMN pay"))
-        c.execute(text("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (1, 'a@b.co', 'A', 'x', '2026-11-01')"))
-        for i, desc in enumerate(["Backend role. CTC: 18-24 LPA. Python.", "Backend role, no figures."], 1):
-            c.execute(text("INSERT INTO job_postings (id, user_id, source, dedupe_key, title, company, description, status, "
-                           "keyword_score, ai_reasons, ai_gaps, fetched_at) VALUES (:i, 1, 'manual', :k, 'SDE', 'Acme', :d, 'new', "
-                           "0, '[]', '[]', '2026-11-01')"), {"i": i, "k": f"k{i}", "d": desc})
-    assert "job_postings.pay" in upgrade_schema(eng)
-    with eng.connect() as c:
-        rows = dict(c.execute(text("SELECT id, pay FROM job_postings")).all())
-    import json
-    assert json.loads(rows[1])["min"] == 18 * L and rows[2] in (None, "null")

@@ -140,7 +140,7 @@ function Description({ p }: { p: Posting }) {
   const [whole, setWhole] = useState<string | null>(null)
   const text = useAction()
   const toggleFullText = async () => {
-    const missing = !fullText && p.description_full === false && whole === null
+    const missing = !fullText && !p.description_full && whole === null
     if (!missing || (await text.run(async () => setWhole((await api.posting(p.id)).description)))) setFullText(!fullText)
   }
   return (

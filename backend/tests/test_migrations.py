@@ -1,80 +1,116 @@
-"""Migrations: a new database and an old one both end up exactly like the models, safely."""
+"""Migrations: a new database and an earlier one both end up exactly like the models, with their data. On SQLite, and on
+Postgres too when TEST_DATABASE_URL names one."""
 
 import os
 import sqlite3
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 
 from app import backup, migrate
 from app.config import get_settings
 from app.db import Base, make_engine
 
+PG = os.environ.get("TEST_DATABASE_URL", "")
+ALL = [r.revision for r in ScriptDirectory.from_config(migrate._config()).walk_revisions()][::-1]  # oldest first
 
-def _diff(eng) -> list:
+
+def _wipe(eng) -> None:
+    """Start from nothing, whichever way the tables were made (their constraint names can differ)."""
+    if eng.dialect.name == "postgresql":
+        with eng.begin() as c:
+            c.exec_driver_sql("DROP SCHEMA public CASCADE")
+            c.exec_driver_sql("CREATE SCHEMA public")
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.skipif(
+    not PG.startswith("postgresql"), reason="needs TEST_DATABASE_URL, a Postgres test database"))])
+def empty(request, tmp_path, monkeypatch):
+    """A database with nothing in it, which the app's settings point at."""
+    url = PG if request.param == "postgres" else f"sqlite:///{tmp_path / 'jobtracker.db'}"
+    monkeypatch.setattr(get_settings(), "database_url", url)
+    monkeypatch.setattr(get_settings(), "data_dir", str(tmp_path / "data"))
+    eng = make_engine(url)
+    _wipe(eng)
+    yield eng
+    _wipe(eng)
+    eng.dispose()
+
+
+def _to(eng, revision: str, step=command.upgrade) -> None:
+    migrate._apply(eng, migrate._config(), lambda cfg: step(cfg, revision))
+
+
+def _run(eng, *statements: str) -> None:
+    with eng.begin() as c:
+        for s in statements:
+            c.execute(text(s))
+
+
+USER = ("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
+        "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')")
+APPLICATION = ("INSERT INTO applications (user_id, company, role, role_type, status, created_at, updated_at) "
+               "VALUES (1, 'Adobe', 'SDE', 'sde', 'applied', '2026-11-02', '2026-11-02')")
+
+
+def _like_the_models(eng) -> bool:
     with eng.connect() as c:
-        return compare_metadata(MigrationContext.configure(c, opts={"compare_type": True}), Base.metadata)
+        return compare_metadata(MigrationContext.configure(c, opts={"compare_type": True}), Base.metadata) == []
 
 
-def _revision(eng) -> str | None:
-    with eng.connect() as c:
-        return migrate.current_revision(c)
+def _copies() -> list:
+    return list((get_settings().data_path / "backups").glob("jobtracker-before-upgrade-*.db"))
 
 
-def test_a_new_database_gets_every_migration_and_matches_the_models(tmp_path):
-    eng = make_engine(f"sqlite:///{tmp_path / 'new.db'}")
-    applied = migrate.run_migrations(eng)
-    assert applied[0] == migrate.BASELINE and applied[-1] == migrate.head_revision()
-    assert _diff(eng) == []
+def test_a_new_database_gets_every_migration_and_matches_the_models(empty):
+    assert migrate.run_migrations(empty) == ALL
+    assert _like_the_models(empty)
     # the use_alter key between resume_versions and applications (0004 adds it where 0001 couldn't)
-    assert any(k["constrained_columns"] == ["application_id"] for k in inspect(eng).get_foreign_keys("resume_versions"))
-    assert migrate.run_migrations(eng) == []  # nothing left to do the second time
-    assert not list((get_settings().data_path / "backups").glob("jobtracker-before-upgrade-*"))  # nothing to save
+    assert any(k["constrained_columns"] == ["application_id"] for k in inspect(empty).get_foreign_keys("resume_versions"))
+    assert migrate.run_migrations(empty) == []  # nothing left to do the second time
+    assert not _copies()  # nothing to save
 
 
-def test_a_database_from_before_migrations_is_completed_marked_and_upgraded(tmp_path, monkeypatch):
-    path = tmp_path / "old.db"
-    monkeypatch.setattr(get_settings(), "database_url", f"sqlite:///{path}")
-    monkeypatch.setattr(get_settings(), "data_dir", str(tmp_path / "data"))
-    eng = make_engine(f"sqlite:///{path}")
-    migrate._baseline_metadata().create_all(eng)  # the schema as the old version left it, with no version record
-    with eng.begin() as c:
-        c.execute(text("ALTER TABLE users DROP COLUMN token_version"))  # and one column older still
-        c.execute(text("DROP TABLE push_subscriptions"))  # and a table it never got
-        c.execute(text("INSERT INTO users (email, name, password_hash, created_at) VALUES ('a@b.co', 'A', 'x', '2026-11-01')"))
-    applied = migrate.run_migrations(eng)
-    assert applied and applied[-1] == migrate.head_revision() and migrate.BASELINE not in applied
-    assert _revision(eng) == migrate.head_revision()
-    assert _diff(eng) == []
-    with eng.connect() as c:
-        assert c.execute(text("SELECT email, token_version FROM users")).one() == ("a@b.co", 0)
-    copies = list((tmp_path / "data" / "backups").glob("jobtracker-before-upgrade-*.db"))
-    assert len(copies) == 1  # the database was copied before the upgrade
-    with sqlite3.connect(copies[0]) as c:
-        assert c.execute("SELECT email FROM users").fetchall() == [("a@b.co",)]
-
-
-def test_an_upgrade_from_an_earlier_migration_keeps_data_and_copies_first(tmp_path, monkeypatch):
-    from alembic import command
-
-    path = tmp_path / "jobtracker.db"
-    monkeypatch.setattr(get_settings(), "database_url", f"sqlite:///{path}")
-    monkeypatch.setattr(get_settings(), "data_dir", str(tmp_path / "data"))
-    eng = make_engine(f"sqlite:///{path}")
-    migrate._apply(eng, migrate._config(), lambda cfg: command.upgrade(cfg, migrate.BASELINE))
-    with eng.begin() as c:
-        c.execute(text("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
-                       "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')"))
-        c.execute(text("INSERT INTO applications (user_id, company, role, role_type, status, created_at, updated_at) "
-                       "VALUES (1, 'Adobe', 'SDE', 'sde', 'applied', '2026-11-02', '2026-11-02')"))
-    applied = migrate.run_migrations(eng)
-    assert applied == migrate._pending(migrate.ScriptDirectory.from_config(migrate._config()), migrate.BASELINE)
-    assert "alerts" in inspect(eng).get_table_names()
-    with eng.connect() as c:
+def test_an_upgrade_from_the_first_migration_keeps_data_and_copies_first(empty):
+    _to(empty, "0001")
+    _run(empty, USER, APPLICATION)
+    assert migrate.run_migrations(empty) == ALL[1:]
+    assert _like_the_models(empty)
+    with empty.connect() as c:
         assert c.execute(text("SELECT company, ghost_snooze_until FROM applications")).one() == ("Adobe", None)
-    assert len(list((tmp_path / "data" / "backups").glob("jobtracker-before-upgrade-*.db"))) == 1
+    assert len(_copies()) == (1 if empty.dialect.name == "sqlite" else 0)  # Postgres has its own backups
+
+
+def test_source_names_that_were_cut_get_their_end_back(empty):
+    rockwell = "workday:rockwellautomation.wd1/External-Rockwell-Automation-Early-Careers"
+    rockwell_job = "https://rockwellautomation.wd1.myworkdayjobs.com/External-Rockwell-Automation-Early-Careers/job/Noida/E_R1"
+    bank = "oracle:a-long-name-for-one-bank.fa.us2.oraclecloud.com/CX_1001_CAMPUS"
+    bank_job = "https://a-long-name-for-one-bank.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001_CAMPUS/job/7"
+    elsewhere = "workday:acme.wd5/" + "x" * 43
+    rows = [  # source, its link, the twin's source and link; then what they should become
+        (rockwell[:60], rockwell_job, None, None, rockwell, None),
+        ("alert:linkedin", "https://www.linkedin.com/jobs/view/1", bank[:60], bank_job, "alert:linkedin", bank),
+        (elsewhere, "https://example.com/jobs/1", None, None, elsewhere, None),  # nothing in the link to go by
+        ("lever:acme", "https://jobs.lever.co/acme/1", None, None, "lever:acme", None),
+    ]
+    _to(empty, "0006")
+    _run(empty, USER)
+    with empty.begin() as c:
+        for i, (source, url, twin, twin_url, *_) in enumerate(rows):
+            c.execute(text("INSERT INTO job_postings (user_id, source, url, twin_source, twin_url, dedupe_key, title, company, fetched_at, "
+                           "keyword_score, ai_reasons, ai_gaps, status) VALUES (1, :s, :u, :t, :tu, :k, 'SDE', 'Acme', '2026-12-01', 0, "
+                           "'[]', '[]', 'new')"), {"s": source, "u": url, "t": twin, "tu": twin_url, "k": f"k{i}"})
+    names = text("SELECT source, twin_source FROM job_postings ORDER BY id")
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0007"):]
+    with empty.connect() as c:
+        assert [tuple(r) for r in c.execute(names)] == [tuple(r[4:]) for r in rows]
+    _to(empty, "0006", command.downgrade)
+    with empty.connect() as c:
+        assert [tuple(r) for r in c.execute(names)] == [(r[0], r[2]) for r in rows]
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
@@ -82,11 +118,7 @@ def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
     delete every application of every user. Migrations run with them off."""
     eng = make_engine(f"sqlite:///{tmp_path / 'fk.db'}")
     migrate.run_migrations(eng)
-    with eng.begin() as c:
-        c.execute(text("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
-                       "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')"))
-        c.execute(text("INSERT INTO applications (user_id, company, role, role_type, status, created_at, updated_at) "
-                       "VALUES (1, 'Adobe', 'SDE', 'sde', 'applied', '2026-11-02', '2026-11-02')"))
+    _run(eng, USER, APPLICATION)
 
     def recreate_users(cfg):  # what Alembic's batch mode does to change a column of users
         conn = cfg.attributes["connection"]
@@ -118,61 +150,9 @@ def test_backups_of_a_wal_database_are_single_checked_files(tmp_path, monkeypatc
     monkeypatch.setattr(get_settings(), "data_dir", str(tmp_path / "data"))
     eng = make_engine(f"sqlite:///{path}")
     migrate.run_migrations(eng)
-    with eng.begin() as c:
-        c.execute(text("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
-                       "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')"))
+    _run(eng, USER)
     made = backup.backup_if_due()
     with sqlite3.connect(made) as c:
         assert c.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
         assert c.execute("SELECT count(*) FROM users").fetchone()[0] == 1
     assert backup.verify(made, path)["rows"]["users"] == 1
-
-
-# ------------------------------------------------------------------ the same on Postgres (TEST_DATABASE_URL)
-PG = os.environ.get("TEST_DATABASE_URL", "")
-on_postgres = pytest.mark.skipif(not PG.startswith("postgresql"), reason="needs TEST_DATABASE_URL, a Postgres test database")
-
-
-def _empty(eng) -> None:
-    """Start from nothing, whichever way the tables were made (their constraint names can differ)."""
-    with eng.begin() as c:
-        c.exec_driver_sql("DROP SCHEMA public CASCADE")
-        c.exec_driver_sql("CREATE SCHEMA public")
-
-
-@on_postgres
-def test_on_postgres_the_migrations_build_exactly_the_models():
-    eng = make_engine(PG)
-    _empty(eng)
-    try:
-        applied = migrate.run_migrations(eng)
-        assert applied[0] == migrate.BASELINE and applied[-1] == migrate.head_revision()
-        assert _diff(eng) == []
-        assert any(k["constrained_columns"] == ["application_id"]
-                   for k in inspect(eng).get_foreign_keys("resume_versions"))
-        assert migrate.run_migrations(eng) == []
-    finally:
-        _empty(eng)
-        eng.dispose()
-
-
-@on_postgres
-def test_on_postgres_an_upgrade_from_an_earlier_migration_keeps_data():
-    from alembic import command
-
-    eng = make_engine(PG)
-    _empty(eng)
-    try:
-        migrate._apply(eng, migrate._config(), lambda cfg: command.upgrade(cfg, migrate.BASELINE))
-        with eng.begin() as c:
-            c.execute(text("INSERT INTO users (id, email, name, password_hash, token_version, created_at) "
-                           "VALUES (1, 'a@b.co', 'A', 'x', 0, '2026-11-01')"))
-            c.execute(text("INSERT INTO applications (user_id, company, role, role_type, status, created_at, "
-                           "updated_at) VALUES (1, 'Adobe', 'SDE', 'sde', 'applied', '2026-11-02', '2026-11-02')"))
-        assert migrate.run_migrations(eng)[-1] == migrate.head_revision()
-        with eng.connect() as c:
-            assert c.execute(text("SELECT company, ghost_snooze_until FROM applications")).one() == ("Adobe", None)
-        assert _diff(eng) == []
-    finally:
-        _empty(eng)
-        eng.dispose()

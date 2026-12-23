@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET = "dev-only-secret-change-me-in-production-0123456789"
@@ -41,7 +42,7 @@ class Settings(BaseSettings):
     allow_registration: bool = False
     # The account that "owns" this installation: AI over a personal Claude Code login, LaTeX compiling and
     # form autofill run only for it. Defaults to the first account created.
-    owner_email: str | None = None
+    owner_email: str | None = Field(default=None, validation_alias=AliasChoices("owner_email", "claude_code_owner_email"))
 
     # ---------- security ----------
     login_attempts_per_minute: int = 10
@@ -54,7 +55,6 @@ class Settings(BaseSettings):
     llm_provider: str = "claude_code"
     claude_code_bin: str = "claude"
     claude_code_model: str | None = "sonnet"
-    claude_code_owner_email: str | None = None  # older name for owner_email; still honoured
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-6"
     # The small, fast model for quick extraction work (reading job-alert digests, pulling a job out of a page, pay

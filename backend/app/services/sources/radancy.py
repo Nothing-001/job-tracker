@@ -123,7 +123,7 @@ def fetch_radancy(key: str, company: str | None = None, terms: SearchTerms | Non
         where = _words(city)
         out.append(
             RawPosting(
-                source=f"radancy:{host}"[:60],
+                source=f"radancy:{host}",
                 title=_words(slug),
                 company=name,
                 location=where,

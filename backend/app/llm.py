@@ -121,11 +121,6 @@ def usage_today() -> str:
     return f"Today: {calls} AI request{'' if calls == 1 else 's'}, about {max(1, round(tokens / 1000))}k tokens ({parts})."
 
 
-# Flags that make the headless run lean and isolated but aren't essential. If an older Claude Code
-# rejects one as an unknown option, it's dropped for the rest of the process and the call is retried.
-OPTIONAL_FLAGS = ("--safe-mode", "--strict-mcp-config")
-_unsupported: set[str] = set()
-_rejected_models: set[str] = set()  # light models this Claude Code turned down; the default model is used instead
 # `claude --version` takes a second or two and the scheduler asks before every sync, so a good answer is kept a while.
 STATUS_TTL = 600.0
 _status_cache: dict[str, tuple[float, tuple[bool, str]]] = {}
@@ -140,11 +135,6 @@ class ClaudeCodeLLM:
         self.model = model
         self.timeout_s = timeout_s
         self.light_model = light_model
-
-    def _model_for(self, tier: str | None) -> str | None:
-        if tier == "light" and self.light_model and self.light_model not in _rejected_models:
-            return self.light_model
-        return self.model
 
     def _path(self) -> str | None:
         # shutil.which resolves claude.exe / claude.cmd on Windows as well.
@@ -171,7 +161,7 @@ class ClaudeCodeLLM:
         _status_cache[path] = (time.monotonic() + STATUS_TTL, result)
         return result
 
-    def _command(self, path: str, schema: dict, system_file: str, model: str | None = None) -> list[str]:
+    def _command(self, path: str, schema: dict, system_file: str, model: str | None) -> list[str]:
         # Everything long or multi-line goes through a file or stdin, never argv: with an npm-installed
         # claude.cmd on Windows, arguments pass through cmd.exe, which cuts them off at a newline.
         cmd = [
@@ -182,48 +172,26 @@ class ClaudeCodeLLM:
             "--json-schema", json.dumps(schema, separators=(",", ":")),
             "--system-prompt-file", system_file,
             "--tools", "",  # pure text generation: no file, shell or web access
-            "--no-session-persistence",
+            "--no-session-persistence", "--safe-mode", "--strict-mcp-config",
         ]
-        cmd += [f for f in OPTIONAL_FLAGS if f not in _unsupported]
-        model = model or self.model
-        if model:
-            cmd += ["--model", model]
-        return cmd
+        return [*cmd, "--model", model] if model else cmd
 
     def complete_json(self, system: str, prompt: str, schema: dict, *, task: str = "", tier: str | None = None) -> dict:
         path = self._path()
         if not path:
             raise LLMError("Claude Code CLI not found. Install it and log in with `claude`.")
-        model = self._model_for(tier)
+        model = (self.light_model if tier == "light" else None) or self.model
         started = time.monotonic()
         # Run from an empty temp dir so no project CLAUDE.md, hooks or MCP config get picked up.
         with tempfile.TemporaryDirectory(prefix="jobtracker-llm-", ignore_cleanup_errors=True) as cwd:
             system_file = os.path.join(cwd, "system-prompt.txt")
             with open(system_file, "w", encoding="utf-8") as f:
                 f.write(system)
-            for _ in range(len(OPTIONAL_FLAGS) + 2):
-                proc = self._run(self._command(path, schema, system_file, model), prompt, cwd)
-                if self._drop_unknown_optional_flag(proc.stderr):
-                    continue
-                if model and model != self.model and self._model_turned_down(proc):
-                    # An older Claude Code (or a plan) without the light model: use the usual one from now on.
-                    log.warning("Claude Code turned down the model '%s'; using the default model instead.", model)
-                    _rejected_models.add(model)
-                    model = self.model
-                    continue
-                break
+            proc = self._run(self._command(path, schema, system_file, model), prompt, cwd)
         out, usage = self._parse(proc)
         record_usage(task, usage.get("model") or model or "default", usage.get("in", 0), usage.get("out", 0),
                      time.monotonic() - started)
         return out
-
-    @staticmethod
-    def _model_turned_down(proc: subprocess.CompletedProcess) -> bool:
-        text = f"{proc.stderr or ''}\n{proc.stdout or ''}".lower()
-        failed = proc.returncode != 0 or '"is_error":true' in text.replace(" ", "")
-        return failed and "model" in text and any(
-            w in text for w in ("not found", "invalid", "unknown", "not available", "not supported", "does not exist")
-        )
 
     def _run(self, cmd: list[str], prompt: str, cwd: str) -> subprocess.CompletedProcess:
         try:
@@ -242,14 +210,6 @@ class ClaudeCodeLLM:
             raise LLMError(f"Claude Code took longer than {self.timeout_s}s (LLM_TIMEOUT_S).") from None
         except OSError as e:
             raise LLMError(f"Could not start Claude Code: {e}") from e
-
-    @staticmethod
-    def _drop_unknown_optional_flag(stderr: str) -> bool:
-        for flag in OPTIONAL_FLAGS:
-            if flag not in _unsupported and f"unknown option '{flag}'" in (stderr or ""):
-                _unsupported.add(flag)
-                return True
-        return False
 
     @staticmethod
     def _parse(proc: subprocess.CompletedProcess) -> tuple[dict, dict]:

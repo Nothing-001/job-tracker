@@ -4,7 +4,6 @@ import sys
 
 import pytest
 
-from app import llm as llm_module
 from app.llm import ClaudeCodeLLM, LLMError
 
 from .conftest import FakeLLM, register
@@ -187,9 +186,6 @@ FAKE_CLI = r"""#!/bin/sh
 printf '%s\n' "$@" > "$FAKE_LOG.args"
 cat > "$FAKE_LOG.stdin"
 for a in "$@"; do
-  if [ "$a" = "--safe-mode" ] && [ "$FAKE_MODE" = "old" ]; then
-    echo "error: unknown option '--safe-mode'" >&2; exit 1
-  fi
   if [ "$a" = "--json-schema" ] && [ "$FAKE_MODE" = "ancient" ]; then
     echo "error: unknown option '--json-schema'" >&2; exit 1
   fi
@@ -209,7 +205,6 @@ def fake_cli(tmp_path, monkeypatch):
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / "call"
     monkeypatch.setenv("FAKE_LOG", str(log))
-    monkeypatch.setattr(llm_module, "_unsupported", set())
     return str(exe), log
 
 
@@ -228,15 +223,6 @@ def test_cli_wrapper_keeps_long_text_out_of_argv(fake_cli, monkeypatch):
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--model") + 1] == "sonnet"
     assert (log.parent / "call.stdin").read_text(encoding="utf-8") == prompt  # unicode survives the pipe
-
-
-@needs_posix
-def test_cli_wrapper_retries_without_flags_an_older_cli_lacks(fake_cli, monkeypatch):
-    exe, log = fake_cli
-    monkeypatch.setenv("FAKE_MODE", "old")
-    assert ClaudeCodeLLM(exe, None, 30).complete_json("s", "p", {"type": "object"}) == {"a": "ok"}
-    args = (log.parent / "call.args").read_text().splitlines()
-    assert "--safe-mode" not in args and "--model" not in args
 
 
 @needs_posix

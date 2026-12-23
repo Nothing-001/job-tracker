@@ -9,7 +9,7 @@ from ..models import JobPosting
 from ..user_settings import Preferences
 from .filters import origin_of, unverified_days
 from .fit import over_level, stated_years
-from .matching import capped_ai, display_score, place_penalty
+from .matching import ai_verdict, display_score, place_penalty
 from .source_labels import source_label
 
 
@@ -61,7 +61,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
     """A posting as the UI shows it, scored for your settings (matching.display_score). preview sends only the
     description's opening, which keeps the list small on a phone."""
     label, link = source_label(p.source)
-    ai, gaps = capped_ai(p, prefs.level)
+    ai, gaps = ai_verdict(p, prefs.level)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
     fields.update(ai_score=ai, ai_gaps=gaps)
     desc, full = p.description, True
