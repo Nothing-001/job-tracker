@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.models import JobPosting
 from app.services import sources as S
-from app.services.fetching import SourceResult, read_descriptions
+from app.services.fetching import read_descriptions
 from app.services.sources import base, polite
 from app.services.sources.lanes import LANES, server_of
 
@@ -111,5 +111,5 @@ def test_a_listing_with_only_a_few_words_still_gets_its_full_text():
     """MakeMyTrip's list carries a department and years, and the text on a page of its own, which was never fetched."""
     raw = S.RawPosting("site:makemytrip", "SDE", "MakeMyTrip", description="Technology\n2-5 years",
                        details=lambda: {"description": "Technology\n2-5 years\n\nBuild the booking flow."})
-    read_descriptions([(SourceResult("site:makemytrip", "MakeMyTrip", None), raw)], 2, quiet)
+    read_descriptions([raw], lambda raw: (), 2, quiet)
     assert raw.description.endswith("Build the booking flow.")

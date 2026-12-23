@@ -5,8 +5,9 @@ A check, step by step (_run):
   1. read every source in parallel                         fetching.fetch_all
   2. drop postings that don't fit, and ones already stored  filters.filter_reason, postings.PostingIndex
      (a stored job found again notes the source in also_on)
-  3. fetch full descriptions for the ones that survive      fetching.read_descriptions
-  4. store the new ones and score them                      postings.store, postings.score
+  3. fetch full descriptions for the ones that survive, and  fetching.read_descriptions
+     for stored ones that still lack theirs
+  4. store the new ones, fill in the others, score them all  postings.store, texts.fill, postings.score
      (a job put up again after it closed is linked to the earlier posting: repost_of)
   5. mark jobs that were taken down (or are back)           closing.track
   6. have the AI review the most promising                  matching.ai_rerank
@@ -33,12 +34,12 @@ from ..config import get_settings
 from ..llm import LLM
 from ..models import JobPosting, User
 from ..user_settings import Preferences, get_user_settings, preferences_of
-from . import closing, postings
+from . import closing, postings, texts
 from . import sources as S
 from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
 from .filters import COMPANY_KINDS, EXPIRE_DAYS, LAST_CONFIRMED, company_source, filter_reason, location_ok
-from .matching import Progress, ai_rerank
+from .matching import Progress, ai_rerank, promising
 from .registry import record_checks
 from .sources import RawPosting
 
@@ -70,10 +71,12 @@ def _company_first(item: tuple[SourceResult, list[RawPosting]]) -> int:
     return 0 if S.kind_of(item[0].token) in COMPANY_KINDS + ("auto",) else 1
 
 
-def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex, db: Session) -> Candidates:
-    """Step 2: postings that fit your search and aren't stored yet (by link or by company, title and place). A job
-    seen again only notes the source and takes the pay its listing now states."""
+def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex, db: Session) -> tuple[Candidates, texts.Missing]:
+    """Step 2: postings that fit your search and aren't stored yet (by link or by company, title and place); and, by id,
+    the stored ones on your lists that lack a description this listing can lead to. A job seen again otherwise only notes
+    the source and takes the pay its listing now states."""
     out: Candidates = []
+    missing: texts.Missing = {}
     for res, raws in results:
         for raw in raws:
             why = filter_reason(raw, prefs, company_source(raw.source))
@@ -83,13 +86,16 @@ def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex,
             key = postings.dedupe_key(raw.company, raw.title, raw.location, raw.url)
             if ix.known(raw, key):
                 ix.seen_again(db, raw, key)
+                pid = ix.find(raw, key)
+                if pid in ix.undescribed and (raw.details or raw.description):
+                    missing.setdefault(pid, raw)
                 continue
             ix.claim(raw, key)
             out.append((res, raw))
-    return out
+    return out, missing
 
 
-def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidates,
+def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidates, missing: texts.Missing,
                ix: postings.PostingIndex) -> list[JobPosting]:
     """Step 4: store the candidates, now with full details. A description can reveal a job is elsewhere, or the
     same as one stored under a slightly different listing."""
@@ -111,8 +117,7 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
         new.append(postings.store(db, user, raw, key, ix))
         res.kept += 1
     postings.save_sightings(db, ix)
-    postings.score(db, user, prefs, new)
-    db.flush()
+    postings.score(db, user, prefs, new + texts.fill(db, missing), all_again=True)
     return new
 
 
@@ -142,9 +147,11 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     remember_boards(results, resolved, now_iso)
     results.sort(key=_company_first)
     ix = postings.PostingIndex.load(db, user)
-    candidates = _candidates(prefs, results, ix, db)  # 2
-    read_descriptions(candidates, workers, progress)  # 3
-    new = _store_new(db, user, prefs, candidates, ix)  # 4
+    candidates, missing = _candidates(prefs, results, ix, db)  # 2
+    promise, guessed = promising(prefs), {id(raw) for pid, raw in missing.items() if ix.undescribed[pid]}
+    read_descriptions([raw for _, raw in candidates] + list(missing.values()),  # 3, first what the AI judged by its title
+                      lambda raw: (id(raw) in guessed, *promise(raw)), workers, progress)
+    new = _store_new(db, user, prefs, candidates, missing, ix)  # 4
     db.commit()
     last = before.get("closing") or {}
     closing_report = closing.track(db, user, results, progress,  # 5, before the AI spends anything on closed jobs

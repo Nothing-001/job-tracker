@@ -49,6 +49,12 @@ def find_eightfold(domain: str, company: str, title: str) -> list[RawPosting]:
     return [site._posting(str(p["id"]), p) for p in jobs if p.get("id")]
 
 
+def eightfold_details(domain: str, what: str, pid: str) -> dict:
+    d = get_json(f"https://{eightfold_host(domain)}/api/pcsx/position_details", what,
+                 params={"position_id": pid, "domain": domain, "hl": "en"}).get("data") or {}
+    return {"description": _text(d.get("jobDescription") or d.get("job_description"))}
+
+
 class _NotSwitchedOn(DiscoveryError):
     """The site doesn't answer the newer search API."""
 
@@ -108,9 +114,7 @@ class _Site:
         return _json(r, self.what).get("data") or {}
 
     def _details(self, pid: str) -> dict:
-        d = get_json(f"https://{self.host}/api/pcsx/position_details", self.what,
-                     params={"position_id": pid, "domain": self.domain, "hl": "en"}).get("data") or {}
-        return {"description": _text(d.get("jobDescription") or d.get("job_description"))}
+        return eightfold_details(self.domain, self.what, pid)
 
     def _posting(self, pid: str, p: dict) -> RawPosting:
         path = p.get("positionUrl") or f"/careers/job/{pid}"

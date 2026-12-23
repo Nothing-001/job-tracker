@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { api } from '../../api'
 import type { GoogleCheck, Posting, StillOpen } from '../../api'
 import { useAction } from '../../hooks'
@@ -28,6 +28,7 @@ interface Props {
   /** Its site can be asked whether the job is still up. */
   checkable: boolean
   estimating: boolean
+  /** The job as it stands after its site was asked something. */
   onChecked: (updated: Posting) => void
   onEstimate: (p: Posting) => void
 }
@@ -63,7 +64,7 @@ export function PostingDetails({ p, aiReady, googleReady, checkable, estimating,
         )}
       </div>
       {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} />}
-      {p.description && <Description p={p} />}
+      {p.description ? <Description p={p} /> : !p.closed_at && <Reading p={p} onRead={onChecked} />}
     </div>
   )
 }
@@ -127,6 +128,22 @@ function Asks({ p, googleReady, onChecked }: Pick<Props, 'p' | 'googleReady' | '
         </div>
       )}
     </>
+  )
+}
+
+/** Many sites list jobs without describing them, and a check reads only so many descriptions. This one is read now. */
+function Reading({ p, onRead }: { p: Posting; onRead: Props['onChecked'] }) {
+  const { run, error } = useAction('inline')
+  const read = useEffectEvent(() => void run(async () => onRead(await api.readDescription(p.id))))
+  useEffect(() => read(), [])
+  return (
+    <div className="item-body muted">
+      {error ?? (
+        <>
+          <Spinner /> Reading the description from {p.company ? `${p.company}'s` : 'its'} site…
+        </>
+      )}
+    </div>
   )
 }
 

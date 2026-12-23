@@ -180,11 +180,11 @@ def _posting(site: WorkdaySite, name: str, what: str, path: str, p: dict, india_
         location=location or None,
         posted_at=_posted(p.get("postedOn")),
         india_checked=india_checked,
-        details=partial(_details, site, what, path),
+        details=partial(workday_details, site, what, path),
     )
 
 
-def _details(site: WorkdaySite, what: str, path: str) -> dict:
+def workday_details(site: WorkdaySite, what: str, path: str) -> dict:
     info = get_json(f"{site.api}{path}", what, headers=HEADERS).get("jobPostingInfo") or {}
     location = _join([info.get("location"), *(info.get("additionalLocations") or [])], "; ")
     location = _with(location, (info.get("country") or {}).get("descriptor"))

@@ -49,7 +49,7 @@ def test_every_check_reads_the_one_list(monkeypatch):
         polite.check_host(url)
     with pytest.raises(ValueError, match="can't be read automatically"):
         S.parse_source(url)
-    assert closing._followed(JobPosting(source="manual", url=url)) is None
+    assert closing.where_to_ask(JobPosting(source="manual", url=url)) is None
 
 
 def test_public_only_connects_to_the_address_it_checked(monkeypatch):

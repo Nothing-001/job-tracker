@@ -59,6 +59,7 @@ from .boards import (
     google_lookup,
 )
 from .breezy import fetch_breezy
+from .describe import describable, describe
 from .eightfold import eightfold_host, fetch_eightfold
 from .find import SEARCHABLE, find_by_title
 from .greenhouse import fetch_greenhouse

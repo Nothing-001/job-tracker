@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlsplit
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
@@ -15,11 +15,12 @@ from ..llm import LLM, LLMError
 from ..models import Application, JobPosting, Status, User
 from ..pipeline import guess_role_type, new_application
 from ..textutil import html_to_text, norm_company, norm_text
-from ..user_settings import Preferences, preferences_of
+from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import sources as S
 from .filters import company_source, filter_reason
 from .matching import ai_rerank_one, display_score, keyword_scores, resume_text_for
 from .pay import parse_pay
+from .ranking import score as rank
 from .ranking import score_new
 from .sources import DiscoveryError, RawPosting
 
@@ -77,12 +78,13 @@ def role_key(company: str | None, title: str | None) -> tuple[str, str]:
 @dataclass
 class PostingIndex:
     """What's already stored, loaded once per check: each posting by link and by dedupe key, which ones lack stated
-    pay, and closed postings by company and title (to spot reposts). Also collects which other sources list a stored
-    job, written in one go by `save_sightings`."""
+    pay or, on your lists, a description, and closed postings by company and title (to spot reposts). Also collects
+    which other sources list a stored job, written in one go by `save_sightings`."""
 
     by_key: dict[str, int] = field(default_factory=dict)
     by_url: dict[str, int] = field(default_factory=dict)
     payless: set[int] = field(default_factory=set)
+    undescribed: dict[int, bool] = field(default_factory=dict)  # True: the AI has judged it, by its title alone
     closed: dict[tuple[str, str], int] = field(default_factory=dict)
     sightings: dict[int, set[str]] = field(default_factory=dict)
     # Postings picked to be stored in this check, not yet in the database: their dedupe key and link, each mapped
@@ -95,10 +97,11 @@ class PostingIndex:
         ix = cls()
         rows = db.execute(
             select(JobPosting.id, JobPosting.dedupe_key, JobPosting.url, JobPosting.pay, JobPosting.closed_at,
-                   JobPosting.company, JobPosting.title)
+                   JobPosting.company, JobPosting.title, JobPosting.status, func.coalesce(JobPosting.description, "") == "",
+                   JobPosting.ai_score)
             .where(JobPosting.user_id == user.id).order_by(JobPosting.id)
         )
-        for pid, key, url, pay, closed_at, company, title in rows:
+        for pid, key, url, pay, closed_at, company, title, status, no_text, ai_score in rows:
             ix.by_key[key] = pid
             if uk := url_key(url):
                 ix.by_url[uk] = pid
@@ -106,6 +109,8 @@ class PostingIndex:
                 ix.payless.add(pid)
             if closed_at is not None:
                 ix.closed[role_key(company, title)] = pid  # the newest closed copy wins
+            elif no_text and status in LISTED:
+                ix.undescribed[pid] = ai_score is not None
         return ix
 
     def find(self, raw: RawPosting, key: str | None = None) -> int | None:
@@ -191,10 +196,20 @@ def store(db: Session, user: User, raw: RawPosting, key: str, ix: PostingIndex |
     return jp
 
 
-def score(db: Session, user: User, prefs: Preferences, new: list[JobPosting]) -> None:
-    """Give newly stored postings their keyword score and your ranker's score."""
-    keyword_scores(resume_text_for(db, user), prefs, new)
-    score_new(db, user, prefs, new)
+LISTED = ("new", "saved")  # the statuses of a job you haven't decided on
+
+
+def score(db: Session, user: User, prefs: Preferences, these: list[JobPosting], all_again: bool = False) -> None:
+    """Give postings that are new, or just got their text, their keyword score and your ranker's. How rare a word is, is
+    judged among every job on your lists. all_again scores those again too: after a check has changed what's rare."""
+    db.flush()
+    listed = list(db.scalars(select(JobPosting).where(
+        JobPosting.user_id == user.id, JobPosting.status.in_(LISTED), JobPosting.closed_at.is_(None))))
+    keyword_scores(resume_text_for(db, user), prefs, listed if all_again else these, among=listed)
+    score_new(db, user, prefs, these)
+    if all_again:
+        rank(listed, prefs, get_user_settings(db, user).ranking)
+        db.flush()
 
 
 # ------------------------------------------------------------------ job-alert emails
@@ -239,14 +254,14 @@ def _have_already(db: Session, user: User, raw: RawPosting, key: str) -> JobPost
     return db.scalar(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.dedupe_key == key))
 
 
-def _fill_in(jp: JobPosting, raw: RawPosting) -> bool:
-    """Give a stored job what an import of it has and it lacks: an alert email names a job without describing it.
-    Nothing it has is replaced, except an AI estimate of pay by the pay the job states. True when the description is
-    new, so the job is worth scoring again."""
+def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
+    """Give a stored job what another look at it brought and it lacks: an alert email names a job without describing it,
+    and so do many sites' lists. Nothing it has is replaced, except an AI estimate of pay by the pay the job states, and
+    "India" by the place. True when the description is new, so the job is worth scoring again."""
     described = bool(raw.description) and not (jp.description or "").strip()
     if described:
         jp.description = (raw.description or "")[:20000]
-    if raw.location and not jp.location:
+    if raw.location and (jp.location or "India") == "India":
         jp.location = raw.location.strip()[:200]
     pay = raw.pay or parse_pay(raw.description)
     if pay and (not jp.pay or jp.pay.get("source") == "ai"):
@@ -289,7 +304,7 @@ def import_posting(
     else:
         if jp.status in ("dismissed", "expired"):
             jp.status = "new"
-        if not _fill_in(jp, raw):
+        if not fill_in(jp, raw):
             db.commit()
             return jp
     score(db, user, preferences_of(db, user), [jp])

@@ -138,7 +138,7 @@ def _posting(site: OracleSite, name: str, what: str, job_id: str, r: dict, india
         location=_places(r),
         posted_at=_dated((r.get("PostedDate") or "")[:10], "%Y-%m-%d"),
         india_checked=india_checked,
-        details=partial(_details, site, what, job_id),
+        details=partial(oracle_details, site, what, job_id),
     )
 
 
@@ -146,7 +146,7 @@ def _places(job: dict) -> str | None:
     return _join([job.get("PrimaryLocation"), *((x or {}).get("Name") for x in job.get("secondaryLocations") or [])], "; ") or None
 
 
-def _details(site: OracleSite, what: str, job_id: str) -> dict:
+def oracle_details(site: OracleSite, what: str, job_id: str) -> dict:
     q = f"expand=all&onlyData=true&finder=ById;Id=%22{job_id}%22,siteNumber={site.site}"
     info = (get_json(f"{site.api}/recruitingCEJobRequisitionDetails?{q}", what).get("items") or [{}])[0]
     parts = ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr")
