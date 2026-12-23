@@ -26,6 +26,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["DTZ", "B011", "C901", "PLR0915"]
+"app/services/sources/__init__.py" = ["F401"]  # imports what the package offers
 
 # A function that needs more than this does several things: split it, rather than raising the limit.
 [tool.ruff.lint.mccabe]

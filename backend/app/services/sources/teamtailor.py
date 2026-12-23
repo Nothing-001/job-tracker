@@ -1,26 +1,19 @@
 """Teamtailor career sites (<company>.teamtailor.com/jobs.rss): the public RSS feed, with locations."""
 
-from .base import RawPosting, _join, _json, _text, _title, feed_date, parse_xml, xml_text
-from .polite import client
+from .base import RawPosting, _join, _text, _title, feed_date, xml_text
+from .polite import get_xml
 
 _TT = "{https://teamtailor.com/locations}"
 
 
 def fetch_teamtailor(slug: str, company: str | None = None) -> list[RawPosting]:
-    what = f"Teamtailor site '{slug}'"
-    with client() as c:
-        r = c.get(f"https://{slug}.teamtailor.com/jobs.rss", headers={"Accept": "application/rss+xml, application/xml"})
-    if r.status_code != 200:
-        _json(r, what)  # raises the matching error: not found, rate-limited, refused...
-    root = parse_xml(r.content, what)
     out = []
-    for it in root.findall("./channel/item"):
+    for it in get_xml(f"https://{slug}.teamtailor.com/jobs.rss", f"Teamtailor site '{slug}'").findall("./channel/item"):
         places = [
             _join([xml_text(loc, f"{_TT}city") or xml_text(loc, f"{_TT}name"), xml_text(loc, f"{_TT}country")])
             for loc in it.findall(f"{_TT}locations/{_TT}location")
         ]
-        remote = xml_text(it, "remoteStatus").lower()
-        if remote in ("fully", "remote"):
+        if xml_text(it, "remoteStatus").lower() in ("fully", "remote"):
             places.append("Remote")
         out.append(
             RawPosting(

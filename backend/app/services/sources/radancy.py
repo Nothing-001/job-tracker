@@ -9,46 +9,45 @@ sometimes, the date applications close (validThrough).
 
 import json
 import re
-from collections.abc import Callable
-from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from urllib.parse import urlsplit
 
-from .base import BoardNotFound, DiscoveryError, RawPosting, SearchTerms, _join, _text, _title, is_indian
+import httpx
+
+from ...textutil import parse_iso
+from .base import (
+    PAGE_HEADERS,
+    XML_HEADERS,
+    DiscoveryError,
+    RawPosting,
+    _join,
+    _ok,
+    _text,
+    _title,
+    is_indian,
+    site_host,
+)
 from .polite import client
 
 RADANCY_HOSTS = {"careers.arm.com": "Arm", "careers.synopsys.com": "Synopsys"}  # links to these are read this way
-_HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 _JOB = re.compile(r"^/job/([a-z0-9-]+)/([a-z0-9-]+)/(\d+)/(\d+)/?$")
 _LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
 _LD = re.compile(r"<script[^>]*type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.S | re.I)
 MAX_SUBMAPS = 8  # a sitemap index's parts read at most
-PAGE_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
-_XML_HEADERS = {"Accept": "application/xml,text/xml;q=0.9,*/*;q=0.8"}
 SMALL_WORDS = {"and", "of", "for", "the", "to", "in", "on", "at", "a", "an"}
-
-
-def radancy_host(key: str) -> str:
-    host = re.sub(r"^https?://", "", key.strip().lower()).split("/")[0]
-    if not _HOST.match(host):
-        raise ValueError(f"'{key}' isn't a careers site address (like careers.arm.com).")
-    return host
 
 
 def _words(slug: str) -> str:
     out = []
     for i, w in enumerate(slug.split("-")):
         out.append(w if i and w in SMALL_WORDS else (w.upper() if len(w) <= 3 and not w.isalpha() else w.capitalize()))
-    return re.sub(r"\bR And D\b", "R&D", re.sub(r"\bR and D\b", "R&D", " ".join(out)))
+    return re.sub(r"\bR and D\b", "R&D", " ".join(out))
 
 
-def _locs(c, url: str, what: str) -> tuple[str, list[str]]:
-    r = c.get(url, headers=_XML_HEADERS)
-    if r.status_code == 404:
-        raise BoardNotFound(f"{what}: its sitemap wasn't found (the site may have moved).")
-    if r.status_code >= 300:
-        raise DiscoveryError(f"{what}: its sitemap returned {r.status_code}.")
-    return r.text, _LOC.findall(r.text)
+def _locs(c: httpx.Client, url: str, what: str) -> tuple[str, list[str]]:
+    xml = _ok(c.get(url, headers=XML_HEADERS), f"{what} sitemap").text
+    return xml, _LOC.findall(xml)
 
 
 def sitemap_jobs(host: str, what: str) -> list[str]:
@@ -88,37 +87,25 @@ def ld_location(info: dict) -> str | None:
     return _join(out, "; ") or None
 
 
-def ld_date(value: Any) -> datetime | None:
-    try:
-        d = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return (d.astimezone(UTC) if d.tzinfo else d.replace(tzinfo=UTC)).replace(tzinfo=None)
+def _details(url: str) -> dict:
+    with client() as c:
+        r = c.get(url, headers=PAGE_HEADERS)
+    if r.status_code >= 300:
+        return {}
+    info = job_posting_ld(r.text) or {}
+    return {
+        "title": _text(info.get("title")) or None,
+        "description": _text(info.get("description")),
+        "location": ld_location(info),
+        "posted_at": parse_iso(info.get("datePosted")),
+    }
 
 
-def _details_for(url: str) -> Callable[[], dict]:
-    def run() -> dict:
-        with client() as c:
-            r = c.get(url, headers=PAGE_HEADERS)
-        if r.status_code >= 300:
-            return {}
-        info = job_posting_ld(r.text) or {}
-        return {
-            "title": _text(info.get("title")) or None,
-            "description": _text(info.get("description")),
-            "location": ld_location(info),
-            "posted_at": ld_date(info.get("datePosted")),
-        }
-
-    return run
-
-
-def fetch_radancy(key: str, company: str | None = None, terms: SearchTerms | None = None) -> list[RawPosting]:
-    host = radancy_host(key)
+def fetch_radancy(key: str, company: str | None = None) -> list[RawPosting]:
+    host = site_host(key)
     name = company or RADANCY_HOSTS.get(host) or _title(host.split(".")[-2])
-    what = f"{name} careers"
     out = []
-    for url in sitemap_jobs(host, what):
+    for url in sitemap_jobs(host, f"{name} careers"):
         city, slug, _org, job_id = _JOB.match(urlsplit(url).path).groups()  # type: ignore[union-attr]
         where = _words(city)
         out.append(
@@ -130,9 +117,9 @@ def fetch_radancy(key: str, company: str | None = None, terms: SearchTerms | Non
                 url=url,
                 external_id=job_id,
                 india_checked=is_indian(where),
-                details=_details_for(url),
+                details=partial(_details, url),
             )
         )
     if not out:
-        raise DiscoveryError(f"{what}: its sitemap listed no jobs.")
+        raise DiscoveryError(f"{name} careers: its sitemap listed no jobs.")
     return out

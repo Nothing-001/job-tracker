@@ -18,15 +18,16 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...clock import utcnow
-from .base import DiscoveryError
+from ...textutil import parse_iso
+from .base import BAD_DATA, PAGE_HEADERS, DiscoveryError
 from .eightfold import eightfold_host
 from .oracle import oracle_site
 from .polite import check_host, client, resting
-from .radancy import PAGE_HEADERS, job_posting_ld, ld_date, radancy_host
+from .radancy import job_posting_ld
+from .workday import HEADERS as WORKDAY_HEADERS
 from .workday import workday_site
 
 GONE = (404, 410)
-_WORKDAY_HEADERS = {"Accept": "application/json", "Accept-Language": "en-US"}
 _HIMALAYAS_JOB = re.compile(r"^/companies/[\w.-]+/jobs/[\w.-]+/?$")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -36,16 +37,21 @@ def _get(url: str, **kw) -> httpx.Response:
         return c.get(url, **kw)
 
 
+def _has(url: str, field: str | None = None, **kw) -> bool | None:
+    """An API's answer about one job: gone, there (when the answer has this field), else unclear."""
+    r = _get(url, **kw)
+    if r.status_code in GONE:
+        return False
+    return True if r.status_code == 200 and (field is None or (r.json() or {}).get(field)) else None
+
+
 def _greenhouse(board: str, url: str, external_id: str | None) -> bool | None:
     jid = external_id if (external_id or "").isdigit() else None
     if not jid and (m := re.search(r"(?:/jobs/|[?&]gh_jid=)(\d+)", url)):
         jid = m.group(1)
     if not jid:
         return None
-    r = _get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{jid}")
-    if r.status_code in GONE:
-        return False
-    return True if r.status_code == 200 and (r.json() or {}).get("id") else None
+    return _has(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{jid}", "id")
 
 
 def _lever_api(url: str) -> str:
@@ -58,10 +64,7 @@ def _lever(site: str, url: str, external_id: str | None) -> bool | None:
         pid = m.group(0)
     if not pid:
         return None
-    r = _get(f"https://{_lever_api(url)}/v0/postings/{site}/{pid}")
-    if r.status_code in GONE:
-        return False
-    return True if r.status_code == 200 and (r.json() or {}).get("id") else None
+    return _has(f"https://{_lever_api(url)}/v0/postings/{site}/{pid}", "id")
 
 
 _CLOSED_WORDS = re.compile(
@@ -96,12 +99,12 @@ def _from_page(r: httpx.Response) -> bool | None:
     info = job_posting_ld(r.text) if r.status_code == 200 else None
     if not info:
         return None  # a page with no job data on it (a redirect, a page built by script) is unclear, not gone
-    until = ld_date(info.get("validThrough"))
+    until = parse_iso(info.get("validThrough"))
     return not (until and until < utcnow() - timedelta(days=1))
 
 
 def _radancy(key: str, url: str, _external_id: str | None) -> bool | None:
-    if urlsplit(url).hostname != radancy_host(key):
+    if urlsplit(url).hostname != key:
         return None
     return _from_page(_get(url, headers=PAGE_HEADERS))
 
@@ -128,10 +131,7 @@ def _workday(key: str, url: str, _external_id: str | None) -> bool | None:
     base = urlsplit(site.careers_url).path
     if parts.hostname != site.host or not path.startswith(base + "/job/"):
         return None
-    r = _get(site.api + path[len(base):], headers=_WORKDAY_HEADERS)
-    if r.status_code in GONE:
-        return False
-    return True if r.status_code == 200 and (r.json() or {}).get("jobPostingInfo") else None
+    return _has(site.api + path[len(base):], "jobPostingInfo", headers=WORKDAY_HEADERS)
 
 
 def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
@@ -170,10 +170,7 @@ def _smartrecruiters(company: str, url: str, external_id: str | None) -> bool | 
     pid = external_id or urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
     if not re.fullmatch(r"[\w-]{1,60}", pid):
         return None
-    r = _get(f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}")
-    if r.status_code in GONE:
-        return False
-    return True if r.status_code == 200 else None
+    return _has(f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}")
 
 
 def _url_host(_key: str, url: str) -> str | None:
@@ -201,7 +198,7 @@ CHECKS: dict[str, Check] = {
     "page": Check(_page, _url_host),
 }
 KEYLESS = ("himalayas", "page")  # sources whose token is just the kind
-_UNCLEAR = (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
+_UNCLEAR = (DiscoveryError, httpx.HTTPError, *BAD_DATA)
 
 
 def _check_for(source: str, url: str | None) -> tuple[Check, str] | None:

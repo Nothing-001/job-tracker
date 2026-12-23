@@ -9,6 +9,7 @@ import re
 import socket
 import threading
 import time
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -21,6 +22,7 @@ import httpx
 from .. import robots as R
 from .base import (
     UA,
+    XML_HEADERS,
     BlockedSite,
     BotCheck,
     DiscoveryError,
@@ -28,7 +30,10 @@ from .base import (
     RobotsDisallowed,
     RobotsUnavailable,
     SlowDown,
+    _json,
+    _ok,
     blocked_host,
+    parse_xml,
 )
 
 log = logging.getLogger("uvicorn.error")
@@ -37,7 +42,7 @@ transport: httpx.BaseTransport | None = None  # tests inject httpx.MockTransport
 
 
 def _transport() -> httpx.BaseTransport:
-    return transport or _public_transport()
+    return transport or _PublicTransport()
 
 
 # A connection that hasn't opened after 10 seconds almost never does (the site is down, or this network can't reach
@@ -58,6 +63,18 @@ def client() -> httpx.Client:
         headers={"User-Agent": UA, "Accept": "application/json"},
         event_hooks={"request": [_polite]},
     )
+
+
+def get_json(url: str, what: str, **kw: Any) -> Any:
+    """One GET, answered in JSON. `what` names the source in the error when it isn't."""
+    with client() as c:
+        return _json(c.get(url, **kw), what)
+
+
+def get_xml(url: str, what: str) -> ET.Element:
+    """One GET, answered with an XML feed."""
+    with client() as c:
+        return parse_xml(_ok(c.get(url, headers=XML_HEADERS), what).content, what)
 
 
 # ------------------------------------------------------------------ politeness: robots.txt and pacing
@@ -200,17 +217,9 @@ def load_waits(saved: dict | None) -> None:
 
 def reset_politeness() -> None:
     """Forget cached robots.txt files, pacing, cool-downs and India filters (tests)."""
-    _india_facets.clear()
-    with _robots_guard:
-        _robots.clear()
-        _robots_locks.clear()
-    with _pace_guard:
-        _next_slot.clear()
-        _cooldown.clear()
-        _limited.clear()
-        _bot_checked.clear()
-        _bot_centres.clear()
-        _bot_centre_until.clear()
+    for kept in (_india_facets, _robots, _robots_locks, _next_slot, _cooldown, _limited, _bot_checked, _bot_centres,
+                 _bot_centre_until):
+        kept.clear()
 
 
 def _on(host: str, site: str) -> bool:
@@ -414,21 +423,17 @@ def robots_rules(host: str, scheme: str = "https", port: int | None = None) -> R
     return hit[1]
 
 
-def _workday_host(host: str) -> bool:
-    return bool(_WD_HOST.match(host) or _WD_SITE_HOST.match(host))
-
-
 def _polite(request: httpx.Request) -> None:
     url = request.url
     host = url.host.lower()
     if blocked_host(host):
         raise BlockedSite(host)
-    key, delay, _ = _pace_key(host)
+    key, delay, centre = _pace_key(host)
     if url.path != "/robots.txt":
         _check_cooldown(host)
         if not _documented_api(host, url.path):
             rules = robots_rules(host, url.scheme, url.port)
-            if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=_workday_host(host)):
+            if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=centre is not None):
                 raise RobotsDisallowed(host)
             if rules.crawl_delay:
                 delay = max(delay, min(rules.crawl_delay, MAX_CRAWL_DELAY))
@@ -504,8 +509,6 @@ class _PoliteClient(httpx.Client):
         return r
 
 
-_WD_HOST = re.compile(r"^[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com$")
-_WD_SITE_HOST = re.compile(r"^wd\d{1,3}\.myworkdaysite\.com$")
 # ------------------------------------------------------------------ public addresses only
 def _resolve(host: str) -> list[str]:
     return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
@@ -537,23 +540,14 @@ class _PublicOnly(httpcore.NetworkBackend):
     def __init__(self) -> None:
         self._inner = httpcore.SyncBackend()
 
-    def connect_tcp(self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
-                    socket_options: Any = None) -> httpcore.NetworkStream:
+    def connect_tcp(self, host: str, port: int, *args: Any, **kw: Any) -> httpcore.NetworkStream:
         last: Exception | None = None
         for ip in _public_addresses(host):
             try:
-                return self._inner.connect_tcp(ip, port, timeout=timeout, local_address=local_address,
-                                               socket_options=socket_options)
+                return self._inner.connect_tcp(ip, port, *args, **kw)
             except (httpcore.ConnectError, httpcore.ConnectTimeout) as e:  # try the next address, as the OS would
                 last = e
         raise last or httpcore.ConnectError(f"Couldn't connect to {host}.")
-
-    def connect_unix_socket(self, path: str, timeout: float | None = None,
-                            socket_options: Any = None) -> httpcore.NetworkStream:
-        raise PrivateAddress()
-
-    def sleep(self, seconds: float) -> None:
-        self._inner.sleep(seconds)
 
 
 class _PublicTransport(httpx.HTTPTransport):
@@ -567,13 +561,6 @@ class _PublicTransport(httpx.HTTPTransport):
         )
 
 
-def _public_transport() -> httpx.BaseTransport:
-    return _PublicTransport()
-
-
-# ------------------------------------------------------------------ safe fetching of user-supplied links
-
-
 def check_host(url: str) -> None:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -582,5 +569,3 @@ def check_host(url: str) -> None:
     if blocked_host(host):
         raise BlockedSite(host)
     _public_addresses(host)  # an early, clear answer; every connection checks again (_PublicOnly)
-
-

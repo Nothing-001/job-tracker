@@ -1,12 +1,12 @@
 """Eightfold careers sites (Microsoft's, among others)."""
 
-import re
 from functools import partial
 from typing import Any
 
 import httpx
 
 from .base import (
+    HOST,
     DiscoveryError,
     PartialResults,
     RawPosting,
@@ -18,18 +18,16 @@ from .base import (
     _title,
     is_indian,
 )
-from .polite import client
+from .polite import client, get_json
 
-# ------------------------------------------------------------------ Eightfold (Microsoft's careers site)
 EIGHTFOLD_HOSTS = {
     "microsoft.com": "apply.careers.microsoft.com", "qualcomm.com": "careers.qualcomm.com",
     "infineon.com": "jobs.infineon.com", "ericsson.com": "jobs.ericsson.com",
 }
-_DOMAIN = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
 
 
 def eightfold_host(domain: str) -> str:
-    if not _DOMAIN.match(domain):
+    if not HOST.match(domain):
         raise ValueError(f"'{domain}' isn't a company domain.")
     return EIGHTFOLD_HOSTS.get(domain) or f"{domain.split('.', maxsplit=1)[0]}.eightfold.ai"
 
@@ -41,6 +39,14 @@ def fetch_eightfold(domain: str, company: str | None = None, terms: SearchTerms 
         return _Site(domain, company, india).read(queries)
     except _NotSwitchedOn:
         return _OlderSite(domain, company, india).read(queries)
+
+
+def find_eightfold(domain: str, company: str, title: str) -> list[RawPosting]:
+    """What the site's own search returns for a job's title. The older API has no title search."""
+    site = _Site(domain, company, india=False)
+    with client() as c:
+        jobs = site._search(c, title, 0).get("positions") or []
+    return [site._posting(str(p["id"]), p) for p in jobs if p.get("id")]
 
 
 class _NotSwitchedOn(DiscoveryError):
@@ -102,12 +108,9 @@ class _Site:
         return _json(r, self.what).get("data") or {}
 
     def _details(self, pid: str) -> dict:
-        with client() as c:
-            r = c.get(f"https://{self.host}/api/pcsx/position_details", params={"position_id": pid, "domain": self.domain, "hl": "en"})
-        if r.status_code != 200:
-            return {}
-        d = (r.json() or {}).get("data") or {}
-        return {"description": _text(d.get("jobDescription") or d.get("job_description") or "")}
+        d = get_json(f"https://{self.host}/api/pcsx/position_details", self.what,
+                     params={"position_id": pid, "domain": self.domain, "hl": "en"}).get("data") or {}
+        return {"description": _text(d.get("jobDescription") or d.get("job_description"))}
 
     def _posting(self, pid: str, p: dict) -> RawPosting:
         path = p.get("positionUrl") or f"/careers/job/{pid}"
@@ -144,9 +147,8 @@ class _OlderSite(_Site):
         return _json(c.get(f"https://{self.host}/api/apply/v2/jobs", params=params), self.what)
 
     def _details(self, pid: str) -> dict:
-        with client() as c:
-            r = c.get(f"https://{self.host}/api/apply/v2/jobs/{pid}", params={"domain": self.domain})
-        return {"description": _text((r.json() or {}).get("job_description") or "")} if r.status_code == 200 else {}
+        d = get_json(f"https://{self.host}/api/apply/v2/jobs/{pid}", self.what, params={"domain": self.domain})
+        return {"description": _text(d.get("job_description"))}
 
     def _posting(self, pid: str, p: dict) -> RawPosting:
         url = p.get("canonicalPositionUrl") or ""

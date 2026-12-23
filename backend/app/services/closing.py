@@ -52,6 +52,7 @@ from .fetching import SourceResult
 from .filters import fits_settings
 from .postings import dedupe_key, url_key
 from .sources import (
+    BAD_DATA,
     CHECKS,
     PLATFORMS,
     SEARCHABLE,
@@ -281,7 +282,7 @@ def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: 
     def search(p: JobPosting) -> list[RawPosting] | None:
         try:
             return finder(seen.searchable[norm_company(p.company)], p.company, p.title)
-        except (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        except (DiscoveryError, httpx.HTTPError, *BAD_DATA):
             return None
 
     with ThreadPoolExecutor(max_workers=min(4, len(waiting))) as pool:

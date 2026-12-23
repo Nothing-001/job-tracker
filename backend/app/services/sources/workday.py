@@ -8,10 +8,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .base import RawPosting, RobotsDisallowed, SearchTerms, _join, _json, _text, _title, is_indian
-from .polite import _WD_HOST, _WD_SITE_HOST, _save_facet, _saved_facet, _with_facet, client, robots_rules
+from .base import RawPosting, RobotsDisallowed, SearchTerms, _join, _json, _text, _title, _with, is_indian
+from .polite import _save_facet, _saved_facet, _with_facet, client, get_json, robots_rules
 
-# ------------------------------------------------------------------ Workday
+_WD_HOST = re.compile(r"^[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com$")
+_WD_SITE_HOST = re.compile(r"^wd\d{1,3}\.myworkdaysite\.com$")
 _WD_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 
 
@@ -64,16 +65,14 @@ def workday_site(key: str) -> WorkdaySite:
     raise ValueError(f"'{key}' isn't a Workday careers link (…myworkdayjobs.com/<site>).")
 
 
-def _workday_country_facet(facets: list) -> dict[str, list[str]] | None:
-    """Find the facet that limits a Workday search to India. Tenants name and nest these differently."""
+def _india_facet(facets: list) -> dict[str, list[str]]:
+    """The facet that limits a Workday search to India ({} when there's none). Tenants name and nest these differently."""
     exact: list[tuple[int, str, str]] = []
     cities: dict[str, list[str]] = {}
 
     def walk(param: str, values: list) -> None:
-        for v in values or []:
-            if not isinstance(v, dict):
-                continue
-            if isinstance(v.get("values"), list):
+        for v in values:
+            if v.get("values"):
                 walk(v.get("facetParameter") or param, v["values"])
                 continue
             desc, vid = str(v.get("descriptor") or ""), v.get("id")
@@ -84,19 +83,17 @@ def _workday_country_facet(facets: list) -> dict[str, list[str]] | None:
             elif is_indian(desc):
                 cities.setdefault(param, []).append(str(vid))
 
-    for f in facets or []:
-        if isinstance(f, dict):
-            walk(f.get("facetParameter") or "", f.get("values") or [])
+    walk("", facets)
     if exact:
         _, param, vid = min(exact)
         return {param: [vid]}
     if cities:
         param = max(cities, key=lambda k: len(cities[k]))
         return {param: cities[param][:50]}
-    return None
+    return {}
 
 
-def _workday_posted(text: str | None) -> datetime | None:
+def _posted(text: str | None) -> datetime | None:
     s = (text or "").lower()
     now = datetime.now(UTC).replace(tzinfo=None)
     if "today" in s:
@@ -107,7 +104,7 @@ def _workday_posted(text: str | None) -> datetime | None:
     return now - timedelta(days=int(m.group(1))) if m else None
 
 
-_HEADERS = {"Content-Type": "application/json", "Accept": "application/json", "Accept-Language": "en-US"}
+HEADERS = {"Content-Type": "application/json", "Accept": "application/json", "Accept-Language": "en-US"}
 PAGE = 20
 
 
@@ -120,7 +117,7 @@ class _Search:
 
     def page(self, facets: dict, offset: int = 0, text: str = "") -> dict:
         body = {"appliedFacets": facets, "limit": PAGE, "offset": offset, "searchText": text}
-        return _json(self.c.post(f"{self.site.api}/jobs", json=body, headers=_HEADERS), self.what)
+        return _json(self.c.post(f"{self.site.api}/jobs", json=body, headers=HEADERS), self.what)
 
     def collect(self, facets: dict, text: str, limit: int) -> int:
         """Read up to `limit` jobs; returns how many the search has in all."""
@@ -142,7 +139,7 @@ class _Search:
         key = f"workday:{self.site.key}"
         if saved := _saved_facet(key):
             return saved, True
-        facets = _workday_country_facet(self.page({}).get("facets") or []) or {}
+        facets = _india_facet(self.page({}).get("facets") or [])
         if facets:
             _save_facet(key, facets)
         return facets, False
@@ -181,18 +178,22 @@ def _posting(site: WorkdaySite, name: str, what: str, path: str, p: dict, india_
         title=p.get("title") or "",
         company=name,
         location=location or None,
-        posted_at=_workday_posted(p.get("postedOn")),
+        posted_at=_posted(p.get("postedOn")),
         india_checked=india_checked,
         details=partial(_details, site, what, path),
     )
 
 
 def _details(site: WorkdaySite, what: str, path: str) -> dict:
-    with client() as c:
-        d = _json(c.get(f"{site.api}{path}", headers=_HEADERS), what)
-    info = d.get("jobPostingInfo") or {}
+    info = get_json(f"{site.api}{path}", what, headers=HEADERS).get("jobPostingInfo") or {}
     location = _join([info.get("location"), *(info.get("additionalLocations") or [])], "; ")
-    country = (info.get("country") or {}).get("descriptor")
-    if country and country.lower() not in location.lower():
-        location = _join([location, country])
+    location = _with(location, (info.get("country") or {}).get("descriptor"))
     return {"description": _text(info.get("jobDescription")), "location": location or None}
+
+
+def find_workday(key: str, company: str, title: str) -> list[RawPosting]:
+    """What the site's own search returns for a job's title, with the India filter the last check found, if any."""
+    site, what = workday_site(key), f"{company} careers (Workday)"
+    with client() as c:
+        jobs = _Search(c, site, what).page(_saved_facet(f"workday:{site.key}") or {}, text=title).get("jobPostings") or []
+    return [_posting(site, company, what, p["externalPath"], p, india_checked=False) for p in jobs if p.get("externalPath")]

@@ -131,7 +131,7 @@ def try_source(text: str, prefs: Preferences) -> dict:
         raise Invalid(str(e)) from e
     except httpx.HTTPError:
         raise NoAnswer("Couldn't reach that careers site right now.") from None
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except S.BAD_DATA:
         raise NoAnswer("That careers site answered with data in an unexpected format.") from None
     india = [r for r in raws if S.is_indian(r.location) or r.india_checked]
     return {

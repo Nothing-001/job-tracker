@@ -186,7 +186,7 @@ def fetch_one(src: PlannedSource, terms: S.SearchTerms, resolved: dict) -> tuple
     except httpx.HTTPError:
         res.unreachable = True
         res.error = f"{src.label}: couldn't connect."
-    except (ValueError, KeyError, TypeError, AttributeError) as e:
+    except S.BAD_DATA as e:
         log.warning("Discovery source %s returned unexpected data: %r", src.token, e)
         res.error = f"{src.label}: returned data in an unexpected format."
     res.seconds = round(time.monotonic() - t0, 1)
@@ -216,7 +216,7 @@ def remember_boards(results: Fetched, resolved: dict, at_iso: str) -> None:
 def _apply_details(raw: RawPosting) -> None:
     try:
         info = raw.details() if raw.details else {}
-    except (DiscoveryError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
+    except (DiscoveryError, httpx.HTTPError, *S.BAD_DATA) as e:
         log.info("Couldn't fetch details for %s: %r", raw.url, e)
         return
     if info.get("title"):  # sites whose listing has only a link's words (Radancy) give the exact title here
