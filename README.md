@@ -274,14 +274,15 @@ backend/app/
   main.py              app setup, security headers, size limits, scheduler
   config.py            settings (see .env.example)
   models.py            users, applications, rounds, resumes, AI outputs, settings, Gmail, emails, postings, contacts
-  migrate.py           applies database migrations on start (Alembic), after a copy; completes pre-migration databases
+  migrate.py           applies database migrations on start (Alembic), after a copy
   migrations/          Alembic environment and versions/0001_baseline.py, 0002…, one file per schema change
   security.py / ratelimit.py / crypto.py
-  access.py            "is this row yours?" and which AI your data may go to, for every route
+  access.py            what a route asks for (the database, you, the AI your data may go to) and "is this row yours?"
   owner.py             the owner's account, and what only it may use
   errors.py            reasons a request can't be done; services raise them, main.py turns them into answers
   clock.py             the time as the database keeps it (UTC)
-  llm.py / prompts.py / ai_models.py
+  llm.py               the AI: one `ask` that tries the main provider, then the free backups
+  prompts.py / ai_models.py  what it's asked, and the shape of each answer (which also makes the schema it's sent)
   pipeline.py          new applications and status rules, shared by the API and email sync
   scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup, morning summary, alerts
   backup.py            daily database copies, each checked (newest 7 kept), newest mirrored to OneDrive
@@ -308,7 +309,7 @@ backend/app/
     registry.py        every source, read or not, with its status and counts. A search API or feed is one BOARDS row:
                        its reader, key, plan and wording, used by the check, Settings and the Sources tab alike
     source_status.py   the Sources tab: how each source did on the last check, and trying out a careers link
-    discovery.py       one check, step by step, and running checks and AI reviews in the background
+    discovery.py       one check, step by step · background.py  work that takes a while, one at a time, with its progress
     fetching.py        which sources a check reads, reading each in parallel, fetching full descriptions
     filters.py         whether a posting fits your search: title, level, department, age, place
     matching.py        the keyword score, the AI's review, the score Discover shows
