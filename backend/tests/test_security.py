@@ -1,3 +1,6 @@
+from app.models import Application, User
+from app.security import create_signed_state, password_problem
+
 from .conftest import PASSWORD, register
 
 
@@ -13,8 +16,7 @@ def test_security_headers(client):
     assert "default-src 'none'" in r.headers["content-security-policy"]
 
 
-def test_oversized_body_rejected(client):
-    h = register(client)
+def test_oversized_body_rejected(client, h):
     r = client.post("/api/applications", content=b"x" * 2_100_000,
                     headers={**h, "content-type": "application/json"})
     assert r.status_code == 413
@@ -43,10 +45,7 @@ def test_weak_passwords_rejected(client):
         assert r.status_code == 422, pw
 
 
-def test_every_way_of_setting_a_password_has_the_same_rules(client):
-    from app.security import password_problem
-
-    h = register(client)
+def test_every_way_of_setting_a_password_has_the_same_rules(client, h):
     for pw in ("short", "x1" * 40, "password123", "aaaaaaaaaa", "Kush"):
         assert password_problem(pw, "kush@example.com"), pw
         body = {"current_password": PASSWORD, "new_password": pw}
@@ -66,25 +65,18 @@ def test_change_password_revokes_other_sessions(client):
     assert client.post("/api/auth/login", data={"username": "kush@example.com", "password": "N3w-secret-pass"}).status_code == 200
 
 
-def test_logout_everywhere(client):
-    h = register(client)
+def test_logout_everywhere(client, h):
     assert client.post("/api/auth/logout-all", headers=h).status_code == 204
     assert client.get("/api/auth/me", headers=h).status_code == 401
 
 
-def test_oauth_state_is_not_a_login_token(client):
-    from app.security import create_signed_state
-
-    h = register(client)
+def test_oauth_state_is_not_a_login_token(client, h):
     uid = client.get("/api/auth/me", headers=h).json()["id"]
     state = create_signed_state(uid, "gmail")
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {state}"}).status_code == 401
 
 
-def test_delete_account_removes_everything(client, db):
-    from app.models import Application, User
-
-    h = register(client)
+def test_delete_account_removes_everything(client, h, db):
     client.post("/api/applications", json={"company": "Adobe", "role": "MTS"}, headers=h)
     assert client.post("/api/auth/delete-account", json={"password": "nope"}, headers=h).status_code == 403
     assert client.post("/api/auth/delete-account", json={"password": PASSWORD}, headers=h).status_code == 204

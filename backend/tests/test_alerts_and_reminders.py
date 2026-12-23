@@ -4,10 +4,11 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app import alert_setup, scheduler
+from app import alert_setup, backup, scheduler
 from app import llm as llm_module
 from app.models import Application, ApplicationEvent, GmailAccount, Round, RoundType, Status, User, UserSettings, utcnow
 from app.services import alerts, reminders, webpush
+from app.services.discovery import DiscoveryResult
 from app.user_settings import preferences_of
 
 from .conftest import register
@@ -110,9 +111,6 @@ def test_ai_alerts_from_how_the_calls_went(me, db, pushes, monkeypatch):
 
 
 def test_backup_and_job_check_failures_raise_alerts(client, me, db, pushes, session_factory, monkeypatch):
-    from app import backup
-    from app.services.discovery import DiscoveryResult
-
     h, user = me
     client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     monkeypatch.setattr(scheduler, "SessionLocal", session_factory)

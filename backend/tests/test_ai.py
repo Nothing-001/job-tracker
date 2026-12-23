@@ -1,16 +1,19 @@
 import json
+import json as _json
 import stat
+import subprocess as sp
 import sys
 
 import pytest
 
-from app.llm import ClaudeCodeLLM, LLMError
+from app import ai_models as M
+from app.llm import ClaudeCodeLLM, LLMError, get_llm
+from app.main import app
 
 from .conftest import FakeLLM, register
 
 
-def test_ai_flow(client, fake_llm):
-    h = register(client)
+def test_ai_flow(client, h, fake_llm):
     base = client.post("/api/resumes", json={"name": "ML", "content": "Kush — PPO quadrotor"}, headers=h).json()
     empty = client.post("/api/resumes", json={"name": "empty"}, headers=h).json()
 
@@ -54,8 +57,7 @@ def test_ai_flow(client, fake_llm):
     assert left[tailored["id"]]["application_id"] is None
 
 
-def test_llm_error_is_502(client, fake_llm):
-    h = register(client)
+def test_llm_error_is_502(client, h, fake_llm):
     r = client.post("/api/resumes", json={"name": "x", "content": "y"}, headers=h).json()
 
     def boom(*a, **k):
@@ -68,11 +70,6 @@ def test_llm_error_is_502(client, fake_llm):
 
 def test_claude_code_provider_parsing(monkeypatch):
     """The CLI wrapper reads structured_output and treats is_error as a failure even on exit 0."""
-    import json as _json
-    import subprocess as sp
-
-    from app.llm import ClaudeCodeLLM
-
     llm = ClaudeCodeLLM("claude", "sonnet", 30)
     monkeypatch.setattr("app.llm.shutil.which", lambda _: "/usr/bin/claude")
     seen = {}
@@ -112,8 +109,6 @@ def _app_with_resume(client, h, jd="JD text"):
 
 
 def test_malformed_ai_output_is_rejected_and_not_stored(client):
-    from app.llm import get_llm
-    from app.main import app
     app.dependency_overrides[get_llm] = lambda: MalformedLLM()
     h = register(client)
     base, a = _app_with_resume(client, h)
@@ -130,8 +125,6 @@ def test_scores_are_clamped_and_missing_lists_default(client):
     class Sloppy(FakeLLM):
         def complete_json(self, system, prompt, schema, **kw):
             return {"overall_score": 140, "summary": "s", "issues": [{"problem": "no skills section"}]}
-    from app.llm import get_llm
-    from app.main import app
     app.dependency_overrides[get_llm] = lambda: Sloppy()
     h = register(client)
     base, _ = _app_with_resume(client, h)
@@ -139,8 +132,7 @@ def test_scores_are_clamped_and_missing_lists_default(client):
     assert rev["overall_score"] == 100 and rev["strengths"] == [] and rev["issues"][0]["severity"] == "medium"
 
 
-def test_editing_resume_content_clears_stale_review(client, fake_llm):
-    h = register(client)
+def test_editing_resume_content_clears_stale_review(client, h, fake_llm):
     base, _ = _app_with_resume(client, h)
     assert client.post(f"/api/resumes/{base['id']}/review", json={}, headers=h).json()["review"]
     same = client.put(f"/api/resumes/{base['id']}", json={"name": "renamed", "content": "resume"}, headers=h).json()
@@ -152,8 +144,6 @@ def test_editing_resume_content_clears_stale_review(client, fake_llm):
 def test_claude_code_mode_serves_only_the_owner(client):
     class CC(FakeLLM):
         name = "claude_code"
-    from app.llm import get_llm
-    from app.main import app
     app.dependency_overrides[get_llm] = lambda: CC()
     owner = register(client, "owner@example.com")
     friend = register(client, "friend@example.com")
@@ -169,8 +159,6 @@ def test_claude_code_mode_serves_only_the_owner(client):
 def test_api_provider_serves_everyone(client):
     class API(FakeLLM):
         name = "anthropic_api"
-    from app.llm import get_llm
-    from app.main import app
     app.dependency_overrides[get_llm] = lambda: API()
     register(client, "owner@example.com")
     friend = register(client, "friend@example.com")
@@ -248,8 +236,6 @@ def test_missing_cli_is_a_clear_error():
 
 def test_schemas_are_strict_friendly():
     """Every object in every schema closes additionalProperties and lists all its properties as required."""
-    from app import ai_models as M
-
     def walk(node):
         if isinstance(node, dict):
             if node.get("type") == "object":

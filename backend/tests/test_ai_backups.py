@@ -11,7 +11,11 @@ import pytest
 
 from app import llm as L
 from app.ai_models import AnswerOut
+from app.config import get_settings
 from app.llm import LLM, LLMError, LLMLimitError, LLMTooLargeError, OpenAICompatLLM
+from app.main import app
+from app.services.email_sync import EMAIL_BATCH, EMAIL_BATCH_SMALL, ai_classify
+from app.services.mail import ParsedEmail
 
 from .conftest import FakeLLM, register
 
@@ -137,8 +141,6 @@ def test_each_refusal_tells_the_chain_what_to_do(monkeypatch, status, message, k
 
 
 def test_openrouter_never_routes_to_providers_that_train(monkeypatch):
-    from app.config import get_settings
-
     s = get_settings()
     monkeypatch.setattr(s, "ai_backups", "openrouter")
     monkeypatch.setattr(s, "openrouter_api_key", "o")
@@ -198,8 +200,6 @@ def test_a_lone_provider_at_its_limit_is_no_fault(monkeypatch, answers, alert):
 
 
 def test_other_accounts_never_reach_claude_code(client):
-    from app.main import app
-
     claude = Member("claude_code", [])
     backup = Member("groq", [])
     backup.answers = None  # answer every call
@@ -215,8 +215,6 @@ def test_other_accounts_never_reach_claude_code(client):
 
 
 def test_backups_come_from_settings_in_order(monkeypatch):
-    from app.config import get_settings
-
     s = get_settings()
     for k, v in {"ai_backups": "openrouter,groq,cloudflare,groq", "groq_api_key": "g", "openrouter_api_key": "o",
                  "cloudflare_api_token": "c", "cloudflare_account_id": None}.items():
@@ -239,11 +237,6 @@ def test_batches_shrink_when_a_free_backup_answers():
 
 
 def test_batches_shrink_mid_run_when_claude_hits_its_limit():
-    from datetime import datetime
-
-    from app.services.email_sync import EMAIL_BATCH, EMAIL_BATCH_SMALL, ai_classify
-    from app.services.mail import ParsedEmail
-
     sizes = []
 
     def answer(prompt):

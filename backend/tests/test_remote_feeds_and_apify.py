@@ -8,6 +8,7 @@ import pytest
 
 from app.services import sources as S
 from app.services.sources import apify
+from app.services.sources.remote_boards import open_to_india
 
 from .test_discovery import TERMS, _mock
 
@@ -143,8 +144,6 @@ def test_apify_spreads_the_monthly_jobs_over_the_month(monkeypatch, settings):
 
 
 def test_india_means_india_not_indiana():
-    from app.services.sources.remote_boards import open_to_india
-
     assert open_to_india("India") and open_to_india("Worldwide") and open_to_india("")
     assert not open_to_india("Indiana, USA") and not open_to_india("Indianapolis")
 

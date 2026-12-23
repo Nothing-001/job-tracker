@@ -1,5 +1,7 @@
+import subprocess
 from datetime import date, timedelta
 
+from app import public_link as PL
 from app.services import ical
 
 from .conftest import register
@@ -29,8 +31,7 @@ def _schedule(client, h):
     return day, a, closed
 
 
-def test_the_feed_is_off_until_turned_on_and_needs_no_sign_in(client):
-    h = register(client)
+def test_the_feed_is_off_until_turned_on_and_needs_no_sign_in(client, h):
     assert client.get("/api/calendar", headers=h).json()["enabled"] is False
     path = _feed_path(client, h)
     info = client.get("/api/calendar", headers=h).json()
@@ -41,8 +42,7 @@ def test_the_feed_is_off_until_turned_on_and_needs_no_sign_in(client):
     assert "X-WR-TIMEZONE:Asia/Kolkata" in r.text and r.headers["cache-control"] == "no-store"
 
 
-def test_the_feed_lists_rounds_deadlines_and_follow_ups_of_open_applications(client):
-    h = register(client)
+def test_the_feed_lists_rounds_deadlines_and_follow_ups_of_open_applications(client, h):
     day, a, _ = _schedule(client, h)
     text = unfold(client.get(_feed_path(client, h)).text)
     # 10:00 in India is 04:30 UTC; the cleared round keeps its custom title (escaped) and has no reminder.
@@ -58,14 +58,12 @@ def test_the_feed_lists_rounds_deadlines_and_follow_ups_of_open_applications(cli
     assert all(len(line.encode()) <= 75 for line in client.get(_feed_path(client, h)).text.split("\r\n"))
 
 
-def test_without_a_time_zone_times_stay_as_entered(client):
-    h = register(client)
+def test_without_a_time_zone_times_stay_as_entered(client, h):
     day, _, _ = _schedule(client, h)
     assert f"DTSTART:{day:%Y%m%d}T100000\r\n" in client.get(_feed_path(client, h, tz="Mars/Olympus")).text  # floating: 10:00 wherever you are
 
 
-def test_resetting_or_turning_off_stops_the_old_address(client):
-    h = register(client)
+def test_resetting_or_turning_off_stops_the_old_address(client, h):
     old = _feed_path(client, h)
     new = _feed_path(client, h)
     assert new != old and client.get(old).status_code == 404 and client.get(new).status_code == 200
@@ -85,8 +83,7 @@ def test_each_feed_shows_only_its_owners_schedule(client):
     assert "Apple" in mine and "Friendly" not in mine and "Friendly" in theirs and "Apple" not in theirs
 
 
-def test_an_unusable_time_zone_is_not_stored(client):
-    h = register(client)
+def test_an_unusable_time_zone_is_not_stored(client, h):
     client.post("/api/calendar", json={"tz": "Asia/Kolkata\nX-EVIL:1"}, headers=h)
     assert client.get("/api/calendar", headers=h).json()["tz"] is None
 
@@ -100,10 +97,6 @@ def test_lines_fold_at_75_bytes_without_splitting_characters():
 
 
 def test_the_link_and_whether_it_is_public_come_from_tailscale(monkeypatch):
-    import subprocess
-
-    from app import public_link as PL
-
     class Done:
         stdout = '{"Web": {"laptop.tail1.ts.net:443": {}}, "AllowFunnel": {"laptop.tail1.ts.net:443": true}}'
 

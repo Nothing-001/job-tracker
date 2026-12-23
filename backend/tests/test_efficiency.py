@@ -1,15 +1,25 @@
 """AI usage and request savings: what goes to the AI (and which model), and what isn't fetched twice."""
 
 import json as _json
+import re
 import subprocess as sp
+from datetime import date
 
 import httpx
 import pytest
 
 from app import llm as L
+from app.llm import LLM, get_llm
+from app.main import app
+from app.models import EmailMessage, JobPosting, User
+from app.prompts import MATCH_EXCERPT, match_prompt
 from app.services import sources as S
+from app.services.mail import is_noise, parse_gmail_message
+from app.services.matching import MATCH_BATCH_SMALL, ai_rerank
+from app.user_settings import preferences_of
 
 from .conftest import FakeLLM, connect_gmail, gmail_message, register
+from .test_discovery import TERMS, _mock, _prefs
 
 
 # ---------------------------------------------------------------- the AI layer
@@ -80,7 +90,6 @@ class RecordingAI(FakeLLM):
     def complete_json(self, system, prompt, schema, **kw):
         if "postings" not in schema["properties"]:
             return super().complete_json(system, prompt, schema)
-        import re
         ids = re.findall(r"<email id=([^>]+)>", prompt)
         self.batches.append((kw.get("tier"), ids))
         return {
@@ -99,10 +108,6 @@ LINKEDIN_ALERT = """<table>
 
 
 def test_sync_sends_only_unclear_mail_to_the_ai(client, google, db):
-    from app.llm import get_llm
-    from app.main import app
-    from app.models import EmailMessage, JobPosting
-
     ai = RecordingAI()
     app.dependency_overrides[get_llm] = lambda: ai
     h = register(client)
@@ -131,8 +136,6 @@ def test_sync_sends_only_unclear_mail_to_the_ai(client, google, db):
 
 
 def test_noise_never_swallows_job_mail():
-    from app.services.mail import is_noise, parse_gmail_message
-
     def em(sender, subject, body):
         return parse_gmail_message(gmail_message("x", sender, subject, body))
 
@@ -149,8 +152,6 @@ def test_noise_never_swallows_job_mail():
 
 # ---------------------------------------------------------------- job reviews
 def _posting(db, user_id, title, desc, score=50.0, status="new"):
-    from app.models import JobPosting
-
     p = JobPosting(user_id=user_id, source="greenhouse:acme", dedupe_key=f"k-{title}", title=title, company="Acme",
                    location="Noida, India", description=desc, keyword_score=score, status=status)
     db.add(p)
@@ -164,7 +165,6 @@ class MatchAI(FakeLLM):
         self.sizes: list[int] = []
 
     def complete_json(self, system, prompt, schema, **kw):
-        import re
         ids = re.findall(r"<job id=(\d+)>", prompt)
         self.sizes.append(len(ids))
         return {"jobs": [{"id": i, "score": 70, "summary": "fit", "reasons": [], "gaps": [], "pay_min": None,
@@ -173,8 +173,6 @@ class MatchAI(FakeLLM):
 
 
 def _me(client):
-    from .test_discovery import _prefs
-
     h = register(client)
     me = client.get("/api/auth/me", headers=h).json()["id"]
     client.post("/api/resumes", json={"name": "base", "content": "Python C++ reinforcement learning"}, headers=h)
@@ -183,10 +181,6 @@ def _me(client):
 
 
 def test_reviews_skip_jobs_above_your_level_and_go_six_at_a_time(client, db):
-    from app.models import User
-    from app.services.matching import ai_rerank
-    from app.user_settings import preferences_of
-
     _, me = _me(client)
     fits = [_posting(db, me, f"Software Engineer, Team {chr(65 + i)}", "Python, SQL. 0-1 years of experience.", 60 - i) for i in range(7)]
     senior = _posting(db, me, "Backend Engineer", "5+ years of experience building services.", 90)
@@ -200,11 +194,6 @@ def test_reviews_skip_jobs_above_your_level_and_go_six_at_a_time(client, db):
 
 
 def test_a_garbled_review_goes_to_the_next_provider(client, db):
-    from app.llm import LLM
-    from app.models import User
-    from app.services.matching import MATCH_BATCH_SMALL, ai_rerank
-    from app.user_settings import preferences_of
-
     class Garbled(MatchAI):
         name, label = "groq", "Groq"
 
@@ -239,8 +228,6 @@ def test_jobs_above_your_level_are_shown_capped_and_not_waiting_for_the_ai(clien
 
 
 def test_match_prompt_is_lean():
-    from app.prompts import MATCH_EXCERPT, match_prompt
-
     resume = "Kush   Gupta\n\n\n\nPython    C++\t\tROS"
     desc = "About us. " * 200 + "\nRequirements:\n- 1+ years of experience in Python\n" + "Benefits. " * 300
     out = match_prompt(resume, "Roles: SWE", [{"id": "1", "title": "SWE", "company": "Acme", "description": desc}])
@@ -252,8 +239,6 @@ def test_match_prompt_is_lean():
 
 # ---------------------------------------------------------------- careers sites: India filters are remembered
 def test_workday_and_oracle_india_filters_are_remembered(monkeypatch):
-    from .test_discovery import TERMS, _mock
-
     hits: list[str] = []
 
     def handler(request):
@@ -276,11 +261,6 @@ def test_workday_and_oracle_india_filters_are_remembered(monkeypatch):
 
 
 def test_ai_status_reports_todays_usage(client, monkeypatch):
-    from datetime import date
-
-    from app.llm import get_llm
-    from app.main import app
-
     monkeypatch.setattr(L, "USAGE", {date.today().isoformat(): {
         "match": {"calls": 2, "in": 9000, "out": 1500, "secs": 20.0},
         "email": {"calls": 1, "in": 3000, "out": 400, "secs": 5.0}}})

@@ -2,9 +2,10 @@
 
 import pytest
 
-from app.models import JobPosting
+from app.models import JobPosting, utcnow
 from app.services import matching
 from app.services.matching import ROLE_ALIASES, keyword_scores, role_token_sets
+from app.services.ranking import Context, features
 from app.textutil import tokens
 from app.user_settings import Preferences
 
@@ -53,9 +54,6 @@ def test_every_alias_is_written_in_lower_case_words():
 
 @pytest.mark.parametrize(("title", "matches"), [("SDE 1", 1.0), ("Software Engineer II", 1.0), ("Account Lead", 0.0)])
 def test_the_learned_ranker_knows_the_same_names(title, matches):
-    from app.models import utcnow
-    from app.services.ranking import Context, features
-
     p = JobPosting(title=title, company="Acme", description=DESCRIPTION, source="lever:acme", keyword_score=0,
                    fetched_at=utcnow())
     names_a_role = features(p, Context(Preferences(roles=["software engineer"]), None))[3]

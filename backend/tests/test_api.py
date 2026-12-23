@@ -1,3 +1,9 @@
+from datetime import date
+
+from app.db import get_db
+from app.main import app as fastapi_app
+from app.models import ResumeVersion
+
 from .conftest import PASSWORD, register
 
 
@@ -17,8 +23,7 @@ def test_duplicate_register(client):
     assert r.status_code == 409
 
 
-def test_application_flow_and_auto_status(client):
-    h = register(client)
+def test_application_flow_and_auto_status(client, h):
     res = client.post("/api/resumes", json={"name": "RL + CNN"}, headers=h).json()
     a = client.post(
         "/api/applications",
@@ -56,8 +61,7 @@ def test_application_flow_and_auto_status(client):
     assert len(rounds) == 2 and rounds[0]["company"] == "Adobe"
 
 
-def test_wishlist_excluded_from_rates(client):
-    h = register(client)
+def test_wishlist_excluded_from_rates(client, h):
     client.post("/api/applications", json={"company": "Samsung R&D", "role": "SWE"}, headers=h)
     stats = client.get("/api/analytics", headers=h).json()
     assert stats["total"] == 1 and stats["funnel"]["applied"] == 0
@@ -75,8 +79,7 @@ def test_users_are_isolated(client):
     assert r.status_code == 422
 
 
-def test_search_and_delete_resume_detaches(client):
-    h = register(client)
+def test_search_and_delete_resume_detaches(client, h):
     res = client.post("/api/resumes", json={"name": "v1"}, headers=h).json()
     a = client.post(
         "/api/applications",
@@ -104,8 +107,7 @@ def test_long_passwords_are_rejected_not_500(client):
     assert client.post("/api/auth/login", data={"username": "c@example.com", "password": "Ab1-" * 18}).status_code == 200
 
 
-def test_nulls_for_required_fields_are_422_and_never_corrupt_data(client):
-    h = register(client)
+def test_nulls_for_required_fields_are_422_and_never_corrupt_data(client, h):
     a = client.post("/api/applications", json={"company": "Adobe", "role": "MTS"}, headers=h).json()
     for field in ("company", "role", "role_type", "status"):
         r = client.patch(f"/api/applications/{a['id']}", json={field: None}, headers=h)
@@ -119,8 +121,7 @@ def test_nulls_for_required_fields_are_422_and_never_corrupt_data(client):
     assert client.get(f"/api/applications/{a['id']}", headers=h).status_code == 200
 
 
-def test_only_http_links_are_stored(client):
-    h = register(client)
+def test_only_http_links_are_stored(client, h):
     bad = "javascript:alert(1)"
     assert client.post("/api/applications", json={"company": "X", "role": "Y", "job_url": bad}, headers=h).status_code == 422
     a = client.post("/api/applications", json={"company": "X", "role": "Y", "job_url": "https://x.com/j"}, headers=h).json()
@@ -130,13 +131,10 @@ def test_only_http_links_are_stored(client):
     assert client.post("/api/resumes", json={"name": "r", "link": "https://drive.google.com/x"}, headers=h).status_code == 201
 
 
-def test_applied_date_is_only_set_when_it_is_known(client):
+def test_applied_date_is_only_set_when_it_is_known(client, h):
     """An applied date is filled in only when moving a card to Applied (that's usually the day you apply).
     Logging an application after the fact, or jumping straight to an OA or a rejection, leaves it blank instead of
     recording the wrong day."""
-    from datetime import date
-
-    h = register(client)
     logged = client.post("/api/applications", json={"company": "Apple", "role": "Intern", "status": "applied"}, headers=h).json()
     assert logged["applied_on"] is None  # added after the fact with no date: unknown, not today
     a = client.post("/api/applications", json={"company": "Samsung", "role": "SWE"}, headers=h).json()
@@ -153,14 +151,10 @@ def test_applied_date_is_only_set_when_it_is_known(client):
     assert kept["applied_on"] == "2026-11-18"
 
 
-def test_deleting_base_resume_keeps_tailored_children(client):
-    h = register(client)
+def test_deleting_base_resume_keeps_tailored_children(client, h):
     base = client.post("/api/resumes", json={"name": "base", "content": "x"}, headers=h).json()
     a = client.post("/api/applications", json={"company": "Q", "role": "R"}, headers=h).json()
     # simulate a tailored child the way the AI endpoint creates it
-    from app.db import get_db
-    from app.main import app as fastapi_app
-    from app.models import ResumeVersion
     db = next(fastapi_app.dependency_overrides[get_db]())
     db.add(ResumeVersion(user_id=1, name="base → Q", content="y", parent_id=base["id"], application_id=a["id"]))
     db.commit()

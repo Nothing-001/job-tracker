@@ -8,6 +8,7 @@ import pytest
 
 from app.services import sources as S
 from app.services.fetching import plan_sources
+from app.user_settings import Preferences
 
 from .test_discovery import _mock
 
@@ -116,8 +117,6 @@ def test_another_error_message_is_shown_without_the_key(monkeypatch, settings):
 
 
 def test_it_is_planned_only_with_a_key_and_when_switched_on(settings):
-    from app.user_settings import Preferences
-
     settings(serpapi_api_key=None)
     assert "serpapi" not in [p.token for p in plan_sources(Preferences())]
     settings(serpapi_api_key="k")

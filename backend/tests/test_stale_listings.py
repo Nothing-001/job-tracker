@@ -6,9 +6,10 @@ import httpx
 import pytest
 
 from app.models import JobPosting, User, utcnow
-from app.services.filters import UNVERIFIED_HIDE_DAYS, is_unverified, posting_visible, unverified_days
+from app.services.discovery import _expire_stale
+from app.services.filters import EXPIRE_DAYS, UNVERIFIED_HIDE_DAYS, is_unverified, posting_visible, unverified_days
 from app.services.sources import BotCheck, polite
-from app.services.sources.lookup import closed_by_text
+from app.services.sources.lookup import _from_page, closed_by_text
 from app.user_settings import Preferences
 
 from .conftest import register
@@ -76,8 +77,7 @@ def test_a_job_never_seen_counts_from_when_it_was_fetched_and_your_own_imports_a
     assert posting_visible(_posting(source="manual", age_days=40), Preferences())
 
 
-def test_unverified_jobs_have_their_own_list(client, session_factory):
-    h = register(client)
+def test_unverified_jobs_have_their_own_list(client, h, session_factory):
     with session_factory() as db:
         uid = db.query(User).one().id
         for age in (1, 12):
@@ -96,9 +96,6 @@ def test_unverified_jobs_have_their_own_list(client, session_factory):
 def test_a_new_job_expires_once_no_check_has_confirmed_it_for_a_month(client, session_factory):
     """Expiry counts from the last check that found the job, like Unverified: a job its site still lists stays,
     however long ago it was first found."""
-    from app.services.discovery import _expire_stale
-    from app.services.filters import EXPIRE_DAYS
-
     register(client)
     with session_factory() as db:
         user = db.query(User).one()
@@ -134,8 +131,6 @@ def test_the_same_words_deep_in_a_description_do_not_close_a_job():
 
 
 def test_a_lookup_that_reads_a_closed_page_says_gone_and_an_open_page_says_nothing_certain():
-    from app.services.sources.lookup import _from_page
-
     gone = httpx.Response(200, text="<h1>This position is no longer available</h1>")
     assert _from_page(gone) is False
     plain = httpx.Response(200, text="<html><title>Engineer</title><body>Apply now</body></html>")

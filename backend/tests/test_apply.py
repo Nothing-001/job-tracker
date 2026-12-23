@@ -8,9 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from app.autofill import runner
 from app.autofill.planner import FieldInfo as F
 from app.autofill.planner import classify, match_answer, plan_fill
+from app.autofill.runner import run
 from app.blocked_sites import blocked_host
+from app.llm import get_llm
+from app.main import app
 
 from .conftest import FakeLLM, register
 
@@ -67,9 +71,6 @@ def popen(monkeypatch):
 
 
 def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
-    from app.llm import get_llm
-    from app.main import app
-
     app.dependency_overrides[get_llm] = lambda: FakeLLM()
     monkeypatch.setattr("app.autofill.launch.installed", lambda: True)
     h = register(client)
@@ -129,7 +130,6 @@ def form_server():
 def test_browser_fills_form_and_never_submits(form_server, tmp_path):
     from playwright.sync_api import sync_playwright
 
-    from app.autofill import runner
 
     pdf = tmp_path / "cv.pdf"
     pdf.write_bytes(b"%PDF-1.4 fake")
@@ -163,7 +163,6 @@ def test_multi_step_form_behind_apply_sign_in_and_custom_dropdowns(form_server, 
     as you would; the helper fills each step as it appears and never signs in, moves on or submits."""
     from playwright.sync_api import sync_playwright
 
-    from app.autofill import runner
 
     pdf = tmp_path / "cv.pdf"
     pdf.write_bytes(b"%PDF-1.4 fake")
@@ -205,8 +204,6 @@ def test_planner_chooses_from_custom_dropdowns_and_skips_unpicked_placeholders()
 
 @pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
 def test_runner_end_to_end_writes_result(form_server, tmp_path):
-    from app.autofill.runner import run
-
     payload = {"url": f"{form_server}/job.html", "profile": PROFILE, "answers": ANSWERS, "resume_pdf": None, "cover_letter": None,
                "result_path": str(tmp_path / "result.json"), "profile_dir": str(tmp_path / "profile"), "headless": True,
                "executable_path": BROWSER, "browser_args": ["--no-sandbox"]}
@@ -223,7 +220,6 @@ def test_search_box_inside_a_form_is_opened_without_submitting_it(form_server):
     event, which lists the matches but never submits."""
     from playwright.sync_api import sync_playwright
 
-    from app.autofill import runner
 
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
@@ -239,8 +235,6 @@ def test_search_box_inside_a_form_is_opened_without_submitting_it(form_server):
 
 
 def test_typed_text_never_carries_a_line_break():
-    from app.autofill import runner
-
     typed = []
 
     class Keyboard:

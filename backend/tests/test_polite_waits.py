@@ -4,10 +4,10 @@ import time
 
 import pytest
 
+from app.ratelimit import limiter
 from app.services import sources as S
 from app.services.sources import polite
 
-from .conftest import register
 from .test_discovery import _prefs, _refresh, boards  # noqa: F401  (the boards fixture)
 
 
@@ -65,14 +65,12 @@ def test_malformed_saved_waits_are_ignored(junk):
     assert not S.polite.resting("h.example.com")
 
 
-def test_a_check_saves_the_waits_and_the_next_check_after_a_restart_keeps_to_them(client, boards):  # noqa: F811
-    h = register(client)
+def test_a_check_saves_the_waits_and_the_next_check_after_a_restart_keeps_to_them(client, h, boards):  # noqa: F811
     _prefs(client, h)
     polite._bot_checked_by("careers.example.com")
     _refresh(client, h)
     _restart()
     assert not S.polite.resting("careers.example.com")
-    from app.ratelimit import limiter
     limiter.reset()
     _refresh(client, h)  # loads what the first check saved
     assert S.polite.resting("careers.example.com")

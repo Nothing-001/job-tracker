@@ -117,6 +117,12 @@ def register(client, email="kush@example.com", password=PASSWORD):
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
+@pytest.fixture()
+def h(client):
+    """A signed-in account: the headers its requests carry."""
+    return register(client)
+
+
 class FakeLLM(LLM):
     """The AI with one pretend provider, itself: well-formed output for whichever schema it's asked for."""
 

@@ -1,4 +1,18 @@
+import threading
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
+
+import httpx
+
+from app import public_link, scheduler
+from app.crypto import decrypt, encrypt
+from app.llm import get_llm
+from app.main import app
+from app.models import Contact, EmailMessage, GmailAccount, JobPosting
+from app.ratelimit import limiter
+from app.services import email_sync
+from app.services import gmail as G
+from app.services.gmail import Gmail
 
 from .conftest import FakeLLM, connect_gmail, gmail_message, register
 
@@ -7,11 +21,7 @@ def _apps(client, h):
     return {a["company"]: a for a in client.get("/api/applications", headers=h).json()}
 
 
-def test_connect_flow_stores_encrypted_tokens(client, google, db):
-    from app.crypto import decrypt
-    from app.models import GmailAccount
-
-    h = register(client)
+def test_connect_flow_stores_encrypted_tokens(client, h, google, db):
     url = client.get("/api/gmail/connect", headers=h).json()["url"]
     q = parse_qs(url.split("?", 1)[1])
     assert q["client_id"] == ["cid.apps.googleusercontent.com"] and q["access_type"] == ["offline"]
@@ -22,8 +32,7 @@ def test_connect_flow_stores_encrypted_tokens(client, google, db):
     assert "rt-1" not in row.refresh_token_enc and decrypt(row.refresh_token_enc) == "rt-1"
 
 
-def test_callback_rejects_bad_state_and_missing_scopes(client, google):
-    h = register(client)
+def test_callback_rejects_bad_state_and_missing_scopes(client, h, google):
     r = client.get("/api/gmail/callback?code=good-code&state=forged", follow_redirects=False)
     assert r.status_code == 302 and "gmail=error" in r.headers["location"]
     google.scope = "https://www.googleapis.com/auth/gmail.readonly"  # user unticked "send"
@@ -45,17 +54,11 @@ HOSTED = "https://laptop.tail1.ts.net"
 
 
 def _hosted_link(monkeypatch, origin: str | None = HOSTED):
-    from app import public_link
-
     monkeypatch.setattr(public_link, "link", lambda: (origin, "public" if origin else None))
 
 
 def _token_redirects(monkeypatch, google) -> list[str]:
     """The redirect_uri of every code exchange the fake Google receives."""
-    import httpx
-
-    from app.services import gmail as G
-
     seen: list[str] = []
 
     def handler(request):
@@ -121,10 +124,7 @@ def _seed_inbox(google):
     m["m7"] = gmail_message("m7", "Medium <noreply@medium.com>", "Top stories for you", "Newsletter")
 
 
-def test_sync_updates_pipeline_with_rules(client, google, db):
-    from app.models import Contact, EmailMessage
-
-    h = register(client)
+def test_sync_updates_pipeline_with_rules(client, h, google, db):
     client.post("/api/applications", json={"company": "Adobe", "role": "MTS", "status": "applied"}, headers=h)
     acct = connect_gmail(client, h, google)
     _seed_inbox(google)
@@ -150,14 +150,12 @@ def test_sync_updates_pipeline_with_rules(client, google, db):
     # A second sync sees the same messages and changes nothing.
     r2 = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h)
     assert r2.status_code in (200, 429)
-    from app.ratelimit import limiter
     limiter.reset()
     r2 = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()
     assert r2["new"] == 0 and db.query(EmailMessage).count() == 7
 
 
-def test_status_never_moves_backwards(client, google):
-    h = register(client)
+def test_status_never_moves_backwards(client, h, google):
     client.post("/api/applications", json={"company": "Stripe", "role": "SWE", "status": "interviewing"}, headers=h)
     acct = connect_gmail(client, h, google)
     google.messages["a"] = gmail_message("a", "Stripe <no-reply@stripe.com>", "Thank you for applying to Stripe", "Received.")
@@ -183,10 +181,6 @@ class EmailAI(FakeLLM):
 
 
 def test_sync_with_ai_extracts_times_and_alert_postings(client, google, db):
-    from app.llm import get_llm
-    from app.main import app
-    from app.models import JobPosting
-
     app.dependency_overrides[get_llm] = lambda: EmailAI()
     h = register(client)
     acct = connect_gmail(client, h, google)
@@ -202,11 +196,7 @@ def test_sync_with_ai_extracts_times_and_alert_postings(client, google, db):
     assert all(e["processed_by"] == "ai" for e in client.get("/api/emails?include_other=true", headers=h).json())
 
 
-def test_expired_grant_marks_account_for_reconnect(client, google, db):
-    from app.crypto import encrypt
-    from app.models import GmailAccount
-
-    h = register(client)
+def test_expired_grant_marks_account_for_reconnect(client, h, google, db):
     acct = connect_gmail(client, h, google)
     row = db.get(GmailAccount, acct["id"])
     row.refresh_token_enc, row.access_expires_at = encrypt("revoked-token"), None
@@ -215,10 +205,7 @@ def test_expired_grant_marks_account_for_reconnect(client, google, db):
     assert r["errors"] and client.get("/api/gmail/status", headers=h).json()["accounts"][0]["status"] == "reauth"
 
 
-def test_inbox_relink_and_disconnect(client, google, db):
-    from app.models import EmailMessage
-
-    h = register(client)
+def test_inbox_relink_and_disconnect(client, h, google, db):
     acct = connect_gmail(client, h, google)
     google.messages["x"] = gmail_message("x", "Acme <jobs@acme.io>", "Thank you for applying to Acme", "Got it.")
     client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h)
@@ -232,11 +219,8 @@ def test_inbox_relink_and_disconnect(client, google, db):
     assert google.revoked == ["rt-1"] and db.query(EmailMessage).count() == 0
 
 
-def test_job_alert_digest_without_ai_feeds_discover(client, google, db):
+def test_job_alert_digest_without_ai_feeds_discover(client, h, google, db):
     """No AI: job links in a LinkedIn alert still become postings (title from the link, company · city after it)."""
-    from app.models import JobPosting
-
-    h = register(client)
     acct = connect_gmail(client, h, google)
     html = """<table>
       <tr><td><a href="https://www.linkedin.com/comm/jobs/view/4101?trk=eml">Software Engineer</a>
@@ -260,11 +244,8 @@ def test_job_alert_digest_without_ai_feeds_discover(client, google, db):
     assert job["source_label"] == "LinkedIn alert"
 
 
-def test_indeed_alert_jobs_keep_their_own_links(client, google, db):
+def test_indeed_alert_jobs_keep_their_own_links(client, h, google, db):
     """Indeed click links carry the job id in the query string, so two jobs must not collapse into one."""
-    from app.models import JobPosting
-
-    h = register(client)
     acct = connect_gmail(client, h, google)
     html = """<table>
       <tr><td><a href="https://in.indeed.com/rc/clk?jk=a1b2c3&amp;from=ja">Data Scientist</a><p>Fractal · Gurugram, Haryana</p></td></tr>
@@ -296,8 +277,6 @@ class _Clock:
 def test_reads_stay_under_gmails_per_minute_quota(client, google, monkeypatch):
     """Gmail allows 6,000 units a minute per user and a full email costs 60: a first sync of 100 emails has to
     spread itself out instead of failing with "Quota exceeded"."""
-    from app.services import gmail as G
-
     clock = _Clock()
     monkeypatch.setattr(G, "time", clock)
     monkeypatch.setattr(G, "QUOTA_BUDGET", 300)  # five full emails a minute, to keep the test small
@@ -313,8 +292,6 @@ def test_reads_stay_under_gmails_per_minute_quota(client, google, monkeypatch):
 
 
 def test_a_quota_error_waits_and_tries_again(client, google, monkeypatch):
-    from app.services import gmail as G
-
     clock = _Clock()
     monkeypatch.setattr(G, "time", clock)
     h = register(client)
@@ -329,10 +306,6 @@ def test_a_quota_error_waits_and_tries_again(client, google, monkeypatch):
 
 
 def test_a_sync_stopped_by_the_quota_keeps_what_it_read(client, google, db, monkeypatch):
-    from app.models import EmailMessage, GmailAccount
-    from app.ratelimit import limiter
-    from app.services import gmail as G
-
     monkeypatch.setattr(G, "time", _Clock())
     h = register(client)
     acct = connect_gmail(client, h, google)
@@ -352,10 +325,9 @@ def test_a_sync_stopped_by_the_quota_keeps_what_it_read(client, google, db, monk
     assert r["new"] == 7 - kept and r["errors"] == [] and db.query(EmailMessage).count() == 7
 
 
-def test_an_employer_asking_for_more_information_is_an_application_email(client, google):
+def test_an_employer_asking_for_more_information_is_an_application_email(client, h, google):
     """Oracle-hosted careers sites send "Action required on your application" when the employer needs more
     details. That's an application in progress, not noise: it should reach the pipeline, not land in "other"."""
-    h = register(client)
     acct = connect_gmail(client, h, google)
     google.messages["j1"] = gmail_message(
         "j1", "JPMorgan Chase & Co. Human Resources <eino.fa.sender@workflow.mail.us2.cloud.oracle.com>",
@@ -371,11 +343,7 @@ def test_an_employer_asking_for_more_information_is_an_application_email(client,
     assert apps[0]["role"] != "following"  # "for the following position:" isn't a job title
 
 
-def test_a_sync_stores_each_email_once_even_when_listed_twice(client, google, db, monkeypatch):
-    from app.models import EmailMessage
-    from app.services.gmail import Gmail
-
-    h = register(client)
+def test_a_sync_stores_each_email_once_even_when_listed_twice(client, h, google, db, monkeypatch):
     acct = connect_gmail(client, h, google)
     _seed_inbox(google)
     real = Gmail.list_ids
@@ -384,12 +352,7 @@ def test_a_sync_stores_each_email_once_even_when_listed_twice(client, google, db
     assert r["errors"] == [] and r["new"] == 7 and db.query(EmailMessage).count() == 7
 
 
-def test_one_sync_per_inbox_at_a_time(client, google):
-    import threading
-
-    from app.services import email_sync
-
-    h = register(client)
+def test_one_sync_per_inbox_at_a_time(client, h, google):
     acct = connect_gmail(client, h, google)
     _seed_inbox(google)
     lock = email_sync._sync_locks.setdefault(acct["id"], threading.Lock())
@@ -399,15 +362,11 @@ def test_one_sync_per_inbox_at_a_time(client, google):
     assert client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()["new"] == 7  # and then it isn't
 
 
-def test_a_failed_scheduled_sync_doesnt_stop_the_rest(client, google, db, monkeypatch, session_factory):
-    from app import scheduler
-
-    h = register(client)
+def test_a_failed_scheduled_sync_doesnt_stop_the_rest(client, h, google, db, monkeypatch, session_factory):
     connect_gmail(client, h, google)
     ran = []
 
     def broken(db, acct, llm):
-        from app.models import GmailAccount
         user_id, email = acct.user_id, acct.email
         db.commit()  # like a sync that saved progress: the account's fields reload when next used
         db.add(GmailAccount(user_id=user_id, email=email, refresh_token_enc="x"))
@@ -423,12 +382,6 @@ def test_a_failed_scheduled_sync_doesnt_stop_the_rest(client, google, db, monkey
 def test_a_backlog_is_read_oldest_first_over_several_syncs(client, google, db, monkeypatch):
     """More new emails than one sync reads: none is skipped. Each sync reads the oldest still unread and says how
     many wait, and the cursor never passes an unread one."""
-    from datetime import UTC, datetime, timedelta
-
-    from app.models import EmailMessage, GmailAccount
-    from app.ratelimit import limiter
-    from app.services import gmail as G
-
     monkeypatch.setattr(G, "time", _Clock())  # Gmail's per-minute pacing, without waiting for real
 
     h = register(client)
