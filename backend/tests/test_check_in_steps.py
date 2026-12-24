@@ -4,7 +4,6 @@ SQLite lets one connection write at a time. A check used to store its new jobs a
 while it looked jobs up on their sites and waited for the AI, so anything you saved meanwhile had to wait, and failed
 after 30 seconds."""
 
-import re
 from dataclasses import replace
 
 import httpx
@@ -18,7 +17,7 @@ from app.services import sources as S
 from app.services.fetching import SourceResult
 from app.services.sources import RawPosting
 
-from .conftest import FakeLLM, register
+from .conftest import JobsAI, register
 from .test_closing import _listing, _posting, _run
 from .test_discovery import _prefs
 from .test_notifications import _subscribe
@@ -62,19 +61,17 @@ def _raw(n, title="Software Engineer"):
     return RawPosting(GH, f"{title}, Team {chr(65 + n)}", "Acme", "Bengaluru, India", GH_URL.format(n), "Python APIs, 0-1 years")
 
 
-class MatchAI(FakeLLM):
-    """Scores every job 70, after `before(batch number)`."""
+class WatchedAI(JobsAI):
+    """Runs `before(what it's asked to do)` first."""
 
     def __init__(self, before):
         super().__init__()
-        self.before, self.asked = before, 0
+        self.before = before
 
     def complete_json(self, system, prompt, schema, **kw):
-        self.asked += 1
-        self.before(self.asked)
-        return {"jobs": [{"id": i, "score": 70, "summary": "fits", "reasons": [], "gaps": [], "pay_min": None, "pay_max": None,
-                          "pay_currency": "", "pay_period": "", "pay_confidence": "", "pay_note": ""}
-                         for i in re.findall(r"<job id=(\d+)>", prompt)]}
+        out = super().complete_json(system, prompt, schema, **kw)
+        self.before(self.asked[-1][0])
+        return out
 
 
 def test_new_jobs_hidden_for_the_years_they_ask_for_are_not_counted_as_new(me, db, session_factory, monkeypatch):
@@ -101,26 +98,27 @@ def test_you_can_save_while_a_check_asks_sites_and_the_ai(me, db, session_factor
     monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(handler))
     _finds(monkeypatch, _raw(1), _raw(2))
     with session_factory() as s:
-        result = D.run_discovery(s, s.get(User, uid), MatchAI(lambda n: save_elsewhere("during the review")))
-    assert save_elsewhere.done == ["during a lookup", "during the review"]
+        result = D.run_discovery(s, s.get(User, uid), WatchedAI(save_elsewhere))
+    assert save_elsewhere.done == ["during a lookup", "titles", "review", "pay"]
     assert result.added == 2 and result.ai_scored == 2  # the job that closed isn't reviewed
     db.expire_all()
     assert db.get(JobPosting, gone.id).closed_by == "check"
 
 
-def test_each_batch_of_reviews_is_saved_before_the_next(me, db, session_factory, monkeypatch, save_elsewhere):
+def test_each_answer_of_the_ai_is_saved_before_the_next_is_asked_for(me, db, session_factory, monkeypatch):
     _, uid = me
     seen = []
 
-    def look(batch):
-        save_elsewhere(f"batch {batch}")
+    def look(asked):
         with session_factory() as other:
-            seen.append(len(other.scalars(select(JobPosting.id).where(JobPosting.ai_score.is_not(None))).all()))
+            jobs = other.scalars(select(JobPosting)).all()
+            seen.append((asked, *(sum(x is not None for x in xs) for xs in zip(*((p.title_score, p.ai_score, p.pay) for p in jobs), strict=True))))
 
     _finds(monkeypatch, *[_raw(n) for n in range(8)])
     with session_factory() as s:
-        assert D.run_discovery(s, s.get(User, uid), MatchAI(look)).ai_scored == 8
-    assert seen == [0, 6]  # the first six show on Discover while the last two are being read
+        assert D.run_discovery(s, s.get(User, uid), WatchedAI(look)).ai_scored == 8
+    # Looked at, reviewed and priced: the first six show on Discover while the last two are being read.
+    assert seen == [("titles", 0, 0, 0), ("review", 8, 0, 0), ("review", 8, 6, 0), ("pay", 8, 8, 0)]
 
 
 def test_a_check_that_fails_later_keeps_the_jobs_it_found(me, db, session_factory, monkeypatch):

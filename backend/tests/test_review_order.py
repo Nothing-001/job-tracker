@@ -1,0 +1,98 @@
+"""Which jobs the AI reads whole first. It looks at every new title, a hundred in one request, and the reviews then take turns
+between the titles it liked best and the best keyword matches: each finds good jobs the other misses."""
+
+import pytest
+from sqlalchemy import select
+
+from app.llm import LLM, LLMLimitError
+from app.models import JobPosting, User, utcnow
+from app.services import matching
+from app.services.matching import ai_rerank, look_at_titles, review_candidates
+from app.user_settings import preferences_of
+
+from .conftest import JobsAI, register
+from .test_discovery import _prefs
+
+
+@pytest.fixture
+def me(client, db):
+    h = register(client)
+    _prefs(client, h, career_sites=[], use_adzuna=False, locations=["Noida"], level="fresher")
+    client.post("/api/resumes", json={"name": "base", "content": "Python SQL backend"}, headers=h)
+    return db.scalar(select(User))
+
+
+@pytest.fixture
+def job(db, me):
+    def add(title, **kw):
+        p = JobPosting(user_id=me.id, dedupe_key=title, title=title, company="Acme", fetched_at=utcnow(),
+                       **{"source": "greenhouse:acme", "location": "Noida, India", "description": "Python.", "keyword_score": 30.0, **kw})
+        db.add(p)
+        db.commit()
+        return p
+    return add
+
+
+def _look(db, me, ai):
+    look_at_titles(db, me, ai, preferences_of(db, me), lambda *step: None)
+
+
+def test_every_new_title_is_looked_at_once_newest_first(db, me, job, monkeypatch):
+    monkeypatch.setattr(matching, "TITLES_BATCH", 2)
+    monkeypatch.setattr(matching, "TITLES_PER_CHECK", 4)
+    jobs = [job(f"Engineer, Team {t}") for t in "ABCD"]
+    unread = job("Firmware Engineer", source="workday:acme.wd3/External", description=None)  # its site says more; the title comes first
+    for kw in ({"ai_score": 60}, {"title_score": 20}, {"status": "saved"}, {"closed_at": utcnow()}, {"location": "Berlin, Germany"},
+               {"description": "7+ years of experience."}):
+        job(f"Engineer, {next(iter(kw))}", **kw)
+    ai = JobsAI()
+    _look(db, me, ai)
+    assert ai.about("titles") == [[unread.id, jobs[3].id], [jobs[2].id, jobs[1].id]]  # four a check, two a request
+    _look(db, me, ai)
+    _look(db, me, ai)
+    assert ai.about("titles")[2:] == [[jobs[0].id]]  # and none twice
+    assert {p.title_score for p in (*jobs, unread)} == {50}
+    line = f"{jobs[0].id} | Engineer, Team A | Acme | Noida, India | ?"
+    assert line in ai.calls[-1] and "Python SQL backend" in ai.calls[-1] and "Python." not in ai.calls[-1]  # no descriptions
+
+
+def test_a_job_that_asks_for_no_experience_says_so(db, me, job):
+    p, ai = job("Engineer", description="Python. 0-1 years of experience."), JobsAI()
+    _look(db, me, ai)
+    assert f"{p.id} | Engineer | Acme | Noida, India | 0\n" in ai.calls[0]
+
+
+def test_reviews_take_turns_between_the_best_titles_and_the_best_keywords(db, me, job):
+    by_words = [job(f"Engineer, Words {t}", keyword_score=90.0 - n, title_score=10) for n, t in enumerate("ABC")]
+    by_title = [job(f"Engineer, Title {t}", keyword_score=10.0 - n, title_score=90 - n) for n, t in enumerate("ABC")]
+    both = job("Engineer, Both", keyword_score=99.0, title_score=99)
+    unseen = job("Engineer, Unseen", keyword_score=89.5)
+    order = review_candidates(db, me, preferences_of(db, me), 20)
+    assert order == [both, by_title[0], by_words[0], by_title[1], unseen, by_title[2], *by_words[1:]]
+    assert review_candidates(db, me, preferences_of(db, me), 3) == order[:3]
+
+
+def test_without_a_look_at_the_titles_the_best_keywords_go_first(db, me, job):
+    jobs = [job(f"Engineer, Team {t}", keyword_score=float(n)) for n, t in enumerate("ABCD")]
+    assert review_candidates(db, me, preferences_of(db, me), 20) == jobs[::-1]
+
+
+def test_a_limit_leaves_the_rest_for_the_next_check(db, me, job, monkeypatch):
+    monkeypatch.setattr(matching, "TITLES_BATCH", 1)
+
+    class Tired(JobsAI):
+        name, label = "claude_code", "Claude Code"
+
+        def complete_json(self, system, prompt, schema, **kw):
+            if self.asked:
+                raise LLMLimitError("weekly limit", 9e9)
+            return super().complete_json(system, prompt, schema, **kw)
+
+    class Backup(JobsAI):
+        name, label = "groq", "Groq"
+
+    first, second = job("Engineer, Team A"), job("Engineer, Team B")
+    chain = LLM([Tired(), Backup()])
+    _look(db, me, chain.without_backups())
+    assert (first.title_score, second.title_score) == (None, 50)
+    assert ai_rerank(db, me, chain, preferences_of(db, me), 12) == 2  # the backup still reviews

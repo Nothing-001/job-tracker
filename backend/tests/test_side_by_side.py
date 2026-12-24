@@ -94,17 +94,19 @@ def test_a_description_is_made_when_its_read_and_once():
     assert odd.description is None  # one site's odd data loses its text, not the check
 
 
-def test_a_check_works_out_only_the_descriptions_it_stores(client, db, me, monkeypatch):  # noqa: F811
-    titles = ["Software Engineer", "Chief Counsel", "Sales Manager", "Senior Director, Engineering"]
-    jobs = [{"id": i, "title": t, "absolute_url": f"https://job-boards.greenhouse.io/acme/jobs/{i}", "location": {"name": "Noida, India"},
-             "content": f"&lt;p&gt;About {t}&lt;/p&gt;"} for i, t in enumerate(titles)]
+def test_a_check_works_out_only_the_descriptions_it_needs(client, db, me, monkeypatch):  # noqa: F811
+    """Those it stores, and those of engineering jobs in India, for the pay they may state."""
+    openings = [("Software Engineer", "Noida, India"), ("Chief Counsel", "Noida, India"), ("Sales Manager", "Noida, India"),
+                ("Software Engineer, Maps", "Berlin, Germany"), ("Senior Director, Engineering", "Noida, India")]
+    jobs = [{"id": i, "title": t, "absolute_url": f"https://job-boards.greenhouse.io/acme/jobs/{i}", "location": {"name": place},
+             "content": f"&lt;p&gt;About {t}&lt;/p&gt;"} for i, (t, place) in enumerate(openings)]
     _mock(monkeypatch, lambda request: httpx.Response(200, json={"name": "Acme", "jobs": jobs}))
     made, real = [], base.html_to_text
     monkeypatch.setattr(base, "html_to_text", lambda html: made.append(html) or real(html))
     assert client.post("/api/jobs/refresh?wait=true", headers=me[0]).status_code == 200
     stored = db.scalars(select(JobPosting)).all()
     assert [(p.title, p.description) for p in stored] == [("Software Engineer", "About Software Engineer")]
-    assert made == ["<p>About Software Engineer</p>"]
+    assert made == ["<p>About Software Engineer</p>", "<p>About Senior Director, Engineering</p>"]  # each once
 
 
 def test_a_listing_with_only_a_few_words_still_gets_its_full_text():

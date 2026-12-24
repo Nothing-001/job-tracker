@@ -24,13 +24,15 @@ Missing = dict[int, RawPosting]  # a stored job without a description -> how a c
 
 
 def fill(db: Session, missing: Missing) -> list[JobPosting]:
-    """Give stored jobs the descriptions this check read for them. What the AI had said from the title alone goes, so it
-    reviews them again. Returns the ones that have a description now."""
+    """Give stored jobs the descriptions this check read for them. What the AI had said from the title alone goes, its pay
+    estimate too, so it looks at them again. Returns the ones that have a description now."""
     done = []
     for pid, raw in missing.items():
         p = db.get(JobPosting, pid)
         if p is not None and fill_in(p, raw):
             p.ai_score, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, [], []
+            if p.pay and p.pay["source"] == "ai":
+                p.pay = None
             done.append(p)
     if missing:
         log.info("Read %d descriptions that were missing; %d jobs still wait for theirs", len(done), len(missing) - len(done))

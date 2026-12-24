@@ -51,7 +51,7 @@ export default function Discover() {
   const minScore = chosenMin ?? now?.min_score ?? null
   const [q, setQ] = useState('')
   const [from, setFrom] = useState<From>('all')
-  const { run, isBusy } = useAction()
+  const { run } = useAction()
   const [check, setCheck] = useState<RefreshStatus | null>(null)
   const [checksSeen, setChecksSeen] = useState(0)
   const [importing, setImporting] = useState(false)
@@ -148,8 +148,6 @@ export default function Discover() {
     } else changes(updated)
   }
 
-  const estimate = (p: Posting) => run(async () => changes(await api.estimatePay(p.id)), `pay ${p.id}`)
-
   const add = (p: Posting) =>
     run(async () => {
       const app = await api.addPosting(p.id)
@@ -168,8 +166,8 @@ export default function Discover() {
     page?.hidden.internship && plural(page.hidden.internship, 'internship'),
   ].filter(Boolean).join(' and ')
   const row = (p: Posting) => (
-    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!now?.google} estimating={isBusy(`pay ${p.id}`)}
-      onAct={act} onClosed={markClosed} onChecked={checked} onEstimate={estimate} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
+    <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!now?.google}
+      onAct={act} onClosed={markClosed} onChecked={checked} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
   )
 
   return (

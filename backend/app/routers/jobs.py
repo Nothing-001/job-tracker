@@ -12,13 +12,12 @@ from ..models import JobPosting
 from ..owner import use_ai
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, Link
-from ..services import listing, source_status, texts
+from ..services import listing, pay_estimates, source_status, texts
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import CHECKS, run_discovery, run_review
 from ..services.fetching import plan_sources
 from ..services.google_match import same_job_hits
-from ..services.matching import estimate_pay
 from ..services.posting_view import PostingOut, posting_out
 from ..services.postings import add_to_board, import_posting
 from ..services.registry import STATUSES, registry
@@ -220,16 +219,31 @@ def add_to_pipeline(posting_id: int, db: Db, user: Me):
 
 @router.post("/{posting_id}/pay", response_model=PostingOut)
 def estimate_posting_pay(posting_id: int, db: Db, user: Me, llm: MyAI):
-    """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced."""
+    """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced, nor yours."""
     p = owned(db, user, JobPosting, posting_id)
-    prefs = preferences_of(db, user)
-    if p.pay and p.pay.get("source") != "ai":
-        return posting_out(p, prefs)
-    try:
-        found = estimate_pay(db, user, llm, p)
-    except LLMError:
-        raise NoAnswer("The AI couldn't estimate pay right now. Try again in a minute.") from None
-    if not found:
-        raise HTTPException(422, "The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
+    if not p.pay or p.pay["source"] == "ai":
+        claude = llm.without_backups()
+        if not claude:
+            raise NoAnswer("Only Claude estimates pay, and it can't be asked right now. Try again later.")
+        try:
+            found = pay_estimates.estimate(db, user, claude, [p])
+        except LLMError:
+            raise NoAnswer("The AI couldn't estimate pay right now. Try again in a minute.") from None
+        if not found:
+            raise Invalid("The AI couldn't make a reasonable estimate for this job (the company or role is too unclear).")
+        db.commit()
+    return posting_out(p, preferences_of(db, user))
+
+
+class PayIn(BaseModel):
+    text: str = Field(max_length=200)  # "18-22 LPA", "40,000 a month"; empty takes yours back
+
+
+@router.put("/{posting_id}/pay", response_model=PostingOut)
+def enter_pay(posting_id: int, body: PayIn, db: Db, user: Me):
+    """What you know a job pays, from campus placements say. It counts as real pay when the company's other jobs are
+    estimated."""
+    p = owned(db, user, JobPosting, posting_id)
+    pay_estimates.enter(db, user, p, body.text)
     db.commit()
-    return posting_out(p, prefs)
+    return posting_out(p, preferences_of(db, user))

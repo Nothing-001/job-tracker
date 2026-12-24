@@ -9,11 +9,13 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
+from sqlalchemy.orm import Session
 
 from app import backup, migrate
 from app.config import get_settings
 from app.db import Base, make_engine
+from app.models import JobPosting
 
 PG = os.environ.get("TEST_DATABASE_URL", "")
 ALL = [r.revision for r in ScriptDirectory.from_config(migrate._config()).walk_revisions()][::-1]  # oldest first
@@ -125,6 +127,21 @@ def test_jobs_whose_application_was_deleted_go_back_to_new(empty):
     assert migrate.run_migrations(empty) == ALL[ALL.index("0008"):]
     with empty.connect() as c:
         assert list(c.execute(text("SELECT status FROM job_postings ORDER BY id")).scalars()) == ["new", "added", "dismissed"]
+
+
+def test_estimates_from_the_ais_memory_go_and_stated_pay_stays(empty):
+    _to(empty, "0008")
+    _run(empty, USER)
+    stated, guess = '{"min": 1800000, "max": 2400000, "source": "posting"}', '{"min": 60000000, "max": 80000000, "source": "ai"}'
+    with empty.begin() as c:
+        for i, pay in enumerate((stated, guess, "null", None)):
+            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, "
+                           "ai_gaps, status, pay) VALUES (1, 'lever:acme', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', 'new', :p)"),
+                      {"k": f"k{i}", "p": pay})
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0009"):]
+    assert _like_the_models(empty)
+    with Session(empty) as db:
+        assert [p.pay and p.pay["source"] for p in db.scalars(select(JobPosting).order_by(JobPosting.id))] == ["posting", None, None, None]
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):

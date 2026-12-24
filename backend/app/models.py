@@ -279,7 +279,7 @@ class JobPosting(Base):
     ai_summary: Mapped[str | None] = mapped_column(String(500))
     ai_reasons: Mapped[list] = mapped_column(default=list)
     ai_gaps: Mapped[list] = mapped_column(default=list)
-    # {min, max, currency, period, source: posting|adzuna|ai, confidence: low|medium|high, note} (services/pay.py)
+    # {min, max, currency, period, source: posting|you|adzuna|ai, confidence: low|medium|high, note} (services/pay.py)
     pay: Mapped[dict | None]
     status: Mapped[str] = mapped_column(String(20), default="new")  # new | saved | dismissed | added
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id", ondelete="SET NULL"))
@@ -291,6 +291,9 @@ class JobPosting(Base):
     # The 0-100 score from the ranking you chose (keywords, keywords + meaning, or learned from you), used when
     # there's no AI review. None: the keyword score.
     rank_score: Mapped[float | None]
+    # What the AI makes of the title, company and place alone, 0-100 (matching.look_at_titles). It decides which jobs the
+    # AI reads whole first; it's never shown.
+    title_score: Mapped[int | None] = mapped_column(SmallInteger)
     # Whether the job is still up (services/closing.py): when it was last found open, how many checks in a row it has
     # been missing from a listing, how many lookups of the job itself in a row said it's gone and when the last one
     # was, and when it was taken down. closed_by: "check" (the app saw it go), "you" (marked closed), "open" (you said
@@ -310,6 +313,23 @@ class JobPosting(Base):
     also_on: Mapped[list | None]
     # A job put up again: the id of the earlier, closed posting with the same company and title.
     repost_of: Mapped[int | None]
+
+
+class StatedPay(Base):
+    """What an engineering job in India pays in rupees, where its posting said so. Checks keep every one they see, also of
+    jobs that don't fit your search, and the AI estimates other jobs' pay from the closest (services/pay_estimates.py)."""
+
+    __tablename__ = "stated_pay"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_stated_pay_user_key"),)
+
+    id: Mapped[Id]
+    user_id: Mapped[Owner]
+    key: Mapped[str] = mapped_column(String(400))  # postings.dedupe_key: company, title and place
+    company: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(300))
+    years: Mapped[int | None] = mapped_column(SmallInteger)  # of experience it asks for
+    pay: Mapped[dict]  # as in JobPosting
+    seen_at: Mapped[Now]
 
 
 class SourceStat(Base):

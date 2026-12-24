@@ -248,9 +248,11 @@ def test_schemas_are_strict_friendly():
             for v in node:
                 walk(v)
 
-    for answer in (M.ReviewOut, M.TailorOut, M.CoverOut, M.AnswerOut, M.PrepOut, M.EmailBatchOut, M.MatchOut, M.JDOut, M.OutreachOut):
+    for answer in (M.ReviewOut, M.TailorOut, M.CoverOut, M.AnswerOut, M.PrepOut, M.EmailBatchOut, M.TitlesOut, M.MatchOut, M.PayOut,
+                   M.JDOut, M.OutreachOut):
         walk(M.schema(answer))
         assert len(json.dumps(M.schema(answer))) < 4000  # stays far below Windows' 8191-char cmd.exe limit
-    pay = M.schema(M.MatchOut)["properties"]["jobs"]["items"]["properties"]
-    assert list(pay)[:2] == ["id", "score"] and pay["pay_period"] == {"type": "string", "enum": ["year", "month", "none"]}
-    assert pay["pay_min"] == {"type": ["number", "null"]} and pay["gaps"] == {"type": "array", "items": {"type": "string"}}
+    about = [M.schema(answer)["properties"]["jobs"]["items"]["properties"] for answer in (M.MatchOut, M.PayOut)]
+    # In the order they're asked for: the score before what explains it, the level before the amounts.
+    assert [list(a) for a in about] == [["id", "score", "summary", "reasons", "gaps"], ["id", "level", "lpa_low", "lpa_high"]]
+    assert about[0]["gaps"] == {"type": "array", "items": {"type": "string"}} and about[1]["lpa_low"] == {"type": ["number", "null"]}

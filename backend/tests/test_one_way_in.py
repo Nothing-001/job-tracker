@@ -15,9 +15,8 @@ from app.pipeline import new_application
 from app.services import postings
 from app.services.postings import same_link
 
-from .conftest import FakeLLM, register
+from .conftest import JobsAI, register
 from .test_discovery import _prefs
-from .test_efficiency import MatchAI
 
 JD = ("Software Engineer at Acme Robotics\nBengaluru, India\nWe are hiring a software engineer to build Python services. "
       "You will work on backend APIs, SQL and testing. 0-1 years of experience.\nSalary: INR 12,00,000 - 18,00,000 per year.\n")
@@ -57,22 +56,22 @@ def test_an_imported_job_keeps_the_pay_it_states(client, me):
     assert (pay["min"], pay["max"], pay["currency"], pay["source"]) == (1_200_000, 1_800_000, "INR", "posting")
 
 
-def test_stated_pay_beats_the_ais_guess_on_an_imported_job(client, me):
-    """The review that follows an import also guesses pay; the job's own figure stays."""
-    class Guesses(MatchAI):
+@pytest.mark.parametrize(("text", "source", "most"), [
+    (JD, "posting", 1_800_000), (JD.split("Salary:")[0] + "Apply soon.", "ai", 1_200_000)])
+def test_an_imported_job_is_reviewed_and_priced_when_it_states_no_pay(client, me, text, source, most):
+    class Reads(JobsAI):
         def complete_json(self, system, prompt, schema, **kw):
-            if "jobs" not in schema["properties"]:  # reading the page: leave the title to the rules
-                return {"title": "Software Engineer", "company": "Acme", "location": "Bengaluru", "description": JD}
-            out = super().complete_json(system, prompt, schema, **kw)
-            for job in out["jobs"]:
-                job.update(pay_min=500_000, pay_max=700_000, pay_currency="INR", pay_period="year", pay_confidence="low")
-            return out
+            if "jobs" in schema["properties"]:
+                return super().complete_json(system, prompt, schema, **kw)
+            return {"title": "Software Engineer", "company": "Acme", "location": "Bengaluru", "description": text}
 
     h, _ = me
+    ai = Reads()
     client.post("/api/resumes", json={"name": "base", "content": "Python SQL backend"}, headers=h)
-    app.dependency_overrides[get_llm] = lambda: Guesses()
-    p = client.post("/api/jobs/import", json={"text": JD}, headers=h).json()
-    assert p["ai_score"] == 70 and p["pay"]["source"] == "posting" and p["pay"]["max"] == 1_800_000
+    app.dependency_overrides[get_llm] = lambda: ai
+    p = client.post("/api/jobs/import", json={"text": text}, headers=h).json()
+    assert p["ai_score"] == 70 and (p["pay"]["source"], p["pay"]["max"]) == (source, most)
+    assert len(ai.about("pay")) == (source == "ai")
 
 
 def test_importing_a_link_you_already_have_finds_that_job(client, me, db, monkeypatch):
@@ -127,13 +126,8 @@ def test_two_jobs_on_one_careers_address_are_two_jobs(client, me, db, monkeypatc
 def test_a_job_has_the_same_score_wherever_it_is_shown(client, me, db):
     """The list takes points off a job outside your cities and caps one above your level. Estimating its pay, rating it
     or adding it to the pipeline showed the score without them: 80 instead of 25."""
-    class PayAI(FakeLLM):
-        def complete_json(self, system, prompt, schema, **kw):
-            return {"pay_min": 1_000_000, "pay_max": 1_500_000, "pay_currency": "INR", "pay_period": "year",
-                    "pay_confidence": "low", "pay_note": "a guess"}
-
     h, uid = me
-    app.dependency_overrides[get_llm] = lambda: PayAI()
+    app.dependency_overrides[get_llm] = lambda: JobsAI()
     _prefs(client, h, locations=["Noida", "India"], level="fresher", hide_over_level=False)
     p = _store(db, uid, location="Chennai, India", description="Python. 5+ years of experience.")
     shown = client.get("/api/jobs", headers=h).json()["items"][0]

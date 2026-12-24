@@ -1,18 +1,15 @@
 """Pay ranges: read from what postings state, otherwise a labelled estimate."""
 
-import re
-
 import httpx
 import pytest
 
-from app import ai_models as M
 from app.llm import get_llm
 from app.main import app
 from app.models import JobPosting, User
 from app.services import sources as S
-from app.services.pay import from_ai, make_pay, parse_pay
+from app.services.pay import make_pay, parse_pay, typed_pay
 
-from .conftest import FakeLLM, register
+from .conftest import JobsAI, register
 from .test_discovery import RECENT, RECENT_MS, TERMS, _mock, _prefs, _refresh
 
 L = 100_000  # one lakh
@@ -23,6 +20,7 @@ L = 100_000  # one lakh
     [
         ("CTC: 18-24 LPA", ("INR", 18 * L, 24 * L, "year")),
         ("₹ 8.5 - 12 LPA", ("INR", 8.5 * L, 12 * L, "year")),
+        ("Stipend: ₹40-50k per month", ("INR", 40_000, 50_000, "month")),  # the k counts for both
         ("Compensation ₹12,00,000 - ₹18,00,000 per annum", ("INR", 12 * L, 18 * L, "year")),
         ("Package: 8 Lakhs per annum", ("INR", 8 * L, 8 * L, "year")),
         ("Salary up to 25 LPA", ("INR", None, 25 * L, "year")),
@@ -97,15 +95,22 @@ def test_ranges_are_sanity_checked():
     assert make_pay(None, None, "INR", "year") is None
 
 
-def test_ai_estimates_are_capped_and_optional():
-    est = from_ai(M.PayFields(pay_min=18 * L, pay_max=26 * L, pay_currency="INR", pay_period="year",
-                              pay_confidence="high", pay_basis="big-tech new-grad packages"))
-    assert est.source == "ai" and est.confidence == "low"  # "high" isn't allowed for an estimate
-    est = from_ai(M.PayFields(pay_min=18 * L, pay_max=26 * L, pay_currency="INR", pay_period="year",
-                              pay_confidence="medium", pay_basis="widely reported"))
-    assert est.confidence == "medium" and est.note == "AI estimate: widely reported"
-    assert from_ai(M.PayFields(pay_period="none")) is None
-    assert from_ai(M.PayFields(pay_min=2, pay_max=3, pay_currency="INR", pay_period="year")) is None  # nonsense units
+@pytest.mark.parametrize(("text", "expected"), [
+    ("18-22 LPA", (18 * L, 22 * L, "INR", "year")),
+    ("18 - 22", (18 * L, 22 * L, "INR", "year")),  # numbers alone are lakhs a year
+    ("7.5", (7.5 * L, 7.5 * L, "INR", "year")),
+    ("up to 25 lakhs", (None, 25 * L, "INR", "year")),
+    ("6.5L", (6.5 * L, 6.5 * L, "INR", "year")),
+    ("40k a month", (40_000, 40_000, "INR", "month")),  # no currency: rupees
+    ("40,000 - 50,000 per month", (40_000, 50_000, "INR", "month")),
+    ("1200000", (12 * L, 12 * L, "INR", "year")),
+    ("$120-150k", (120_000, 150_000, "USD", "year")),
+    ("about right", None), ("3 to 300", None), ("", None),
+])
+def test_pay_you_type_is_read_as_you_mean_it(text, expected):
+    pay = typed_pay(text)
+    assert (pay and (pay.min, pay.max, pay.currency, pay.period)) == expected
+    assert pay is None or (pay.source, pay.confidence, pay.note) == ("you", "high", f"You entered “{text}”")
 
 
 def test_platform_salary_fields(monkeypatch, settings):
@@ -160,21 +165,6 @@ def test_platform_salary_fields(monkeypatch, settings):
     assert (him.pay.currency, him.pay.max, him.pay.period) == ("USD", 120_000, "year")
 
 
-class PayAI(FakeLLM):
-    """Scores jobs and estimates pay: 22-30 LPA, medium confidence, for every job."""
-
-    def complete_json(self, system, prompt, schema, **kw):
-        self.calls.append(prompt)
-        est = {"pay_min": 2200000, "pay_max": 3000000, "pay_currency": "INR", "pay_period": "year",
-               "pay_confidence": "medium", "pay_basis": "new-grad SDE packages at similar companies"}
-        if "jobs" in schema["properties"]:
-            ids = re.findall(r"job id=(\d+)", prompt)
-            return {"jobs": [{"id": i, "score": 80, "summary": "Good", "reasons": [], "gaps": [], **est} for i in ids]}
-        if "pay_period" in schema["properties"]:
-            return est
-        return super().complete_json(system, prompt, schema)
-
-
 def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
     def handler(request):
         url = str(request.url)
@@ -191,7 +181,7 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
         return httpx.Response(404)
 
     _mock(monkeypatch, handler)
-    ai = PayAI()
+    ai = JobsAI()
     app.dependency_overrides[get_llm] = lambda: ai
     try:
         h = register(client)
@@ -200,13 +190,15 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
         _refresh(client, h)
         jobs = {j["title"]: j for j in client.get("/api/jobs", headers=h).json()["items"]}
         stated = jobs["Software Engineer, New Grad"]["pay"]
-        assert (stated["min"], stated["max"], stated["source"]) == (18 * L, 24 * L, "posting")  # the AI never overrides it
+        assert (stated["min"], stated["max"], stated["source"]) == (18 * L, 24 * L, "posting")
+        # The other is priced next to it, which makes the estimate a better one. Only it: the first says what it pays.
+        jid = jobs["Machine Learning Engineer"]["id"]
         est = jobs["Machine Learning Engineer"]["pay"]
-        assert est["source"] == "ai" and est["confidence"] == "medium" and est["note"].startswith("AI estimate")
-        assert "pay_period" in ai.calls[0] or "pay:" in ai.calls[0]  # pay rides along with match scoring
+        assert (est["min"], est["max"], est["source"], est["confidence"]) == (8 * L, 12 * L, "ai", "medium")
+        assert est["note"] == "AI estimate: fresher, next to Acme's known pay: Software Engineer, 18 to 24 LPA"
+        assert ai.about("pay") == [[jid]]
 
         # on demand: an estimate for one posting; stated pay is returned untouched
-        jid = jobs["Machine Learning Engineer"]["id"]
         client.patch(f"/api/jobs/{jid}", json={"status": "saved"}, headers=h)
         again = client.post(f"/api/jobs/{jid}/pay", headers=h)
         assert again.status_code == 200 and again.json()["pay"]["source"] == "ai"
@@ -216,23 +208,18 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
         app.dependency_overrides.pop(get_llm, None)
 
 
-def test_estimate_endpoint_reports_when_the_ai_cant(client, monkeypatch, db):
-    class NoIdea(FakeLLM):
-        def complete_json(self, system, prompt, schema, **kw):
-            return {"pay_min": None, "pay_max": None, "pay_currency": "", "pay_period": "none", "pay_confidence": "low",
-                    "pay_basis": ""}
+def test_estimate_endpoint_reports_when_the_ai_cant(client, db):
+    class NoIdea(JobsAI):
+        def pay(self, job):
+            return {"level": "", "lpa_low": None, "lpa_high": None}
 
+    h = register(client)
+    jp = JobPosting(user_id=db.query(User).one().id, source="manual", dedupe_key="x|y|z", title="Engineer", company="Stealth startup")
+    db.add(jp)
+    db.commit()
     app.dependency_overrides[get_llm] = lambda: NoIdea()
-    try:
-        h = register(client)
-        user = db.query(User).one()
-        jp = JobPosting(user_id=user.id, source="manual", dedupe_key="x|y|z", title="Engineer", company="Stealth startup")
-        db.add(jp)
-        db.commit()
-        r = client.post(f"/api/jobs/{jp.id}/pay", headers=h)
-        assert r.status_code == 422 and "couldn't make a reasonable estimate" in r.json()["detail"]
-    finally:
-        app.dependency_overrides.pop(get_llm, None)
+    r = client.post(f"/api/jobs/{jp.id}/pay", headers=h)
+    assert r.status_code == 422 and "couldn't make a reasonable estimate" in r.json()["detail"]
 
 
 def test_a_later_check_fills_in_listed_pay(client, monkeypatch, db):

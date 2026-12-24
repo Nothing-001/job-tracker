@@ -105,8 +105,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 
 ## Conventions
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0009`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0009 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0010`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0010 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
@@ -199,6 +199,16 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   No lookup or AI review is spent on it, and a check doesn't count it as new. Kush asked for this on 23 Dec: 701 of
   his 1,719 jobs in New asked for that much. The same rule hides internships, by the title (`fit.is_internship`), when he
   turns `hide_internships` on; it's off by default. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
+- Pay (`services/pay_estimates.py`, #79): every check keeps the rupee pay that engineering jobs in India state, also of jobs
+  that don't fit the search (`stated_pay`, `postings.keep_stated_pay`), and an estimate is made beside the 8 figures most
+  like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request, of Claude
+  only (`LLM.without_backups`): the free backups slipped zeros (InfraCloud 200–250 LPA). To check a change, hide the stated pay
+  of real jobs and compare (24 Dec, 68 jobs: 32% off from memory, 15–18% beside other companies' pay, 6% beside their own).
+  Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
+- Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a
+  request (`title_score`, never shown), and reviews take turns between that order and the keywords'. On 440 reviewed jobs the
+  keyword score hardly agreed with the review (rank correlation 0.2, titles 0.55); of the first 40 waiting on 24 Dec, 15
+  reached his minimum score instead of 12.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
   AI.
 
@@ -247,7 +257,7 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
      (Noida, Gurugram, Delhi; fresher; 45 days) 316 of them pass the filters; with "India" added, 1,909 do. Most of the
      rest are other countries (location), senior titles (level) or older than 45 days (age: about 2,000 Indian jobs).
      Pay: 261 of 308 priced jobs in the 21 Dec backup were AI estimates, 47 stated. The AI is now shown stated pay
-     from the same company and similar titles (`services/pay_reference.py`, PR #43). Adzuna has no keys set, so its
+     from the same company and similar titles (PR #43; since #79, see "Pay" above). Adzuna has no keys set, so its
      salary histogram is not used; a free key would add a market anchor.
      A probe of 239 more names on the platforms the app reads found boards for 56, and 8 with India engineering jobs
      (Freecharge, Lendingkart, Unacademy, AbhiBus, Continental, JFrog, Clearwater Analytics, Vonage); they are added

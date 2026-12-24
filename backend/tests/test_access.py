@@ -24,6 +24,7 @@ BODIES = {
     "POST /api/jobs/{posting_id}/label": {"label": 2},
     "PUT /api/contacts/{cid}": {"name": "Changed", "email": "changed@acme.io"},
     "PUT /api/jobs/{posting_id}/closed": {"closed": True},
+    "PUT /api/jobs/{posting_id}/pay": {"text": "18 LPA"},
     "PUT /api/resumes/{resume_id}": {"name": "Changed"},
 }
 # These don't answer 404: removing a device that isn't yours changes nothing (checked below), and the calendar's

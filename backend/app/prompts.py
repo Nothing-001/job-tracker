@@ -8,7 +8,6 @@ back to the user as gaps, never papered over.
 import re
 
 from .services.fit import job_excerpt
-from .services.pay import AI_RULES as PAY_RULES
 
 TRUTH_RULES = """Hard rules:
 - Use only facts in the candidate's resume and in what they wrote about themselves (more_about_the_candidate). Never
@@ -168,27 +167,6 @@ def email_prompt(emails: list[dict], today: str) -> str:
 
 
 # ======================================================================= discovery
-def reference_text(lines: list[str] | None) -> str:
-    """Pay that other postings state, for the AI to calibrate against (services/pay_reference.py)."""
-    if not lines:
-        return ""
-    return "\nPay stated in other postings (real figures, for comparison):\n" + "\n".join(f"- {x}" for x in lines)
-
-
-def pay_prompt(job: dict, level: str) -> str:
-    years = job.get("years")
-    header = f"{job['title']} at {job['company']} ({job.get('location') or 'location not stated'})"
-    if years is not None:
-        header += f"\nStated experience: {years}+ years"
-    return "\n\n".join(
-        [
-            "Fill in the pay fields for this job. " + PAY_RULES,
-            block("candidate_level", level),
-            block("job", header + reference_text(job.get("reference")) + "\n\n" + (job.get("description") or "")[:2500]),
-        ]
-    )
-
-
 def compact(text: str | None) -> str:
     """The same words with less padding: runs of spaces and blank lines (common in text taken from PDFs) cost tokens
     but tell the AI nothing."""
@@ -197,8 +175,50 @@ def compact(text: str | None) -> str:
     return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 
-# How much of each job the matcher reads: the opening, then the requirements section (fit.job_excerpt).
-MATCH_EXCERPT, MATCH_EXCERPT_HEAD = 3200, 1200
+# How many characters of a job the AI reads, and how many of those are its opening. The rest is what it asks for
+# (fit.job_excerpt).
+MATCH_EXCERPT = 3200, 1200
+PAY_EXCERPT = 1800, 900
+
+
+def _job(j: dict, excerpt: tuple[int, int]) -> str:
+    """One posting (matching.job_for_ai), with the real pay it's compared to when there's any."""
+    lines = [f"{j['title']} at {j['company']} ({j['location'] or 'location not stated'})"]
+    if j["years"] is not None:
+        lines.append(f"Stated experience: {j['years']}+ years")
+    if j.get("real_pay"):
+        lines += ["Pay stated in other postings (real figures, for comparison):", *(f"- {x}" for x in j["real_pay"])]
+    return block(f"job id={j['id']}", "\n".join(lines) + "\n\n" + job_excerpt(compact(j["description"]), *excerpt))
+
+
+def titles_prompt(resume: str, preferences: str, jobs: list[str]) -> str:
+    return "\n\n".join(
+        [
+            "Below is a candidate and a list of job openings, one a line: id | title | company | place | years asked. From "
+            "that alone, guess how well each job would fit, 0-100, as if you had read it whole: role type, seniority, "
+            "skills the title implies, company, place. Use the full range and tell similar jobs apart. Score every id.",
+            block("candidate_preferences", preferences),
+            block("resume", compact(resume)[:5000]),
+            block("jobs", "\n".join(jobs)),
+        ]
+    )
+
+
+def pay_prompt(jobs: list[dict], level: str) -> str:
+    return "\n\n".join(
+        [
+            "Estimate what each job pays in India: total yearly pay (CTC) in lakhs of rupees, so 18 LPA is 18 and 7.5 LPA "
+            "is 7.5. First decide the level, in two or three words: the years the posting asks for, else what its title says "
+            "(trainee, apprentice, associate, I, II, senior, lead), else the candidate's. Then price that level at that "
+            "company in that city. "
+            "lpa_high is at most 1.6 times lpa_low. Where the job lists pay stated in other postings, those are real "
+            "figures: weigh them by how close the company, the role and the years are. An internship's pay is its stipend "
+            "over a year, so 40,000 a month is 4.8. A job outside India: what it pays there, in lakhs of rupees too. Leave "
+            "the amounts null only when you can't tell at all.",
+            block("candidate_level", level),
+            *(_job(j, PAY_EXCERPT) for j in jobs),
+        ]
+    )
 
 
 def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
@@ -207,19 +227,11 @@ def match_prompt(resume: str, preferences: str, jobs: list[dict]) -> str:
         "is in the preferences), location and role type. " + FIT_BANDS + " 80+ means worth applying today. A job "
         "that asks for more years of experience than the candidate's level scores below 40, with the experience it "
         "asks for as a gap. reasons: up to 3 concrete matches. gaps: up to 3 requirements the resume doesn't show. "
-        "summary: one sentence. " + PAY_RULES,
+        "summary: one sentence.",
         block("candidate_preferences", preferences),
         block("resume", compact(resume)[:7000]),
     ]
-    for j in jobs:
-        years = j.get("years")
-        header = f"{j['title']} at {j['company']} ({j.get('location') or 'location not stated'})"
-        if years is not None:
-            header += f"\nStated experience: {years}+ years"
-        header += reference_text(j.get("reference"))
-        excerpt = job_excerpt(compact(j.get("description")), MATCH_EXCERPT, MATCH_EXCERPT_HEAD)
-        parts.append(block(f"job id={j['id']}", f"{header}\n\n{excerpt}"))
-    return "\n\n".join(parts)
+    return "\n\n".join([*parts, *(_job(j, MATCH_EXCERPT) for j in jobs)])
 
 
 def jd_prompt(page_text: str, url: str | None) -> str:

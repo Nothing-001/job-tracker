@@ -2,16 +2,15 @@
 
 Sources, best first:
 - "posting": stated by the employer, from the job platform's salary fields or the posting text. High confidence.
+- "you": what you know a job pays, from campus placements say. High confidence.
 - "adzuna": Adzuna's own prediction for an ad that states no salary. Low confidence.
-- "ai": the AI's estimate from the company, role, level and city. Never more than medium confidence.
+- "ai": the AI's estimate from what similar jobs really pay (pay_estimates.py). Never more than medium confidence.
 
 Glassdoor, LinkedIn and similar sites offer no salary data to other apps and forbid scraping, so they aren't used.
 """
 
 import re
-from dataclasses import asdict, dataclass
-
-from ..ai_models import PayFields
+from dataclasses import asdict, dataclass, replace
 
 PERIODS = ("year", "month", "week", "day", "hour")
 CONFIDENCE = ("low", "medium", "high")
@@ -35,7 +34,7 @@ class Pay:
     max: float | None
     currency: str  # ISO 4217, e.g. INR
     period: str  # year | month | week | day | hour
-    source: str = "posting"  # posting | adzuna | ai
+    source: str = "posting"  # posting | you | adzuna | ai
     confidence: str = "high"  # low | medium | high
     note: str = ""  # where it came from: the stated text, or what an estimate rests on
 
@@ -66,7 +65,7 @@ def make_pay(lo, hi, currency, period, source="posting", confidence="high", note
         return None
     if confidence not in CONFIDENCE:
         confidence = "low"
-    return Pay(None if upto else round(lo), round(hi), currency, period, source, confidence, (note or "")[:200])
+    return Pay(None if upto else round(lo), round(hi), currency, period, source, confidence, (note or "")[:300])
 
 
 # Rough figures, only to put pay in different currencies and periods in one order.
@@ -132,6 +131,11 @@ _BARE = re.compile(rf"(stipend|salary|ctc|compensation|package)\b[\s:\-–]{{0,6
 _CRORE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})(?:{_DASH}({_NUM}))?\s*(?:cr|crores?)\b", re.I)
 _K_RANGE = re.compile(rf"({_NUM})\s*k{_DASH}({_NUM})\s*k\b(?:\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR}))?", re.I)
 
+# What every way of writing pay has: a digit right beside a currency, a unit or a word for pay. Most descriptions have none,
+# and looking for that first makes them five times quicker to read.
+_ANY_MONEY = re.compile(rf"(?:{_CUR}|\b(?:stipend|salary|ctc|compensation|package)\b[\s:\-–]{{0,6}}(?:of\s+|is\s+)?)\s*\d|"
+                        r"\d[\d,.]*\s*(?:k|l|lpa|l\.p\.a|lakhs?|lacs?|cr|crores?|inr|rupees|rs|usd|dollars)\b", re.I)
+
 _CURRENCY = {"inr": "INR", "rs": "INR", "rs.": "INR", "₹": "INR", "usd": "USD", "us$": "USD", "$": "USD",
              "eur": "EUR", "€": "EUR", "gbp": "GBP", "£": "GBP", "sgd": "SGD", "s$": "SGD", "aed": "AED"}
 
@@ -188,6 +192,8 @@ class _PayReader:
         self.found: list[tuple[int, int, Pay]] = []  # where each reading starts and ends
 
     def read(self) -> Pay | None:
+        if not _ANY_MONEY.search(self.text):
+            return None
         patterns = ((_LPA_RANGE, self._lakh_range), (_LPA_ONE, self._lakhs), (_MONEY, self._money),
                     (_K_RANGE, self._thousands), (_MONEY_AFTER, self._money_after), (_BARE, self._bare),
                     (_CRORE, self._crores))
@@ -249,9 +255,11 @@ class _PayReader:
         """An amount or a range with its currency, before or after it."""
         if self._of_the_company(m) or not (per or self._is_pay(m)):
             return None
-        lo, hi = _amount(low) * (1000 if low_k else 1), _num(high)
-        if hi is not None:
-            hi *= 1000 if (high_k or low_k) else 1
+        lo, hi = _amount(low), _num(high)
+        if low_k or (high_k and hi is not None and lo < hi):  # "₹40-50k": the k counts for both
+            lo *= 1000
+        if hi is not None and (high_k or low_k):
+            hi *= 1000
         # no "per month/year": a five-digit rupee figure is a monthly stipend, a bigger one a CTC
         period = _per(per) or ("month" if (hi or lo) < (200_000 if currency == "INR" else 10_000) else "year")
         return make_pay(lo, hi, currency, period, note=m[0].strip(), upto=hi is None and self._ceiling(m))
@@ -287,28 +295,17 @@ def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
     return pay
 
 
-# ------------------------------------------------------------------ the AI's estimate
-AI_RULES = (
-    "pay: estimate the likely pay for this job (a labelled estimate about the job, not a claim about the "
-    "candidate, so the resume rules don't apply to it). Price the experience the posting asks for: its stated "
-    "years, else the candidate's level. Full-time roles: annual "
-    "CTC as usually quoted in that country (pay_period 'year'). Internships: the monthly stipend (pay_period "
-    "'month'). pay_min and pay_max are full amounts in pay_currency (an ISO code, INR for India): 1800000 for "
-    "18 LPA, 60000 for 60k a month. Base it on what's widely reported for this company and level (new-grad and "
-    "campus packages, intern stipends), the role and the city; prefer a wider range to false precision. Where "
-    "the job lists pay stated in other postings, treat those figures as real evidence: stay close to the same "
-    "company's pay for a similar level and say so in pay_basis, but don't copy a figure across different "
-    "seniority. pay_confidence: 'medium' only when this company's pay at this level is widely reported or a "
-    "stated figure from the same company at a similar level supports the range, otherwise 'low'. "
-    "pay_basis: one short phrase on what the estimate rests on. If the posting states pay, copy it. If you "
-    "can't make a reasonable estimate, set pay_period to 'none' and the amounts to null."
-)
+
+_BARE_NUMBERS = re.compile(rf"({_NUM})(?:{_DASH}({_NUM}))?")
 
 
-def from_ai(item: PayFields) -> Pay | None:
-    """The AI's estimate as a checked range; its confidence is capped at medium."""
-    if item.pay_period not in ("year", "month"):
-        return None
-    basis = item.pay_basis.strip()
-    return make_pay(item.pay_min, item.pay_max, item.pay_currency or "INR", item.pay_period, "ai",
-                    "medium" if item.pay_confidence == "medium" else "low", f"AI estimate: {basis}" if basis else "AI estimate")
+def typed_pay(text: str) -> Pay | None:
+    """Pay as you'd write it for yourself: "18-22 LPA", "40k a month", "6.5L". Numbers alone are lakhs a year ("18-22"),
+    and an amount without a currency is in rupees. None when it can't be read."""
+    said = text.strip()
+    bare = _BARE_NUMBERS.fullmatch(said)
+    if bare and float(bare[2] or bare[1]) < 1000:
+        pay = make_pay(float(bare[1]) * LAKH, float(bare[2] or bare[1]) * LAKH, "INR", "year")
+    else:
+        pay = parse_pay(f"₹{said}" if said[:1].isdigit() else said, assume_pay=True)
+    return replace(pay, source="you", note=f"You entered “{said[:120]}”") if pay else None
