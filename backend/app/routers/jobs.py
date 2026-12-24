@@ -222,11 +222,8 @@ def estimate_posting_pay(posting_id: int, db: Db, user: Me, llm: MyAI):
     """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced, nor yours."""
     p = owned(db, user, JobPosting, posting_id)
     if not p.pay or p.pay["source"] == "ai":
-        claude = llm.without_backups()
-        if not claude:
-            raise NoAnswer("Only Claude estimates pay, and it can't be asked right now. Try again later.")
         try:
-            found = pay_estimates.estimate(db, user, claude, [p])
+            found = pay_estimates.estimate(db, user, llm, [p])
         except LLMError:
             raise NoAnswer("The AI couldn't estimate pay right now. Try again in a minute.") from None
         if not found:

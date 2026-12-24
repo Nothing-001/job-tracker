@@ -141,12 +141,10 @@ def _expire_stale(db: Session, user: User) -> None:
 
 def _ask_ai(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress) -> int:
     """Step 6, and what "Review now" does. Returns how many jobs the AI reviewed."""
-    claude = llm.without_backups()
-    if claude:
-        look_at_titles(db, user, claude, prefs, progress)
+    llm = llm.in_background()
+    look_at_titles(db, user, llm, prefs, progress)
     reviewed = ai_rerank(db, user, llm, prefs, limit, progress)
-    if claude:
-        pay_estimates.estimate_waiting(db, user, claude, prefs, progress)
+    pay_estimates.estimate_waiting(db, user, llm, prefs, progress)
     return reviewed
 
 

@@ -10,7 +10,8 @@ import httpx
 import pytest
 
 from app import llm as L
-from app.ai_models import AnswerOut
+from app.ai_models import AnswerOut, CoverOut, MatchOut
+from app.check_ai import try_one
 from app.config import get_settings
 from app.llm import LLM, LLMError, LLMLimitError, LLMTooLargeError, OpenAICompatLLM
 from app.main import app
@@ -20,13 +21,6 @@ from app.services.mail import ParsedEmail
 from .conftest import FakeLLM, register
 
 IST = ZoneInfo("Asia/Kolkata")
-
-
-@pytest.fixture(autouse=True)
-def _no_resting():
-    L._resting.clear()
-    yield
-    L._resting.clear()
 
 
 def test_claude_limit_messages_say_when_to_try_again():
@@ -70,8 +64,8 @@ def ok(content, usage=(100, 20)):
 
 
 def groq(**kw):
-    return OpenAICompatLLM("groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", "key", "big", "small",
-                           30, token_budget=kw.get("budget", 7800), extra={"reasoning_effort": "low"})
+    return OpenAICompatLLM("groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", "key", kw.get("model", "big"), "small",
+                           30, judge_model=kw.get("judge"), token_budget=kw.get("budget", 7800), extra={"reasoning_effort": "low"})
 
 
 def test_free_backup_returns_json_and_waits_out_a_short_limit(monkeypatch):
@@ -89,6 +83,9 @@ def test_free_backup_limits_and_sizes(monkeypatch):
     assert 3500 < e.value.until - time.time() <= 3600
     Replies(monkeypatch, (413, {"error": {"message": "Request too large for model"}}, {}))
     with pytest.raises(LLMTooLargeError):
+        groq().complete_json("sys", "prompt", {})
+    Replies(monkeypatch, (429, {"error": {"message": "Request too large for model `qwen` on input tokens per minute: Limit 7000"}}, {}))
+    with pytest.raises(LLMTooLargeError):  # waiting wouldn't make it fit, so this is no limit to rest for
         groq().complete_json("sys", "prompt", {})
     with pytest.raises(LLMTooLargeError):  # never sent: it can't fit Groq's free 8,000 tokens a minute
         groq().complete_json("sys", "x" * 30000, {})
@@ -228,6 +225,63 @@ def test_other_accounts_never_reach_claude_code(client):
     assert claude.calls == 0
 
 
+def test_a_backup_judges_with_one_model_and_writes_with_another(monkeypatch):
+    """The one that writes best scored jobs worst. Each has a free allowance of its own, so a limit on one leaves the other."""
+    r = Replies(monkeypatch, ok('{"jobs": []}'), ok('{"body": "Dear team"}'),
+                (429, {"error": {"message": "tokens per day: Limit 200000"}}, {"retry-after": "3600"}), ok('{"body": "Dear team"}'))
+    chain = LLM([groq(judge="judge")])
+    assert chain.ask("s", "p", MatchOut, "match").by == "groq" and chain.ask("s", "p", CoverOut, "cover").by == "groq"
+    with pytest.raises(LLMError):
+        chain.ask("s", "p", MatchOut, "titles")
+    assert chain.ask("s", "p", CoverOut, "cover").body == "Dear team"
+    assert [b["model"] for b in r.bodies] == ["judge", "big", "judge", "big"]
+
+
+@pytest.mark.parametrize(("provider", "model", "option"), [
+    ("groq", "openai/gpt-oss-120b", {"reasoning_effort": "low"}), ("groq", "qwen/qwen3.8-27b", {}),
+    ("cloudflare", "@cf/qwen/qwen3.8-27b", {"chat_template_kwargs": {"enable_thinking": False}}), ("openrouter", "other/model", {})])
+def test_each_model_is_kept_from_thinking_at_length_in_its_own_way(monkeypatch, provider, model, option):
+    r = Replies(monkeypatch, ok("{}"))
+    OpenAICompatLLM(provider, "X", "https://x.example", "key", model, None, 30).complete_json("sys", "prompt", {})
+    assert set(r.bodies[0]) == {"model", "messages", "response_format", "max_tokens", "temperature", *option}
+    assert {k: r.bodies[0][k] for k in option} == option
+
+
+def test_work_in_the_background_waits_for_a_limit_that_ends_soon(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(L.time, "time", lambda: now[0])
+    monkeypatch.setattr(L.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(L, "_resting", {"claude_code": 1000.0 + 7200})
+
+    def chain(seconds):
+        limit = LLMLimitError("tokens per minute", now[0] + seconds)
+        return LLM([Member("claude_code", []), Member("groq", [limit, {"answer": "yes"}])])
+
+    with pytest.raises(LLMError):  # somebody is waiting: say so at once
+        chain(40).ask("s", "p", AnswerOut, "answer")
+    L._resting.pop("groq")
+    assert chain(40).in_background().ask("s", "p", AnswerOut, "match").answer == "yes" and now[0] == 1041
+    with pytest.raises(LLMError):  # an hour is too long to hold up a check
+        chain(3600).in_background().ask("s", "p", AnswerOut, "match")
+    assert now[0] == 1041
+
+
+def test_the_status_says_which_half_of_a_backup_rests(monkeypatch):
+    chain, later = LLM([Member("claude_code", []), groq(judge="judge")]), time.time() + 3600
+    for resting, says in (({"groq judge"}, "limit reached, for judging jobs"), ({"groq big"}, "limit reached, for writing")):
+        monkeypatch.setattr(L, "_resting", dict.fromkeys(resting, later))
+        ok, detail = chain.status()
+        assert ok and "backups: Groq" in detail and f"Groq resting until {L.clock(later)} ({says})" in detail
+    monkeypatch.setattr(L, "_resting", dict.fromkeys(["groq judge", "groq big"], later))
+    assert "backups" not in chain.status()[1] and "(limit reached)" in chain.status()[1]
+
+
+def test_the_ai_check_asks_each_model_once(monkeypatch, capsys):
+    r = Replies(monkeypatch, ok('{"rewritten": "x", "score": 40}'), (400, {"error": {"message": "no such model"}}, {}))
+    assert try_one(groq(judge="judge")) is False and [b["model"] for b in r.bodies[:2]] == ["judge", "big"]
+    assert "ok    judge: reply" in (said := capsys.readouterr().out) and "FAIL  big: " in said
+
+
 def test_backups_come_from_settings_in_order(monkeypatch):
     s = get_settings()
     for k, v in {"ai_backups": "openrouter,groq,cloudflare,groq", "groq_api_key": "g", "openrouter_api_key": "o",
@@ -237,6 +291,8 @@ def test_backups_come_from_settings_in_order(monkeypatch):
     monkeypatch.setattr(s, "cloudflare_account_id", "acct")
     cf = L.backups(s)[-1]
     assert cf.name == "cloudflare" and "/accounts/acct/ai/v1/chat/completions" in cf.url
+    judging, others = ("match", "titles", "pay", "check"), ("tailor", "email")
+    assert {cf.model_for(t) for t in judging} == {s.cloudflare_judge_model} and {cf.model_for(t) for t in others} == {s.cloudflare_model}
     assert [m.name for m in L.get_llm().members][1:] == ["openrouter", "groq", "cloudflare"]
 
 

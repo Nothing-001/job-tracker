@@ -33,6 +33,30 @@ test('the AI tools start from the resume the application went out with', async (
   await expect(page.locator('.ai-controls select')).toHaveValue(String(newer.id))
 })
 
+test('what a free backup had made up about you is listed under the text it was taken out of', async ({ page }) => {
+  await logIn(page)
+  const app = await api(page, 'POST', '/api/applications', { company: 'Initech', role: 'SDE' })
+  const letter = (id: number, subject: string, cut?: string[] | null) => ({ id, application_id: app.id, kind: 'cover_letter', input: {},
+    created_at: '2026-12-24T10:00:00', output: { subject, body: 'Dear team, I tune motors.', cut } })
+  await page.route(`**/api/applications/${app.id}/ai-outputs`, (route) =>
+    route.fulfill({ json: [letter(1, 'By a backup', ['for business partners', 'ensuring compliance']), letter(2, 'By Claude', []), letter(3, 'From before'), letter(4, 'Unchecked', null)] }),
+  )
+  await page.goto(`/applications/${app.id}`)
+  await page.getByRole('tab', { name: 'Cover letter' }).click()
+  const note = page.getByText(/^Taken out again:/)
+  await page.getByText('By a backup').click()
+  await expect(note).toHaveText("Taken out again: 2 claims your resume and facts don't make")
+  await note.click()
+  await expect(page.getByText('ensuring compliance')).toBeVisible()
+  for (const other of ['By Claude', 'From before']) {
+    await page.getByText(other).click()
+    await expect(page.getByText('Dear team, I tune motors.')).toBeVisible()
+    await expect(note).toHaveCount(0)
+  }
+  await page.getByText('Unchecked').click()
+  await expect(page.getByText("couldn't be checked against your facts")).toBeVisible()
+})
+
 test('your facts are kept, and every version with text has a PDF until you attach one of your own', async ({ page }) => {
   await logIn(page)
   await page.goto('/settings?tab=facts')

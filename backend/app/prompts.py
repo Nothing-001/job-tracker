@@ -36,7 +36,7 @@ def candidate(resume: str, about: str) -> str:
     return block("resume", resume) + (f"\n\n{block('more_about_the_candidate', about)}" if about.strip() else "")
 
 
-# Explicit bands keep scores comparable whichever model answers (Claude, or gpt-oss on a free backup).
+# Explicit bands keep scores comparable whichever model answers.
 FIT_BANDS = (
     "Score bands: 90-100 meets every must-have requirement at the right level; 80-89 meets nearly all must-haves "
     "with one minor gap; 60-79 a relevant role with one or two real gaps; 40-59 partly relevant, several gaps or a "
@@ -133,6 +133,25 @@ def prep_prompt(
     )
 
 
+def check_prompt(who: str, text: str, job: str) -> str:
+    return "\n\n".join(
+        [
+            "Below are the only facts known about a candidate, and a text written for the candidate to send to an employer. Go "
+            "through the text statement by statement.\n"
+            "unsupported: quote every statement, or part of one, that the facts don't say, copied exactly: an invented duty, "
+            "result, purpose, tool, audience or quality (\"for business partners\", \"ensuring compliance\", "
+            "\"cross-functional\"), a plan described as if it were known, and any link to the job's field that the facts don't "
+            "make (calling back-testing \"risk control\", for example). The same fact in other words is fine, and so is a wish or "
+            "an opinion.\n"
+            "text: the whole text again with each of those cut, or put back to what the facts say. Change nothing else: the same "
+            "layout line by line, order, numbers, names, dates and tone.",
+            who,
+            block("known_about_the_job", job) if job else "",
+            block("text", text),
+        ]
+    )
+
+
 # ======================================================================= email sync
 EMAIL_SYSTEM = (
     "You sort a job seeker's emails. You extract facts that are explicitly in each email; when something isn't "
@@ -188,6 +207,8 @@ def _job(j: dict, excerpt: tuple[int, int]) -> str:
         lines.append(f"Stated experience: {j['years']}+ years")
     if j.get("real_pay"):
         lines += ["Pay stated in other postings (real figures, for comparison):", *(f"- {x}" for x in j["real_pay"])]
+    if j.get("estimates"):
+        lines += ["Careful estimates made earlier for the jobs most like it:", *(f"- {x}" for x in j["estimates"])]
     return block(f"job id={j['id']}", "\n".join(lines) + "\n\n" + job_excerpt(compact(j["description"]), *excerpt))
 
 
@@ -212,7 +233,8 @@ def pay_prompt(jobs: list[dict], level: str) -> str:
             "(trainee, apprentice, associate, I, II, senior, lead), else the candidate's. Then price that level at that "
             "company in that city. "
             "lpa_high is at most 1.6 times lpa_low. Where the job lists pay stated in other postings, those are real "
-            "figures: weigh them by how close the company, the role and the years are. An internship's pay is its stipend "
+            "figures: weigh them by how close the company, the role and the years are. Where it lists careful estimates, keep "
+            "to their scale: the same company and level pay about the same. An internship's pay is its stipend "
             "over a year, so 40,000 a month is 4.8. A job outside India: what it pays there, in lakhs of rupees too. Leave "
             "the amounts null only when you can't tell at all.",
             block("candidate_level", level),

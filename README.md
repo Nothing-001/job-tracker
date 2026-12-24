@@ -48,7 +48,7 @@ Discover → **Sources** opens with the last check in numbers and the sites it c
 
 **Matching:** postings are filtered by your cities (Delhi, Noida and Gurugram count as one NCR area), or kept from all of India when you also list "India" in Locations: a job in one of your cities then keeps its score, a job in another Indian city scores 10 points lower and shows an **Outside your cities** tag (jobs with no city, or remote, are left alone), and the search APIs ask country-wide instead of by city. The lower score applies when the list is shown, so it covers jobs the AI already reviewed, and a lower **Show matches scoring at least** brings them back. With **Remote** off, an office in an Indian city that also allows remote ("Bengaluru, India, Remote") is still kept; "India (Remote)" counts as remote. Level (intern/fresher skips senior, lead, manager and "II/2" titles), title keywords and age filter too. They're scored by how much of the JD your resume covers (or by the ranking you choose, see [Ranking](#ranking)), then the AI reviews some at each check (**Jobs the AI reviews at each check** in Settings).
 
-**Which jobs the AI reviews first.** It looks at every new title, company and place, 110 at a time, and guesses how well each job would fit. The reviews then take turns between the titles it liked best and the best keyword matches, because each finds good jobs the other misses. That first look only decides the order; the scores you see are the keywords' until a job has its review. Without Claude (at its limit, say) the best keyword matches go first.
+**Which jobs the AI reviews first.** It looks at every new title, company and place, 110 at a time, and guesses how well each job would fit. The reviews then take turns between the titles it liked best and the best keyword matches, because each finds good jobs the other misses. That first look only decides the order; the scores you see are the keywords' until a job has its review.
 
 **Descriptions.** Many sites (Workday, Oracle, Eightfold, SmartRecruiters) list jobs without describing them, and each description is a request of its own. A check reads up to 400, at most 12 from one site, starting with the ones whose titles look best; the checks that follow fill in the rest. Open a job that still lacks its description and the app reads it from the job's own site then and there, or says that the site no longer has the job. The AI reviews such a job once its description is in: from a title it can only guess.
 
@@ -69,7 +69,7 @@ Discover → **Rate** shows one job at a time; rate it **Good**, **Maybe** or **
 - **From the posting** (green): pay the employer states, read from the platform's salary fields (Lever, Ashby, Adzuna, Jooble, Himalayas) or from the description ("CTC 18-24 LPA", "₹50,000/month", "6-10 Lacs P.A.", "$120K–$160K"). Bonuses, insurance cover, funding and company figures aren't mistaken for pay.
 - **What you know** (green): under a job's **Details**, press **I know the pay** and type it: "18-22 LPA", "40,000 a month", or just "18-22" (lakhs a year). It stays until you remove it, and the company's other jobs are estimated from it.
 - **Adzuna estimate** (low confidence): Adzuna's own prediction when the ad states none.
-- **AI estimate** (≈, low or medium confidence, never high): when nothing is stated, Claude estimates it next to real pay. Every check keeps what engineering jobs in India say they pay in rupees, also the ones that don't fit your search, for a year. Each job is priced beside the eight most like it: the same company's first, then by title and level (`services/pay_estimates.py`). Only real figures count, never another estimate. On 68 jobs whose stated pay was hidden from it, the estimate was typically 6% off when the company's own pay was among them (medium confidence) and 15 to 18% off when it wasn't (low); from memory alone it was 32% off. An answer far from what real jobs at that level pay isn't shown. A check estimates up to 36 jobs: ones you saved, and ones on New that reach your minimum score. An estimate is made again once the company's own pay is known. For any other job, press **Estimate pay**. Stated pay always replaces an estimate.
+- **AI estimate** (≈, low or medium confidence, never high): when nothing is stated, the AI estimates it next to real pay. Every check keeps what engineering jobs in India say they pay in rupees, also the ones that don't fit your search, for a year. Each job is priced beside the eight most like it: the same company's first, then by title and level (`services/pay_estimates.py`). Only real figures count, never another estimate. On 68 jobs whose stated pay was hidden from it, the estimate was typically 6% off when the company's own pay was among them (medium confidence) and 15 to 18% off when it wasn't (low); from memory alone it was 32% off. An answer far from what real jobs at that level pay isn't shown. A check estimates up to 36 jobs: ones you saved, and ones on New that reach your minimum score. An estimate is made again once the company's own pay is known. For any other job, press **Estimate pay**. Stated pay always replaces an estimate.
 
 Glassdoor, LinkedIn and AmbitionBox salary data isn't used: none of them offers a public API, and their terms forbid automated collection. Sort by **Highest pay first** to compare (different currencies and monthly stipends are converted roughly to a yearly figure for sorting only).
 
@@ -103,7 +103,7 @@ cd backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt -c constraints.txt
 copy .env.example .env                  # then set JWT_SECRET to a long random string
-.venv\Scripts\python -m app.check_ai    # optional: one real AI request, to confirm Claude Code works
+.venv\Scripts\python -m app.check_ai    # optional: a small real request to each AI model, to confirm they answer
 .venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 ```
 
@@ -237,15 +237,25 @@ When Claude Code hits a usage limit (or the Anthropic API fails), the app moves 
 
 | Backup | Free allowance | Key in `backend/.env` |
 |---|---|---|
-| [Groq](https://console.groq.com/keys) | gpt-oss-120b: about 1,000 requests and 200,000 tokens a day, 8,000 tokens a minute | `GROQ_API_KEY` |
-| [Cloudflare Workers AI](https://dash.cloudflare.com/) | 10,000 Neurons a day (gpt-oss-120b) | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
+| [Groq](https://console.groq.com/keys) | For each of the two models: 100 requests and 200,000 tokens a day (about 100 job reviews), 7,000 to 8,000 tokens a minute | `GROQ_API_KEY` |
+| [Cloudflare Workers AI](https://dash.cloudflare.com/) | 10,000 Neurons a day (about 70 job reviews) | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | [OpenRouter](https://openrouter.ai/settings/keys), only if added to `AI_BACKUPS` | 50 free-model requests a day | `OPENROUTER_API_KEY` |
 
-**Consistent answers.** Groq and Cloudflare run the same model, gpt-oss-120b, for every task, at temperature 0, so their answers to the same question closely match. Every provider, Claude included, gets the same prompts, the same JSON schema and the same score bands (what 90, 80, 60 and 40 mean for a job fit or a resume), so a score means the same thing whichever one gave it. An answer that doesn't fit the schema is passed to the next provider rather than saved. OpenRouter is off by default: its free router picks a different model from week to week, and it is told to use only providers that don't train on prompts, which few free ones are.
+**As close to Claude as they get.** The backups were tested against Claude's own answers on 24 December 2026, and each does what it's best at:
 
-Neither Groq nor Cloudflare trains on what you send. Google's free Gemini tier and Mistral's free tier are left out because they may read or train on it, and this app sends emails and resumes. Free tiers cap how much one request can hold, so when a backup answers, emails go 3 per request and jobs 2. They do email sorting and job scoring well; tailoring and interview prep are weaker than Claude's. They're never asked what a job pays (they slip a zero now and then) or to judge a job by its title.
+- **Judging** (job reviews, titles, pay, and whether a text keeps to your facts): **Qwen 3.8 27B** (`GROQ_JUDGE_MODEL`, `CLOUDFLARE_JUDGE_MODEL`). Over 36 jobs its scores were 7 points from Claude's on average and put the jobs in nearly the same order (0.90, where 1 is the same). gpt-oss-120b, which did this before, was 13 points away (0.64). Claude scoring a job twice differs by about 3.
+- **Pay.** On its own a free model prices jobs badly (53% off, on jobs whose pay was hidden from it). So it's also shown Claude's earlier estimates of the jobs most like the one it prices, and landed about 13% from Claude's own figure over 30 jobs.
+- **Writing, and everything else:** **gpt-oss-120b** (`GROQ_MODEL`, `CLOUDFLARE_MODEL`). It writes well but likes to add what would suit the job ("risk-focused summaries for business partners"). So a resume, letter, answer, pitch or email from a backup is read again by the judging model against your resume and facts, and what they don't say is taken out (`services/claims.py`). An application's texts list what went, and say so when nobody could check them. A tailored resume's before and after scores come from the judging model too.
 
-**Other accounts.** In `claude_code` mode other accounts never reach your Claude Code login; with a backup set up, they get AI from the backups, through your free accounts. After adding keys, restart the app and run `.venv\Scripts\python -m app.check_ai` from `backend`: it sends one small request to each provider and says which answered.
+**Claude looks again.** The app keeps who reviewed a job. When Claude can answer, jobs a backup scored join the line again, by the score they have, and Claude makes a backup's pay estimates again too.
+
+**A check waits.** Free plans count tokens by the minute. During a check, when every provider is at a limit and one is back within a minute and a half, the app waits for it instead of giving up, so without Claude a check takes some minutes longer.
+
+**Consistent answers.** Groq and Cloudflare run the same two models at temperature 0, so their answers to the same question closely match. Every provider, Claude included, gets the same prompts, the same JSON schema and the same score bands (what 90, 80, 60 and 40 mean for a job fit or a resume), so a score means the same thing whichever one gave it. An answer that doesn't fit the schema is passed to the next provider rather than saved. OpenRouter is off by default: its free router picks a different model from week to week, and it is told to use only providers that don't train on prompts, which few free ones are.
+
+Neither Groq nor Cloudflare trains on what you send. Google's free Gemini tier and Mistral's free tier are left out because they may read or train on it, and this app sends emails and resumes. Free tiers cap how much one request can hold, so when a backup answers, emails go 3 per request, jobs 2, pay estimates 5 and titles 55.
+
+**Other accounts.** In `claude_code` mode other accounts never reach your Claude Code login; with a backup set up, they get AI from the backups, through your free accounts. After adding keys, restart the app and run `.venv\Scripts\python -m app.check_ai` from `backend`: it sends one small request to each provider's models and says which answered.
 
 ### Keeping AI use down
 

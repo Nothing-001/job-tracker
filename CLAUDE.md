@@ -105,8 +105,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 
 ## Conventions
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0010`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0010 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0011`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0011 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
@@ -201,8 +201,9 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   turns `hide_internships` on; it's off by default. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
 - Pay (`services/pay_estimates.py`, #79): every check keeps the rupee pay that engineering jobs in India state, also of jobs
   that don't fit the search (`stated_pay`, `postings.keep_stated_pay`), and an estimate is made beside the 8 figures most
-  like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request, of Claude
-  only (`LLM.without_backups`): the free backups slipped zeros (InfraCloud 200–250 LPA). To check a change, hide the stated pay
+  like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request. A free backup
+  is also shown Claude's own estimates of the jobs most like it (`pay.by` says who made one); never show it another backup's,
+  and never show Claude any: real figures only. To check a change, hide the stated pay
   of real jobs and compare (24 Dec, 68 jobs: 32% off from memory, 15–18% beside other companies' pay, 6% beside their own).
   Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
 - Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a
@@ -210,7 +211,18 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   keyword score hardly agreed with the review (rank correlation 0.2, titles 0.55); of the first 40 waiting on 24 Dec, 15
   reached his minimum score instead of 12.
 - AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
-  AI.
+  AI. **Kush wants results without Claude as close to Claude's as possible (24 Dec)**, so a change to a prompt or a model is
+  measured on the backups too, against Claude's stored answers. Each backup has a model for judging jobs (`JUDGING`: Qwen 3.8)
+  and one for the rest (gpt-oss-120b), with a free allowance each (Groq, per model: 100 requests and 200,000 tokens a day,
+  7,000 to 8,000 a minute; Cloudflare: 10,000 Neurons). Measured on 36 jobs Claude had scored: Qwen 6.9 points away (rank
+  correlation 0.90), gpt-oss 13.3 (0.64), Claude against itself 3.3. What didn't help: asking for the reasons before the score
+  (Qwen got too generous: 13.8), past scores as examples for the look at titles, a fixed correction, and a model on the laptop
+  that learns from past reviews (0.55 on jobs picked by keywords, but 0.18 on ones picked at random: test on random ones).
+  Cloudflare's DeepSeek, GLM-5.3 and Inkling need a paid plan. `ai_by` keeps who reviewed a job, so Claude looks again at a
+  backup's (`review_candidates(again=True)`). What a backup writes about Kush goes through `claims.only_true`: Qwen
+  quotes the claims his facts don't make and gives the text back without them, and the app refuses an answer that still has one
+  it named (gpt-oss named six in a resume and gave it back unchanged, so it isn't the checker). In two resumes, a letter and an
+  answer, Claude then found no invented duty left. Replacing only the quoted words in code broke sentences in letters.
 
 ## Where things stood on 20 Dec 2026
 
@@ -307,4 +319,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 24 Dec, up to and including #78.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 24 Dec, up to and including #80.

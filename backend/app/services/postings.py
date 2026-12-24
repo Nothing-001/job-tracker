@@ -24,7 +24,7 @@ from . import pay_estimates
 from . import sources as S
 from .filters import ENGINEERING_TITLE, company_source, filter_reason
 from .fit import non_tech, stated_years
-from .matching import ai_rerank_one, display_score, keyword_scores, resume_text_for
+from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
 from .pay import parse_pay
 from .ranking import score as rank
 from .ranking import score_new
@@ -303,6 +303,15 @@ def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
     return described
 
 
+def _review_import(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
+    ai_rerank_one(db, user, llm, jp)
+    db.commit()
+    if not jp.pay:
+        with suppress(LLMError):  # the next check asks again
+            pay_estimates.estimate(db, user, llm, [jp])
+    db.commit()
+
+
 def import_posting(
     db: Session, user: User, llm: LLM | None, url: str | None, text: str | None, company_hint: str | None
 ) -> JobPosting:
@@ -341,16 +350,11 @@ def import_posting(
         if not fill_in(jp, raw):
             db.commit()
             return jp
+        forget_review(jp)
     score(db, user, preferences_of(db, user), [jp])
     db.commit()  # stored before the AI is asked: its answer can take a while, and nothing else could be saved meanwhile
     if llm:
-        ai_rerank_one(db, user, llm, jp)
-        db.commit()
-        claude = None if jp.pay else llm.without_backups()
-        if claude:
-            with suppress(LLMError):  # the next check asks again
-                pay_estimates.estimate(db, user, claude, [jp])
-        db.commit()
+        _review_import(db, user, llm, jp)
     return jp
 
 

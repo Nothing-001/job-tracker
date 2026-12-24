@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { label } from '../../api'
 import type { PrepOutput, Resume, ResumeReview, TailorOutput } from '../../api'
-import { fileName, hasPdf, resumeExt } from '../../util'
+import { fileName, hasPdf, plural, resumeExt } from '../../util'
 import { CopyButton, DownloadButton, PdfButton } from '../CopyButton'
 
 export function Score({ value, caption }: { value: number; caption?: string }) {
@@ -71,6 +71,7 @@ export function TailorView({ o, company, version }: { o: TailorOutput; company: 
           Not on your resume or in your facts: {o.unbacked.join(', ')}. Take them out, or add them to your facts if they're true.
         </div>
       )}
+      <Cut of={o.cut} />
       <Chips title="Matched keywords" items={o.matched_keywords} />
       <Chips title="Missing (not on your resume)" items={o.missing_keywords} bad />
       <List title="Gaps to cover in prep or cover letter" of={o.gaps} />
@@ -87,6 +88,19 @@ export function TailorView({ o, company, version }: { o: TailorOutput; company: 
   )
 }
 
+/** What a free backup had written about you that your resume and facts don't say (services/claims.py). null: nobody could check. */
+export function Cut({ of }: { of?: string[] | null }) {
+  if (of === null)
+    return <div className="warn-box">A free AI wrote this, and it couldn't be checked against your facts. Look for things you never said before you send it.</div>
+  if (!of?.length) return null
+  return (
+    <details className="small-text">
+      <summary className="muted">Taken out again: {plural(of.length, 'claim')} your resume and facts don't make</summary>
+      <List title="If one is true, add it in Settings → Facts for the AI" of={of} />
+    </details>
+  )
+}
+
 export function PrepView({ o }: { o: PrepOutput }) {
   return (
     <div className="ai-out">
@@ -94,6 +108,7 @@ export function PrepView({ o }: { o: PrepOutput }) {
       <p className="pitch">
         {o.pitch} <CopyButton text={o.pitch} />
       </p>
+      <Cut of={o.cut} />
       <List title="Revise first" kind="issues" of={o.focus_topics}>
         {(t) => <Ranked by={t.priority}><b>{t.topic}</b> <span className="muted">— {t.why}</span></Ranked>}
       </List>

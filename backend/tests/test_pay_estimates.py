@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.llm import LLM, get_llm
+from app.llm import LLM, LLMLimitError, get_llm
 from app.main import app
 from app.models import JobPosting, StatedPay, User, utcnow
 from app.services import pay_estimates as PE
@@ -138,7 +138,7 @@ def test_what_the_ai_is_told_and_what_becomes_of_its_answer(db, me, job):
     asked = ai.calls[0]
     assert "Stated experience: 1+ years" in asked and "<candidate_level>\nfresher" in asked
     assert "- Software Engineer I at Acme: 18 to 24 LPA\n- Software Engineer (Payments) - Night Shift at Beta: 10 LPA" in asked
-    assert target.pay == {"min": 8 * L, "max": 12 * L, "currency": "INR", "period": "year", "source": "ai", "confidence": "medium",
+    assert target.pay == {"min": 8 * L, "max": 12 * L, "currency": "INR", "period": "year", "source": "ai", "confidence": "medium", "by": "anthropic_api",
                           "note": "AI estimate: fresher, next to Acme's known pay: Software Engineer I, 18 to 24 LPA"}
     elsewhere = job("Software Engineer", "Zeta")
     PE.estimate(db, me[1], ai, [elsewhere])
@@ -185,16 +185,40 @@ def test_a_check_prices_the_jobs_you_are_likely_to_open(db, me, job, monkeypatch
     assert {p.pay["confidence"] for p in good} == {"medium"} and saved.pay["confidence"] == "low"
 
 
-def test_only_claude_estimates_pay(client, db, me, job):
-    class Backup(JobsAI):
-        name, label = "groq", "Groq"
+class Backup(JobsAI):
+    name, label = "groq", "Groq"
 
-    p, backup = job("Software Engineer", ai_score=80), Backup()
-    app.dependency_overrides[get_llm] = lambda: LLM([backup])
-    r = client.post(f"/api/jobs/{p.id}/pay", headers=me[0])
-    assert r.status_code == 502 and r.json()["detail"].startswith("Only Claude estimates pay")
-    client.post("/api/jobs/review", headers=me[0])
-    assert backup.asked == [] and p.pay is None
+
+def test_a_backup_prices_next_to_claudes_estimates_and_claude_does_it_again(client, db, me, job):
+    """On its own a free model is far off. Kept to the scale of what Claude made of similar jobs, it isn't."""
+    job("Data Engineer", "Beta", pay=_stated(9 * L, 13 * L))
+    by_claude = job("Software Engineer, Maps", "Gamma", pay=_stated(14 * L, 20 * L, source="ai") | {"by": "claude_code"})
+    before = job("Software Engineer, Ads", "Delta", pay=_stated(10 * L, 15 * L, source="ai"))  # today's: Claude's, though it doesn't say
+    job("Software Engineer, Cloud", "Epsilon", pay=_stated(90 * L, 95 * L, source="ai") | {"by": "groq"})
+    p, prefs, backup, claude = job("Software Engineer", "Zeta", keyword_score=90.0), preferences_of(db, me[1]), Backup(), JobsAI()
+    PE.estimate(db, me[1], backup, [p])
+    asked = backup.calls[0]
+    assert "- Data Engineer at Beta: 9 to 13 LPA\nCareful estimates made earlier for the jobs most like it:\n" in asked
+    assert "- Software Engineer, Maps at Gamma: 14 to 20 LPA" in asked and "- Software Engineer, Ads at Delta: 10 to 15 LPA" in asked
+    assert "Epsilon" not in asked  # another backup's: they'd only repeat each other
+    assert (p.pay["source"], p.pay["by"], p.pay["confidence"]) == ("ai", "groq", "low")
+
+    PE.estimate_waiting(db, me[1], Backup(), prefs, lambda *step: None)  # Claude is still away: it stays
+    assert p.pay["by"] == "groq"
+    PE.estimate_waiting(db, me[1], claude, prefs, lambda *step: None)
+    assert p.pay["by"] == "anthropic_api" and by_claude.id not in claude.about("pay")[0] and before.id not in claude.about("pay")[0]
+    assert "Careful estimates" not in claude.calls[0]  # Claude goes by real figures only
+
+
+def test_the_backups_take_over_when_claude_reaches_its_limit(db, me, job):
+    class Away(JobsAI):
+        def complete_json(self, system, prompt, schema, **kw):
+            raise LLMLimitError("weekly limit", 9e9)
+
+    job("Software Engineer, Maps", "Gamma", pay=_stated(14 * L, 20 * L, source="ai"))
+    p, backup = job("Software Engineer", "Zeta"), Backup()
+    assert PE.estimate(db, me[1], LLM([Away(), backup]), [p]) == 1
+    assert p.pay["by"] == "groq" and "Careful estimates" in backup.calls[0]
 
 
 # ------------------------------------------------------------------ what you know
