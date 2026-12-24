@@ -3,26 +3,32 @@ outside a check (job-alert emails and links or text you import), and adding one 
 
 import logging
 import re
+from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import timedelta
 from urllib.parse import parse_qsl, urlsplit
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
+from ..clock import utcnow
 from ..llm import LLM, LLMError
-from ..models import Application, JobPosting, Status, User
+from ..models import Application, JobPosting, StatedPay, Status, User
 from ..pipeline import guess_role_type, new_application
 from ..textutil import html_to_text, norm_company, norm_text
 from ..user_settings import Preferences, get_user_settings, preferences_of
+from . import pay_estimates
 from . import sources as S
-from .filters import company_source, filter_reason
+from .filters import ENGINEERING_TITLE, company_source, filter_reason
+from .fit import non_tech, stated_years
 from .matching import ai_rerank_one, display_score, keyword_scores, resume_text_for
 from .pay import parse_pay
 from .ranking import score as rank
 from .ranking import score_new
-from .sources import DiscoveryError, RawPosting
+from .sources import DiscoveryError, RawPosting, is_indian
 
 log = logging.getLogger("uvicorn.error")
 
@@ -75,6 +81,9 @@ def role_key(company: str | None, title: str | None) -> tuple[str, str]:
     return norm_company(company), norm_text(title)
 
 
+UNSEEN = 25  # what a title counts for until the AI has looked at it: about the middle of those it has (JobPosting.title_score)
+
+
 @dataclass
 class PostingIndex:
     """What's already stored, loaded once per check: each posting by link and by dedupe key, which ones lack stated
@@ -84,7 +93,7 @@ class PostingIndex:
     by_key: dict[str, int] = field(default_factory=dict)
     by_url: dict[str, int] = field(default_factory=dict)
     payless: set[int] = field(default_factory=set)
-    undescribed: dict[int, bool] = field(default_factory=dict)  # True: the AI has judged it, by its title alone
+    undescribed: dict[int, int] = field(default_factory=dict)  # and what the AI made of its title, 0-100
     closed: dict[tuple[str, str], int] = field(default_factory=dict)
     sightings: dict[int, set[str]] = field(default_factory=dict)
     # Postings picked to be stored in this check, not yet in the database: their dedupe key and link, each mapped
@@ -98,10 +107,10 @@ class PostingIndex:
         rows = db.execute(
             select(JobPosting.id, JobPosting.dedupe_key, JobPosting.url, JobPosting.pay, JobPosting.closed_at,
                    JobPosting.company, JobPosting.title, JobPosting.status, func.coalesce(JobPosting.description, "") == "",
-                   JobPosting.ai_score)
+                   func.coalesce(JobPosting.ai_score, JobPosting.title_score, UNSEEN))
             .where(JobPosting.user_id == user.id).order_by(JobPosting.id)
         )
-        for pid, key, url, pay, closed_at, company, title, status, no_text, ai_score in rows:
+        for pid, key, url, pay, closed_at, company, title, status, no_text, by_title in rows:
             ix.by_key[key] = pid
             if uk := url_key(url):
                 ix.by_url[uk] = pid
@@ -110,7 +119,7 @@ class PostingIndex:
             if closed_at is not None:
                 ix.closed[role_key(company, title)] = pid  # the newest closed copy wins
             elif no_text and status in LISTED:
-                ix.undescribed[pid] = ai_score is not None
+                ix.undescribed[pid] = by_title
         return ix
 
     def find(self, raw: RawPosting, key: str | None = None) -> int | None:
@@ -212,6 +221,31 @@ def score(db: Session, user: User, prefs: Preferences, these: list[JobPosting], 
         db.flush()
 
 
+PAY_DAYS = 365  # how long a pay figure counts after a check last saw it
+
+
+def keep_stated_pay(db: Session, user: User, raws: Iterable[RawPosting], roles: list[str]) -> None:
+    """Keep what engineering jobs in India pay, where the posting states it in rupees. Also of jobs that don't fit your
+    search: what a company pays someone with 5 years says something about what it pays a fresher."""
+    kept = {row.key: row for row in db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))}
+    for raw in raws:
+        title, company = (raw.title or "").strip(), (raw.company or "").strip()  # a site can leave either out
+        engineering = ENGINEERING_TITLE.search(title) and not non_tech(title, roles)
+        if not engineering or not (raw.india_checked or is_indian(raw.location)):
+            continue
+        pay = raw.pay or parse_pay(raw.description)
+        if pay is None or (pay.source, pay.currency) != ("posting", "INR"):
+            continue
+        key = dedupe_key(company, title, raw.location, raw.url)
+        row = kept.get(key)
+        if row is None:
+            row = kept[key] = StatedPay(user_id=user.id, key=key, company=company[:200], title=title[:300])
+            db.add(row)
+        row.years, row.pay, row.seen_at = stated_years(raw.description), pay.as_dict(), utcnow()
+    db.flush()
+    db.execute(delete(StatedPay).where(StatedPay.user_id == user.id, StatedPay.seen_at < utcnow() - timedelta(days=PAY_DAYS)))
+
+
 # ------------------------------------------------------------------ job-alert emails
 def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Preferences | None = None) -> list[JobPosting]:
     """Store new postings from job-alert emails (skipping duplicates and ones that fail your filters)."""
@@ -311,6 +345,11 @@ def import_posting(
     db.commit()  # stored before the AI is asked: its answer can take a while, and nothing else could be saved meanwhile
     if llm:
         ai_rerank_one(db, user, llm, jp)
+        db.commit()
+        claude = None if jp.pay else llm.without_backups()
+        if claude:
+            with suppress(LLMError):  # the next check asks again
+                pay_estimates.estimate(db, user, claude, [jp])
         db.commit()
     return jp
 

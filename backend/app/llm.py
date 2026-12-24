@@ -535,8 +535,9 @@ MAIN_PROVIDERS = {"claude_code", "anthropic_api"}  # no small per-request caps, 
 class LLM:
     """The main provider, then the free backups in order, skipping any that's resting after a limit."""
 
-    def __init__(self, members: list):
+    def __init__(self, members: list, part: bool = False):
         self.members = members
+        self.part = part  # some are left out on purpose, so these failing doesn't mean the AI as a whole did
 
     @property
     def name(self) -> str:
@@ -546,6 +547,12 @@ class LLM:
         """The providers one account's data may go to: everyone but the owner skips a personal Claude login."""
         members = [m for m in self.members if owner or m.name not in OWNER_ONLY]
         return LLM(members) if members else None
+
+    def without_backups(self) -> LLM | None:
+        """Claude alone, for what the free backups get wrong: pay, and judging a job by its title. None while it can't be
+        asked."""
+        members = [m for m in self._ready() if m.name in MAIN_PROVIDERS]
+        return LLM(members, part=True) if members else None
 
     def _ready(self) -> list:
         return [m for m in self.members if not resting(m.name) and m.status()[0]]
@@ -603,7 +610,7 @@ class LLM:
             errors.append(why)
         if not errors:
             raise LLMError(f"No AI provider is available right now: {self.status()[1]}")
-        if not (limited and len(self.members) == 1):  # a lone provider at its usage limit is normal, not a fault
+        if not self.part and not (limited and len(self.members) == 1):  # a lone provider at its limit is normal, not a fault
             record_outcome(ALL_FAILED, False, why="; ".join(errors))
         raise LLMError("; ".join(errors)[:700])
 

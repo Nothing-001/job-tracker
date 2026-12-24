@@ -199,6 +199,20 @@ def test_a_lone_provider_at_its_limit_is_no_fault(monkeypatch, answers, alert):
     assert alone.status()[0] is alert  # resting until the limit resets
 
 
+def test_claude_alone_for_what_the_backups_get_wrong(monkeypatch):
+    monkeypatch.setattr(L, "_outcomes", [])
+    claude, backup = Member("claude_code", [LLMError("not logged in"), LLMLimitError("weekly limit", time.time() + 100)]), Member("groq", [])
+    chain = LLM([claude, backup])
+    alone = chain.without_backups()
+    assert alone.members == [claude] and LLM([backup]).without_backups() is None
+    for _ in range(2):
+        with pytest.raises(LLMError):
+            alone.ask("s", "p", AnswerOut, "pay")
+    # The backups weren't asked, so this doesn't say that the AI as a whole isn't answering; that Claude isn't, it does.
+    assert [(o.provider, o.limit) for o in L.outcomes_since(0)] == [("claude_code", False), ("claude_code", True)]
+    assert chain.without_backups() is None and backup.calls == 0  # resting until the limit resets
+
+
 def test_other_accounts_never_reach_claude_code(client):
     claude = Member("claude_code", [])
     backup = Member("groq", [])

@@ -13,17 +13,15 @@ interface RowProps {
   view: View
   aiReady: boolean
   googleReady: boolean
-  estimating: boolean
   onAct: (p: Posting, status: 'saved' | 'dismissed' | 'new') => void
   onClosed: (p: Posting, closed: boolean) => void
   onChecked: (updated: Posting) => void
-  onEstimate: (p: Posting) => void
   onAdd: (p: Posting) => void
   onOpenApp: (applicationId: number) => void
 }
 
 /** One posting: what, where, pay and why it fits, which opens to the AI's full review. The buttons stay where they are as it opens. */
-export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, onClosed, onChecked, onEstimate, onAdd, onOpenApp }: RowProps) {
+export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onChecked, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const checkable = view !== 'dismissed' && p.status !== 'expired'
   const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady || checkable
@@ -127,8 +125,8 @@ export function PostingRow({ p, view, aiReady, googleReady, estimating, onAct, o
         )}
       </div>
       {open && (
-        <PostingDetails p={p} aiReady={aiReady} googleReady={googleReady} checkable={checkable} estimating={estimating}
-          onChecked={onChecked} onEstimate={onEstimate} onClosed={p.status === 'added' ? undefined : onClosed} />
+        <PostingDetails p={p} aiReady={aiReady} googleReady={googleReady} checkable={checkable} onChecked={onChecked}
+          onClosed={p.status === 'added' ? undefined : onClosed} />
       )}
     </div>
   )

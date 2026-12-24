@@ -7,14 +7,16 @@ A check, step by step (_run):
      (a stored job found again notes the source in also_on)
   3. fetch full descriptions for the ones that survive, and  fetching.read_descriptions
      for stored ones that still lack theirs
-  4. store the new ones, fill in the others, score them all  postings.store, texts.fill, postings.score
+  4. keep the pay that jobs in India state, store the new    postings.keep_stated_pay, postings.store,
+     ones, fill in the others, score them all                texts.fill, postings.score
      (a job put up again after it closed is linked to the earlier posting: repost_of)
   5. mark jobs that were taken down (or are back)           closing.track
-  6. have the AI review the most promising                  matching.ai_rerank
+  6. have the AI look at the new titles, review the most    matching.look_at_titles, matching.ai_rerank,
+     promising jobs and estimate what the good ones pay      pay_estimates.estimate_waiting
   7. expire old unseen postings and save the report the Sources tab shows
   8. add each source's outcome to its counts for the source registry  registry.record_checks
 
-It saves as it goes, after 4 and 5 and after each batch of reviews in 6. SQLite lets one connection write at a time,
+It saves as it goes, after 4 and 5 and after each answer in 6. SQLite lets one connection write at a time,
 so nothing may be left unsaved while a site or the AI is being asked: whatever you save meanwhile would have to wait
 for the check, and fail after 30 seconds.
 
@@ -34,12 +36,12 @@ from ..config import get_settings
 from ..llm import LLM
 from ..models import JobPosting, User
 from ..user_settings import Preferences, get_user_settings, preferences_of
-from . import closing, postings, texts
+from . import closing, pay_estimates, postings, texts
 from . import sources as S
 from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
 from .filters import COMPANY_KINDS, EXPIRE_DAYS, LAST_CONFIRMED, company_source, filter_reason, left_out, location_ok
-from .matching import Progress, ai_rerank, promising
+from .matching import Progress, ai_rerank, look_at_titles, promising
 from .registry import record_checks
 from .sources import RawPosting
 
@@ -137,6 +139,17 @@ def _expire_stale(db: Session, user: User) -> None:
         old.status = "expired"
 
 
+def _ask_ai(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress) -> int:
+    """Step 6, and what "Review now" does. Returns how many jobs the AI reviewed."""
+    claude = llm.without_backups()
+    if claude:
+        look_at_titles(db, user, claude, prefs, progress)
+    reviewed = ai_rerank(db, user, llm, prefs, limit, progress)
+    if claude:
+        pay_estimates.estimate_waiting(db, user, claude, prefs, progress)
+    return reviewed
+
+
 def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> DiscoveryResult:
     started = time.monotonic()
     prefs = preferences_of(db, user)
@@ -152,19 +165,19 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     results.sort(key=_company_first)
     ix = postings.PostingIndex.load(db, user)
     candidates, missing = _candidates(prefs, results, ix, db)  # 2
-    promise, guessed = promising(prefs), {id(raw) for pid, raw in missing.items() if ix.undescribed[pid]}
-    read_descriptions([raw for _, raw in candidates] + list(missing.values()),  # 3, first what the AI judged by its title
-                      lambda raw: (id(raw) in guessed, *promise(raw)), workers, progress)
-    new = _store_new(db, user, prefs, candidates, missing, ix)  # 4
+    promise, by_title = promising(prefs), {id(raw): ix.undescribed[pid] for pid, raw in missing.items()}
+    read_descriptions([raw for _, raw in candidates] + list(missing.values()),  # 3, best first
+                      lambda raw: (by_title.get(id(raw), postings.UNSEEN), *promise(raw)), workers, progress)
+    postings.keep_stated_pay(db, user, (raw for _, raws in results for raw in raws), prefs.roles)  # 4
+    new = _store_new(db, user, prefs, candidates, missing, ix)
     db.commit()
     last = before.get("closing") or {}
     closing_report = closing.track(db, user, results, progress,  # 5, before the AI spends anything on closed jobs
                                    previous=last.get("counts"), silent=last.get("silent"))
     db.commit()
     scored = 0
-    if llm and prefs.ai_per_run:  # 6
-        progress("Ranking the best matches with AI", 0, 1)
-        scored = ai_rerank(db, user, llm, prefs, prefs.ai_per_run, progress)
+    if llm and prefs.ai_per_run:
+        scored = _ask_ai(db, user, llm, prefs, prefs.ai_per_run, progress)  # 6
     _expire_stale(db, user)  # 7
     record_checks(db, user, [r for r, _ in results], resolved)  # 8: for the source registry
 
@@ -211,7 +224,7 @@ def run_discovery(db: Session, user: User, llm: LLM | None) -> DiscoveryResult:
 def run_review(db: Session, user: User, llm: LLM, limit: int) -> int:
     """Have the AI review the next `limit` postings waiting for it (the "Review now" button)."""
     with CHECKS.turn(user.id, "AI review"):
-        n = ai_rerank(db, user, llm, preferences_of(db, user), limit, _reporter(user.id))
+        n = _ask_ai(db, user, llm, preferences_of(db, user), limit, _reporter(user.id))
         db.commit()
         CHECKS.tell(user.id, result={"kind": "review", "ai_scored": n})
         return n

@@ -7,11 +7,10 @@ import logging
 import math
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
-from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
@@ -22,8 +21,6 @@ from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
 from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
 from .fit import over_level, stated_years
-from .pay import from_ai
-from .pay_reference import PayReference
 from .sources import RawPosting, describable
 
 log = logging.getLogger("uvicorn.error")
@@ -33,6 +30,8 @@ Progress = Callable[[str, int, int], None]  # (phase, done, total)
 AI_CAP_OVER_LEVEL = 35  # the most a job asking for 3+ years can score for an intern, fresher or junior search
 MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
 MATCH_BATCH_SMALL = 2  # when a free backup answers: free tiers cap tokens per request
+TITLES_BATCH = 110  # titles per AI request
+TITLES_PER_CHECK = 440  # after a change of settings brings in hundreds, the rest wait for the next check
 
 
 def resume_text_for(db: Session, user: User) -> str:
@@ -169,15 +168,24 @@ def pref_text(prefs: Preferences) -> str:
     return f"Roles: {', '.join(prefs.roles)}\n{where}\nLevel: {prefs.level}"
 
 
-def job_for_ai(p: JobPosting, reference: PayReference | None = None) -> dict:
-    """What the AI is told about one posting. `reference` adds pay other postings state, for a job with none of its own."""
-    job: dict[str, Any] = {"id": str(p.id), "title": p.title, "company": p.company, "location": p.location, "description": p.description,
-           "years": stated_years(p.description)}
-    if reference is not None and (not p.pay or p.pay.get("source") == "ai"):
-        lines = reference.lines(p)
-        if lines:
-            job["reference"] = lines
-    return job
+def job_for_ai(p: JobPosting) -> dict:
+    """What the AI is told about one posting."""
+    return {"id": str(p.id), "title": p.title, "company": p.company, "location": p.location, "description": p.description,
+            "years": stated_years(p.description)}
+
+
+def answered[T: M.TitleFit | M.PayGuess](batch: Sequence[JobPosting], answers: list[T]) -> Iterator[tuple[JobPosting, T]]:
+    """Each job with the AI's answer about it, once. Asked about a single job, the first answer is about that one,
+    whatever id it gives."""
+    waiting = {str(p.id): p for p in batch}
+    for a in answers:
+        p = waiting.pop(a.id, None) or (waiting.popitem()[1] if waiting and len(batch) == 1 else None)
+        if p is not None:
+            yield p, a
+
+
+def _above_level(p: JobPosting, prefs: Preferences) -> bool:
+    return over_level(stated_years(p.description), prefs.level)
 
 
 def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
@@ -186,47 +194,64 @@ def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
     (AI_CAP_OVER_LEVEL), so a review would spend AI usage without changing what you see. So is a job whose description the
     app has yet to read from its site: from a title the AI can only guess."""
     unread = not p.description and describable(p.source)
-    return p.ai_score is None and not unread and not over_level(stated_years(p.description), prefs.level)
+    return p.ai_score is None and not unread and not _above_level(p, prefs)
+
+
+def _unreviewed(db: Session, user: User, *statuses: str) -> list[JobPosting]:
+    """Open jobs without an AI review, newest first."""
+    return list(db.scalars(select(JobPosting).where(
+        JobPosting.user_id == user.id, JobPosting.status.in_(statuses), JobPosting.ai_score.is_(None),
+        JobPosting.closed_at.is_(None)).order_by(JobPosting.id.desc())))
+
+
+def _title_line(p: JobPosting) -> str:
+    years = stated_years(p.description)
+    return " | ".join((str(p.id), p.title[:90], p.company[:40], (p.location or "?")[:40], "?" if years is None else str(years)))
+
+
+def look_at_titles(db: Session, user: User, llm: LLM, prefs: Preferences, progress: Progress) -> None:
+    """Have the AI guess how well the jobs it hasn't seen would fit, from their title, company and place alone: a hundred in
+    one request, where a review reads six. It decides which jobs are reviewed first (review_candidates) and whose
+    description a check reads first. On 440 reviewed jobs (24 Dec) it put them in an order much closer to the reviews' than
+    the keyword score does (a rank correlation of 0.55 against 0.2)."""
+    resume = resume_text_for(db, user)
+    new = [p for p in _unreviewed(db, user, "new")
+           if p.title_score is None and posting_visible(p, prefs) and not _above_level(p, prefs)][:TITLES_PER_CHECK]
+    if not resume.strip():
+        return
+    for start in range(0, len(new), TITLES_BATCH):
+        progress(f"Looking at {len(new)} new titles with AI", start, len(new))
+        batch = new[start : start + TITLES_BATCH]
+        prompt = P.titles_prompt(resume, pref_text(prefs), [_title_line(p) for p in batch])
+        try:
+            looked = llm.ask(P.BASE_SYSTEM, prompt, M.TitlesOut, "titles")
+        except LLMError as e:
+            log.warning("Looking at titles stopped: %s", e)
+            return
+        for p, fit in answered(batch, looked.jobs):
+            p.title_score = fit.score
+        db.commit()
 
 
 def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -> list[JobPosting]:
-    """Postings waiting for an AI review that still fit your settings, most promising (by keyword score) first. Ones
-    you saved are reviewed even when they ask for more experience than your level."""
-    rows = db.scalars(
-        select(JobPosting)
-        .where(JobPosting.user_id == user.id, JobPosting.status.in_(["new", "saved"]), JobPosting.ai_score.is_(None),
-               JobPosting.closed_at.is_(None))
-        .order_by(func.coalesce(JobPosting.rank_score, JobPosting.keyword_score).desc(), JobPosting.id.desc())
-        .limit(max(limit * 10, 200))
-    ).all()
-    return [
-        p for p in rows
-        if p.status == "saved" or (posting_visible(p, prefs) and awaits_review(p, prefs))
-    ][:limit]
+    """The next jobs for the AI to review, of those that still fit your settings: in turn the one whose title looked best
+    to it (look_at_titles) and the one whose keywords match best, because each finds good jobs the other misses. Ones you
+    saved are reviewed even when they ask for more experience than your level."""
+    waiting = [p for p in _unreviewed(db, user, "new", "saved")
+               if p.status == "saved" or (posting_visible(p, prefs) and awaits_review(p, prefs))]
+    by_keywords = sorted(waiting, key=lambda p: p.keyword_score if p.rank_score is None else p.rank_score, reverse=True)
+    by_title = sorted(by_keywords, key=lambda p: -1 if p.title_score is None else p.title_score, reverse=True)
+    return list(dict.fromkeys(p for pair in zip(by_title, by_keywords, strict=True) for p in pair))[:limit]
 
 
-def _review(llm: LLM, resume: str, prefs: Preferences, batch: list[JobPosting], reference: PayReference) -> int:
+def _review(llm: LLM, resume: str, prefs: Preferences, batch: list[JobPosting]) -> int:
     """Have the AI review these postings in one request. Returns how many it scored."""
-    waiting, scored = {str(p.id): p for p in batch}, 0
-    prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p, reference) for p in batch])
-    for item in llm.ask(P.BASE_SYSTEM, prompt, M.MatchOut, "match").jobs:
-        # Each job once; and asked about a single job, the first answer is about that one whatever id it gives.
-        p = waiting.pop(item.id, None) or (batch[0] if len(batch) == 1 and not scored else None)
-        if p is None:
-            continue
-        p.ai_score, p.ai_summary = item.score, item.summary[:500]
-        p.ai_reasons, p.ai_gaps = item.reasons[:3], item.gaps[:3]
-        if not p.pay:  # an estimate never replaces pay the posting states (or Adzuna's figure)
-            _take_pay(p, item)
+    prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in batch])
+    scored = 0
+    for p, fit in answered(batch, llm.ask(P.BASE_SYSTEM, prompt, M.MatchOut, "match").jobs):
+        p.ai_score, p.ai_summary, p.ai_reasons, p.ai_gaps = fit.score, fit.summary[:500], fit.reasons[:3], fit.gaps[:3]
         scored += 1
     return scored
-
-
-def _take_pay(p: JobPosting, item: M.PayFields) -> bool:
-    pay = from_ai(item)
-    if pay:
-        p.pay = pay.as_dict()
-    return pay is not None
 
 
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:
@@ -236,13 +261,12 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
     if not resume.strip() or limit <= 0:
         return 0
     candidates = review_candidates(db, user, prefs, limit)
-    reference = PayReference(db, user.id)
     scored = asked = 0
     try:
         for batch in llm.batches(candidates, MATCH_BATCH, MATCH_BATCH_SMALL):
             if progress:
                 progress(f"Reviewing {len(candidates)} postings with AI", asked, len(candidates))
-            scored += _review(llm, resume, prefs, batch, reference)
+            scored += _review(llm, resume, prefs, batch)
             asked += len(batch)
             db.commit()
     except LLMError as e:
@@ -256,14 +280,6 @@ def ai_rerank_one(db: Session, user: User, llm: LLM, jp: JobPosting) -> None:
     if not resume.strip():
         return
     try:
-        _review(llm, resume, preferences_of(db, user), [jp], PayReference(db, user.id))
+        _review(llm, resume, preferences_of(db, user), [jp])
     except LLMError as e:
         log.warning("AI job scoring failed: %s", e)
-
-
-def estimate_pay(db: Session, user: User, llm: LLM, jp: JobPosting) -> bool:
-    """Ask the AI for one posting's pay range (when it states none). Returns whether one was stored."""
-    if jp.pay and jp.pay.get("source") != "ai":
-        return False
-    prompt = P.pay_prompt(job_for_ai(jp, PayReference(db, user.id)), preferences_of(db, user).level)
-    return _take_pay(jp, llm.ask(P.BASE_SYSTEM, prompt, M.PayFields, "pay"))

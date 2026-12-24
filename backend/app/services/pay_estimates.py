@@ -1,0 +1,175 @@
+"""What a job pays when its posting doesn't say: an estimate made from what other jobs in India really pay.
+
+From memory alone the AI knows company pay badly. On 68 jobs whose stated pay was hidden from it (24 Dec) it was typically
+32% off; with real figures from other companies beside each job 15 to 18%, and 6% when one was from the same company. So checks
+keep every rupee figure they see (postings.keep_stated_pay), and each job is priced next to the ones most like it, or next
+to what you know (`enter`). Another estimate never counts as a figure: that would feed the guesses back to themselves.
+
+Only Claude is asked. The free backups slip a zero now and then, and a wrong amount is worse than none.
+"""
+
+import heapq
+import logging
+import re
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import ai_models as M
+from .. import prompts as P
+from ..errors import Invalid
+from ..llm import LLM, LLMError
+from ..models import JobPosting, StatedPay, User
+from ..textutil import norm_company, norm_text, tokens
+from ..user_settings import Preferences, preferences_of
+from .filters import ENGINEERING_TITLE
+from .fit import is_internship, level_in_years, stated_years
+from .listing import on_tab
+from .matching import Progress, answered, job_for_ai
+from .pay import LAKH, Pay, make_pay, typed_pay
+
+log = logging.getLogger("uvicorn.error")
+
+BESIDE = 8  # real figures shown to the AI with each job: enough that one odd figure doesn't decide
+BATCH = 12  # jobs per AI request
+PER_CHECK = 36  # jobs per check: the rest wait for the next one
+ENOUGH = 5  # real figures at a level before they can call an estimate far-fetched
+
+
+@dataclass
+class RealPay:
+    """What one job pays in rupees, because its posting says so or you do."""
+
+    company: str
+    title: str
+    years: int | None  # of experience it states
+    low: float | None  # lakhs a year; None for "up to"
+    high: float
+
+    def __post_init__(self) -> None:
+        self.maker, self.words = norm_company(self.company), set(tokens(self.title))
+        self.level, self.internship = level_in_years(self.title, self.years), is_internship(self.title)
+
+    @property
+    def amount(self) -> str:
+        low = "" if self.low == self.high else "up to " if self.low is None else f"{self.low:.3g} to "
+        return f"{low}{self.high:.3g} LPA"
+
+    @property
+    def middle(self) -> float:
+        return self.high if self.low is None else (self.low + self.high) / 2
+
+    def __str__(self) -> str:
+        asks = "" if self.years is None else f", asks {self.years} years"
+        return f"{self.title} at {self.company}{asks}: {self.amount}"
+
+
+def _source(p: JobPosting) -> str | None:
+    return p.pay["source"] if p.pay else None
+
+
+class RealFigures:
+    """Every real figure one account has, read once, then compared with any number of jobs."""
+
+    def __init__(self, db: Session, user: User):
+        paid = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None)))
+        rows = [(p.company, p.title, stated_years(p.description), p.pay) for p in paid
+                if p.pay and (_source(p) == "you" or (_source(p) == "posting" and ENGINEERING_TITLE.search(p.title)))]
+        rows += [(s.company, s.title, s.years, s.pay) for s in db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))]
+        once = {}  # a job listed in three cities, or stored and kept as well, is one figure
+        for company, title, years, pay in rows:
+            if pay["currency"] == "INR" and pay["period"] in ("year", "month"):
+                lakhs = LAKH if pay["period"] == "year" else LAKH / 12
+                f = RealPay(company, title, years, pay["min"] and pay["min"] / lakhs, pay["max"] / lakhs)
+                once[f.maker, norm_text(title), f.low, f.high] = f
+        self.all = list(once.values())
+
+    def beside(self, p: JobPosting) -> list[RealPay]:
+        """The figures most like this job. The same company counts most, then the title's words and the level, which counts
+        half where a posting states no years: it could be for anyone."""
+        maker, words, level = norm_company(p.company), set(tokens(p.title)), level_in_years(p.title, stated_years(p.description))
+
+        def like(f: RealPay) -> float:
+            sure = 0.5 if f.years is None else 1
+            return 2 * (f.maker == maker != "") + len(words & f.words) / (len(words | f.words) or 1) + sure / (1 + abs(level - f.level))
+
+        internship = is_internship(p.title)  # a stipend says nothing about a salary
+        return heapq.nlargest(BESIDE, (f for f in self.all if f.internship == internship), key=like)
+
+    def same_company(self, p: JobPosting) -> list[RealPay]:
+        return [f for f in self.beside(p) if f.maker == norm_company(p.company) != ""]
+
+    def far_fetched(self, p: JobPosting, lpa: float) -> bool:
+        """Whether an amount is far outside what real jobs at about the same level pay."""
+        level = level_in_years(p.title, stated_years(p.description))
+        peers = [f.middle for f in self.all if not f.internship and abs(f.level - level) <= 2]
+        return len(peers) >= ENOUGH and not is_internship(p.title) and not min(peers) / 2 <= lpa <= max(peers) * 2
+
+
+# What a title says besides the job: "(Cx)", "| Noida Onsite", "- Night Shift", ", Municipals".
+_ASIDE = re.compile(r"\s*(?:\([^)]*\)|\|.*|\s[-–—]\s.*|,\s.*)")
+
+
+def _pay(p: JobPosting, guess: M.PayGuess, real: RealFigures) -> Pay | None:
+    """The AI's answer as a checked range that says what it was compared with."""
+    if not guess.lpa_low or not guess.lpa_high or real.far_fetched(p, (guess.lpa_low + guess.lpa_high) / 2):
+        return None
+    own = real.same_company(p)
+    known = "; ".join(f"{_ASIDE.sub('', f.title).strip()[:50]}, {f.amount}" for f in own[:2])
+    note = f"AI estimate: {guess.level.strip()[:60] or 'at the level it asks for'}"
+    if real.all:
+        note += f", next to {p.company[:40]}'s known pay: {known}" if own else ", next to other companies' known pay"
+    low, high, period = guess.lpa_low * LAKH, guess.lpa_high * LAKH, "year"
+    if is_internship(p.title):  # shown as a stipend, to the nearest thousand
+        low, high, period = round(low / 12, -3), round(high / 12, -3), "month"
+    return make_pay(low, high, "INR", period, "ai", "medium" if own else "low", note)
+
+
+def estimate(db: Session, user: User, llm: LLM, jobs: list[JobPosting], real: RealFigures | None = None) -> int:
+    """Ask Claude what these jobs pay, in one request. Returns how many got a believable answer."""
+    real = real or RealFigures(db, user)
+    described = [{**job_for_ai(p), "real_pay": real.beside(p)} for p in jobs]
+    prompt = P.pay_prompt(described, preferences_of(db, user).level)
+    done = 0
+    for p, guess in answered(jobs, llm.ask(P.BASE_SYSTEM, prompt, M.PayOut, "pay").jobs):
+        db.refresh(p, ["pay"])  # you may have entered it meanwhile
+        if _source(p) in (None, "ai") and (pay := _pay(p, guess, real)):
+            p.pay = pay.as_dict()
+            done += 1
+    return done
+
+
+def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, progress: Progress) -> None:
+    """The pay of the jobs you're likely to open: ones you saved, and ones on New that reach your minimum score, best match
+    first. An estimate made before the job's company was known to state pay anywhere is made again."""
+    real = RealFigures(db, user)
+
+    def wanted(p: JobPosting) -> bool:
+        return not p.pay or (_source(p) == "ai" and p.pay["confidence"] == "low" and bool(real.same_company(p)))
+
+    listed = [p for p, _ in on_tab(db, user, prefs, "saved").rows if p.closed_at is None]
+    listed += [p for p, score in on_tab(db, user, prefs, "new").rows if score >= prefs.min_score]
+    jobs = [p for p in listed if wanted(p)][:PER_CHECK]
+    for start in range(0, len(jobs), BATCH):
+        progress(f"Estimating the pay of {len(jobs)} jobs", start, len(jobs))
+        try:
+            estimate(db, user, llm, jobs[start : start + BATCH], real)
+        except LLMError as e:
+            log.warning("Estimating pay stopped: %s", e)
+            return
+        db.commit()
+
+
+def enter(db: Session, user: User, p: JobPosting, text: str) -> None:
+    """What you know a job pays; nothing but you replaces it, and an empty text takes it back. The estimates of the company's
+    other jobs go, so that the next check makes them again next to your figure."""
+    if _source(p) == "posting":
+        raise Invalid("This job's posting states its pay.")
+    pay = typed_pay(text)
+    if text.strip() and not pay:
+        raise Invalid("Write the pay like 18-22 LPA, or 40,000 a month.")
+    p.pay = pay.as_dict() if pay else None
+    for other in db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None))):
+        if other is not p and _source(other) == "ai" and norm_company(other.company) == norm_company(p.company) != "":
+            other.pay = None

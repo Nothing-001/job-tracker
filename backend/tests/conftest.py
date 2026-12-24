@@ -9,6 +9,7 @@ Every table in that database is dropped between tests, so use a dedicated test d
 """
 
 import os
+import re
 import shutil
 import tempfile
 
@@ -167,6 +168,38 @@ class FakeLLM(LLM):
         if "subject" in props:
             return {"subject": "Application", "body": "Dear team"}
         return {"answer": "Because", "notes": ""}
+
+
+class JobsAI(FakeLLM):
+    """What the AI does with jobs. `asked` holds each request: "titles", "review" or "pay", and the ids of its jobs. What
+    it answers about one job is a method to override."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked: list[tuple[str, list[int]]] = []
+
+    def titles(self, job: int) -> dict:
+        return {"score": 50}
+
+    def review(self, job: int) -> dict:
+        return {"score": 70, "summary": "fits", "reasons": [], "gaps": []}
+
+    def pay(self, job: int) -> dict:
+        return {"level": "fresher", "lpa_low": 8, "lpa_high": 12}
+
+    def about(self, kind: str) -> list[list[int]]:
+        """The jobs in each request of one kind."""
+        return [ids for k, ids in self.asked if k == kind]
+
+    def complete_json(self, system, prompt, schema, **kw):
+        fields = schema["properties"].get("jobs", {}).get("items", {}).get("properties")
+        if not fields:
+            return super().complete_json(system, prompt, schema, **kw)
+        self.calls.append(prompt)
+        kind = "pay" if "lpa_low" in fields else "review" if "reasons" in fields else "titles"
+        ids = [int(i) for i in re.findall(r"^(\d+) \| " if kind == "titles" else r"^<job id=(\d+)>", prompt, re.M)]
+        self.asked.append((kind, ids))
+        return {"jobs": [{"id": str(i), **getattr(self, kind)(i)} for i in ids]}
 
 
 @pytest.fixture()

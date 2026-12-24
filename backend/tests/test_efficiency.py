@@ -15,10 +15,10 @@ from app.models import EmailMessage, JobPosting, User
 from app.prompts import MATCH_EXCERPT, match_prompt
 from app.services import sources as S
 from app.services.mail import is_noise, parse_gmail_message
-from app.services.matching import MATCH_BATCH_SMALL, ai_rerank
+from app.services.matching import MATCH_BATCH_SMALL, ai_rerank, job_for_ai
 from app.user_settings import preferences_of
 
-from .conftest import FakeLLM, connect_gmail, gmail_message, register
+from .conftest import FakeLLM, JobsAI, connect_gmail, gmail_message, register
 from .test_discovery import TERMS, _mock, _prefs
 
 
@@ -159,19 +159,6 @@ def _posting(db, user_id, title, desc, score=50.0, status="new"):
     return p
 
 
-class MatchAI(FakeLLM):
-    def __init__(self):
-        super().__init__()
-        self.sizes: list[int] = []
-
-    def complete_json(self, system, prompt, schema, **kw):
-        ids = re.findall(r"<job id=(\d+)>", prompt)
-        self.sizes.append(len(ids))
-        return {"jobs": [{"id": i, "score": 70, "summary": "fit", "reasons": [], "gaps": [], "pay_min": None,
-                          "pay_max": None, "pay_currency": "", "pay_period": "", "pay_confidence": "", "pay_note": ""}
-                         for i in ids]}
-
-
 def _me(client):
     h = register(client)
     me = client.get("/api/auth/me", headers=h).json()["id"]
@@ -186,29 +173,23 @@ def test_reviews_skip_jobs_above_your_level_and_go_six_at_a_time(client, db):
     senior = _posting(db, me, "Backend Engineer", "5+ years of experience building services.", 90)
     saved = _posting(db, me, "Platform Engineer", "4+ years of experience.", 10, status="saved")
     user = db.get(User, me)
-    ai = MatchAI()
+    ai = JobsAI()
     assert ai_rerank(db, user, ai, preferences_of(db, user), 12) == 8
-    assert ai.sizes == [6, 2]  # 6 per request
+    assert [len(ids) for ids in ai.about("review")] == [6, 2]  # 6 per request
     assert senior.ai_score is None and saved.ai_score is not None  # a job you saved is still reviewed
     assert all(p.ai_score == 70 for p in fits)
 
 
 def test_a_garbled_review_goes_to_the_next_provider(client, db):
-    class Garbled(MatchAI):
+    class Garbled(JobsAI):
         name, label = "groq", "Groq"
 
-        def status(self):
-            return True, "Groq ready"
-
         def complete_json(self, system, prompt, schema, **kw):
-            self.sizes.append(-1)
+            self.calls.append(prompt)
             return {"jobs": "not a list"}
 
-    class Good(MatchAI):
+    class Good(JobsAI):
         name, label = "cloudflare", "Cloudflare"
-
-        def status(self):
-            return True, "Cloudflare ready"
 
     _, me = _me(client)
     fits = [_posting(db, me, f"Software Engineer, Team {chr(65 + i)}", "Python, SQL. 0-1 years.", 60 - i) for i in range(3)]
@@ -216,7 +197,7 @@ def test_a_garbled_review_goes_to_the_next_provider(client, db):
     bad, good = Garbled(), Good()
     assert ai_rerank(db, user, LLM([bad, good]), preferences_of(db, user), 12) == 3
     # Every batch is tried with Groq first and, when its answer is garbled, answered by Cloudflare, in small batches.
-    assert bad.sizes == [-1, -1] and good.sizes == [MATCH_BATCH_SMALL, 3 - MATCH_BATCH_SMALL]
+    assert len(bad.calls) == 2 and [len(ids) for ids in good.about("review")] == [MATCH_BATCH_SMALL, 3 - MATCH_BATCH_SMALL]
     assert all(p.ai_score == 70 for p in fits)
 
 
@@ -230,11 +211,11 @@ def test_jobs_above_your_level_are_shown_capped_and_not_waiting_for_the_ai(clien
 def test_match_prompt_is_lean():
     resume = "Kush   Gupta\n\n\n\nPython    C++\t\tROS"
     desc = "About us. " * 200 + "\nRequirements:\n- 1+ years of experience in Python\n" + "Benefits. " * 300
-    out = match_prompt(resume, "Roles: SWE", [{"id": "1", "title": "SWE", "company": "Acme", "description": desc}])
+    out = match_prompt(resume, "Roles: SWE", [job_for_ai(JobPosting(id=1, title="SWE", company="Acme", description=desc))])
     assert "Kush Gupta\n\nPython C++ ROS" in out
     assert "1+ years of experience in Python" in out
     job = out[out.index("<job id=1>"):]
-    assert len(job) < MATCH_EXCERPT + 200  # the job is cut to its opening and requirements
+    assert len(job) < MATCH_EXCERPT[0] + 200  # the job is cut to its opening and requirements
 
 
 # ---------------------------------------------------------------- careers sites: India filters are remembered

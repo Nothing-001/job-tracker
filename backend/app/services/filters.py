@@ -16,13 +16,14 @@ from ..user_settings import Preferences
 from .fit import is_internship, non_tech, over_level, remote_open_to_india, stated_years, too_senior
 from .sources import PLATFORMS, RawPosting, is_indian, kind_of
 
-TECH_TITLE = re.compile(
-    r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|data|software|\bsde\b|\bswe\b|embedded|"
-    r"firmware|research|intern|graduate|trainee|programmer|devops|\bsre\b|backend|frontend|full.?stack|quant|vlsi|"
-    r"hardware|asic|fpga|silicon|verification|validation|robotics|technical staff|\bmts\b|developer|architect|"
-    r"\bengr\b|\bsdet\b|\bdev\b|linux",
-    re.I,
+_ENGINEERING = (
+    r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|software|\bsde\b|\bswe\b|embedded|"
+    r"firmware|programmer|devops|\bsre\b|backend|frontend|full.?stack|quant|vlsi|"
+    r"hardware|asic|fpga|silicon|verification|validation|robotics|technical staff|\bmts\b|architect|"
+    r"\bengr\b|\bsdet\b|\bdev\b|linux"
 )
+ENGINEERING_TITLE = re.compile(_ENGINEERING, re.I)
+TECH_TITLE = re.compile(rf"{_ENGINEERING}|data|research|intern|graduate|trainee", re.I)  # or may turn out to be
 # Hiring platforms whose listings come straight from the company (their links go to the application itself).
 COMPANY_KINDS = tuple(PLATFORMS)
 NCR = ("delhi", "new delhi", "noida", "greater noida", "gurugram", "ghaziabad", "faridabad", "ncr")

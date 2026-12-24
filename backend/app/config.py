@@ -57,9 +57,9 @@ class Settings(BaseSettings):
     claude_code_model: str | None = "sonnet"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-6"
-    # The small, fast model for quick extraction work (reading job-alert digests, pulling a job out of a page, pay
-    # estimates). Matching jobs to your resume, email sorting and everything you ask for yourself use the model above.
-    # Leave empty to use the main model for everything.
+    # The small, fast model for quick extraction work (reading job-alert digests, pulling a job out of a page). Matching
+    # jobs to your resume, pay estimates, email sorting and everything you ask for yourself use the model above. Leave
+    # empty to use the main model for everything.
     claude_code_light_model: str | None = "haiku"
     anthropic_light_model: str | None = "claude-haiku-5-5"
     llm_timeout_s: int = 300

@@ -62,6 +62,17 @@ def too_senior(title: str, level: str) -> bool:
     return years is not None and years >= (2 if level in ("intern", "fresher") else 3)
 
 
+def level_in_years(title: str, stated: int | None) -> int:
+    """About how many years of experience a job is for: what it states, else what its title says, else none."""
+    if stated is None:
+        stated = title_years(title)
+    if stated is not None:
+        return stated
+    if SENIOR.search(title) or LEVEL_HIGH.search(title):
+        return 6
+    return 2 if LEVEL_TWO.search(title) else 0
+
+
 # A trainee or an apprentice is often a full-time job for a fresher, so those aren't internships.
 _INTERNSHIP = re.compile(r"\b(?:intern(?:s|ship|ships)?|co-?op)\b", re.I)
 

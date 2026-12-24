@@ -75,7 +75,7 @@ export interface Pay {
   max: number | null
   currency: string
   period: 'year' | 'month' | 'week' | 'day' | 'hour'
-  source: 'posting' | 'adzuna' | 'ai'
+  source: 'posting' | 'you' | 'adzuna' | 'ai'
   confidence: 'low' | 'medium' | 'high'
   note: string
 }
@@ -140,6 +140,8 @@ export const jobsApi = {
   setPostingStatus: (id: number, status: 'new' | 'saved' | 'dismissed') => patch<Posting>(`/api/jobs/${id}`, { status }),
   setPostingClosed: (id: number, closed: boolean) => put<Posting>(`/api/jobs/${id}/closed`, { closed }),
   estimatePay: (id: number) => post<Posting>(`/api/jobs/${id}/pay`),
+  /** What you know it pays, as you'd write it ("18-22 LPA"); nothing takes yours back. */
+  enterPay: (id: number, text: string) => put<Posting>(`/api/jobs/${id}/pay`, { text }),
   /** Ask the job's own site (or its twin's) right now whether it's still up. */
   checkStillOpen: (id: number) => post<StillOpen>(`/api/jobs/${id}/still-open`),
   /** Is it listed on Google for Jobs, and where from? One JSearch search, only when asked. */

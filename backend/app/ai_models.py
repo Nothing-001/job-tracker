@@ -158,32 +158,36 @@ class EmailBatchOut(_Out):
 
 
 # ---------------------------------------------------------------- discovery
-class PayFields(_Out):
-    """The AI's pay estimate; services/pay.from_ai turns it into a checked range. The period and the confidence are
-    asked for by name but kept whatever they say: from_ai drops what it doesn't know."""
-
-    pay_min: float | None = None
-    pay_max: float | None = None
-    pay_currency: str = ""
-    pay_period: str = Field("", json_schema_extra={"enum": ["year", "month", "none"]})
-    pay_confidence: str = Field("", json_schema_extra={"enum": ["low", "medium"]})
-    pay_basis: str = ""
-
-
-class Fit(_Out):
+class TitleFit(_Out):
     id: str
     score: Score = 0
+
+
+class TitlesOut(_Out):
+    jobs: list[TitleFit] = []
+
+
+class Fit(TitleFit):
     summary: str = ""
     reasons: list[str] = []
     gaps: list[str] = []
 
 
-class MatchItem(PayFields, Fit):  # in this order the AI is asked for the fit first, then the pay
-    pass
-
-
 class MatchOut(_Out):
-    jobs: list[MatchItem] = []
+    jobs: list[Fit] = []
+
+
+class PayGuess(_Out):
+    """One job's pay in lakhs of rupees a year. In this order the AI settles the level before it names an amount."""
+
+    id: str
+    level: str = ""
+    lpa_low: float | None = None
+    lpa_high: float | None = None
+
+
+class PayOut(_Out):
+    jobs: list[PayGuess] = []
 
 
 class JDOut(_Out):
