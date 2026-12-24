@@ -10,13 +10,13 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
-from ..llm import LLM, LLMError
-from ..models import JobPosting, ResumeVersion, User
+from ..llm import LLM, MAIN_PROVIDERS, LLMError
+from ..models import Application, JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
 from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
@@ -31,6 +31,7 @@ AI_CAP_OVER_LEVEL = 35  # the most a job asking for 3+ years can score for an in
 MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
 MATCH_BATCH_SMALL = 2  # when a free backup answers: free tiers cap tokens per request
 TITLES_BATCH = 110  # titles per AI request
+TITLES_BATCH_SMALL = 55
 TITLES_PER_CHECK = 440  # after a change of settings brings in hundreds, the rest wait for the next check
 
 
@@ -197,11 +198,14 @@ def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
     return p.ai_score is None and not unread and not _above_level(p, prefs)
 
 
-def _unreviewed(db: Session, user: User, *statuses: str) -> list[JobPosting]:
-    """Open jobs without an AI review, newest first."""
+BY_A_BACKUP = JobPosting.ai_by.is_not(None) & JobPosting.ai_by.not_in(MAIN_PROVIDERS)  # in a query: Claude hasn't seen it
+
+
+def _open_jobs(db: Session, user: User, statuses: list[str], which: ColumnElement[bool]) -> list[JobPosting]:
+    """Jobs still up that you haven't decided on, newest first."""
     return list(db.scalars(select(JobPosting).where(
-        JobPosting.user_id == user.id, JobPosting.status.in_(statuses), JobPosting.ai_score.is_(None),
-        JobPosting.closed_at.is_(None)).order_by(JobPosting.id.desc())))
+        JobPosting.user_id == user.id, JobPosting.status.in_(statuses), JobPosting.closed_at.is_(None), which)
+        .order_by(JobPosting.id.desc())))
 
 
 def _title_line(p: JobPosting) -> str:
@@ -212,16 +216,17 @@ def _title_line(p: JobPosting) -> str:
 def look_at_titles(db: Session, user: User, llm: LLM, prefs: Preferences, progress: Progress) -> None:
     """Have the AI guess how well the jobs it hasn't seen would fit, from their title, company and place alone: a hundred in
     one request, where a review reads six. It decides which jobs are reviewed first (review_candidates) and whose
-    description a check reads first. On 440 reviewed jobs (24 Dec) it put them in an order much closer to the reviews' than
-    the keyword score does (a rank correlation of 0.55 against 0.2)."""
+    description a check reads first. On reviewed jobs (24 Dec) Claude's guesses put them in an order much closer to the
+    reviews' than the keyword score does (a rank correlation of 0.6 against 0.25), and the backups' came next (0.5)."""
     resume = resume_text_for(db, user)
-    new = [p for p in _unreviewed(db, user, "new")
+    new = [p for p in _open_jobs(db, user, ["new"], JobPosting.ai_score.is_(None))
            if p.title_score is None and posting_visible(p, prefs) and not _above_level(p, prefs)][:TITLES_PER_CHECK]
     if not resume.strip():
         return
-    for start in range(0, len(new), TITLES_BATCH):
-        progress(f"Looking at {len(new)} new titles with AI", start, len(new))
-        batch = new[start : start + TITLES_BATCH]
+    seen = 0
+    for batch in llm.batches(new, TITLES_BATCH, TITLES_BATCH_SMALL):
+        progress(f"Looking at {len(new)} new titles with AI", seen, len(new))
+        seen += len(batch)
         prompt = P.titles_prompt(resume, pref_text(prefs), [_title_line(p) for p in batch])
         try:
             looked = llm.ask(P.BASE_SYSTEM, prompt, M.TitlesOut, "titles")
@@ -233,25 +238,47 @@ def look_at_titles(db: Session, user: User, llm: LLM, prefs: Preferences, progre
         db.commit()
 
 
-def review_candidates(db: Session, user: User, prefs: Preferences, limit: int) -> list[JobPosting]:
+def review_candidates(db: Session, user: User, prefs: Preferences, limit: int, again: bool = False) -> list[JobPosting]:
     """The next jobs for the AI to review, of those that still fit your settings: in turn the one whose title looked best
     to it (look_at_titles) and the one whose keywords match best, because each finds good jobs the other misses. Ones you
-    saved are reviewed even when they ask for more experience than your level."""
-    waiting = [p for p in _unreviewed(db, user, "new", "saved")
+    saved are reviewed even when they ask for more experience than your level.
+
+    again: Claude can answer, so the jobs a free backup scored while it was away wait too, by that score."""
+    waiting = [p for p in _open_jobs(db, user, ["new", "saved"], JobPosting.ai_score.is_(None))
                if p.status == "saved" or (posting_visible(p, prefs) and awaits_review(p, prefs))]
+    if again:
+        waiting += [p for p in _open_jobs(db, user, ["new", "saved"], BY_A_BACKUP) if p.status == "saved" or posting_visible(p, prefs)]
     by_keywords = sorted(waiting, key=lambda p: p.keyword_score if p.rank_score is None else p.rank_score, reverse=True)
-    by_title = sorted(by_keywords, key=lambda p: -1 if p.title_score is None else p.title_score, reverse=True)
+    by_title = sorted(by_keywords, key=lambda p: next((s for s in (p.ai_score, p.title_score) if s is not None), -1), reverse=True)
     return list(dict.fromkeys(p for pair in zip(by_title, by_keywords, strict=True) for p in pair))[:limit]
 
 
 def _review(llm: LLM, resume: str, prefs: Preferences, batch: list[JobPosting]) -> int:
     """Have the AI review these postings in one request. Returns how many it scored."""
     prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in batch])
+    out = llm.ask(P.BASE_SYSTEM, prompt, M.MatchOut, "match")
     scored = 0
-    for p, fit in answered(batch, llm.ask(P.BASE_SYSTEM, prompt, M.MatchOut, "match").jobs):
+    for p, fit in answered(batch, out.jobs):
+        if p.ai_score is not None and out.by not in MAIN_PROVIDERS:
+            continue  # Claude was to look again and is away once more: a backup's second opinion is worth no more than its first
         p.ai_score, p.ai_summary, p.ai_reasons, p.ai_gaps = fit.score, fit.summary[:500], fit.reasons[:3], fit.gaps[:3]
+        p.ai_by = out.by
         scored += 1
     return scored
+
+
+def resume_fit(llm: LLM, resume: str, prefs: Preferences, app: Application) -> int | None:
+    """How well one version of your resume fits the job of an application, judged as the jobs in Discover are."""
+    job = JobPosting(id=app.id, title=app.role, company=app.company, location=app.location, description=app.jd_text)
+    _review(llm, resume, prefs, [job])
+    return job.ai_score
+
+
+def forget_review(p: JobPosting) -> None:
+    """Its description has come in, so what the AI made of the title alone, pay included, no longer counts."""
+    p.ai_score, p.ai_by, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, None, [], []
+    if p.pay and p.pay["source"] == "ai":
+        p.pay = None
 
 
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:
@@ -260,7 +287,7 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
     resume = resume_text_for(db, user)
     if not resume.strip() or limit <= 0:
         return 0
-    candidates = review_candidates(db, user, prefs, limit)
+    candidates = review_candidates(db, user, prefs, limit, again=llm.without_backups() is not None)
     scored = asked = 0
     try:
         for batch in llm.batches(candidates, MATCH_BATCH, MATCH_BATCH_SMALL):

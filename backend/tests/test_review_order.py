@@ -77,6 +77,46 @@ def test_without_a_look_at_the_titles_the_best_keywords_go_first(db, me, job):
     assert review_candidates(db, me, preferences_of(db, me), 20) == jobs[::-1]
 
 
+class Backup(JobsAI):
+    name, label = "groq", "Groq"
+
+
+def test_without_claude_a_backup_does_it_all(db, me, job, monkeypatch):
+    monkeypatch.setattr(matching, "TITLES_BATCH_SMALL", 3)
+    jobs, ai = [job(f"Engineer, Team {t}") for t in "ABCDE"], Backup()
+    _look(db, me, ai)
+    assert ai_rerank(db, me, ai, preferences_of(db, me), 12) == 5
+    assert [len(ids) for ids in ai.about("titles")] == [3, 2] and [len(ids) for ids in ai.about("review")] == [2, 2, 1]
+    assert {(p.title_score, p.ai_score, p.ai_by) for p in jobs} == {(50, 70, "groq")}
+
+
+def test_claude_looks_again_at_what_a_backup_scored(db, me, job):
+    old = job("Engineer, Old", ai_score=80, ai_summary="From before the app kept who scored it")
+    weak, strong = job("Engineer, Weak", ai_score=20, ai_by="groq"), job("Engineer, Strong", ai_score=85, ai_by="groq")
+    new = job("Engineer, New", title_score=60, keyword_score=90.0)
+    prefs = preferences_of(db, me)
+    assert ai_rerank(db, me, Backup(), prefs, 12) == 1  # Claude is away: the new one, and nobody's twice
+    assert (new.ai_by, strong.ai_score, weak.ai_score) == ("groq", 85, 20)
+    new.ai_score, new.ai_by = None, None
+    db.commit()
+
+    assert review_candidates(db, me, prefs, 12, again=True) == [strong, new, weak]  # by what's known of each so far
+    claude = JobsAI()
+    assert ai_rerank(db, me, claude, prefs, 12) == 3 and claude.about("review") == [[strong.id, new.id, weak.id]]
+    assert {(p.ai_score, p.ai_by) for p in (strong, new, weak)} == {(70, "anthropic_api")} and old.ai_score == 80
+    assert ai_rerank(db, me, claude, prefs, 12) == 0  # once
+
+
+def test_a_backup_that_takes_over_midway_leaves_earlier_scores_alone(db, me, job):
+    class Away(JobsAI):
+        def complete_json(self, system, prompt, schema, **kw):
+            raise LLMLimitError("weekly limit", 9e9)
+
+    scored, new = job("Engineer, Scored", ai_score=85, ai_by="groq"), job("Engineer, New")
+    assert ai_rerank(db, me, LLM([Away(), Backup()]), preferences_of(db, me), 12) == 1
+    assert (scored.ai_score, new.ai_score, new.ai_by) == (85, 70, "groq")
+
+
 def test_a_limit_leaves_the_rest_for_the_next_check(db, me, job, monkeypatch):
     monkeypatch.setattr(matching, "TITLES_BATCH", 1)
 
@@ -87,9 +127,6 @@ def test_a_limit_leaves_the_rest_for_the_next_check(db, me, job, monkeypatch):
             if self.asked:
                 raise LLMLimitError("weekly limit", 9e9)
             return super().complete_json(system, prompt, schema, **kw)
-
-    class Backup(JobsAI):
-        name, label = "groq", "Groq"
 
     first, second = job("Engineer, Team A"), job("Engineer, Team B")
     chain = LLM([Tired(), Backup()])

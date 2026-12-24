@@ -6,7 +6,7 @@ import { fmtUtc } from '../../util'
 import { CopyButton } from '../CopyButton'
 import { Box, Choice } from '../form'
 import { Tabs } from '../ui'
-import { PrepView, TailorView } from './AIViews'
+import { Cut, PrepView, TailorView } from './AIViews'
 
 const TABS: { k: AIKind; label: string }[] = [
   { k: 'tailor', label: 'Tailor resume' },
@@ -151,6 +151,7 @@ function OutputBody({ o, company, resumes }: { o: AIOutput; company: string; res
           <CopyButton text={o.output.body} />
         </div>
         <p className="letter">{o.output.body}</p>
+        <Cut of={o.output.cut} />
       </div>
     )
   return (
@@ -160,6 +161,7 @@ function OutputBody({ o, company, resumes }: { o: AIOutput; company: string; res
         <CopyButton text={o.output.answer} />
       </div>
       <p className="letter">{o.output.answer}</p>
+      <Cut of={o.output.cut} />
       {o.output.notes && <div className="warn-box">{o.output.notes}</div>}
     </div>
   )

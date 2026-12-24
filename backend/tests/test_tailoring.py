@@ -6,12 +6,14 @@ import re
 
 import pytest
 
+from app.llm import LLM, get_llm
+from app.main import app
 from app.models import ResumeVersion
 from app.services import files
-from app.services.claims import unbacked
+from app.services.claims import only_true, unbacked
 from app.services.typeset import html_of, typeset
 
-from .conftest import FakeLLM, register
+from .conftest import FakeLLM, JobsAI, register
 
 RESUME = """ASHA RAO
 B.E., Electronics, Delhi, 2027 | CGPA: 9.1
@@ -64,6 +66,71 @@ def test_what_the_ai_adds_of_its_own_is_pointed_out(client, me, fake_llm, monkey
     monkeypatch.setattr(FakeLLM, "complete_json", lambda self, system, prompt, schema, **kw: {"tailored_resume": written})
     out = client.post(f"/api/applications/{job['id']}/tailor", json={"resume_id": base["id"]}, headers=h).json()["output"]["output"]
     assert out["unbacked"] == ["40", "Kubernetes"]
+
+
+class Writer(JobsAI):
+    """Writes a resume with a claim that suits the job, and finds it again when asked to check the text."""
+
+    name, label = "groq", "Groq"
+    claim = ", with risk-focused summaries for business partners"
+
+    def complete_json(self, system, prompt, schema, **kw):
+        if "jobs" in schema["properties"]:
+            return super().complete_json(system, prompt, schema, **kw)
+        self.calls.append(prompt)
+        if "unsupported" in schema["properties"]:
+            text = prompt.split("<text>\n")[1].split("\n</text>")[0].replace(self.claim, "")
+            return {"unsupported": [self.claim.strip(", ")], "text": text}
+        text = "I'd like to join your team. At Texas Instruments I tuned 8 motors in Python and measured each of them" + self.claim
+        return {"tailored_resume": RESUME + self.claim, "body": text, "answer": text, "pitch": text, "subject": "Hello", "match_score_before": 40, "match_score_after": 99, "matched_keywords": ["Python", "risk"], "missing_keywords": ["Spark"]}
+
+    def review(self, job):
+        return {"score": 60 + 5 * len(self.about("review")), "summary": "", "reasons": [], "gaps": []}
+
+
+@pytest.mark.parametrize(("name", "calls"), [("groq", 2), ("claude_code", 1)])
+def test_what_a_backup_writes_is_read_again_against_your_facts(client, me, name, calls):
+    """No new name or number gives such a claim away. Claude doesn't make them, so its texts aren't checked."""
+    h, base, job = me
+    ai = Writer()
+    ai.name = name
+    app.dependency_overrides[get_llm] = lambda: ai
+    asks = [("tailor", {"resume_id": base["id"]}, "tailored_resume"), ("cover-letter", {}, "body"), ("answer", {"question": "Why us?"}, "answer"), ("prep", {}, "pitch")]
+    for address, body, text in asks:
+        ai.calls.clear(), ai.asked.clear()
+        got = client.post(f"/api/applications/{job['id']}/{address}", json=body, headers=h).json()
+        out = got["output"]["output"] if address == "tailor" else got["output"]
+        assert len(ai.calls) - len(ai.about("review")) == calls, address
+        assert (Writer.claim in out[text]) == (name == "claude_code") and out["cut"] == ([Writer.claim.strip(", ")] if name == "groq" else [])
+    out = client.get(f"/api/applications/{job['id']}/ai-outputs", headers=h).json()[-1]["output"]
+    notes = out["matched_keywords"], out["missing_keywords"], out["match_score_before"], out["match_score_after"]
+    # Without the claim it doesn't show "risk" either, and the scores come from the model that judges jobs.
+    assert notes == ((["Python"], ["Spark", "risk"], 65, 70) if name == "groq" else (["Python", "risk"], ["Spark"], 40, 99))
+    kept = next(r for r in client.get("/api/resumes", headers=h).json() if r["parent_id"])["content"]
+    assert (Writer.claim in kept) == (name == "claude_code")  # the resume version that's kept is the checked one
+
+
+@pytest.mark.parametrize("answer", [
+    {"unsupported": [Writer.claim], "text": RESUME + Writer.claim},  # named, and left where it was
+    {"unsupported": ['"With  risk‑focused summaries for business partners."'], "text": RESUME + Writer.claim},
+    {"unsupported": ["everything"], "text": "ASHA"}, {"nonsense": 1}])
+def test_a_check_that_goes_wrong_is_left_to_the_next_provider(answer):
+    class Broken(Writer):
+        def complete_json(self, system, prompt, schema, **kw):
+            return answer
+
+    written = RESUME + Writer.claim
+    text, cut = only_true(LLM([Broken(), Writer()]), "groq", written, RESUME)
+    assert (text.strip(), cut) == (RESUME.strip(), [Writer.claim.strip(", ")])
+    assert only_true(Broken(), "groq", written, RESUME) == (written, None)  # nobody could check it, and you're told
+
+
+def test_a_word_that_is_untrue_in_one_place_may_stand_in_another():
+    class Checker(Writer):
+        def complete_json(self, system, prompt, schema, **kw):
+            return {"unsupported": ["Python"], "text": RESUME}
+
+    assert "Python" in RESUME and only_true(Checker(), "groq", RESUME + "\n- Taught Python", RESUME) == (RESUME, ["Python"])
 
 
 @pytest.mark.parametrize(("text", "new"), [

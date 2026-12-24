@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -33,7 +34,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .ai_models import schema
+from .ai_models import _Out, schema
 from .clock import retry_after
 from .config import Settings, get_settings
 from .errors import NoAnswer
@@ -135,6 +136,13 @@ class Provider:
     def __init__(self, model: str | None, light_model: str | None, timeout_s: int):
         self.model, self.light_model, self.timeout_s = model, light_model, timeout_s
 
+    def model_for(self, task: str, light: bool = False) -> str:
+        return (self.light_model if light else None) or self.model or ""
+
+    def slot(self, task: str) -> str:
+        """What a limit on this kind of work is counted for. A free backup counts each of its models apart."""
+        return self.name
+
     def status(self) -> tuple[bool, str]:
         raise NotImplementedError
 
@@ -146,7 +154,7 @@ class Provider:
         model (reading job-alert digests, pulling a job out of a page), where it does as well as the bigger one for a
         fraction of the usage."""
         light = tier == "light"
-        model = (self.light_model if light else None) or self.model or ""
+        model = self.model_for(task, light)
         started = time.monotonic()
         reply = self._send(system, prompt, schema, model, light)
         record_usage(task, reply.model or f"{self.label} {model}".strip(), reply.tokens_in, reply.tokens_out, time.monotonic() - started)
@@ -414,18 +422,30 @@ def _next_utc_midnight() -> float:
     return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp() + 60
 
 
+# Judging: jobs, and whether a text keeps to your facts. A free model that writes well can still judge badly, so the backups
+# have one for each.
+JUDGING = frozenset({"match", "compare", "titles", "pay", "check"})
+
+
 class OpenAICompatLLM(Provider):
     """A free OpenAI-compatible chat API used as a backup: Groq, OpenRouter or Cloudflare Workers AI."""
 
     def __init__(self, name: str, label: str, url: str, api_key: str | None, model: str, light_model: str | None,
-                 timeout_s: int, *, token_budget: int | None = None, extra: dict | None = None,
+                 timeout_s: int, *, judge_model: str | None = None, token_budget: int | None = None, extra: dict | None = None,
                  fixed: dict | None = None, headers: dict | None = None):
         super().__init__(model, light_model, timeout_s)
         self.name, self.label, self.url, self.api_key = name, label, url, api_key
+        self.judge_model = judge_model
         self.token_budget = token_budget  # tokens one request may use (in + out); Groq's free tier allows 8,000 a minute
         self.extra = extra or {}  # optional options, dropped if a model rejects them
         self.fixed = fixed or {}  # always sent (OpenRouter's "never route to providers that train on prompts")
         self.headers = headers or {}
+
+    def model_for(self, task: str, light: bool = False) -> str:
+        return (self.judge_model if task in JUDGING else None) or super().model_for(task, light)
+
+    def slot(self, task: str) -> str:
+        return f"{self.name} {self.model_for(task)}"
 
     def status(self) -> tuple[bool, str]:
         return True, f"{self.label} ({self.model})"  # only the ones with a key are made (`backups`)
@@ -453,6 +473,7 @@ class OpenAICompatLLM(Provider):
             "response_format": {"type": "json_object"},
             "max_tokens": max_out,
             "temperature": 0,  # the same question gets the same answer, run after run
+            **_brief(self.name, model),
             **self.extra,
             **self.fixed,
         }
@@ -474,7 +495,7 @@ class OpenAICompatLLM(Provider):
                 except ValueError:
                     raise LLMError(f"{self.label} sent an answer in an unexpected shape.") from None
             wait = _retry_after(r) if kind == "limit" else None
-            optional = [k for k in ("response_format", *self.extra) if k in body]
+            optional = [k for k in ("response_format", *_brief(self.name, body["model"]), *self.extra) if k in body]
             if wait is not None and wait <= 20 and waited + wait <= 45:  # a per-minute limit
                 time.sleep(wait + 0.5)
                 waited += wait
@@ -504,6 +525,16 @@ class OpenAICompatLLM(Provider):
         return LLMError(f"{self.label} error {r.status_code}: {why}")
 
 
+def _brief(provider: str, model: str) -> dict:
+    """The option that keeps a model from thinking at length before it answers: that would use up a day's free allowance in a
+    few requests."""
+    if "gpt-oss" in model:
+        return {"reasoning_effort": "low"}
+    if "qwen" in model and provider == "cloudflare":  # on Groq it doesn't unless asked
+        return {"chat_template_kwargs": {"enable_thinking": False}}
+    return {}
+
+
 def _refusal(r: httpx.Response) -> str | None:
     """What kind of "no" this is, or None for an answer. Only a refusal's words are read: an answer about a job may
     well say "context length" or "too large" itself."""
@@ -515,7 +546,7 @@ def _refusal(r: httpx.Response) -> str | None:
         return any(w in text for w in words)
 
     if r.status_code == 429:
-        return "limit"
+        return "size" if says("request too large") else "limit"  # it will never fit, however long it waits
     if says("data policy", "data_collection"):
         return "policy"
     if r.status_code == 413 or says("too large", "context length", "maximum context"):
@@ -530,14 +561,16 @@ def _refusal(r: httpx.Response) -> str | None:
 
 OWNER_ONLY = {"claude_code"}  # a personal Claude login serves its owner only (Anthropic's terms)
 MAIN_PROVIDERS = {"claude_code", "anthropic_api"}  # no small per-request caps, unlike the free backups
+PATIENCE = 90  # seconds that work in the background waits for a limit to end, per request
 
 
 class LLM:
     """The main provider, then the free backups in order, skipping any that's resting after a limit."""
 
-    def __init__(self, members: list, part: bool = False):
+    def __init__(self, members: list, part: bool = False, patient: bool = False):
         self.members = members
         self.part = part  # some are left out on purpose, so these failing doesn't mean the AI as a whole did
+        self.patient = patient  # nobody is waiting for the answer (in_background)
 
     @property
     def name(self) -> str:
@@ -549,13 +582,17 @@ class LLM:
         return LLM(members) if members else None
 
     def without_backups(self) -> LLM | None:
-        """Claude alone, for what the free backups get wrong: pay, and judging a job by its title. None while it can't be
-        asked."""
+        """Claude alone, for what it's asked in another way than the free backups are. None while it can't be asked."""
         members = [m for m in self._ready() if m.name in MAIN_PROVIDERS]
-        return LLM(members, part=True) if members else None
+        return LLM(members, part=True, patient=self.patient) if members else None
 
-    def _ready(self) -> list:
-        return [m for m in self.members if not resting(m.name) and m.status()[0]]
+    def in_background(self) -> LLM:
+        """The same, for work nobody is waiting for: when none can answer but one is back within PATIENCE seconds, it waits
+        instead of giving up. Free plans count tokens by the minute, so without Claude a check meets this all the time."""
+        return LLM(self.members, self.part, patient=True)
+
+    def _ready(self, task: str = "") -> list:
+        return [m for m in self.members if not resting(m.slot(task)) and m.status()[0]]
 
     def batches[T](self, items: list[T], usual: int, small: int) -> Iterator[list[T]]:
         """`items`, a request's worth at a time: `small` ones while a free backup will most likely answer (free tiers
@@ -572,13 +609,16 @@ class LLM:
         broken: list[str] = []
         for m in self.members:
             ok, detail = m.status()
-            until = resting(m.name)
+            writing, judging = resting(m.slot("")), resting(m.slot("match"))  # two models, for a backup
             if not ok:
                 broken.append(detail)
-            elif until:
-                waiting.append(f"{m.label} resting until {clock(until)} (limit reached)")
-            else:
+                continue
+            if not (writing and judging):
                 ready.append(m.label if ready else detail)
+            if writing or judging:
+                part = "" if writing and judging else ", for writing" if writing else ", for judging jobs"
+                until = min(t for t in (writing, judging) if t)
+                waiting.append(f"{m.label} resting until {clock(until)} (limit reached{part})")
         if not ready:
             return False, "; ".join(broken + waiting)
         more = [f"backups: {', '.join(ready[1:])}"] if len(ready) > 1 else []
@@ -587,13 +627,25 @@ class LLM:
     def ask[T: BaseModel](self, system: str, prompt: str, shape: type[T], task: str, tier: str | None = None) -> T:
         """The first good answer, as a `shape`. A provider that hits a limit rests, and one that fails or leaves out what
         the answer needs is passed over. LLMError says why when none could answer."""
+        waited = 0.0
+        while True:
+            try:
+                return self._ask_each(system, prompt, shape, task, tier)
+            except LLMError:
+                wait = 1 + min((until - time.time() for m in self.members if (until := resting(m.slot(task)))), default=math.inf)
+                if not self.patient or waited + wait > PATIENCE:
+                    raise
+                time.sleep(wait)
+                waited += wait
+
+    def _ask_each[T: BaseModel](self, system: str, prompt: str, shape: type[T], task: str, tier: str | None) -> T:
         errors: list[str] = []
         limited = False
-        for m in self._ready():
+        for m in self._ready(task):
             try:
                 out = shape.model_validate(m.complete_json(system, prompt, schema(shape), task=task, tier=tier))
             except LLMLimitError as e:
-                _resting[m.name] = e.until
+                _resting[m.slot(task)] = e.until
                 limited, why = True, str(e)
                 log.warning("AI: %s hit a limit, so it rests until %s. %s", m.label, clock(e.until), e)
             except LLMError as e:
@@ -605,6 +657,8 @@ class LLM:
                 log.warning("AI: %s", why)
             else:
                 record_outcome(m.name, True)
+                if isinstance(out, _Out):
+                    out._by = m.name
                 return out
             record_outcome(m.name, False, limit=limited, why=why)
             errors.append(why)
@@ -620,7 +674,7 @@ def backups(s: Settings) -> list[OpenAICompatLLM]:
     made = {
         "groq": lambda: OpenAICompatLLM(
             "groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", s.groq_api_key, s.groq_model,
-            s.groq_light_model, s.llm_timeout_s, token_budget=7800, extra={"reasoning_effort": "low"},
+            s.groq_light_model, s.llm_timeout_s, judge_model=s.groq_judge_model, token_budget=7800,
         ),
         "openrouter": lambda: OpenAICompatLLM(
             "openrouter", "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", s.openrouter_api_key,
@@ -632,7 +686,7 @@ def backups(s: Settings) -> list[OpenAICompatLLM]:
             "cloudflare", "Cloudflare Workers AI",
             f"https://api.cloudflare.com/client/v4/accounts/{s.cloudflare_account_id}/ai/v1/chat/completions",
             s.cloudflare_api_token if s.cloudflare_account_id else None, s.cloudflare_model, s.cloudflare_light_model,
-            s.llm_timeout_s, extra={"reasoning_effort": "low"},
+            s.llm_timeout_s, judge_model=s.cloudflare_judge_model,
         ),
     }
     wanted = dict.fromkeys(n.strip().lower() for n in (s.ai_backups or "").split(","))

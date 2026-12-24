@@ -67,6 +67,14 @@ def _polite_fetching_without_waits(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _nobody_rests(monkeypatch):
+    """An AI provider that hit its limit in one test takes requests again in the next."""
+    from app import llm
+
+    monkeypatch.setattr(llm, "_resting", {})
+
+
+@pytest.fixture(autouse=True)
 def _no_tailscale(monkeypatch):
     """Tests never ask this computer's Tailscale for its public link: with the link on, links in the calendar feed
     and emails would carry the laptop's real address instead of the test server's. Tests that need a link fake it."""
@@ -144,6 +152,9 @@ class FakeLLM(LLM):
 
     def status(self):
         return True, "fake"
+
+    def slot(self, task):
+        return self.name
 
     def complete_json(self, system, prompt, schema, **kw):
         self.calls.append(prompt)

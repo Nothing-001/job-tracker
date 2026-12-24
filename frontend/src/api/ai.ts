@@ -11,6 +11,7 @@ export interface TailorOutput {
   gaps: string[]
   placeholders: string[]
   unbacked?: string[] // numbers and names that aren't on your resume or in your facts (not on ones made before 23 Dec 2026)
+  cut?: string[] | null // what a free backup had written about you that they don't say, taken out again (null: not checked)
 }
 export interface PrepOutput {
   pitch: string
@@ -19,6 +20,7 @@ export interface PrepOutput {
   project_deep_dive: { project: string; question: string; answer_hint: string }[]
   behavioral: { question: string; story_hint: string }[]
   questions_to_ask: string[]
+  cut?: string[] | null
 }
 export type AIKind = 'tailor' | 'cover_letter' | 'screening_answer' | 'prep'
 export interface AIOutput {

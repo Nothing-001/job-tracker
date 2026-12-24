@@ -36,6 +36,7 @@ from ..pipeline import log_event
 from ..schemas import Suggestion
 from ..textutil import norm_company
 from ..user_settings import profile_of
+from .claims import only_true
 from .gmail import Gmail, GmailError
 
 SENDABLE = ("draft", "failed")
@@ -63,7 +64,10 @@ def write(db: Session, user: User, llm: LLM, kind: str, instructions: str | None
         "job_description_excerpt": (app.jd_text or "")[:1500] if app else None,
         "email_being_replied_to": f"Subject: {original.subject}\n{original.snippet}" if original else None,
     }
-    return llm.ask(P.BASE_SYSTEM, P.outreach_prompt(kind, sender, about, instructions), M.OutreachOut, "outreach")
+    draft = llm.ask(P.BASE_SYSTEM, P.outreach_prompt(kind, sender, about, instructions), M.OutreachOut, "outreach")
+    told = "\n".join(f"{k}: {v}" for k, v in {**sender, "asked for": instructions}.items() if v)
+    draft.body, _ = only_true(llm, draft.by, draft.body, P.block("sender", told), "\n".join(f"{k}: {v}" for k, v in about.items() if v))
+    return draft
 
 
 def reply_subject(original: EmailMessage) -> str:

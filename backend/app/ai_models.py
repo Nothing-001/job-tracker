@@ -8,11 +8,17 @@ instead.
 
 from typing import Annotated, Any, Literal, get_args, get_origin
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PrivateAttr
 
 
 class _Out(BaseModel):
     model_config = ConfigDict(extra="ignore")
+    _by: str = PrivateAttr("")  # the AI isn't asked for this one: LLM.ask fills it in
+
+    @property
+    def by(self) -> str:
+        """The provider that gave this answer."""
+        return self._by
 
 
 def schema(answer: type[BaseModel]) -> dict:
@@ -125,6 +131,11 @@ class PrepOut(_Out):
     project_deep_dive: list[DeepDive] = []
     behavioral: list[Behavioral] = []
     questions_to_ask: list[str] = []
+
+
+class CheckedOut(_Out):
+    unsupported: list[str] = []
+    text: str = Field(min_length=1)
 
 
 # ---------------------------------------------------------------- email sync

@@ -14,7 +14,7 @@ from ..models import JobPosting, User
 from ..user_settings import preferences_of
 from . import sources as S
 from .closing import site_name, where_to_ask
-from .matching import ai_rerank_one
+from .matching import ai_rerank_one, forget_review
 from .postings import fill_in, score
 from .sources import DiscoveryError, RawPosting
 
@@ -30,9 +30,7 @@ def fill(db: Session, missing: Missing) -> list[JobPosting]:
     for pid, raw in missing.items():
         p = db.get(JobPosting, pid)
         if p is not None and fill_in(p, raw):
-            p.ai_score, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, [], []
-            if p.pay and p.pay["source"] == "ai":
-                p.pay = None
+            forget_review(p)
             done.append(p)
     if missing:
         log.info("Read %d descriptions that were missing; %d jobs still wait for theirs", len(done), len(missing) - len(done))
@@ -56,9 +54,11 @@ def read_now(db: Session, user: User, p: JobPosting, llm: LLM | None) -> None:
         raise NoAnswer(str(e) if isinstance(e, DiscoveryError) else f"{where} didn't answer. Try again, or open the job.") from e
     if not fill_in(p, RawPosting(src, p.title, p.company or "", location=said.get("location"), description=said.get("description"))):
         raise NoAnswer(f"{where} sent no description. Open the job to read it there.")
+    judged = p.ai_score is not None
+    forget_review(p)
     score(db, user, preferences_of(db, user), [p])
     db.commit()  # before the AI is asked: its answer can take a while, and nothing else could be saved meanwhile
-    if llm and p.ai_score is not None:
+    if llm and judged:
         ai_rerank_one(db, user, llm, p)
         db.commit()
 

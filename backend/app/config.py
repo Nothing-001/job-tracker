@@ -65,12 +65,14 @@ class Settings(BaseSettings):
     llm_timeout_s: int = 300
     # Free AI backups, tried in this order when the main provider hits a usage limit or fails, and the only AI that
     # accounts other than the owner's get in claude_code mode. Each needs its own free key; ones without are skipped.
-    # Groq and Cloudflare run the same model (gpt-oss-120b) for every task, so answers stay consistent between them;
-    # OpenRouter's free models change week to week, so it's only used when listed here.
+    # Groq and Cloudflare run the same two models, so answers stay consistent between them: one for judging jobs (reviews,
+    # titles, pay), whose scores came closest to Claude's (24 Dec 2026), and one for everything else. OpenRouter's free
+    # models change week to week, so it's only used when listed here.
     ai_backups: str = "groq,cloudflare"
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-120b"
-    groq_light_model: str | None = None  # None: the same model for every task
+    groq_judge_model: str = "qwen/qwen3.8-27b"
+    groq_light_model: str | None = None  # None: the same model
     openrouter_api_key: str | None = None
     # OpenRouter's free list changes often; its router picks one, and only providers that don't train on prompts.
     openrouter_model: str = "openrouter/free"
@@ -78,6 +80,7 @@ class Settings(BaseSettings):
     cloudflare_account_id: str | None = None
     cloudflare_api_token: str | None = None
     cloudflare_model: str = "@cf/openai/gpt-oss-120b"
+    cloudflare_judge_model: str = "@cf/qwen/qwen3.8-27b"
     cloudflare_light_model: str | None = None
 
     # ---------- Gmail ----------
