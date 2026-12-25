@@ -8,8 +8,8 @@ from pydantic import BaseModel
 from ..models import JobPosting
 from ..user_settings import Preferences
 from .filters import origin_of, unverified_days
-from .fit import over_level, stated_years
-from .matching import ai_verdict, display_score, place_penalty
+from .fit import graduates, graduation_years, stated_years
+from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .source_labels import source_label
 
 
@@ -39,8 +39,9 @@ class PostingOut(BaseModel):
     experience_years: int | None = None  # years of experience the description asks for, when it says
     # False when description is only its opening (lists send that); GET /api/jobs/{id} has the whole text.
     description_full: bool = True
-    # It asks for more experience than your level: the AI doesn't review it (its score would be capped anyway).
-    over_level: bool = False
+    graduates: str | None = None  # who it's for, when it says: "2026 graduates", "graduates up to 2027"
+    # Why it isn't one for you (matching.not_for_you): the AI doesn't review it, because its score would be capped anyway.
+    not_for_you: str | None = None
     label: int | None = None  # your rating on the Rate tab: 2 good, 1 maybe, 0 no
     semantic_sim: float | None = None  # how close its meaning is to your resume (-1..1), when measured
     # When the job was taken down: closed_by "check" (a check saw it go) or "you" (marked closed); see closing.py.
@@ -52,7 +53,7 @@ class PostingOut(BaseModel):
     twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
 
 
-_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "over_level", "description_full",
+_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "not_for_you", "description_full",
              "unverified_days", "outside_cities"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
@@ -61,7 +62,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
     """A posting as the UI shows it, scored for your settings (matching.display_score). preview sends only the
     description's opening, which keeps the list small on a phone."""
     label, link = source_label(p.source)
-    ai, gaps = ai_verdict(p, prefs.level)
+    ai, gaps = ai_verdict(p, prefs)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
     fields.update(ai_score=ai, ai_gaps=gaps)
     desc, full = p.description, True
@@ -69,7 +70,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         cut = desc.rfind(" ", 0, PREVIEW_CHARS)
         desc, full = desc[: cut if cut > PREVIEW_CHARS // 2 else PREVIEW_CHARS].rstrip() + "…", False
     fields["description"] = desc
-    years = stated_years(p.description)
+    asked = graduation_years(f"{p.title}\n{p.description or ''}")
     return PostingOut(
         **fields,
         score=display_score(p, prefs),
@@ -77,8 +78,9 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         source_label=label,
         source_link=link,
         origin=origin_of(p.source),
-        experience_years=years,
-        over_level=over_level(years, prefs.level),
+        experience_years=stated_years(p.description),
+        graduates=graduates(*asked) if asked else None,
+        not_for_you=not_for_you(p, prefs),
         description_full=full,
         unverified_days=unverified_days(p),
     )

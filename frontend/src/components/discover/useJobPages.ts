@@ -60,7 +60,7 @@ export function useJobPages(query: PostingQuery | null): JobPages {
       const { counts, items, total, waiting, reviewed_below } = h.page
       const left = items.filter((x) => x.id !== p.id)
       const mine = left.length < items.length
-      const unreviewed = p.ai_score === null && !p.over_level // which of the groups below the minimum score it was in, if not here
+      const unreviewed = p.ai_score === null && !p.not_for_you // which of the groups below the minimum score it was in, if not here
       return {
         ...h,
         page: {

@@ -49,7 +49,8 @@ export interface Posting {
   score: number
   /** Years of experience the description asks for, when it says. */
   experience_years: number | null
-  over_level: boolean // asks for more experience than your level: the AI doesn't review it
+  graduates: string | null // who it's for, when it says: "2026 graduates", "graduates up to 2027"
+  not_for_you: string | null // why, when it isn't: it asks for too much experience or other graduation years. The AI skips it
   /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
   description_full: boolean
   /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */

@@ -75,6 +75,21 @@ def test_ai_excerpt_keeps_the_requirements_of_long_descriptions():
     assert "4+ years of experience" in fit.job_excerpt(no_heading)
 
 
+def test_ai_excerpt_finds_what_a_job_asks_for_under_any_heading():
+    """There was no "Requirements" in this one, so the AI judged it by the company's introduction."""
+    jd = "\n".join([
+        "Acme is a global technology leader. " * 20, "Job Summary:", "We hire engineers for a one-year programme.",
+        "Your Responsibilities:", *[f"Take part in rotation {n} of the programme and report on it to your manager." for n in range(40)],
+        "The Essentials - You Will Have:", "B.E. graduates from the 2026 batch", "Basic understanding of C and C++",
+        "We are an equal opportunity employer and require no fees.", "Our benefits package includes insurance for employees with experience."])
+    ex = fit.job_excerpt(jd, 1500, 300)
+    lines = ex.splitlines()
+    assert len(jd) > 4000 and len(ex) <= 1500 and ex.startswith("Acme is a global technology leader.")
+    at = lines.index("The Essentials - You Will Have:")  # with its heading, in its place, and none of the boilerplate
+    assert lines[at + 1 : at + 3] == ["B.E. graduates from the 2026 batch", "Basic understanding of C and C++"]
+    assert "Your Responsibilities:" in lines[:at] and "rotation 0" in ex and "equal opportunity" not in ex and "insurance" not in ex
+
+
 # ------------------------------------------------------------------ the AI review
 class LenientAI(FakeLLM):
     """Rates every job 90, as an over-generous model might; records what it was shown."""
@@ -124,7 +139,7 @@ def test_review_now_sees_requirements_and_caps_jobs_above_your_level(client, db)
     jobs = {j["title"]: j for j in client.get("/api/jobs?status=all", headers=h).json()["items"]}
     assert jobs[mid.title]["ai_score"] == 90
     skipped = jobs[senior.title]
-    assert skipped["ai_score"] is None and skipped["over_level"] and skipped["score"] <= 35
+    assert skipped["ai_score"] is None and skipped["not_for_you"] == "Asks for 5+ years of experience" and skipped["score"] <= 35
     assert skipped["experience_years"] == 5
     capped = jobs[earlier.title]
     assert capped["ai_score"] == 35 and capped["ai_gaps"][0] == "Asks for 4+ years of experience"

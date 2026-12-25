@@ -205,7 +205,7 @@ def test_jobs_above_your_level_are_shown_capped_and_not_waiting_for_the_ai(clien
     h, me = _me(client)
     _posting(db, me, "Backend Engineer", "5+ years of experience building services.", 80)
     p = client.get("/api/jobs?status=all", headers=h).json()["items"][0]
-    assert p["over_level"] is True and p["score"] <= 35 and p["ai_score"] is None
+    assert p["not_for_you"] and p["score"] <= 35 and p["ai_score"] is None
 
 
 def test_match_prompt_is_lean():
