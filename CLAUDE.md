@@ -324,4 +324,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 24 Dec, up to and including #80.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 25 Dec, up to and including #81.
