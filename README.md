@@ -233,7 +233,7 @@ Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `cla
 
 ### Free AI backups
 
-When Claude Code hits a usage limit (or the Anthropic API fails), the app moves on to free backups, in the order `AI_BACKUPS` lists them (`groq,cloudflare` by default), and goes back to Claude Code once its limit resets. A provider that hits its limit rests until then: Claude Code's message says when, and the APIs send a retry time. **Settings → Backups and status** shows which provider answers and which are resting.
+When Claude Code hits a usage limit (or the Anthropic API fails), the app moves on to free backups, in the order `AI_BACKUPS` lists them (`groq,cloudflare` by default), and goes back to Claude Code once its limit resets. A provider that hits its limit rests until then: Claude Code's message says when, and Groq sends a retry time. Cloudflare doesn't say, and its allowance can come back hours after midnight UTC, when it should, so the app asks again after an hour. **Settings → Backups and status** shows which provider answers and which are resting.
 
 | Backup | Free allowance | Key in `backend/.env` |
 |---|---|---|

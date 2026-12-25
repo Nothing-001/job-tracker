@@ -214,7 +214,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   AI. **Kush wants results without Claude as close to Claude's as possible (24 Dec)**, so a change to a prompt or a model is
   measured on the backups too, against Claude's stored answers. Each backup has a model for judging jobs (`JUDGING`: Qwen 3.8)
   and one for the rest (gpt-oss-120b), with a free allowance each (Groq, per model: 100 requests and 200,000 tokens a day,
-  7,000 to 8,000 a minute; Cloudflare: 10,000 Neurons). Measured on 36 jobs Claude had scored: Qwen 6.9 points away (rank
+  7,000 to 8,000 a minute; Cloudflare: 10,000 Neurons, back at midnight UTC by its own account, but still refused at 09:03 UTC
+  on 25 Dec, so it's asked again every hour). Measured on 36 jobs Claude had scored: Qwen 6.9 points away (rank
   correlation 0.90), gpt-oss 13.3 (0.64), Claude against itself 3.3. What didn't help: asking for the reasons before the score
   (Qwen got too generous: 13.8), past scores as examples for the look at titles, a fixed correction, and a model on the laptop
   that learns from past reviews (0.55 on jobs picked by keywords, but 0.18 on ones picked at random: test on random ones).
