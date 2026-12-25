@@ -215,12 +215,15 @@ def test_a_placement_cells_mail_is_read_by_rule(client, google, db):
         html=f'<a href="https://joinsuperset.com">Superset</a><a href="{tracked}">View and apply</a>')
     google.messages["c2"] = gmail_message(
         "c2", sender, "Example Placement Unit :: Application submitted: Acme Motors's Firmware Engineer", "Application Submitted Successfully!")
+    google.messages["c3"] = gmail_message(  # one without a web page in it
+        "c3", sender, "Example Placement Unit :: Open for application - Plain's Job Profile : Data Engineer", f"Apply here: {tracked.replace('4d9efc5b', '7c1b')}")
     r = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()
-    assert "joinsuperset.com" in google.queries[-1] and r["postings"] == 1 and not any("Rao" in asked for asked in ai.calls)
-    p = db.query(JobPosting).one()
+    assert "joinsuperset.com" in google.queries[-1] and r["postings"] == 2 and not any("Rao" in asked for asked in ai.calls)
+    p, plain = db.query(JobPosting).order_by(JobPosting.title.desc())
     assert (p.title, p.company, p.url, p.source) == ("Founder's Office Engineer", "Rao's Motors", job, "alert:superset")
+    assert (plain.company, plain.url) == ("Plain", job.replace("4d9efc5b", "7c1b"))
     assert "Skills: Python" in p.description and p.pay["min"] == 900_000  # the email is its description, pay included
-    assert client.get("/api/jobs", headers=h).json()["items"][0]["source_label"] == "Campus placement alert"
+    assert {j["source_label"] for j in client.get("/api/jobs", headers=h).json()["items"]} == {"Campus placement alert"}
     applied = _apps(client, h)["Acme Motors"]
     assert (applied["role"], applied["status"]) == ("Firmware Engineer", "applied")
 

@@ -128,7 +128,8 @@ def parse_gmail_message(msg: dict) -> ParsedEmail:
     page = "\n".join(html)
     text = "\n".join(plain).strip() or html_to_text(page)
     anchors = [(_direct(href), said, after) for href, said, after in html_anchors(page)]
-    links = list(dict.fromkeys(href for href, _, _ in anchors)) or re.findall(r"https?://[^\s<>\"')\]]+", text)[:50]
+    links = list(dict.fromkeys(href for href, _, _ in anchors)) or [
+        _direct(x) for x in re.findall(r"https?://[^\s<>\"')\]]+", text)[:50]]
     date = parse_iso(int(msg["internalDate"])) if msg.get("internalDate") else None
     return ParsedEmail(
         gmail_id=msg["id"],
