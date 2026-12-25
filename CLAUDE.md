@@ -105,8 +105,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 
 ## Conventions
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0011`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0011 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0012`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0012 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
@@ -199,6 +199,16 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   No lookup or AI review is spent on it, and a check doesn't count it as new. Kush asked for this on 23 Dec: 701 of
   his 1,719 jobs in New asked for that much. The same rule hides internships, by the title (`fit.is_internship`), when he
   turns `hide_internships` on; it's off by default. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
+- Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027")
+  from its title and text. When the year in Your details isn't among them, the job is shown with a tag, scores 35 at most and gets
+  no AI review, like one above your level that you've chosen to see: `matching.not_for_you` decides both. Kush asked for it on 25
+  Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first.
+- What the AI reads of a job (`fit.job_excerpt`, `prompts.MATCH_EXCERPT`): 3,200 characters, chosen line by line: the opening, the
+  lines that ask for something with the heading above them, then what else fits, without boilerplate. Until 25 Dec it looked for
+  known headings, and for 3 in 10 open jobs (4 in 10 of those at 50 or more) found none, so the AI saw only the opening: that's
+  why two jobs for other graduation years had 83 and 86. When a review says the posting is "cut off", look here first. To check a
+  change, have Claude score random long postings from the excerpt and from the whole text (24 on 25 Dec: 2.9 points apart, before
+  6.3). Reviews from an opening are marked `ai_by = 'opening'` (migration 0011) and made again.
 - Pay (`services/pay_estimates.py`, #79): every check keeps the rupee pay that engineering jobs in India state, also of jobs
   that don't fit the search (`stated_pay`, `postings.keep_stated_pay`), and an estimate is made beside the 8 figures most
   like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request. A free backup
@@ -324,4 +334,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 25 Dec, up to and including #81.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 25 Dec, up to and including #82.

@@ -28,7 +28,7 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
   return (
     <div className="card posting">
       <ScorePill score={p.score} ai={p.ai_score !== null}
-        title={p.ai_score === null && p.over_level ? 'Keyword match score. The AI skips jobs that ask for more experience than your level.' : undefined} />
+        title={p.ai_score === null && p.not_for_you ? `Keyword match score. The AI skips this job. ${p.not_for_you}.` : undefined} />
       <div className="item-main">
         <div className="item-title">
           <span className="item-name">{p.title}</span>
@@ -78,6 +78,14 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
                 {' '}
                 <span className="tag exp-tag" title="Years of experience the description asks for">
                   asks {p.experience_years}+ yrs
+                </span>
+              </>
+            )}
+            {p.graduates && (
+              <>
+                {' '}
+                <span className="tag exp-tag" title="Read from its text. A job for other years than yours (Settings → Your details) stays below your minimum score.">
+                  for {p.graduates}
                 </span>
               </>
             )}

@@ -131,11 +131,11 @@ def test_a_job_has_the_same_score_wherever_it_is_shown(client, me, db):
     _prefs(client, h, locations=["Noida", "India"], level="fresher", hide_over_level=False)
     p = _store(db, uid, location="Chennai, India", description="Python. 5+ years of experience.")
     shown = client.get("/api/jobs", headers=h).json()["items"][0]
-    assert (shown["score"], shown["outside_cities"], shown["over_level"]) == (25.0, True, True)
+    assert (shown["score"], shown["outside_cities"], shown["not_for_you"]) == (25.0, True, "Asks for 5+ years of experience")
 
     def same(job):
-        return {k: job[k] for k in ("score", "outside_cities", "over_level")} == {
-            k: shown[k] for k in ("score", "outside_cities", "over_level")}
+        return {k: job[k] for k in ("score", "outside_cities", "not_for_you")} == {
+            k: shown[k] for k in ("score", "outside_cities", "not_for_you")}
 
     assert same(client.get("/api/ranking/next", headers=h).json())
     assert same(client.post(f"/api/jobs/{p.id}/pay", headers=h).json())

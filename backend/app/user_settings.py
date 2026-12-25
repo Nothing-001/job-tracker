@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, PrivateAttr, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -130,6 +130,11 @@ class Preferences(BaseModel):
     digest_hour: int = Field(default=8, ge=0, le=23)
     time_zone: Zone = Field(default="", max_length=64)  # where you are, for the morning summary
     ghost_after_days: int = Field(default=28, ge=0, le=180)  # suggest "ghosted" after this long with no reply; 0 = off
+    _graduates_in: int | None = PrivateAttr(None)  # from Your details (preferences_of): some jobs are for other years only
+
+    @property
+    def graduates_in(self) -> int | None:
+        return self._graduates_in
 
     @field_validator("roles", "locations", "exclude_keywords")
     @classmethod
@@ -192,4 +197,8 @@ def zone_of(prefs: Preferences, fallback: str | None = None):
 
 
 def preferences_of(db: Session, user: User) -> Preferences:
-    return Preferences.model_validate(get_user_settings(db, user).preferences or {})
+    settings = get_user_settings(db, user)
+    prefs = Preferences.model_validate(settings.preferences or {})
+    year = re.search(r"20\d\d", str((settings.profile or {}).get("graduation_year") or ""))
+    prefs._graduates_in = int(year[0]) if year else None
+    return prefs

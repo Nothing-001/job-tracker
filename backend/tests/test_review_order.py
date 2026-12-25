@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.llm import LLM, LLMLimitError
 from app.models import JobPosting, User, utcnow
+from app.security import create_access_token
 from app.services import matching
 from app.services.matching import ai_rerank, look_at_titles, review_candidates
 from app.user_settings import preferences_of
@@ -56,6 +57,28 @@ def test_every_new_title_is_looked_at_once_newest_first(db, me, job, monkeypatch
     assert line in ai.calls[-1] and "Python SQL backend" in ai.calls[-1] and "Python." not in ai.calls[-1]  # no descriptions
 
 
+def test_a_job_for_other_graduation_years_stays_below_your_minimum(client, db, me, job):
+    """Claude gave one for the 2026 batch 83: a good match in all but the year. The year in Your details decides."""
+    scored = job("Trainee", description="Python. B.E. graduates from the 2026 batch.", ai_score=83, ai_gaps=["Check that 2027 is fine"], ai_by="groq")
+    said = job("Developer", description="For 2025 and 2026 graduates only.", ai_score=60, ai_gaps=["Only for 2026 graduates"])
+    new, mine = job("Software Intern", description="Year of Graduation 2028"), job("Engineer (Batch 2027)", ai_score=80)
+
+    def row(p):
+        jobs = client.get("/api/jobs?status=new", headers=h).json()["items"]
+        return next((j["score"], j["graduates"], j["not_for_you"], j["ai_gaps"]) for j in jobs if j["id"] == p.id)
+
+    h = {"Authorization": f"Bearer {create_access_token(me)}"}
+    assert row(scored) == (83, "2026 graduates", None, ["Check that 2027 is fine"])  # until the app knows your year
+    client.put("/api/settings/profile", json={"graduation_year": "2027"}, headers=h)
+    why = "For 2026 graduates; you graduate in 2027"
+    assert row(scored) == (35, "2026 graduates", why, [why, "Check that 2027 is fine"])
+    assert row(said)[0] == 35 and row(said)[3] == ["Only for 2026 graduates"]  # said once
+    assert row(mine)[:3] == (80, "2027 graduates", None)
+    ai, prefs = JobsAI(), preferences_of(db, me)
+    _look(db, me, ai)
+    assert ai_rerank(db, me, ai, prefs, 12) == 0 and not ai.asked and new.ai_score is None  # no AI is spent on one
+
+
 def test_a_job_that_asks_for_no_experience_says_so(db, me, job):
     p, ai = job("Engineer", description="Python. 0-1 years of experience."), JobsAI()
     _look(db, me, ai)
@@ -100,9 +123,10 @@ def test_claude_looks_again_at_what_a_backup_scored(db, me, job):
     new.ai_score, new.ai_by = None, None
     db.commit()
 
-    assert review_candidates(db, me, prefs, 12, again=True) == [strong, new, weak]  # by what's known of each so far
+    newer = job("Engineer, Newer")
+    assert review_candidates(db, me, prefs, 12, again=True) == [new, strong, newer, weak]  # in turn with jobs nobody has scored
     claude = JobsAI()
-    assert ai_rerank(db, me, claude, prefs, 12) == 3 and claude.about("review") == [[strong.id, new.id, weak.id]]
+    assert ai_rerank(db, me, claude, prefs, 12) == 4 and claude.about("review") == [[new.id, strong.id, newer.id, weak.id]]
     assert {(p.ai_score, p.ai_by) for p in (strong, new, weak)} == {(70, "anthropic_api")} and old.ai_score == 80
     assert ai_rerank(db, me, claude, prefs, 12) == 0  # once
 

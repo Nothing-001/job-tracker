@@ -276,7 +276,9 @@ class JobPosting(Base):
     fetched_at: Mapped[datetime] = mapped_column(default=utcnow)
     keyword_score: Mapped[float] = mapped_column(default=0.0)
     ai_score: Mapped[int | None]
-    ai_by: Mapped[str | None] = mapped_column(String(20))  # who reviewed it: a provider's name in llm.py; None before 24 Dec
+    # Who reviewed it: a provider's name in llm.py. None before 24 Dec 2026; "opening" for a review from a long job's opening
+    # alone (until 25 Dec), which Claude makes again as it does a backup's.
+    ai_by: Mapped[str | None] = mapped_column(String(20))
     ai_summary: Mapped[str | None] = mapped_column(String(500))
     ai_reasons: Mapped[list] = mapped_column(default=list)
     ai_gaps: Mapped[list] = mapped_column(default=list)

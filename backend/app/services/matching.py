@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
+from itertools import zip_longest
 
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
@@ -20,14 +21,14 @@ from ..models import Application, JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
 from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
-from .fit import over_level, stated_years
+from .fit import graduates, graduation_years, over_level, stated_years
 from .sources import RawPosting, describable
 
 log = logging.getLogger("uvicorn.error")
 
 Progress = Callable[[str, int, int], None]  # (phase, done, total)
 
-AI_CAP_OVER_LEVEL = 35  # the most a job asking for 3+ years can score for an intern, fresher or junior search
+CAP_NOT_FOR_YOU = 35  # the most a job can score that asks for too much experience, or for other graduation years
 MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
 MATCH_BATCH_SMALL = 2  # when a free backup answers: free tiers cap tokens per request
 TITLES_BATCH = 110  # titles per AI request
@@ -119,26 +120,36 @@ def promising(prefs: Preferences) -> Callable[[RawPosting], tuple]:
 
 
 # ------------------------------------------------------------------ the score shown
-def _with_years_gap(gaps: list, years: int | None) -> list:
-    """Name the experience a job asks for among its gaps, unless a gap already mentions years."""
-    if any(re.search(r"\byears?\b|\byrs?\b", g, re.I) for g in gaps):
-        return gaps
-    return [f"Asks for {years}+ years of experience", *gaps][:3]
+def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
+    """Why a job isn't one for you, whatever the AI or your keywords say: it asks for more experience than your level, or for
+    people who graduate in other years than you do (Your details). None for the rest. Worked out when it's used, so a change
+    to your level or your year counts at once."""
+    if over_level(years := stated_years(p.description), prefs.level):
+        return f"Asks for {years}+ years of experience"
+    asked = graduation_years(f"{p.title}\n{p.description or ''}")
+    if asked and prefs.graduates_in and not asked[0] <= prefs.graduates_in <= asked[1]:
+        return f"For {graduates(*asked)}; you graduate in {prefs.graduates_in}"
+    return None
 
 
-def at_level[N: (int, float)](p: JobPosting, score: N, level: str) -> N:
-    """A score as it counts for your level: a job asking for more experience than that is capped below the default "show
-    matches from" score, whatever the AI or your keywords say. Worked out when it's used, so changing your level counts
-    at once."""
-    return min(score, AI_CAP_OVER_LEVEL) if over_level(stated_years(p.description), level) else score
+def _named_first(why: str, gaps: list) -> list:
+    """The gaps, with why the job isn't for you before them, unless one of them already says so: it names the graduation
+    years the job asks for (the last year in `why` is yours), or years of experience."""
+    said = "|".join(re.findall(r"20\d\d", why)[:-1]) or r"\byears?\b|\byrs?\b"
+    return gaps if any(re.search(said, g, re.I) for g in gaps) else [why, *gaps][:3]
 
 
-def ai_verdict(p: JobPosting, level: str) -> tuple[int | None, list]:
-    """The AI's score and gaps as shown for your level, with the experience named among the gaps when it's too much."""
-    gaps, years = list(p.ai_gaps or []), stated_years(p.description)
+def capped[N: (int, float)](p: JobPosting, score: N, prefs: Preferences) -> N:
+    """A score as it counts for you: a job that isn't one for you stays below the default "show matches from" score."""
+    return min(score, CAP_NOT_FOR_YOU) if not_for_you(p, prefs) else score
+
+
+def ai_verdict(p: JobPosting, prefs: Preferences) -> tuple[int | None, list]:
+    """The AI's score and gaps as shown to you, with what keeps the job from being one for you named among the gaps."""
+    gaps, why = list(p.ai_gaps or []), not_for_you(p, prefs)
     if p.ai_score is None:
         return None, gaps
-    return at_level(p, p.ai_score, level), _with_years_gap(gaps, years) if over_level(years, level) else gaps
+    return capped(p, p.ai_score, prefs), _named_first(why, gaps) if why else gaps
 
 
 OUTSIDE_CITIES_PENALTY = 10  # points off a job in India but outside your cities, when you track all of India
@@ -152,11 +163,11 @@ def place_penalty(p: JobPosting, prefs: Preferences) -> int:
 
 def display_score(p: JobPosting, prefs: Preferences) -> float:
     """The score a job has everywhere it's shown, sorted by or counted as a strong match: the AI's (capped for a job
-    above your level), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap,
+    that isn't for you), else your ranker's score (services/ranking.py; the keyword score by default) with the same cap,
     less a few points for a job outside your cities when you track all of India. It always needs your settings: the
     same job without them would show a different score."""
     score = next(s for s in (p.ai_score, p.rank_score, p.keyword_score) if s is not None)
-    return max(0.0, at_level(p, float(score), prefs.level) - place_penalty(p, prefs))
+    return max(0.0, capped(p, float(score), prefs) - place_penalty(p, prefs))
 
 
 # ------------------------------------------------------------------ AI review
@@ -185,20 +196,15 @@ def answered[T: M.TitleFit | M.PayGuess](batch: Sequence[JobPosting], answers: l
             yield p, a
 
 
-def _above_level(p: JobPosting, prefs: Preferences) -> bool:
-    return over_level(stated_years(p.description), prefs.level)
-
-
 def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
-    """The AI hasn't reviewed this job, and would. A job that asks for more experience than your level (3+ years for an
-    intern, fresher or junior search) is left out: whatever the AI said, its score would be capped below the minimum
-    (AI_CAP_OVER_LEVEL), so a review would spend AI usage without changing what you see. So is a job whose description the
-    app has yet to read from its site: from a title the AI can only guess."""
+    """The AI hasn't reviewed this job, and would. A job that isn't for you is left out: whatever the AI said, its score
+    would be capped below the minimum, so a review would spend AI usage without changing what you see. So is a job whose
+    description the app has yet to read from its site: from a title the AI can only guess."""
     unread = not p.description and describable(p.source)
-    return p.ai_score is None and not unread and not _above_level(p, prefs)
+    return p.ai_score is None and not unread and not not_for_you(p, prefs)
 
 
-BY_A_BACKUP = JobPosting.ai_by.is_not(None) & JobPosting.ai_by.not_in(MAIN_PROVIDERS)  # in a query: Claude hasn't seen it
+BY_A_BACKUP = JobPosting.ai_by.is_not(None) & JobPosting.ai_by.not_in(MAIN_PROVIDERS)  # in a query: Claude should look again
 
 
 def _open_jobs(db: Session, user: User, statuses: list[str], which: ColumnElement[bool]) -> list[JobPosting]:
@@ -220,7 +226,7 @@ def look_at_titles(db: Session, user: User, llm: LLM, prefs: Preferences, progre
     reviews' than the keyword score does (a rank correlation of 0.6 against 0.25), and the backups' came next (0.5)."""
     resume = resume_text_for(db, user)
     new = [p for p in _open_jobs(db, user, ["new"], JobPosting.ai_score.is_(None))
-           if p.title_score is None and posting_visible(p, prefs) and not _above_level(p, prefs)][:TITLES_PER_CHECK]
+           if p.title_score is None and posting_visible(p, prefs) and not not_for_you(p, prefs)][:TITLES_PER_CHECK]
     if not resume.strip():
         return
     seen = 0
@@ -241,16 +247,21 @@ def look_at_titles(db: Session, user: User, llm: LLM, prefs: Preferences, progre
 def review_candidates(db: Session, user: User, prefs: Preferences, limit: int, again: bool = False) -> list[JobPosting]:
     """The next jobs for the AI to review, of those that still fit your settings: in turn the one whose title looked best
     to it (look_at_titles) and the one whose keywords match best, because each finds good jobs the other misses. Ones you
-    saved are reviewed even when they ask for more experience than your level.
+    saved are reviewed even when they aren't for you.
 
-    again: Claude can answer, so the jobs a free backup scored while it was away wait too, by that score."""
+    again: Claude can answer, so every second place goes to a job it should score better than it was (by a free backup while
+    it was away, or from a long job's opening), best score first."""
     waiting = [p for p in _open_jobs(db, user, ["new", "saved"], JobPosting.ai_score.is_(None))
                if p.status == "saved" or (posting_visible(p, prefs) and awaits_review(p, prefs))]
-    if again:
-        waiting += [p for p in _open_jobs(db, user, ["new", "saved"], BY_A_BACKUP) if p.status == "saved" or posting_visible(p, prefs)]
     by_keywords = sorted(waiting, key=lambda p: p.keyword_score if p.rank_score is None else p.rank_score, reverse=True)
-    by_title = sorted(by_keywords, key=lambda p: next((s for s in (p.ai_score, p.title_score) if s is not None), -1), reverse=True)
-    return list(dict.fromkeys(p for pair in zip(by_title, by_keywords, strict=True) for p in pair))[:limit]
+    by_title = sorted(by_keywords, key=lambda p: -1 if p.title_score is None else p.title_score, reverse=True)
+    line = list(dict.fromkeys(p for pair in zip(by_title, by_keywords, strict=True) for p in pair))
+    if again:
+        scored = [p for p in _open_jobs(db, user, ["new", "saved"], BY_A_BACKUP)
+                  if p.status == "saved" or (posting_visible(p, prefs) and not not_for_you(p, prefs))]
+        scored.sort(key=lambda p: p.ai_score or 0, reverse=True)
+        line = [p for pair in zip_longest(line, scored) for p in pair if p]
+    return line[:limit]
 
 
 def _review(llm: LLM, resume: str, prefs: Preferences, batch: list[JobPosting]) -> int:

@@ -144,6 +144,19 @@ def test_estimates_from_the_ais_memory_go_and_stated_pay_stays(empty):
         assert [p.pay and p.pay["source"] for p in db.scalars(select(JobPosting).order_by(JobPosting.id))] == ["posting", None, None, None]
 
 
+def test_reviews_made_from_a_long_jobs_opening_are_made_again(empty):
+    _to(empty, "0010")
+    _run(empty, USER)
+    with empty.begin() as c:
+        for i, (score, length, by) in enumerate([(60, 4000, None), (60, 4000, "claude_code"), (20, 4000, None), (60, 900, None), (None, 4000, None)]):
+            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, ai_gaps, "
+                           "status, ai_score, description, ai_by) VALUES (1, 'lever:acme', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', 'new', :s, :d, :b)"),
+                      {"k": f"k{i}", "s": score, "d": "x" * length, "b": by})
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0011"):]
+    with empty.connect() as c:
+        assert list(c.execute(text("SELECT ai_by FROM job_postings ORDER BY id")).scalars()) == ["opening", "opening", None, None, None]
+
+
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
     """SQLite changes a column by copying the table and dropping the old one; with foreign keys on, the drop would
     delete every application of every user. Migrations run with them off."""

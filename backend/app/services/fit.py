@@ -145,6 +145,53 @@ def over_level(years: int | None, level: str) -> bool:
     return years is not None and level in EARLY_LEVELS and years >= 3
 
 
+# The years a job wants people to graduate in: "intended for 2026 and 2025 graduates only", "Year of Graduation 2028", "2026
+# pass outs", "graduating by Spring 2027". A year next to anything else means something else: an internship's start, a
+# posting date.
+_MONTH = r"(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?,?|spring|summer|fall|autumn|winter)"
+_SOME_YEARS = re.compile(rf"20[23]\d(?:[^\S\n]*(?:[,/&\u2010-\u2015-]|\b(?:and|or|to)\b)[^\S\n]*(?:(?:and|or)[^\S\n]+)?"
+                         rf"(?:{_MONTH}[^\S\n]+)?20[23]\d)*(?!\d)", re.I)
+_GRADUATES = r"(?:graduat(?:e|es|ing|ed|ion)|grads?|batch(?:es)?|pass(?:ed|ing)?[ -]?outs?|campus hires?)(?![a-z])"
+_THEN_GRADUATES = re.compile(
+    rf"[^\S\n]+(?:(?:university|college|campus|engineering|fresh|new|[bm]\.?(?:tech|e)\.?)[^\S\n]+){{0,2}}{_GRADUATES}", re.I)
+_GRADUATES_IN = re.compile(
+    rf"\b(?:{_GRADUATES}|class of|passing|yop)((?:[^\S\n]*(?:[:(\u2010-\u2015-]|\b(?:of|in|from|the|year|date|is|on|or|before|after|by|"
+    rf"than|no|later|between|since|until|end|expected|{_MONTH})(?![a-z])))*)[^\S\n]*$", re.I)
+_A_DATE = re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?[^\S\n]+{_MONTH}[^\S\n]+$", re.I)  # "Posted 10 Dec 2026 Graduate Engineer"
+_OR_LATER = re.compile(r"[^\S\n]*(?:\+|(?:or|and|&)?[^\S\n]*(?:later|after|onwards?|above)\b)", re.I)
+_OR_EARLIER = re.compile(r"[^\S\n]*(?:or|and|&)[^\S\n]*(?:earlier|before)\b", re.I)
+_JUST_A_WISH = re.compile(r"[^.;\n]{0,40}\b(?:preferred|preferably|a plus)\b", re.I)
+
+
+@lru_cache(maxsize=4096)
+def graduation_years(text: str) -> tuple[int, int] | None:
+    """The first and the last year a job wants people to graduate in; None when it doesn't say. 0 and 9999 stand for "or
+    earlier" and "or later". A text that says it more than once counts as the span of them all: rather let a job through
+    than keep one from you."""
+    first, last = 9999, 0
+    for years in _SOME_YEARS.finditer(text):
+        before, after = text[max(0, years.start() - 60) : years.start()], text[years.end() : years.end() + 60]
+        led = _GRADUATES_IN.search(before)
+        if not led and (_A_DATE.search(before) or not _THEN_GRADUATES.match(after)):
+            continue
+        if before[-1:].isalnum() or _JUST_A_WISH.match(after):
+            continue
+        how, named = led[1].lower().split() if led else [], [int(y) for y in re.findall(r"20[23]\d", years[0])]
+        until = {"by", "before", "until"} & set(how) or "no later than" in " ".join(how) or _OR_EARLIER.match(after)
+        since = {"after", "since"} & set(how) or _OR_LATER.match(after)
+        first, last = min(first, 0 if until else min(named)), max(last, 9999 if since else max(named))
+    return (first, last) if last else None
+
+
+def graduates(first: int, last: int) -> str:
+    """Those years in words: "2026 graduates", "2025–2026 graduates", "graduates up to 2027", "graduates from 2028"."""
+    if first == 0:
+        return f"graduates up to {last}"
+    if last == 9999:
+        return f"graduates from {first}"
+    return f"{first} graduates" if first == last else f"{first}\u2013{last} graduates"
+
+
 # ------------------------------------------------------------------ remote roles
 # What's left of a remote location once these words are removed is the place it's tied to: "Remote - Ireland",
 # "Remote-Friendly (Travel Required) | San Francisco, CA". A bare "Remote" names no place.
@@ -166,27 +213,53 @@ def remote_open_to_india(location: str) -> bool:
 
 
 # ------------------------------------------------------------------ what the AI reviewer reads
-_REQ_HEAD = re.compile(
-    r"^[ \t]*(?:[#*•·\-–]+[ \t]*)?(?:(?:basic|minimum|preferred|required|key|desired|must[- ]have)[ \t]+)?"
-    r"(?:requirements?|qualifications?|what you(?:'|’)ll need|what you need|what you(?:'|’)ll bring|"
-    r"what we(?:'|’)re looking for|what we look for|who you are|you have|you bring|about you|your profile|"
-    r"skills (?:and|&) experience|experience required|required experience|eligibility|must haves?)\b[^\n]{0,60}$",
-    re.I | re.M,
-)
-_YEARS_LINE = re.compile(r"\d\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?(?:years?|yrs?)\b", re.I)
+# A line that says who the job is for, and one that's the same in every posting of a company.
+_ASKS = re.compile(
+    r"experience|\b(?:years?|yrs?)\b|degree|bachelor|master['\u2019]?s\b|\b[bm]\.?\s?(?:tech|e|sc)\b|graduat|\bbatch|pass(?:ed|ing)?[ -]?outs?|"
+    r"enrol|students?\b|fresher|skill|knowledge|proficien|familiar|understanding of|expert|eligib|qualif|requir|must|hands[- ]on|"
+    r"fluen|certif|abilit|able to|background in|exposure to|strong", re.I)
+_BOILERPLATE = re.compile(
+    r"equal (?:employment )?opportunit|regardless of|without regard|discriminat|\brace\b|religio|sexual|veteran|disabilit|accommodat|"
+    r"inclusi|diversity|insurance|parental|wellness|wellbeing|well-being|perks|privacy|fraud|scam|recruitment agenc|"
+    r"founded in|our mission|our purpose|our values|we believe|fortune \d|awards?\b|headquarter|recruiters? will|apply now|talent community", re.I)
+_SENTENCES = re.compile(r"(?<=[.;!?])\s+")
+
+
+def _is_heading(line: str) -> bool:
+    return len(line) <= 60 and line[:1].isalnum() and line[-1] not in ".;,"
 
 
 def job_excerpt(text: str | None, limit: int = 4000, head: int = 1600) -> str:
-    """The part of a long description the AI reads: the opening, then the requirements section (where years of
-    experience and must-have skills usually are). Short descriptions are sent whole."""
+    """The part of a long description the AI reads: its opening, then the lines that say who the job is for, each with the
+    heading above it, then what else fits of what isn't boilerplate; all in their own order. Short ones are sent whole.
+
+    It used to look for a heading like "Requirements". For three jobs in ten there was none it knew ("The Essentials - You
+    Will Have"), and the AI judged them by their opening alone."""
     t = (text or "").strip()
     if len(t) <= limit:
         return t
-    starts = [m.start() for m in _REQ_HEAD.finditer(t)]
-    later = [s for s in starts if s >= head]
-    if later:
-        return f"{t[:head].rstrip()}\n…\n{t[later[0] : later[0] + limit - head].strip()}"
-    if starts:  # the requirements begin early: a straight cut covers them
-        return t[:limit]
-    lines = [line.strip() for line in t[head:].splitlines() if _YEARS_LINE.search(line)]
-    return t[:head].rstrip() + ("\n…\n" + "\n".join(lines)[: limit - head] if lines else "")
+    parts = [s for line in t.splitlines() if line.strip() for s in (_SENTENCES.split(line.strip()) if len(line) > 300 else [line.strip()])]
+    boilerplate = [bool(_BOILERPLATE.search(p)) for p in parts]
+    chosen: dict[int, str] = {}
+    room = limit
+
+    def take(i: int) -> None:
+        nonlocal room
+        above = next((j for j in range(i - 1, max(-1, i - 25), -1) if _is_heading(parts[j])), None)
+        for j in (above, i):
+            if j is not None and j not in chosen and len(parts[j]) + 3 <= room:
+                chosen[j] = parts[j]
+                room -= len(parts[j]) + 3  # with its line break, and "…" where something was left out
+
+    order = [i for i, p in enumerate(parts) if not boilerplate[i]]
+    for i in order:
+        if limit - room >= head:
+            break
+        take(i)
+    for i in [i for i in order if _ASKS.search(parts[i])] + order:
+        take(i)
+    out, last = [], -1
+    for i in sorted(chosen):
+        out += ["\u2026"] * (i > last + 1) + [chosen[i]]
+        last = i
+    return "\n".join(out)
