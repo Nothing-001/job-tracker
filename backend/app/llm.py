@@ -9,7 +9,8 @@ endpoints only serve the owner account in this mode (see owner.py).
 
 Free backups (Groq and Cloudflare Workers AI by default, OpenRouter if listed; each has its own free key in .env) take over in that order
 when the main provider hits a usage limit or fails, and are the only AI other accounts get in `claude_code` mode.
-A provider that hits a limit rests until its limit resets (Claude Code says when; the APIs send Retry-After).
+A provider that hits a limit rests until its limit resets: Claude Code says when, Groq sends Retry-After, and one that
+doesn't say is asked again within the hour.
 
 Features call `LLM.ask` with the shape of the answer they want (ai_models.py) and get it back checked.
 """
@@ -417,14 +418,9 @@ def _error_text(r: httpx.Response) -> str:
         return (r.text or "")[:300]
 
 
-def _next_utc_midnight() -> float:
-    now = datetime.now(UTC)
-    return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp() + 60
-
-
-# Judging: jobs, and whether a text keeps to your facts. A free model that writes well can still judge badly, so the backups
-# have one for each.
-JUDGING = frozenset({"match", "compare", "titles", "pay", "check"})
+# Judging: jobs, emails, and whether a text keeps to your facts. A free model that writes well can still judge badly, so the
+# backups have one for each.
+JUDGING = frozenset({"match", "compare", "titles", "pay", "email", "check"})
 
 
 class OpenAICompatLLM(Provider):
@@ -508,12 +504,12 @@ class OpenAICompatLLM(Provider):
     def _refused(self, kind: str, r: httpx.Response) -> LLMError:
         why = _error_text(r)
         if kind == "limit":
-            wait, text = _retry_after(r), r.text.lower()
-            if wait is None and ("day" in text or "daily" in text):
-                until = _next_utc_midnight()
-            else:
-                until = time.time() + (600 if wait is None else wait)
-            return LLMLimitError(f"{self.label}: limit reached ({why})", until)
+            wait = _retry_after(r)
+            if wait is None:
+                # A guess, so a short one: Cloudflare says a day's allowance is back at midnight UTC, and on 25 Dec 2026 still
+                # refused nine hours later. A refused request costs nothing.
+                wait = 3600 if re.search(r"\bday\b|\bdaily\b", r.text, re.I) else 600
+            return LLMLimitError(f"{self.label}: limit reached ({why})", time.time() + wait)
         if kind == "down":
             return LLMLimitError(f"{self.label} is having trouble ({r.status_code})", time.time() + 120)
         if kind == "size":
@@ -616,7 +612,7 @@ class LLM:
             if not (writing and judging):
                 ready.append(m.label if ready else detail)
             if writing or judging:
-                part = "" if writing and judging else ", for writing" if writing else ", for judging jobs"
+                part = "" if writing and judging else ", for writing" if writing else ", for judging jobs and emails"
                 until = min(t for t in (writing, judging) if t)
                 waiting.append(f"{m.label} resting until {clock(until)} (limit reached{part})")
         if not ready:

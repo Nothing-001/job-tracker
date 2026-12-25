@@ -3,7 +3,7 @@
 import json
 import subprocess
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -117,10 +117,10 @@ def test_options_are_left_off_once_not_for_ever(monkeypatch):
 
 
 @pytest.mark.parametrize("status, message, kind, resets", [
-    (429, "Limit of 14400 requests per day reached", LLMLimitError, "midnight"),
-    (429, "Daily quota reached", LLMLimitError, "midnight"),
-    (429, "Too many requests", LLMLimitError, "ten minutes"),
-    (503, "overloaded", LLMLimitError, "two minutes"),
+    (429, "Limit of 14400 requests per day reached", LLMLimitError, 3600),  # nobody says when it ends, so it's asked again soon
+    (429, "you have used up your daily free allocation of 10,000 neurons", LLMLimitError, 3600),
+    (429, "Too many requests", LLMLimitError, 600),
+    (503, "overloaded", LLMLimitError, 120),
     (404, "No endpoints found matching your data policy", LLMError, None),
     (400, "Please reduce the length: maximum context length is 8192", LLMTooLargeError, None),
     (401, "Invalid API key", LLMError, None),
@@ -131,10 +131,7 @@ def test_each_refusal_tells_the_chain_what_to_do(monkeypatch, status, message, k
         groq().complete_json("sys", "prompt", {})
     assert type(e.value) is kind
     if resets:
-        seconds = e.value.until - time.time()
-        tomorrow = (datetime.now(UTC) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        expected = {"midnight": tomorrow.timestamp() + 60 - time.time(), "ten minutes": 600, "two minutes": 120}[resets]
-        assert abs(seconds - expected) < 5
+        assert abs(e.value.until - time.time() - resets) < 5
 
 
 def test_openrouter_never_routes_to_providers_that_train(monkeypatch):
@@ -268,7 +265,7 @@ def test_work_in_the_background_waits_for_a_limit_that_ends_soon(monkeypatch):
 
 def test_the_status_says_which_half_of_a_backup_rests(monkeypatch):
     chain, later = LLM([Member("claude_code", []), groq(judge="judge")]), time.time() + 3600
-    for resting, says in (({"groq judge"}, "limit reached, for judging jobs"), ({"groq big"}, "limit reached, for writing")):
+    for resting, says in (({"groq judge"}, "limit reached, for judging jobs and emails"), ({"groq big"}, "limit reached, for writing")):
         monkeypatch.setattr(L, "_resting", dict.fromkeys(resting, later))
         ok, detail = chain.status()
         assert ok and "backups: Groq" in detail and f"Groq resting until {L.clock(later)} ({says})" in detail
@@ -291,7 +288,7 @@ def test_backups_come_from_settings_in_order(monkeypatch):
     monkeypatch.setattr(s, "cloudflare_account_id", "acct")
     cf = L.backups(s)[-1]
     assert cf.name == "cloudflare" and "/accounts/acct/ai/v1/chat/completions" in cf.url
-    judging, others = ("match", "titles", "pay", "check"), ("tailor", "email")
+    judging, others = ("match", "titles", "pay", "email", "check"), ("tailor", "outreach")
     assert {cf.model_for(t) for t in judging} == {s.cloudflare_judge_model} and {cf.model_for(t) for t in others} == {s.cloudflare_model}
     assert [m.name for m in L.get_llm().members][1:] == ["openrouter", "groq", "cloudflare"]
 

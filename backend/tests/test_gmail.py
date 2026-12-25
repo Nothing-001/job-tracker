@@ -1,6 +1,6 @@
 import threading
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 import httpx
 
@@ -168,6 +168,7 @@ def test_status_never_moves_backwards(client, h, google):
 
 class EmailAI(FakeLLM):
     def complete_json(self, system, prompt, schema, **kw):
+        self.calls.append(prompt)
         if "postings" in schema["properties"]:
             return {
                 "emails": [
@@ -197,6 +198,34 @@ def test_sync_with_ai_extracts_times_and_alert_postings(client, google, db):
     p = db.query(JobPosting).one()
     assert (p.company, p.source) == ("Zomato", "alert:linkedin")
     assert all(e["processed_by"] == "ai" for e in client.get("/api/emails?include_other=true", headers=h).json())
+
+
+def test_a_placement_cells_mail_is_read_by_rule(client, google, db):
+    """Its system writes the company and the role in the subject, so there's nothing for the AI to get wrong."""
+    ai = EmailAI()
+    app.dependency_overrides[get_llm] = lambda: ai
+    h = register(client)
+    acct = connect_gmail(client, h, google)
+    sender = "Superset <notifications@joinsuperset.com>"
+    job = "https://app.joinsuperset.com/students/jobprofiles?currentJobId=4d9efc5b"
+    tracked = f"https://nq5tpn49.r.us-west-2.awstrack.me/L0/{quote(job, safe=':=')}/1/0101-000000/25Wt=474"
+    google.messages["c1"] = gmail_message(
+        "c1", sender, "Example Placement Unit :: Open for application - Rao's Motors's Job Profile : Founder's Office Engineer",
+        "New Job Opening! Dear Student, applications are now being accepted. CTC: 9 LPA. Skills: Python.",
+        html=f'<a href="https://joinsuperset.com">Superset</a><a href="{tracked}">View and apply</a>')
+    google.messages["c2"] = gmail_message(
+        "c2", sender, "Example Placement Unit :: Application submitted: Acme Motors's Firmware Engineer", "Application Submitted Successfully!")
+    google.messages["c3"] = gmail_message(  # one without a web page in it
+        "c3", sender, "Example Placement Unit :: Open for application - Plain's Job Profile : Data Engineer", f"Apply here: {tracked.replace('4d9efc5b', '7c1b')}")
+    r = client.post(f"/api/gmail/accounts/{acct['id']}/sync", headers=h).json()
+    assert "joinsuperset.com" in google.queries[-1] and r["postings"] == 2 and not any("Rao" in asked for asked in ai.calls)
+    p, plain = db.query(JobPosting).order_by(JobPosting.title.desc())
+    assert (p.title, p.company, p.url, p.source) == ("Founder's Office Engineer", "Rao's Motors", job, "alert:superset")
+    assert (plain.company, plain.url) == ("Plain", job.replace("4d9efc5b", "7c1b"))
+    assert "Skills: Python" in p.description and p.pay["min"] == 900_000  # the email is its description, pay included
+    assert {j["source_label"] for j in client.get("/api/jobs", headers=h).json()["items"]} == {"Campus placement alert"}
+    applied = _apps(client, h)["Acme Motors"]
+    assert (applied["role"], applied["status"]) == ("Firmware Engineer", "applied")
 
 
 def test_expired_grant_marks_account_for_reconnect(client, h, google, db):

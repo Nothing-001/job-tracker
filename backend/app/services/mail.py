@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from email.utils import parseaddr
 from functools import cached_property
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..clock import utcnow
 from ..textutil import html_anchors, html_to_text, parse_iso
@@ -19,7 +19,7 @@ PLATFORM_DOMAINS = (
     "smartrecruiters.com", "icims.com", "successfactors.com", "taleo.net", "jobvite.com", "workable.com",
     "recruitee.com", "bamboohr.com", "zohorecruit.com", "keka.com", "darwinbox.in", "freshteam.com",
     "hackerrank.com", "hackerearth.com", "codesignal.com", "codility.com", "mettl.com", "mercer.com", "shl.com",
-    "imocha.io", "testgorilla.com", "hirevue.com", "interviewbit.com", "glider.ai", "superset.com",
+    "imocha.io", "testgorilla.com", "hirevue.com", "interviewbit.com", "glider.ai",
     "cloud.oracle.com", "oraclecloud.com",  # Oracle Recruiting Cloud sends mail for JPMorgan and many others
 )
 JOB_BOARD_DOMAINS = (
@@ -42,6 +42,13 @@ NOISE_SENDERS = (
     "editors-noreply@linkedin.com", "linkedin@em.linkedin.com",
 )
 NOISE_DOMAINS = ("em.linkedin.com", "e.linkedin.com")
+
+# Superset, which colleges run placements on, writes the company and the role in the subject. Asked about these, the AI
+# called an opening a job alert, other mail or even an application you'd sent, so the rules read them:
+#   "BITS Placement Unit :: Open for application - V-Guard's Job Profile : Graduate Engineer Trainee"
+#   "BITS Placement Unit :: Application submitted: V-Guard's Graduate Engineer Trainee"
+_CAMPUS_OPENING = re.compile(r":: Open for application - (?P<company>.+)['’]s Job Profile\s*:\s*(?P<role>.+)$", re.I)
+_CAMPUS_APPLIED = re.compile(r":: Application submitted: (?P<company>.+?)['’]s (?P<role>.+)$", re.I)
 
 # Gmail search query that limits sync to likely job mail (sync never reads the rest of the inbox).
 JOB_QUERY = (
@@ -102,6 +109,15 @@ def _walk(part: dict, plain: list[str], html: list[str]) -> None:
         _walk(sub, plain, html)
 
 
+_TRACKED = re.compile(r"https://[\w.-]+\.awstrack\.me/L0/(https?:%2F%2F[^/]+)/", re.I)
+
+
+def _direct(href: str) -> str:
+    """Where a link goes, without the stop at Amazon's mail service that notes who opened it."""
+    tracked = _TRACKED.match(href)
+    return unquote(tracked[1]) if tracked else href
+
+
 def parse_gmail_message(msg: dict) -> ParsedEmail:
     payload = msg.get("payload") or {}
     headers = {h["name"].lower(): h["value"] for h in payload.get("headers", []) if "name" in h}
@@ -111,8 +127,9 @@ def parse_gmail_message(msg: dict) -> ParsedEmail:
     _walk(payload, plain, html)
     page = "\n".join(html)
     text = "\n".join(plain).strip() or html_to_text(page)
-    anchors = html_anchors(page)
-    links = list(dict.fromkeys(href for href, _, _ in anchors)) or re.findall(r"https?://[^\s<>\"')\]]+", text)[:50]
+    anchors = [(_direct(href), said, after) for href, said, after in html_anchors(page)]
+    links = list(dict.fromkeys(href for href, _, _ in anchors)) or [
+        _direct(x) for x in re.findall(r"https?://[^\s<>\"')\]]+", text)[:50]]
     date = parse_iso(int(msg["internalDate"])) if msg.get("internalDate") else None
     return ParsedEmail(
         gmail_id=msg["id"],
@@ -213,6 +230,10 @@ def is_person(e: ParsedEmail) -> bool:
 def classify_rules(e: ParsedEmail) -> str:
     subj = e.subject.lower()
     both = subj + "\n" + e.text[:6000].lower()
+    if _CAMPUS_OPENING.search(subj):
+        return "job_alert"
+    if _CAMPUS_APPLIED.search(subj):
+        return "application_received"
     if from_any(e.domain, JOB_BOARD_DOMAINS) and (_RX["alert_subject"].search(subj) or "alert" in e.from_email):
         return "job_alert"
     if _RX["rejection"].search(both):
@@ -263,6 +284,8 @@ def _clean_company(c: str) -> str | None:
 
 
 def guess_company(e: ParsedEmail) -> str | None:
+    if campus := _CAMPUS_APPLIED.search(e.subject):
+        return campus["company"]
     for rx in _SUBJECT_COMPANY:
         m = rx.search(e.subject)
         if m:
@@ -287,6 +310,8 @@ _NOT_A_ROLE = {"following", "above", "below", "same", "said", "this", "that", "y
 
 
 def guess_role(e: ParsedEmail) -> str | None:
+    if campus := _CAMPUS_APPLIED.search(e.subject) or _CAMPUS_OPENING.search(e.subject):
+        return campus["role"]
     for text in (e.subject, e.text[:2000]):
         for m in _ROLE.finditer(text):
             role = m.group(1).strip()
@@ -321,7 +346,11 @@ _NOT_A_TITLE = re.compile(
 
 
 def alert_postings_rules(e: ParsedEmail) -> list[dict]:
-    """Pull job links out of a job-alert email: the link text is the title; company and city follow it."""
+    """Pull job links out of a job-alert email: the link text is the title; company and city follow it. An opening from
+    your placement cell is one job, and the email is its description."""
+    if campus := _CAMPUS_OPENING.search(e.subject):
+        link = next((x for x in e.links if "joinsuperset.com/students/jobprofiles" in x), None)
+        return [{"title": campus["role"], "company": campus["company"], "location": "", "url": link, "description": e.text}]
     out: list[dict] = []
     seen: set[str] = set()
     for href, text, tail in e.anchors:

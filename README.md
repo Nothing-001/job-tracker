@@ -37,7 +37,7 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 | **Job search APIs** | **Adzuna** (India), with a free key for a personal job search; **Jooble** (India), with a key whose form asks for your phone number; **JSearch** and **SerpApi** (both Google for Jobs), each with a free key; **Apify**'s careers-site job database with a paid token (see [Job-search keys](#job-search-keys-optional-free)); the monthly **Hacker News "Who is hiring?"** thread, filtered to India and remote-friendly posts. |
 | **Remote-job feeds** | When you allow remote roles: **Himalayas**, **Remote OK**, **Jobicy**, **We Work Remotely** and **Arbeitnow**, keeping only jobs open to people in India, Asia or anywhere. |
 | **RSS / Atom feeds** | Any job feed you add. |
-| **Job-alert emails** | LinkedIn, Naukri, Indeed and Glassdoor don't allow automated reading, but their alert emails do the same job. So do Internshala, Unstop, Instahyre, Cutshort, Wellfound, foundit, hirist, iimjobs, Peerlist, apna, Shine, TimesJobs, Amazon, Google and Microsoft Careers, and any Workday company. Turn alerts on for your roles and cities; with Gmail connected, every job in them lands in Discover, read by the AI or, without it, straight from the email's links. |
+| **Job-alert emails** | LinkedIn, Naukri, Indeed and Glassdoor don't allow automated reading, but their alert emails do the same job. So do Internshala, Unstop, Instahyre, Cutshort, Wellfound, foundit, hirist, iimjobs, Peerlist, apna, Shine, TimesJobs, Amazon, Google and Microsoft Careers, and any Workday company. Turn alerts on for your roles and cities; with Gmail connected, every job in them lands in Discover, read by the AI or, without it, straight from the email's links. Openings your placement cell sends through Superset land there too, with the email as their description. |
 | **Import** | Paste a link or a job description on Discover. A job you already have isn't stored twice: it goes back to New, with its description and stated pay filled in if they were missing. |
 
 Discover → **Sources** opens with the last check in numbers and the sites it couldn't read, by what went wrong. Everything else opens a part at a time.
@@ -233,7 +233,7 @@ Calls the Messages API with `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`, default `cla
 
 ### Free AI backups
 
-When Claude Code hits a usage limit (or the Anthropic API fails), the app moves on to free backups, in the order `AI_BACKUPS` lists them (`groq,cloudflare` by default), and goes back to Claude Code once its limit resets. A provider that hits its limit rests until then: Claude Code's message says when, and the APIs send a retry time. **Settings → Backups and status** shows which provider answers and which are resting.
+When Claude Code hits a usage limit (or the Anthropic API fails), the app moves on to free backups, in the order `AI_BACKUPS` lists them (`groq,cloudflare` by default), and goes back to Claude Code once its limit resets. A provider that hits its limit rests until then: Claude Code's message says when, and Groq sends a retry time. Cloudflare doesn't say, and its allowance can come back hours after midnight UTC, when it should, so the app asks again after an hour. **Settings → Backups and status** shows which provider answers and which are resting.
 
 | Backup | Free allowance | Key in `backend/.env` |
 |---|---|---|
@@ -243,9 +243,9 @@ When Claude Code hits a usage limit (or the Anthropic API fails), the app moves 
 
 **As close to Claude as they get.** The backups were tested against Claude's own answers on 24 December 2026, and each does what it's best at:
 
-- **Judging** (job reviews, titles, pay, and whether a text keeps to your facts): **Qwen 3.8 27B** (`GROQ_JUDGE_MODEL`, `CLOUDFLARE_JUDGE_MODEL`). Over 36 jobs its scores were 7 points from Claude's on average and put the jobs in nearly the same order (0.90, where 1 is the same). gpt-oss-120b, which did this before, was 13 points away (0.64). Claude scoring a job twice differs by about 3.
+- **Judging** (job reviews, titles, pay, sorting emails, and whether a text keeps to your facts): **Qwen 3.8 27B** (`GROQ_JUDGE_MODEL`, `CLOUDFLARE_JUDGE_MODEL`). Over 72 jobs its scores were 9 points from Claude's on average and put the jobs in much the same order (0.85, where 1 is the same). gpt-oss-120b, which did this before, was 14 points away (0.69). Claude scoring a job twice differs by about 4. Of 60 emails it filed 50 as Claude had, and gpt-oss 34 (Claude a second time: 52).
 - **Pay.** On its own a free model prices jobs badly (53% off, on jobs whose pay was hidden from it). So it's also shown Claude's earlier estimates of the jobs most like the one it prices, and landed about 13% from Claude's own figure over 30 jobs.
-- **Writing, and everything else:** **gpt-oss-120b** (`GROQ_MODEL`, `CLOUDFLARE_MODEL`). It writes well but likes to add what would suit the job ("risk-focused summaries for business partners"). So a resume, letter, answer, pitch or email from a backup is read again by the judging model against your resume and facts, and what they don't say is taken out (`services/claims.py`). An application's texts list what went, and say so when nobody could check them. A tailored resume's before and after scores come from the judging model too.
+- **Writing:** **gpt-oss-120b** (`GROQ_MODEL`, `CLOUDFLARE_MODEL`). It writes well but likes to add what would suit the job ("risk-focused summaries for business partners"). So a resume, letter, answer, pitch or email from a backup is read again by the judging model against your resume and facts, and what they don't say is taken out (`services/claims.py`). An application's texts list what went, and say so when nobody could check them. A tailored resume's before and after scores come from the judging model too.
 
 **Claude looks again.** The app keeps who reviewed a job. When Claude can answer, jobs a backup scored join the line again, by the score they have, and Claude makes a backup's pay estimates again too.
 
@@ -261,7 +261,7 @@ Neither Groq nor Cloudflare trains on what you send. Google's free Gemini tier a
 
 The AI only gets work the rules can't do, and gets it in as few requests as possible:
 
-- **Email.** LinkedIn's account mail (connection requests, sign-in checks, billing, marketing) isn't read at all, and marketing that only matched the search on a word like "offer" is filed by the rules. Job-alert digests whose job links the rules can read (LinkedIn, Naukri, Indeed and others) are read by the rules. The AI sorts what's left, 8 emails per request.
+- **Email.** LinkedIn's account mail (connection requests, sign-in checks, billing, marketing) isn't read at all, and marketing that only matched the search on a word like "offer" is filed by the rules. Job-alert digests whose job links the rules can read (LinkedIn, Naukri, Indeed and others) are read by the rules, and so are your placement cell's openings on Superset. The AI sorts what's left, 8 emails per request.
 - **Job matching.** Jobs that ask for more experience than your level (3+ years for an intern, fresher or junior search) aren't sent: Discover hides them, or shows them with a score capped below the minimum if you've turned hiding off. The rest go 6 per request, with the resume compacted and each job cut to its opening and requirements. New titles go 110 per request, and pay estimates 12.
 - **Smaller model for extraction.** Job-alert digests the rules can't read and job pages you import use `CLAUDE_CODE_LIGHT_MODEL` (`haiku` by default; `ANTHROPIC_LIGHT_MODEL` with the API). Matching, email sorting and everything you ask for yourself use the main model. If your Claude Code doesn't offer the light model, the main one is used.
 

@@ -399,6 +399,6 @@ def _alert_jobs(parsed: list[ParsedEmail], found: _Sorted) -> list[RawPosting]:
     for p in parsed:
         if p.gmail_id not in read_by_ai and found.category(p) == "job_alert":
             raws += [RawPosting(source=sent_by[p.gmail_id], title=j["title"], company=j["company"],
-                                location=j["location"] or None, url=j["url"])
+                                location=j["location"] or None, url=j["url"], description=j.get("description"))
                      for j in found.alerts.get(p.gmail_id) or alert_postings_rules(p)]
     return raws
