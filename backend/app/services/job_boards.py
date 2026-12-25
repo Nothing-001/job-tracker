@@ -51,7 +51,8 @@ JOB_BOARDS = (
     JobBoard("apna", "apna", ("apna.co",), "https://apna.co/"),
     JobBoard("shine", "Shine", ("shine.com",), "https://www.shine.com/"),
     JobBoard("timesjobs", "TimesJobs", ("timesjobs.com",), "https://www.timesjobs.com/"),
-    # Not job boards, but careers sites whose own alert emails arrive the same way.
+    # Not job boards, but your placement cell and careers sites, whose own emails arrive the same way.
+    JobBoard("superset", "Campus placement", ("joinsuperset.com",), why=""),
     JobBoard("amazon", "Amazon Jobs", ("amazon.jobs",), "https://www.amazon.jobs/", why=""),
     JobBoard("workday", "Company careers sites (Workday)", ("myworkday.com", "myworkdayjobs.com"), why=""),
     JobBoard("smartrecruiters", "Company careers sites (SmartRecruiters)", ("smartrecruiters.com",), why=""),
