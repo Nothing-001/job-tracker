@@ -218,6 +218,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   on 25 Dec, so it's asked again every hour). Measured on 72 jobs Claude had scored: Qwen 8.7 points away (rank
   correlation 0.85), gpt-oss 13.5 (0.69), Claude against itself 4.4. On the 36 jobs Qwen was chosen on it was 6.9 away, on 36
   others 10.4: **choose on one set, report another**, and ask Claude again where its stored score is older than the resume.
+  Of 60 emails Qwen filed 50 as stored, gpt-oss 34, Claude again 52. Mail that a program wrote (`_CAMPUS_OPENING` in
+  `services/mail.py`: placement openings from Superset) is read by rule: Claude had filed 12 of 22 where Discover never sees it.
   What didn't help: Claude's scores of the most similar jobs, asking for the reasons before the score
   (Qwen got too generous: 13.8), past scores as examples for the look at titles, a fixed correction, and a model on the laptop
   that learns from past reviews (0.55 on jobs picked by keywords, but 0.18 on ones picked at random: test on random ones).

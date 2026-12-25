@@ -418,9 +418,9 @@ def _error_text(r: httpx.Response) -> str:
         return (r.text or "")[:300]
 
 
-# Judging: jobs, and whether a text keeps to your facts. A free model that writes well can still judge badly, so the backups
-# have one for each.
-JUDGING = frozenset({"match", "compare", "titles", "pay", "check"})
+# Judging: jobs, emails, and whether a text keeps to your facts. A free model that writes well can still judge badly, so the
+# backups have one for each.
+JUDGING = frozenset({"match", "compare", "titles", "pay", "email", "check"})
 
 
 class OpenAICompatLLM(Provider):
@@ -612,7 +612,7 @@ class LLM:
             if not (writing and judging):
                 ready.append(m.label if ready else detail)
             if writing or judging:
-                part = "" if writing and judging else ", for writing" if writing else ", for judging jobs"
+                part = "" if writing and judging else ", for writing" if writing else ", for judging jobs and emails"
                 until = min(t for t in (writing, judging) if t)
                 waiting.append(f"{m.label} resting until {clock(until)} (limit reached{part})")
         if not ready:

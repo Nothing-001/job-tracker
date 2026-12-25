@@ -265,7 +265,7 @@ def test_work_in_the_background_waits_for_a_limit_that_ends_soon(monkeypatch):
 
 def test_the_status_says_which_half_of_a_backup_rests(monkeypatch):
     chain, later = LLM([Member("claude_code", []), groq(judge="judge")]), time.time() + 3600
-    for resting, says in (({"groq judge"}, "limit reached, for judging jobs"), ({"groq big"}, "limit reached, for writing")):
+    for resting, says in (({"groq judge"}, "limit reached, for judging jobs and emails"), ({"groq big"}, "limit reached, for writing")):
         monkeypatch.setattr(L, "_resting", dict.fromkeys(resting, later))
         ok, detail = chain.status()
         assert ok and "backups: Groq" in detail and f"Groq resting until {L.clock(later)} ({says})" in detail
@@ -288,7 +288,7 @@ def test_backups_come_from_settings_in_order(monkeypatch):
     monkeypatch.setattr(s, "cloudflare_account_id", "acct")
     cf = L.backups(s)[-1]
     assert cf.name == "cloudflare" and "/accounts/acct/ai/v1/chat/completions" in cf.url
-    judging, others = ("match", "titles", "pay", "check"), ("tailor", "email")
+    judging, others = ("match", "titles", "pay", "email", "check"), ("tailor", "outreach")
     assert {cf.model_for(t) for t in judging} == {s.cloudflare_judge_model} and {cf.model_for(t) for t in others} == {s.cloudflare_model}
     assert [m.name for m in L.get_llm().members][1:] == ["openrouter", "groq", "cloudflare"]
 

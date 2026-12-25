@@ -65,8 +65,8 @@ class Settings(BaseSettings):
     llm_timeout_s: int = 300
     # Free AI backups, tried in this order when the main provider hits a usage limit or fails, and the only AI that
     # accounts other than the owner's get in claude_code mode. Each needs its own free key; ones without are skipped.
-    # Groq and Cloudflare run the same two models, so answers stay consistent between them: one for judging jobs (reviews,
-    # titles, pay), whose scores came closest to Claude's (24 Dec 2026), and one for everything else. OpenRouter's free
+    # Groq and Cloudflare run the same two models, so answers stay consistent between them: one for judging (job
+    # reviews, titles, pay, emails), which came closest to Claude (24 and 25 Dec 2026), and one for writing. OpenRouter's free
     # models change week to week, so it's only used when listed here.
     ai_backups: str = "groq,cloudflare"
     groq_api_key: str | None = None
