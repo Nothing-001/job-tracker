@@ -212,7 +212,7 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   "software engineer in Noida" 10 listed, none for him; "fresher software engineer in Noida" 9 of 10; "2027 batch fresher
   engineer" 8 of 10 naming 2027; "2027 graduate data scientist", or any role but the first, next to nothing. Try a new wording
   with the app's own reader and count what passes `filter_reason` before putting it in. One check with it on a copy of his data:
-  12 searches, 24 new jobs on his list, 14 of the 16 reviewed at 50 or more. JSearch found the text of 1 in 3 jobs from LinkedIn
+  12 searches, 20 new jobs on his list with repeats left out, 11 of the 12 reviewed at 50 or more. JSearch found the text of 1 in 3 jobs from LinkedIn
   alerts, so there's no lookup for those.
 - The same job again (`postings._reworded`, #83): a search names a job's place its own way, so for those sources the same company
   and title in the same city, or with no city named on one side, is one job. A company's own list is taken at its word, and
