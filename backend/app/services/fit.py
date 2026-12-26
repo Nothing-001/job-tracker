@@ -7,7 +7,8 @@ score) and the Discover list (which stored postings still match your current set
 import re
 from functools import lru_cache
 
-from .sources import is_indian
+from ..models import JobPosting
+from .sources import RawPosting, is_indian
 
 EARLY_LEVELS = ("intern", "fresher", "junior")
 
@@ -74,7 +75,7 @@ def level_in_years(title: str, stated: int | None) -> int:
 
 
 # A trainee or an apprentice is often a full-time job for a fresher, so those aren't internships.
-_INTERNSHIP = re.compile(r"\b(?:intern(?:s|ship|ships)?|co-?op)\b", re.I)
+_INTERNSHIP = re.compile(r"(?<![a-z])(?:intern(?:s|ship|ships)?|co-?op)(?![a-z])", re.I)  # also "Engineering Intern_2027_HW"
 
 
 def is_internship(title: str) -> bool:
@@ -94,7 +95,7 @@ _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "sev
 _NUMBER = rf"(?:(?<!\d)(?<!\d\.)\d{{1,2}}(?:\.\d+)?|\b(?:{'|'.join(_NUMBERS)}))"
 _YEARS = re.compile(r"(?<![a-z])(?:years?|yrs?)\b")
 _HOW_MANY = re.compile(
-    rf"({_NUMBER})\s*(?:\(\d+\))?\s*(\+|plus|or more)?\s*((?:[-\u2010-\u2015\u2212~]|to|or)\s*{_NUMBER}\s*\+?)?[\s)]*$")
+    rf"({_NUMBER})\s*(?:\(\d+\))?\s*(\+|plus|or more|more)?\s*((?:[-\u2010-\u2015\u2212~]|to|or)\s*{_NUMBER}\s*\+?)?[\s)\]}}]*$")
 _EXP_WORD = re.compile(r"experience|\bexp\b|\byoe\b")
 _AT_LEAST = re.compile(r"\b(?:min(?:imum)?\.?(?: of)?|at ?least)\s*$")
 # "Up to 3 years" and "fresher to 3 years" are open to someone with none.
@@ -135,7 +136,9 @@ def stated_years(text: str | None) -> int | None:
         demand = (more or (upper and first[0].isdigit())) and unit.group().endswith("s")
         if not (demand or _AT_LEAST.search(before) or _EXP_WORD.search(after) or _EXP_WORD.search(before)):
             continue
-        if not _WISH.search(low, max(0, found.start() - 600), found.start()):
+        # a last line that's only "10 to 15 years" is for the whole job, whatever list it stands under
+        the_last_line = not low[unit.end():].strip() and not before.rpartition("\n")[2].strip()
+        if the_last_line or not _WISH.search(low, max(0, found.start() - 600), found.start()):
             return 0 if _AT_MOST.search(before) else years
     return None
 
@@ -151,9 +154,10 @@ def over_level(years: int | None, level: str) -> bool:
 _MONTH = r"(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?,?|spring|summer|fall|autumn|winter)"
 _SOME_YEARS = re.compile(rf"20[23]\d(?:[^\S\n]*(?:[,/&\u2010-\u2015-]|\b(?:and|or|to)\b)[^\S\n]*(?:(?:and|or)[^\S\n]+)?"
                          rf"(?:{_MONTH}[^\S\n]+)?20[23]\d)*(?!\d)", re.I)
-_GRADUATES = r"(?:graduat(?:e|es|ing|ed|ion)|grads?|batch(?:es)?|pass(?:ed|ing)?[ -]?outs?|campus hires?)(?![a-z])"
+_GRADUATES = (r"(?:graduat(?:e|es|ing|ed|ion)|grads?|batch(?:es)?|pass(?:ed|ing)?[ -]?outs?|(?:campus|university) hires?|"
+              r"leadership development program(?:me)?s?)(?![a-z])")
 _THEN_GRADUATES = re.compile(
-    rf"[^\S\n]+(?:(?:university|college|campus|engineering|fresh|new|[bm]\.?(?:tech|e)\.?)[^\S\n]+){{0,2}}{_GRADUATES}", re.I)
+    rf":?[^\S\n]+(?:(?:university|college|campus|engineering|fresh|new|[bm]\.?(?:tech|e)\.?)[^\S\n]+){{0,2}}{_GRADUATES}", re.I)
 _GRADUATES_IN = re.compile(
     rf"\b(?:{_GRADUATES}|class of|passing|yop)((?:[^\S\n]*(?:[:(\u2010-\u2015-]|\b(?:of|in|from|the|year|date|is|on|or|before|after|by|"
     rf"than|no|later|between|since|until|end|expected|{_MONTH})(?![a-z])))*)[^\S\n]*$", re.I)
@@ -181,6 +185,16 @@ def graduation_years(text: str) -> tuple[int, int] | None:
         since = {"after", "since"} & set(how) or _OR_LATER.match(after)
         first, last = min(first, 0 if until else min(named)), max(last, 9999 if since else max(named))
     return (first, last) if last else None
+
+
+def years_named(p: RawPosting | JobPosting) -> tuple[int, int] | None:
+    """graduation_years of a job's title and text."""
+    return graduation_years(f"{p.title}\n{p.description or ''}")
+
+
+def takes(years: tuple[int, int] | None, year: int | None) -> bool | None:
+    """Whether a job that names these years takes people who graduate in `year`. None when it names none, or yours isn't known."""
+    return years[0] <= year <= years[1] if years and year else None
 
 
 def graduates(first: int, last: int) -> str:

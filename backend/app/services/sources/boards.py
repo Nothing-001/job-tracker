@@ -1,6 +1,7 @@
 """Job-search APIs and feeds: Adzuna, Jooble, JSearch, SerpApi, Himalayas (remote), Hacker News "Who is hiring?" and RSS/Atom."""
 
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
@@ -15,6 +16,7 @@ from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay, period_from
 from .base import (
     DiscoveryError,
+    PartialResults,
     RawPosting,
     SearchTerms,
     _epoch,
@@ -25,14 +27,33 @@ from .base import (
     parse_xml,
     xml_text,
 )
-from .plans import JSEARCH, SERPAPI
+from .plans import JSEARCH, SERPAPI, Plan
 from .polite import client, get_json
 from .safe import safe_get
+
+# What a job board adds to the end of a title: "… | Details, Apply Link - JobInsider.in", "… — Apply Now".
+_APPLY_TAIL = re.compile(r"\s*(?:[|\u2013\u2014]|\s-\s)[^|\u2013\u2014]*\bapply (?:now|link|online|here)\b.*$", re.I)
 
 
 def _ad(source: str, title: str | None, company: str | None, place: str | None, text: str | None, **more: Any) -> RawPosting:
     """An ad from a search API, whose texts come with bits of HTML."""
-    return RawPosting(source, strip_tags(title), strip_tags(company), strip_tags(place) or None, description=strip_tags(text), **more)
+    title = _APPLY_TAIL.sub("", strip_tags(title))
+    return RawPosting(source, title, strip_tags(company), strip_tags(place) or None, description=strip_tags(text), **more)
+
+
+def _in_turn(plan: Plan, search: Callable[[int], list[RawPosting]]) -> list[RawPosting]:
+    """This check's searches, one after the other, each given its number this month. When a later one fails, what the earlier
+    ones found is kept."""
+    found: dict[tuple, RawPosting] = {}
+    for n in plan.searches():
+        try:
+            for raw in search(n):
+                found.setdefault((raw.title, raw.company, raw.location), raw)  # several searches list the same job
+        except (DiscoveryError, httpx.HTTPError) as e:
+            if not found:
+                raise
+            raise PartialResults(str(e) if isinstance(e, DiscoveryError) else "The last search wasn't answered.", list(found.values())) from None
+    return list(found.values())
 
 
 # ------------------------------------------------------------------ Adzuna
@@ -115,12 +136,12 @@ def fetch_jooble(terms: SearchTerms) -> list[RawPosting]:
 
 
 # ------------------------------------------------------------------ JSearch (Google for Jobs, via OpenWeb Ninja)
-def _jsearch(query: str, posted: str) -> list[dict[str, Any]]:
-    """One search in India: the raw job objects."""
+def _jsearch(query: str) -> list[dict[str, Any]]:
+    """One search in India for jobs posted this past month: the raw job objects."""
     with client() as c:
         r = c.get(
             "https://api.openwebninja.com/jsearch/search-v2",
-            params={"query": query, "country": "in", "date_posted": posted, "num_pages": 1},
+            params={"query": query, "country": "in", "date_posted": "month", "num_pages": 1},
             headers={"x-api-key": get_settings().jsearch_api_key or ""},
         )
     if r.status_code in (401, 403):
@@ -131,21 +152,24 @@ def _jsearch(query: str, posted: str) -> list[dict[str, Any]]:
 
 
 def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
-    if not get_settings().jsearch_api_key:
+    """What Google for Jobs lists for your searches, and, every second time, at one company the app can't read (the next one
+    each time). It goes through the searches from the end, so it isn't asking what SerpApi just did."""
+    if not get_settings().jsearch_api_key or not terms.google:
         return []
-    place = (terms.places or [""])[0]
-    roles = terms.queries[:3]
-    out: list[RawPosting] = []
-    spent = JSEARCH.spend()  # one search per check; the role changes from one check to the next
-    if spent is None or not roles:
-        return out
-    # Every second search looks for one company the app can't read (the next one each time); the others search by role.
-    company = terms.sweep[(spent // 2 - 1) % len(terms.sweep)] if terms.sweep and spent % 2 == 0 else None
-    role = roles[spent % len(roles)]
-    query = f"{role} at {company} in India" if company else f"{role} in {place or 'India'}"
-    for j in _jsearch(query, "week"):
-        if company and norm_company(company) not in norm_company(str(j.get("employer_name") or "")):
-            continue  # a company search keeps only that company's jobs
+
+    def search(n: int) -> list[RawPosting]:
+        if terms.sweep and n % 2 == 0:
+            company = terms.sweep[(n // 2 - 1) % len(terms.sweep)]
+            found = _jsearch_ads(f"{terms.queries[(n // 2) % len(terms.queries)]} at {company} in India")
+            return [raw for raw in found if norm_company(company) in norm_company(raw.company)]
+        return _jsearch_ads(terms.google[-(n // 2 + 1 if terms.sweep else n) % len(terms.google)])
+
+    return _in_turn(JSEARCH, search)
+
+
+def _jsearch_ads(query: str) -> list[RawPosting]:
+    out = []
+    for j in _jsearch(query):
         in_india = (j.get("job_country") or "").upper() == "IN"
         # The feed gives no currency: figures count only for jobs in India, where they are rupees.
         pay = make_pay(j.get("job_min_salary"), j.get("job_max_salary"), "INR", period_from(j.get("job_salary_period")),
@@ -165,8 +189,9 @@ def google_lookup(title: str, company: str, location: str | None) -> list[dict[s
         raise DiscoveryError("Add a JSearch key (JSEARCH_API_KEY in backend/.env) to check jobs on Google.")
     if JSEARCH.spend(automatic=False) is None:
         raise DiscoveryError(f"This month's {JSEARCH.a_month} JSearch searches are used up; they start again on the 1st.")
-    where = (location or "").split(",")[0].strip()
-    return _jsearch(f"{title} at {company} in {where or 'India'}", "month")
+    # Google knows "Noida" and "Hyderabad", not LinkedIn's "Noida (On-site)" and "Greater Hyderabad Area".
+    where = " ".join(re.sub(r"\([^)]*\)|\b(?:greater|metropolitan|area|region)\b", " ", (location or "").split(",")[0], flags=re.I).split())
+    return _jsearch(f"{title.replace('_', ' ')} at {company} in {where or 'India'}")
 
 
 # ------------------------------------------------------------------ SerpApi (Google Jobs, free plan)
@@ -188,25 +213,20 @@ def _best_apply_link(options: list[dict[str, Any]], fallback: str | None) -> str
 
 
 def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
-    """What Google Jobs lists in India for one role (the next one each check): one search a check, within the free plan.
-    Google Jobs gathers company careers pages, including the ones that turn this app away, so this reads them the way
-    a person searching Google would see them. Needs SERPAPI_API_KEY."""
-    s = get_settings()
-    if not s.serpapi_api_key:
+    """What Google Jobs lists in India for your searches (the next few each check), within the free plan. Google Jobs
+    gathers company careers pages, including the ones that turn this app away, so this reads them the way a person
+    searching Google would see them. Needs SERPAPI_API_KEY."""
+    if not get_settings().serpapi_api_key or not terms.google:
         return []
-    roles = terms.queries[:3]
-    if not roles:
-        return []
-    spent = SERPAPI.spend()
-    if spent is None:
-        return []
-    place = (terms.places or [""])[0]
-    role = roles[spent % len(roles)]
+    return _in_turn(SERPAPI, lambda n: _serpapi_ads(terms.google[(n - 1) % len(terms.google)]))
+
+
+def _serpapi_ads(query: str) -> list[RawPosting]:
     with client() as c:
         r = c.get(
             "https://serpapi.com/search",
-            params={"engine": "google_jobs", "q": f"{role} in {place}" if place else role, "google_domain": "google.co.in",
-                    "gl": "in", "hl": "en", "api_key": s.serpapi_api_key},
+            params={"engine": "google_jobs", "q": query, "google_domain": "google.co.in", "gl": "in", "hl": "en",
+                    "api_key": get_settings().serpapi_api_key or ""},
         )
     if r.status_code in (401, 403):
         raise DiscoveryError("SerpApi rejected the API key (SERPAPI_API_KEY).")

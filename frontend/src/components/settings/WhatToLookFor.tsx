@@ -42,6 +42,8 @@ export function WhatToLookFor({ saved, onSaved }: { saved: Preferences; onSaved:
         <div className="form-grid">
           <Box label={<>Show matches scoring at least: <b>{p.min_score}</b></>} type="range" min={0} max={100} step={5} {...field('min_score', Number)} />
           <Box label="Jobs the AI reviews at each check (0 to 40)" type="number" min={0} max={40} {...field('ai_per_run', Number)} />
+          <Box label="Lowest pay you'd accept (lakhs a year)" type="number" min={0} max={200} step="any" {...field('least_pay', Number)}
+            hint="A job that states less scores 35 at most. Estimates never count. 0 means any pay." />
         </div>
         <Switch {...tick('auto_discover')} hint="While the laptop is on.">Check for new jobs every 12 hours</Switch>
       </Section>

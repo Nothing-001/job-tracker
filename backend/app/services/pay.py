@@ -1,7 +1,8 @@
 """Pay ranges for job postings: what the posting states, or a clearly labelled estimate.
 
 Sources, best first:
-- "posting": stated by the employer, from the job platform's salary fields or the posting text. High confidence.
+- "posting": stated by the employer, from the job platform's salary fields or the posting text. High confidence, or medium
+  when the text itself calls it an estimate.
 - "you": what you know a job pays, from campus placements say. High confidence.
 - "adzuna": Adzuna's own prediction for an ad that states no salary. Low confidence.
 - "ai": the AI's estimate from what similar jobs really pay (pay_estimates.py). Never more than medium confidence.
@@ -83,6 +84,12 @@ def yearly_inr(pay: dict | None) -> float:
     return float(middle) * _IN_A_YEAR.get(pay.get("period") or "", 1) * _RUPEES.get(pay.get("currency") or "", 0)
 
 
+def surely_at_most(pay: dict | None) -> float | None:
+    """The most a job pays a year, in lakhs of rupees, when that's certain: its posting states it, or you typed it. None for an
+    estimate, whoever made it."""
+    return yearly_inr({**pay, "min": None}) / LAKH or None if pay and pay["confidence"] == "high" else None
+
+
 def period_from(text: str | None) -> str | None:
     """'per-year-salary', '1 YEAR', 'annual', 'monthly', 'hourly'... -> year | month | week | day | hour."""
     t = (text or "").lower()
@@ -108,13 +115,16 @@ _KEYWORDS = re.compile(r"salar(?:y|ies)|\bctc\b|compensation|stipend|\bpackage\b
 # Amounts that follow these words are benefits, prizes or company figures, not the pay for the job.
 _NOT_PAY_BEFORE = re.compile(r"insurance|cover(?:age)?|medical|bonus|relocation|joining|sign[- ]on|reimburse|"
                              r"allowance|loan|funding|raised|revenue|valuation|turnover|budget|prize|award|grant", re.I)
+# A job board that fills in what the employer left out: "Estimated annual compensation of ₹4–6 LPA based on AmbitionBox".
+_ANOTHER_SITES = re.compile(r"\bambition ?box|\bglassdoor|\blevels\.fyi", re.I)
 _NOT_PAY = re.compile(r"^\s*(?:crore|cr\b|million|mn\b|billion|bn\b|m\b|b\b|users|customers|employees|"
                       r"funding|raised|valuation|revenue)", re.I)
 _PER_MONTH = r"(?:per\s*month|/\s*month|/\s*mo\b|p\.?\s?m\.?(?=\W)|monthly|a\s+month)"
 _PER_YEAR = r"(?:per\s*annum|p\.?\s?a\.?(?=\W)|per\s*year|/\s*year|/\s*yr\b|annually|a\s+year|yearly)"
 _PER_HOUR = r"(?:per\s*hour|/\s*hr\b|/\s*hour|an\s+hour|hourly)"
 
-_LPA_RANGE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})\s*(?:l|lpa|lakhs?|lacs?)?{_DASH}(?:{_CUR}\s*)?({_NUM})\s*"
+# Some boards lose the dash: "4 LPA 6.75 LPA".
+_LPA_RANGE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})\s*(?:(?:l|lpa|lakhs?|lacs?)?{_DASH}|(?:lpa|lakhs?|lacs?)\s+)(?:{_CUR}\s*)?({_NUM})\s*"
                         r"(?:lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b", re.I)
 # A single lakh figure. A bare "L" only counts after a currency sign or before a period ("₹6.5L", "6.5 L/yr").
 _LPA_ONE = re.compile(rf"(?P<cur>{_CUR}\s*)?(?P<n>{_NUM})\s*(?P<unit>lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b"
@@ -199,7 +209,9 @@ class _PayReader:
                     (_CRORE, self._crores))
         for pattern, reading in patterns:
             for m in pattern.finditer(self.text):
-                if not _benefit(self.text, m.start()) and (pay := reading(m)):
+                if not _benefit(self.text, m.start()) and not _ANOTHER_SITES.search(self._line(m)) and (pay := reading(m)):
+                    if re.search(r"\bestimat", self._line(m), re.I):
+                        pay.confidence = "medium"
                     self.found.append((m.start(), m.end(), pay))
         return self._first()
 
@@ -220,6 +232,11 @@ class _PayReader:
     # -------------------------------------------------------------- what the words around an amount say
     def _is_pay(self, m: re.Match) -> bool:
         return self.assume_pay or bool(_KEYWORDS.search(self.text[max(0, m.start() - 90): m.start() + 10]))
+
+    def _line(self, m: re.Match) -> str:
+        """The words of its line on both sides of an amount."""
+        before, after = self.text[max(0, m.start() - 60): m.start()], self.text[m.end(): m.end() + 60]
+        return before.rpartition("\n")[2] + " " + after.partition("\n")[0]
 
     def _of_the_company(self, m: re.Match) -> bool:
         return bool(_NOT_PAY.match(self.text[m.end():]))  # "$5 million in funding", "$2 billion valuation"

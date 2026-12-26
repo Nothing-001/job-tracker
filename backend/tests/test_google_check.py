@@ -66,6 +66,20 @@ def test_it_reports_where_the_job_is_listed_and_leaves_the_job_alone(client, ses
     assert client.get(f"/api/jobs/{pid}", headers=h).json()["status"] == "new"  # nothing about the job changed
 
 
+@pytest.mark.parametrize(("title", "place", "asked"), [
+    ("2027 Campus Hire_Engineer_SW", "Greater Hyderabad Area", "2027 Campus Hire Engineer SW at Acme in Hyderabad"),
+    ("Motor Control Engineer", "Noida (On-site)", "Motor Control Engineer at Acme in Noida"),
+    ("Data Scientist", "Gurugram, Haryana, India", "Data Scientist at Acme in Gurugram"),
+    ("Data Scientist", None, "Data Scientist at Acme in India"),
+])
+def test_it_asks_in_words_google_knows(monkeypatch, settings, title, place, asked):
+    """An alert email's "Noida (On-site)" found nothing, and the app said the job wasn't listed."""
+    settings(jsearch_api_key="k")
+    calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"data": {"jobs": []}}))
+    S.google_lookup(title, "Acme", place)
+    assert calls[0].url.params["query"] == asked
+
+
 def test_a_miss_is_reported_as_weak_evidence_and_closes_nothing(client, session_factory, monkeypatch, settings):
     settings(jsearch_api_key="k")
     _mock(monkeypatch, lambda r: httpx.Response(200, json={"status": "OK", "data": {"jobs": [job("Chef", "Elsewhere")]}}))

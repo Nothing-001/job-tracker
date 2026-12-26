@@ -3,6 +3,7 @@
 The learned and meaning-based rankers build on these in ranking.py.
 """
 
+import hashlib
 import logging
 import math
 import re
@@ -21,14 +22,16 @@ from ..models import Application, JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
 from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
-from .fit import graduates, graduation_years, over_level, stated_years
+from .fit import graduates, is_internship, over_level, stated_years, takes, years_named
+from .pay import surely_at_most
 from .sources import RawPosting, describable
 
 log = logging.getLogger("uvicorn.error")
 
 Progress = Callable[[str, int, int], None]  # (phase, done, total)
 
-CAP_NOT_FOR_YOU = 35  # the most a job can score that asks for too much experience, or for other graduation years
+CAP_NOT_FOR_YOU = 35  # the most a job can score that isn't one for you (not_for_you)
+SECOND_LOOK = 20  # points: a review this far under your minimum isn't made again, because it wouldn't reach it
 MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
 MATCH_BATCH_SMALL = 2  # when a free backup answers: free tiers cap tokens per request
 TITLES_BATCH = 110  # titles per AI request
@@ -37,10 +40,11 @@ TITLES_PER_CHECK = 440  # after a change of settings brings in hundreds, the res
 
 
 def resume_text_for(db: Session, user: User) -> str:
-    bases = db.scalars(
-        select(ResumeVersion).where(ResumeVersion.user_id == user.id, ResumeVersion.parent_id.is_(None))
-    ).all()
-    return "\n\n".join((r.content or "") for r in bases)[:20000]
+    """Your resumes, without the versions tailored from them. The newest comes first: the AI is shown only so much
+    (prompts.match_prompt), and what's cut off is then from an older one."""
+    bases = db.scalars(select(ResumeVersion.content).where(ResumeVersion.user_id == user.id, ResumeVersion.parent_id.is_(None))
+                       .order_by(ResumeVersion.id.desc()))
+    return "\n\n".join(filter(None, bases))[:20000]
 
 
 # ------------------------------------------------------------------ keyword score
@@ -122,20 +126,23 @@ def promising(prefs: Preferences) -> Callable[[RawPosting], tuple]:
 # ------------------------------------------------------------------ the score shown
 def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
     """Why a job isn't one for you, whatever the AI or your keywords say: it asks for more experience than your level, or for
-    people who graduate in other years than you do (Your details). None for the rest. Worked out when it's used, so a change
-    to your level or your year counts at once."""
+    people who graduate in other years than you do (Your details), or it's certain to pay less than you'd accept. An estimate
+    never counts, and an internship's stipend isn't a year's pay. None for the rest. Worked out when it's used, so a change to
+    your settings counts at once."""
     if over_level(years := stated_years(p.description), prefs.level):
         return f"Asks for {years}+ years of experience"
-    asked = graduation_years(f"{p.title}\n{p.description or ''}")
-    if asked and prefs.graduates_in and not asked[0] <= prefs.graduates_in <= asked[1]:
+    if (asked := years_named(p)) and takes(asked, prefs.graduates_in) is False:
         return f"For {graduates(*asked)}; you graduate in {prefs.graduates_in}"
+    if (pays := surely_at_most(p.pay)) and pays < prefs.least_pay and not is_internship(p.title):
+        return f"Pays at most {pays:.3g} lakhs a year; you want {prefs.least_pay:.3g} or more"
     return None
 
 
 def _named_first(why: str, gaps: list) -> list:
     """The gaps, with why the job isn't for you before them, unless one of them already says so: it names the graduation
-    years the job asks for (the last year in `why` is yours), or years of experience."""
-    said = "|".join(re.findall(r"20\d\d", why)[:-1]) or r"\byears?\b|\byrs?\b"
+    years the job asks for (the last year in `why` is yours), its pay, or years of experience."""
+    said = r"\bpay|salary|stipend|\bctc\b|lakh|\blpa\b" if why.startswith("Pays") else (
+        "|".join(re.findall(r"20\d\d", why)[:-1]) or r"\byears?\b|\byrs?\b")
     return gaps if any(re.search(said, g, re.I) for g in gaps) else [why, *gaps][:3]
 
 
@@ -180,6 +187,11 @@ def pref_text(prefs: Preferences) -> str:
     return f"Roles: {', '.join(prefs.roles)}\n{where}\nLevel: {prefs.level}"
 
 
+def about_you(resume: str, prefs: Preferences) -> str:
+    """A short fingerprint of what the AI is told about you: another one once your resume, roles, places or level change."""
+    return hashlib.sha256(f"{resume}\n{pref_text(prefs)}".encode()).hexdigest()[:12]
+
+
 def job_for_ai(p: JobPosting) -> dict:
     """What the AI is told about one posting."""
     return {"id": str(p.id), "title": p.title, "company": p.company, "location": p.location, "description": p.description,
@@ -204,7 +216,13 @@ def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
     return p.ai_score is None and not unread and not not_for_you(p, prefs)
 
 
-BY_A_BACKUP = JobPosting.ai_by.is_not(None) & JobPosting.ai_by.not_in(MAIN_PROVIDERS)  # in a query: Claude should look again
+def _worth_more(p: JobPosting, claude: bool, basis: str) -> bool:
+    """Whether a review made now, by Claude or by a free backup, is worth more than the one the job has: that one was made for
+    another resume or search (`basis`: about_you), or Claude takes over from a backup. A backup never replaces Claude's."""
+    if p.ai_score is None:
+        return True
+    old, claudes = p.ai_basis != basis, p.ai_by is None or p.ai_by in MAIN_PROVIDERS
+    return old or not claudes if claude else old and not claudes
 
 
 def _open_jobs(db: Session, user: User, statuses: list[str], which: ColumnElement[bool]) -> list[JobPosting]:
@@ -244,36 +262,32 @@ def look_at_titles(db: Session, user: User, llm: LLM, prefs: Preferences, progre
         db.commit()
 
 
-def review_candidates(db: Session, user: User, prefs: Preferences, limit: int, again: bool = False) -> list[JobPosting]:
+def review_candidates(db: Session, user: User, prefs: Preferences, limit: int, claude: bool, basis: str) -> list[JobPosting]:
     """The next jobs for the AI to review, of those that still fit your settings: in turn the one whose title looked best
     to it (look_at_titles) and the one whose keywords match best, because each finds good jobs the other misses. Ones you
-    saved are reviewed even when they aren't for you.
-
-    again: Claude can answer, so every second place goes to a job it should score better than it was (by a free backup while
-    it was away, or from a long job's opening), best score first."""
+    saved are reviewed even when they aren't for you. Every second place goes to a job whose review is worth making again
+    (_worth_more; claude: Claude can answer), best score first."""
     waiting = [p for p in _open_jobs(db, user, ["new", "saved"], JobPosting.ai_score.is_(None))
                if p.status == "saved" or (posting_visible(p, prefs) and awaits_review(p, prefs))]
     by_keywords = sorted(waiting, key=lambda p: p.keyword_score if p.rank_score is None else p.rank_score, reverse=True)
     by_title = sorted(by_keywords, key=lambda p: -1 if p.title_score is None else p.title_score, reverse=True)
     line = list(dict.fromkeys(p for pair in zip(by_title, by_keywords, strict=True) for p in pair))
-    if again:
-        scored = [p for p in _open_jobs(db, user, ["new", "saved"], BY_A_BACKUP)
-                  if p.status == "saved" or (posting_visible(p, prefs) and not not_for_you(p, prefs))]
-        scored.sort(key=lambda p: p.ai_score or 0, reverse=True)
-        line = [p for pair in zip_longest(line, scored) for p in pair if p]
-    return line[:limit]
+    again = [p for p in _open_jobs(db, user, ["new", "saved"], JobPosting.ai_score >= prefs.min_score - SECOND_LOOK)
+             if _worth_more(p, claude, basis) and (p.status == "saved" or (posting_visible(p, prefs) and not not_for_you(p, prefs)))]
+    again.sort(key=lambda p: p.ai_score or 0, reverse=True)
+    return [p for pair in zip_longest(line, again) for p in pair if p][:limit]
 
 
 def _review(llm: LLM, resume: str, prefs: Preferences, batch: list[JobPosting]) -> int:
     """Have the AI review these postings in one request. Returns how many it scored."""
-    prompt = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in batch])
+    prompt, basis = P.match_prompt(resume, pref_text(prefs), [job_for_ai(p) for p in batch]), about_you(resume, prefs)
     out = llm.ask(P.BASE_SYSTEM, prompt, M.MatchOut, "match")
     scored = 0
     for p, fit in answered(batch, out.jobs):
-        if p.ai_score is not None and out.by not in MAIN_PROVIDERS:
-            continue  # Claude was to look again and is away once more: a backup's second opinion is worth no more than its first
+        if not _worth_more(p, out.by in MAIN_PROVIDERS, basis):
+            continue  # Claude was to look again, and a backup answered
         p.ai_score, p.ai_summary, p.ai_reasons, p.ai_gaps = fit.score, fit.summary[:500], fit.reasons[:3], fit.gaps[:3]
-        p.ai_by = out.by
+        p.ai_by, p.ai_basis = out.by, basis
         scored += 1
     return scored
 
@@ -287,7 +301,7 @@ def resume_fit(llm: LLM, resume: str, prefs: Preferences, app: Application) -> i
 
 def forget_review(p: JobPosting) -> None:
     """Its description has come in, so what the AI made of the title alone, pay included, no longer counts."""
-    p.ai_score, p.ai_by, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, None, [], []
+    p.ai_score, p.ai_by, p.ai_basis, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, None, None, [], []
     if p.pay and p.pay["source"] == "ai":
         p.pay = None
 
@@ -298,7 +312,7 @@ def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int,
     resume = resume_text_for(db, user)
     if not resume.strip() or limit <= 0:
         return 0
-    candidates = review_candidates(db, user, prefs, limit, again=llm.without_backups() is not None)
+    candidates = review_candidates(db, user, prefs, limit, llm.without_backups() is not None, about_you(resume, prefs))
     scored = asked = 0
     try:
         for batch in llm.batches(candidates, MATCH_BATCH, MATCH_BATCH_SMALL):

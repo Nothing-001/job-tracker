@@ -33,6 +33,7 @@ from .apify import fetch_apify
 from .ashby import fetch_ashby
 from .base import (
     BAD_DATA,
+    INDIAN_CITIES,
     UA,
     BlockedSite,
     BoardNotFound,

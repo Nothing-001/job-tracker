@@ -155,6 +155,7 @@ def test_reviews_made_from_a_long_jobs_opening_are_made_again(empty):
     assert migrate.run_migrations(empty) == ALL[ALL.index("0011"):]
     with empty.connect() as c:
         assert list(c.execute(text("SELECT ai_by FROM job_postings ORDER BY id")).scalars()) == ["opening", "opening", None, None, None]
+        assert set(c.execute(text("SELECT ai_basis FROM job_postings")).scalars()) == {None}  # 0012: for which resume, nobody kept
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):

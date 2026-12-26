@@ -39,7 +39,7 @@ application.
 | Adzuna (India) | Official API, your key | Free key for a personal job search | Read (existing) |
 | Jooble (India) | Official API, your key | Key on request; its form asks for a phone number | Read (existing) |
 | JSearch: Google for Jobs | Licensed API, your key | Free: 200 searches a month (the app stops at 190) | Read (existing). Covers jobs listed on LinkedIn, Indeed, Glassdoor and company pages. |
-| SerpApi: Google Jobs | Licensed API, your key | Free: 250 searches a month (the app stops at 240, and at 4 a day) | **New**: needs your `SERPAPI_API_KEY`. Covers company careers pages Google lists, including Workday sites the app can't read. Google dropped its lawsuit against SerpApi on 17 Dec 2026, without prejudice. |
+| SerpApi: Google Jobs | Licensed API, your key | Free: 250 searches a month (the app stops at 240) | **New**: needs your `SERPAPI_API_KEY`. Covers company careers pages Google lists, including Workday sites the app can't read. Google dropped its lawsuit against SerpApi on 17 Dec 2026, without prejudice. |
 | TheirStack | Not read | Free: 200 job credits a month | One credit per job returned, so the free plan reads at most 200 jobs a month. |
 | JobsPipe | Not read | Free: 100 requests a month, card on file | A card is needed even on the free plan. |
 | Careerjet | Not read | Free affiliate key | A publisher API for websites that show its search for a revenue share. Its terms ban building an independent job database or search index from its data and need a declared fixed IP address; every request needs the viewer's IP, browser string and Referer; apply links go through its tracking domain. India isn't confirmed on its pages. Read on 21 December; not built and not worth a key. |

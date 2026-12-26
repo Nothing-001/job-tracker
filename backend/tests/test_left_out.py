@@ -73,7 +73,7 @@ def test_showing_them_again_works_at_once(shown):
     ("Intern - AI Engineer", True), ("Summer 2027 Intern- Technical Support", True), ("ASIC Engineer - Spring Internship hiring.", True),
     ("Software Engineer Co-op", True), ("Engineering Interns 2027", True),
     ("Internal Audit Analyst", False), ("International Sales Engineer", False), ("Apprentice Backend Engineer (Java)", False),
-    ("Graduate Engineer Trainee", False), ("Software Engineer", False),
+    ("Graduate Engineer Trainee", False), ("Software Engineer", False), ("Interim Engineering Intern_2027_HW", True), ("Internal Tools Engineer", False),
 ])
 def test_what_counts_as_an_internship(title, internship):
     assert fit.is_internship(title) is internship

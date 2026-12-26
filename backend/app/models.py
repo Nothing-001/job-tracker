@@ -279,6 +279,9 @@ class JobPosting(Base):
     # Who reviewed it: a provider's name in llm.py. None before 24 Dec 2026; "opening" for a review from a long job's opening
     # alone (until 25 Dec), which Claude makes again as it does a backup's.
     ai_by: Mapped[str | None] = mapped_column(String(20))
+    # What the AI knew about you when it reviewed it: a fingerprint of your resume and search (matching.about_you). When
+    # yours is another one now, the review is made again.
+    ai_basis: Mapped[str | None] = mapped_column(String(12))
     ai_summary: Mapped[str | None] = mapped_column(String(500))
     ai_reasons: Mapped[list] = mapped_column(default=list)
     ai_gaps: Mapped[list] = mapped_column(default=list)

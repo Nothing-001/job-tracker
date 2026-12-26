@@ -8,7 +8,7 @@ from app.llm import LLM, LLMLimitError
 from app.models import JobPosting, User, utcnow
 from app.security import create_access_token
 from app.services import matching
-from app.services.matching import ai_rerank, look_at_titles, review_candidates
+from app.services.matching import about_you, ai_rerank, look_at_titles, resume_text_for, review_candidates
 from app.user_settings import preferences_of
 
 from .conftest import JobsAI, register
@@ -38,6 +38,14 @@ def _look(db, me, ai):
     look_at_titles(db, me, ai, preferences_of(db, me), lambda *step: None)
 
 
+def _basis(db, me):
+    return about_you(resume_text_for(db, me), preferences_of(db, me))
+
+
+def _next(db, me, limit=20, claude=True):
+    return review_candidates(db, me, preferences_of(db, me), limit, claude, _basis(db, me))
+
+
 def test_every_new_title_is_looked_at_once_newest_first(db, me, job, monkeypatch):
     monkeypatch.setattr(matching, "TITLES_BATCH", 2)
     monkeypatch.setattr(matching, "TITLES_PER_CHECK", 4)
@@ -61,7 +69,8 @@ def test_a_job_for_other_graduation_years_stays_below_your_minimum(client, db, m
     """Claude gave one for the 2026 batch 83: a good match in all but the year. The year in Your details decides."""
     scored = job("Trainee", description="Python. B.E. graduates from the 2026 batch.", ai_score=83, ai_gaps=["Check that 2027 is fine"], ai_by="groq")
     said = job("Developer", description="For 2025 and 2026 graduates only.", ai_score=60, ai_gaps=["Only for 2026 graduates"])
-    new, mine = job("Software Intern", description="Year of Graduation 2028"), job("Engineer (Batch 2027)", ai_score=80)
+    new = job("Software Intern", description="Year of Graduation 2028")
+    mine = job("Engineer (Batch 2027)", ai_score=80, ai_by="claude_code", ai_basis=_basis(db, me))
 
     def row(p):
         jobs = client.get("/api/jobs?status=new", headers=h).json()["items"]
@@ -90,14 +99,14 @@ def test_reviews_take_turns_between_the_best_titles_and_the_best_keywords(db, me
     by_title = [job(f"Engineer, Title {t}", keyword_score=10.0 - n, title_score=90 - n) for n, t in enumerate("ABC")]
     both = job("Engineer, Both", keyword_score=99.0, title_score=99)
     unseen = job("Engineer, Unseen", keyword_score=89.5)
-    order = review_candidates(db, me, preferences_of(db, me), 20)
+    order = _next(db, me)
     assert order == [both, by_title[0], by_words[0], by_title[1], unseen, by_title[2], *by_words[1:]]
-    assert review_candidates(db, me, preferences_of(db, me), 3) == order[:3]
+    assert _next(db, me, 3) == order[:3]
 
 
 def test_without_a_look_at_the_titles_the_best_keywords_go_first(db, me, job):
     jobs = [job(f"Engineer, Team {t}", keyword_score=float(n)) for n, t in enumerate("ABCD")]
-    assert review_candidates(db, me, preferences_of(db, me), 20) == jobs[::-1]
+    assert _next(db, me) == jobs[::-1]
 
 
 class Backup(JobsAI):
@@ -114,21 +123,67 @@ def test_without_claude_a_backup_does_it_all(db, me, job, monkeypatch):
 
 
 def test_claude_looks_again_at_what_a_backup_scored(db, me, job):
-    old = job("Engineer, Old", ai_score=80, ai_summary="From before the app kept who scored it")
-    weak, strong = job("Engineer, Weak", ai_score=20, ai_by="groq"), job("Engineer, Strong", ai_score=85, ai_by="groq")
+    now, prefs = {"ai_basis": _basis(db, me)}, preferences_of(db, me)
+    claudes = job("Engineer, Claude's", ai_score=80, ai_by="claude_code", **now)
+    weak, strong = job("Engineer, Weak", ai_score=29, ai_by="groq", **now), job("Engineer, Strong", ai_score=85, ai_by="groq", **now)
     new = job("Engineer, New", title_score=60, keyword_score=90.0)
-    prefs = preferences_of(db, me)
     assert ai_rerank(db, me, Backup(), prefs, 12) == 1  # Claude is away: the new one, and nobody's twice
-    assert (new.ai_by, strong.ai_score, weak.ai_score) == ("groq", 85, 20)
-    new.ai_score, new.ai_by = None, None
+    assert (new.ai_by, new.ai_basis, strong.ai_score, weak.ai_score) == ("groq", now["ai_basis"], 85, 29)
+    matching.forget_review(new)
     db.commit()
 
-    newer = job("Engineer, Newer")
-    assert review_candidates(db, me, prefs, 12, again=True) == [new, strong, newer, weak]  # in turn with jobs nobody has scored
+    fair, newer = job("Engineer, Fair", ai_score=30, ai_by="groq", **now), job("Engineer, Newer")
+    assert _next(db, me) == [new, strong, newer, fair]  # in turn with jobs nobody has scored; not one far below the minimum
     claude = JobsAI()
-    assert ai_rerank(db, me, claude, prefs, 12) == 4 and claude.about("review") == [[new.id, strong.id, newer.id, weak.id]]
-    assert {(p.ai_score, p.ai_by) for p in (strong, new, weak)} == {(70, "anthropic_api")} and old.ai_score == 80
+    assert ai_rerank(db, me, claude, prefs, 12) == 4 and claude.about("review") == [[new.id, strong.id, newer.id, fair.id]]
+    assert {(p.ai_score, p.ai_by) for p in (strong, new, fair)} == {(70, "anthropic_api")}
+    assert (claudes.ai_score, weak.ai_score) == (80, 29)
     assert ai_rerank(db, me, claude, prefs, 12) == 0  # once
+
+
+def test_another_resume_or_search_gets_the_best_jobs_reviewed_again(client, db, me, job):
+    h = {"Authorization": f"Bearer {create_access_token(me)}"}
+    before_that = job("Engineer, From before", ai_score=60)  # reviewed before the app kept what for
+    job("Engineer, Poor", ai_score=10, ai_by="claude_code")
+    good, claude = job("Engineer, Good", keyword_score=90.0), JobsAI()
+    assert ai_rerank(db, me, claude, preferences_of(db, me), 12) == 2 and claude.about("review") == [[good.id, before_that.id]]
+
+    def again():
+        db.expire_all()
+        return [p.title for p in _next(db, me)]
+
+    assert again() == []
+    _prefs(client, h, career_sites=[], use_adzuna=False, locations=["Noida"], level="fresher", min_score=40, max_age_days=60)
+    assert again() == []  # the AI isn't told about those
+    resume = client.get("/api/resumes", headers=h).json()[0]["id"]
+    client.put(f"/api/resumes/{resume}", json={"name": "base", "content": "Python SQL backend, Kafka"}, headers=h)
+    assert set(again()) == {"Engineer, From before", "Engineer, Good"}  # the poor one wouldn't reach the minimum
+    assert ai_rerank(db, me, claude, preferences_of(db, me), 12) == 2 and "Kafka" in claude.calls[-1] and again() == []
+    _prefs(client, h, career_sites=[], use_adzuna=False, locations=["Noida", "India"], level="fresher")
+    assert len(again()) == 2
+
+
+def test_a_backup_reviews_again_only_what_a_backup_did(client, db, me, job):
+    """Without Claude a changed resume counts too. But a backup's review for it is worth less than Claude's of a week ago."""
+    claudes = job("Engineer, Claude's", ai_score=80, ai_by="claude_code", ai_basis="another")
+    groqs = job("Engineer, Groq's", ai_score=75, ai_by="groq", ai_basis="another")
+    unknown = job("Engineer, From before", ai_score=60)
+    assert _next(db, me, claude=False) == [groqs] and set(_next(db, me)) == {claudes, groqs, unknown}
+    assert ai_rerank(db, me, Backup(), preferences_of(db, me), 12) == 1
+    assert (groqs.ai_score, groqs.ai_basis, claudes.ai_score) == (70, _basis(db, me), 80) and _next(db, me, claude=False) == []
+
+
+def test_the_ai_gets_the_whole_of_your_newest_resume(client, db, me, job):
+    """It's shown only so many characters of them. Until 26 Dec 2026 the oldest came first, and the newest lost its end."""
+    h = {"Authorization": f"Bearer {create_access_token(me)}"}
+    for name in ("Older", "Newest"):
+        client.post("/api/resumes", json={"name": name, "content": f"{name} start\n" + "Built things. " * 330 + f"\nSkills of {name}"}, headers=h)
+    job("Engineer")
+    claude = JobsAI()
+    _look(db, me, claude)
+    ai_rerank(db, me, claude, preferences_of(db, me), 12)
+    assert all("Skills of Newest" in asked for asked in claude.calls) and len(claude.calls) == 2
+    assert "Older start" in claude.calls[-1] and "Skills of Older" not in claude.calls[-1]
 
 
 def test_a_backup_that_takes_over_midway_leaves_earlier_scores_alone(db, me, job):
@@ -136,7 +191,7 @@ def test_a_backup_that_takes_over_midway_leaves_earlier_scores_alone(db, me, job
         def complete_json(self, system, prompt, schema, **kw):
             raise LLMLimitError("weekly limit", 9e9)
 
-    scored, new = job("Engineer, Scored", ai_score=85, ai_by="groq"), job("Engineer, New")
+    scored, new = job("Engineer, Scored", ai_score=85, ai_by="groq", ai_basis=_basis(db, me)), job("Engineer, New")
     assert ai_rerank(db, me, LLM([Away(), Backup()]), preferences_of(db, me), 12) == 1
     assert (scored.ai_score, new.ai_score, new.ai_by) == (85, 70, "groq")
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from ..models import JobPosting
 from ..user_settings import Preferences
 from .filters import origin_of, unverified_days
-from .fit import graduates, graduation_years, stated_years
+from .fit import graduates, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .source_labels import source_label
 
@@ -70,7 +70,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         cut = desc.rfind(" ", 0, PREVIEW_CHARS)
         desc, full = desc[: cut if cut > PREVIEW_CHARS // 2 else PREVIEW_CHARS].rstrip() + "…", False
     fields["description"] = desc
-    asked = graduation_years(f"{p.title}\n{p.description or ''}")
+    asked = years_named(p)
     return PostingOut(
         **fields,
         score=display_score(p, prefs),

@@ -41,6 +41,7 @@ L = 100_000  # one lakh
         ("CTC: ₹6.5L", ("INR", 6.5 * L, 6.5 * L, "year")),
         ("6.5 L/yr", ("INR", 6.5 * L, 6.5 * L, "year")),
         ("between 8 and 12 LPA", ("INR", 8 * L, 12 * L, "year")),
+        ("Salary / Package: 4 LPA 6.75 LPA Location: Pune", ("INR", 4 * L, 6.75 * L, "year")),  # a board that lost the dash
         ("Stipend between 20,000 and 30,000 per month", ("INR", 20_000, 30_000, "month")),
         ("8 years and 12 LPA", ("INR", 12 * L, 12 * L, "year")),
         # from real postings

@@ -31,10 +31,11 @@ test('saving a page leaves alone what another page changed', async ({ page }) =>
   await logIn(page)
   await page.goto('/settings?tab=search')
   await page.getByLabel('Hide jobs older than (days)').fill('60')
+  await page.getByLabel("Lowest pay you'd accept (lakhs a year)").fill('7.5')
   await api(page, 'PUT', '/api/notifications/settings', { matches: false, digest: false, ghost_after_days: 0 }) // say, on the phone
   await save(page)
   const { preferences } = await api(page, 'GET', '/api/settings')
-  expect(preferences).toMatchObject({ max_age_days: 60, notify_matches: false, notify_digest: false, ghost_after_days: 0 })
+  expect(preferences).toMatchObject({ max_age_days: 60, least_pay: 7.5, notify_matches: false, notify_digest: false, ghost_after_days: 0 })
 })
 
 test('a page asks before it lets go of what you changed, and only then', async ({ page }) => {
