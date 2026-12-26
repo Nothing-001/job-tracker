@@ -42,17 +42,29 @@ def _ad(source: str, title: str | None, company: str | None, place: str | None, 
 
 
 def _in_turn(plan: Plan, search: Callable[[int], list[RawPosting]]) -> list[RawPosting]:
-    """This check's searches, one after the other, each given its number this month. When a later one fails, what the earlier
-    ones found is kept."""
+    """This check's searches, one after the other, each given its number this month. One that isn't answered is passed over;
+    a second one ends it, and so does a refusal (a wrong key, a used-up plan). What was found by then is kept."""
     found: dict[tuple, RawPosting] = {}
+    unanswered: list[httpx.HTTPError] = []
+    refusal = ""
     for n in plan.searches():
         try:
             for raw in search(n):
                 found.setdefault((raw.title, raw.company, raw.location), raw)  # several searches list the same job
-        except (DiscoveryError, httpx.HTTPError) as e:
+        except httpx.HTTPError as e:
+            unanswered.append(e)
+            if len(unanswered) == 2:
+                break
+        except DiscoveryError as e:
             if not found:
                 raise
-            raise PartialResults(str(e) if isinstance(e, DiscoveryError) else "The last search wasn't answered.", list(found.values())) from None
+            refusal = str(e)
+            break
+    if unanswered and not found:
+        raise unanswered[-1]
+    if refusal or unanswered:
+        raise PartialResults(refusal or ("One search wasn't answered." if len(unanswered) == 1 else
+                                         "Two searches weren't answered, so the rest wait for the next check."), list(found.values()))
     return list(found.values())
 
 

@@ -50,7 +50,8 @@ export interface Posting {
   /** Years of experience the description asks for, when it says. */
   experience_years: number | null
   graduates: string | null // who it's for, when it says: "2026 graduates", "graduates up to 2027"
-  not_for_you: string | null // why, when it isn't: too much experience, other graduation years, or certain to pay too little. The AI skips it
+  deadline: string | null // until when it takes applications, when it says: "apply by 26 Dec", "applications closed 9 Dec"
+  not_for_you: string | null // why, when it isn't: its deadline, too much experience, other graduation years, or certain to pay too little. The AI skips it
   /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
   description_full: boolean
   /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */

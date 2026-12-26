@@ -5,6 +5,8 @@ score) and the Discover list (which stored postings still match your current set
 """
 
 import re
+from contextlib import suppress
+from datetime import date, timedelta
 from functools import lru_cache
 
 from ..models import JobPosting
@@ -204,6 +206,52 @@ def graduates(first: int, last: int) -> str:
     if last == 9999:
         return f"graduates from {first}"
     return f"{first} graduates" if first == last else f"{first}\u2013{last} graduates"
+
+
+# ------------------------------------------------------------------ until when it takes applications
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_NAMED = rf"(?:{'|'.join(_MONTHS)})[a-z]*"
+_DAY = (rf"\d{{1,2}}(?:st|nd|rd|th)?(?:\s+of)?[\s-]+{_NAMED}\b,?(?:[\s-]*20\d\d)?|{_NAMED}\s+\d{{1,2}}(?:st|nd|rd|th)?\b,?(?:\s*20\d\d)?|"
+        r"\d{1,2}/\d{1,2}/20\d\d|20\d\d-\d\d-\d\d")
+_LAST_DAY = re.compile(
+    r"\b(?:(?:apply|register)(?:\s+[\w']+){0,5}?\s+(?:before|by|until|till)|deadline|last date|closing date|"
+    r"(?:application|registration|posting) end date|(?:applications?|registrations?|window)\b[^.\n]{0,30}?\b(?:close[sd]?|until|till|end))"
+    rf"(?:\s+(?:to apply|to register|for (?:applying|applications?|registrations?)))?(?:\s+(?:is|on|by))*\s*[:\u2013-]?\s*({_DAY})", re.I)
+
+
+def _real_days(*tries: tuple[int, int, int]) -> list[date]:
+    days = []
+    for year, month, day in tries:
+        with suppress(ValueError):  # 31 February, or a 13th month
+            days.append(date(year, month, day))
+    return days
+
+
+def _meanings(said: str, posted: date) -> list[date]:
+    """The days a date can stand for."""
+    a, *more = (int(n) for n in re.findall(r"\d+", said))
+    month = next((i for i, name in enumerate(_MONTHS, 1) if re.search(rf"(?<![a-z]){name}", said, re.I)), None)
+    if month and not more:  # "9 December": of which year? The day closest to when the job was posted
+        days = _real_days(*((posted.year + n, month, a) for n in (-1, 0, 1)))
+        return sorted(days, key=lambda day: abs(day - posted))[:1]
+    if month:
+        return _real_days((more[0], month, a))
+    if "-" in said:
+        return _real_days((a, more[0], more[1]))
+    return _real_days((more[1], more[0], a), (more[1], a, more[0]))  # "12/08/2026", in India or in America
+
+
+@lru_cache(maxsize=4096)
+def apply_by(text: str, posted: date) -> date | None:
+    """The last day a job takes applications, when its text names one: "Apply before December 9, 2026", "Application closing date:
+    9 Dec". The latest if there are several, or if it can be read in two ways. Not a day long before or after it was posted."""
+    days = [day for m in _LAST_DAY.finditer(text) for day in _meanings(m[1], posted)]
+    return max((day for day in days if timedelta(days=-60) <= day - posted <= timedelta(days=400)), default=None)
+
+
+def in_words(day: date) -> str:
+    """ "9 Dec", with its year when that isn't this one."""
+    return f"{day.day} {day:%b}" + (f" {day.year}" if day.year != date.today().year else "")
 
 
 # ------------------------------------------------------------------ remote roles

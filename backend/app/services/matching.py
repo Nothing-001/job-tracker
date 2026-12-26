@@ -9,7 +9,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from itertools import zip_longest
 
 from sqlalchemy import ColumnElement, select
@@ -21,8 +21,8 @@ from ..llm import LLM, MAIN_PROVIDERS, LLMError
 from ..models import Application, JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
-from .filters import canon_place, city_match, outside_cities, posting_visible, wants_all_india
-from .fit import graduates, is_internship, over_level, stated_years, takes, years_named
+from .filters import canon_place, city_match, last_day, outside_cities, posting_visible, wants_all_india
+from .fit import graduates, in_words, is_internship, over_level, stated_years, takes, years_named
 from .pay import surely_at_most
 from .sources import RawPosting, describable
 
@@ -125,10 +125,13 @@ def promising(prefs: Preferences) -> Callable[[RawPosting], tuple]:
 
 # ------------------------------------------------------------------ the score shown
 def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
-    """Why a job isn't one for you, whatever the AI or your keywords say: it asks for more experience than your level, or for
-    people who graduate in other years than you do (Your details), or it's certain to pay less than you'd accept. An estimate
+    """Why a job isn't one for you, whatever the AI or your keywords say: its last day to apply has passed, it asks for more
+    experience than your level, or for people who graduate in other years than you do (Your details), or it's certain to pay
+    less than you'd accept. An estimate
     never counts, and an internship's stipend isn't a year's pay. None for the rest. Worked out when it's used, so a change to
     your settings counts at once."""
+    if (day := last_day(p)) and day < date.today():
+        return f"Applications closed on {in_words(day)}"
     if over_level(years := stated_years(p.description), prefs.level):
         return f"Asks for {years}+ years of experience"
     if (asked := years_named(p)) and takes(asked, prefs.graduates_in) is False:
@@ -138,11 +141,14 @@ def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
     return None
 
 
+# How a reason of not_for_you starts, and the words with which the AI says the same.
+_SAYS_SO = {"Applications": r"deadline|\bclos(?:ed|ing)\b", "Asks": r"\byears?\b|\byrs?\b", "Pays": r"\bpay|salary|stipend|\bctc\b|lakh|\blpa\b"}
+
+
 def _named_first(why: str, gaps: list) -> list:
-    """The gaps, with why the job isn't for you before them, unless one of them already says so: it names the graduation
-    years the job asks for (the last year in `why` is yours), its pay, or years of experience."""
-    said = r"\bpay|salary|stipend|\bctc\b|lakh|\blpa\b" if why.startswith("Pays") else (
-        "|".join(re.findall(r"20\d\d", why)[:-1]) or r"\byears?\b|\byrs?\b")
+    """The gaps, with why the job isn't for you before them, unless one of them already says so. For other graduation years it
+    says so by naming one of them (the last year in `why` is yours)."""
+    said = _SAYS_SO.get(why.split()[0]) or "|".join(re.findall(r"20\d\d", why)[:-1])
     return gaps if any(re.search(said, g, re.I) for g in gaps) else [why, *gaps][:3]
 
 

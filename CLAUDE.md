@@ -214,6 +214,10 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   with the app's own reader and count what passes `filter_reason` before putting it in. One check with it on a copy of his data:
   12 searches, 20 new jobs on his list with repeats left out, 11 of the 12 reviewed at 50 or more. JSearch found the text of 1 in 3 jobs from LinkedIn
   alerts, so there's no lookup for those.
+- The last day to apply (`fit.apply_by`, `filters.last_day`, #84): read from the text, in the wordings of 10 real jobs out of 4,600
+  (`tests/test_deadlines.py`; add a new one there first). Past it, `not_for_you` keeps the job at 35: Cognizant's drive had closed
+  on 9 Dec and stood sixth on his list on the 26th with 80, because the AI isn't told the date. On a company's own list a job seen
+  after its day has been given more time. `add_to_board` hands the day to the application's deadline.
 - The same job again (`postings._reworded`, #83): a search names a job's place its own way, so for those sources the same company
   and title in the same city, or with no city named on one side, is one job. A company's own list is taken at its word, and
   the opening there that an alert's job was matched to (`twin_url`) is that job, which gets its description from it.
@@ -355,4 +359,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 26 Dec, up to and including #83.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 26 Dec, up to and including #84.

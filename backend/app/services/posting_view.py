@@ -1,14 +1,14 @@
 """A posting as the website shows it: with its score for your settings, where it came from, and the pay, experience and
 "not seen for N days" notes on its row."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .filters import origin_of, unverified_days
-from .fit import graduates, stated_years, years_named
+from .filters import last_day, origin_of, unverified_days
+from .fit import graduates, in_words, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .source_labels import source_label
 
@@ -40,6 +40,7 @@ class PostingOut(BaseModel):
     # False when description is only its opening (lists send that); GET /api/jobs/{id} has the whole text.
     description_full: bool = True
     graduates: str | None = None  # who it's for, when it says: "2026 graduates", "graduates up to 2027"
+    deadline: str | None = None  # until when it takes applications, when it says: "apply by 26 Dec", "applications closed 9 Dec"
     # Why it isn't one for you (matching.not_for_you): the AI doesn't review it, because its score would be capped anyway.
     not_for_you: str | None = None
     label: int | None = None  # your rating on the Rate tab: 2 good, 1 maybe, 0 no
@@ -53,8 +54,8 @@ class PostingOut(BaseModel):
     twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
 
 
-_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "not_for_you", "description_full",
-             "unverified_days", "outside_cities"}
+_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "deadline", "not_for_you",
+             "description_full", "unverified_days", "outside_cities"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
@@ -70,7 +71,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         cut = desc.rfind(" ", 0, PREVIEW_CHARS)
         desc, full = desc[: cut if cut > PREVIEW_CHARS // 2 else PREVIEW_CHARS].rstrip() + "…", False
     fields["description"] = desc
-    asked = years_named(p)
+    asked, day = years_named(p), last_day(p)
     return PostingOut(
         **fields,
         score=display_score(p, prefs),
@@ -80,6 +81,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         origin=origin_of(p.source),
         experience_years=stated_years(p.description),
         graduates=graduates(*asked) if asked else None,
+        deadline=f"{'apply by' if day >= date.today() else 'applications closed'} {in_words(day)}" if day else None,
         not_for_you=not_for_you(p, prefs),
         description_full=full,
         unverified_days=unverified_days(p),
