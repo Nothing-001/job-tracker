@@ -87,21 +87,24 @@ export default function Discover() {
   }
 
   // ---- a check or a review, which runs in the background on the server
+  const tell = (st: RefreshStatus) => {
+    const r = st.state === 'done' ? st.result : null
+    if (r && 'sources' in r) {
+      toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
+      if (r.failed) toast.info(`${plural(r.failed, 'source')} couldn't be read. See the Sources tab.`)
+    } else if (r) {
+      toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')
+    } else if (st.state === 'error') {
+      toast.error(st.error ?? 'The check failed.')
+    }
+  }
   const watch = usePolling({
     ask: api.refreshStatus,
     every: 1500,
     settled: (st) => {
       setCheck(st)
       if (st.state === 'running') return false
-      const r = st.state === 'done' ? st.result : null
-      if (r && 'sources' in r) {
-        toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
-        if (r.failed) toast.info(`${plural(r.failed, 'source')} couldn't be read. See the Sources tab.`)
-      } else if (r) {
-        toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')
-      } else if (st.state === 'error') {
-        toast.error(st.error ?? 'The check failed.')
-      }
+      if (check) tell(st) // not one that ended before you came back: the answer kept from then still had it running
       reload()
       loadTop()
       setChecksSeen((n) => n + 1)

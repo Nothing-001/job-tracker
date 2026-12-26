@@ -134,7 +134,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   fade, and `ref={glides}` for a list or a page's root, whose rows fade in and out and close the gap. Pages come from the side, or
   fade, by the `data-way` around them (`useWay`). The times and distances are in the "motion" part of `index.css`. What a page
   lists or counts is asked with `kept` (`kept.ts`), so it's there at once when you come back; never a form's values, which could be
-  out of date. A tab, a search or a sorting is `useHere`, so that Back finds it.
+  out of date, and nothing may act on a kept answer as if it were news: it can be hours old (Discover announced a check that had
+  long ended). A tab, a search or a sorting is `useHere`, so that Back finds it.
   Learned on the way: a permanent `position`, `isolation` or layer in a page makes Windows draw its text less sharply (compare
   screenshots of pages at rest, before and after); an animation that keeps its last frame holds what's fixed to the screen; only
   what's on the screen may be drawn again to fade, or a phone drops frames; React's `<ViewTransition>` doesn't animate the Back
@@ -370,4 +371,4 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
    "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.
 6. **Docs outside the repo (Claude Docs, Kush's account):** the user guide
    https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 26 Dec, up to and including #84.
+   https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 26 Dec, up to and including #85.

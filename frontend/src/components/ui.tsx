@@ -37,7 +37,7 @@ export function Loading({ height }: { height?: number }) {
 export function Back({ to, children }: { to: string; children: ReactNode }) {
   const nav = useNavigate()
   const step = (e: MouseEvent) => {
-    if (e.ctrlKey || e.metaKey || !cameFrom(to)) return
+    if (e.ctrlKey || e.metaKey || e.shiftKey || !cameFrom(to)) return
     e.preventDefault()
     nav(-1)
   }
