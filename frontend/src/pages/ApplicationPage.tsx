@@ -13,8 +13,9 @@ import { useToast } from '../components/Feedback'
 import { Options } from '../components/form'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
-import { Loading } from '../components/ui'
+import { Back, Loading } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
+import { glides } from '../motion'
 import { fmtDate, fmtUtc, safeHref } from '../util'
 
 /** A page of its own per application (the key), so nothing of the last one, or on its way for it, shows on the next. */
@@ -54,10 +55,8 @@ function Details({ id }: { id: number }) {
     )
 
   return (
-    <div className="detail">
-      <Link to="/" className="back">
-        <Icon name="arrowLeft" size={16} /> Pipeline
-      </Link>
+    <div className="detail" ref={glides}>
+      <Back to="/">Pipeline</Back>
       <div className="detail-head">
         <div>
           <h1>{app.company}</h1>

@@ -129,6 +129,17 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - **Pages stay short** (Kush, 24 Dec: long pages full of boxes are messy). A long part is a `Fold` (`ui.tsx`): one line that
   says what it holds, made only when it's opened. What you press stays where it is when something opens. What a phone shows
   differently is in the `max-width: 640px` block of `index.css`; its menu is a bar with the first `IN_BAR` pages (`Sidebar.tsx`).
+- **How the website moves** (Kush, 26 Dec: "there are no transitions, it feels weird, especially on mobile"). `motion.ts` has two
+  refs: `ref={fades}` for what's taken away as a whole (a page, a dialog, a list), which is put back for the 0.12 s it takes to
+  fade, and `ref={glides}` for a list or a page's root, whose rows fade in and out and close the gap. Pages come from the side, or
+  fade, by the `data-way` around them (`useWay`). The times and distances are in the "motion" part of `index.css`. What a page
+  lists or counts is asked with `kept` (`kept.ts`), so it's there at once when you come back; never a form's values, which could be
+  out of date. A tab, a search or a sorting is `useHere`, so that Back finds it.
+  Learned on the way: a permanent `position`, `isolation` or layer in a page makes Windows draw its text less sharply (compare
+  screenshots of pages at rest, before and after); an animation that keeps its last frame holds what's fixed to the screen; only
+  what's on the screen may be drawn again to fade, or a phone drops frames; React's `<ViewTransition>` doesn't animate the Back
+  button and covers the phone's bar. With "less movement" (`--travel: 0`) things still fade; Windows' animation effects have been
+  off on Kush's laptop since 25 Dec. In tests, what's fading out is `inert` and hidden from `getByRole`, not from other locators.
 - **A page opens with few, small calls**, because it's often opened over the phone link: the numbers around the pages come
   from `/api/overview/…` (`services/overview.py`), counted on the server, and the sources report (half a megabyte) only
   goes to the Sources tab and the job search settings. The app draws the last signed-in account straight away

@@ -11,8 +11,11 @@ import Icon from '../components/Icon'
 import Modal from '../components/Modal'
 import { EmptyState, PageHeader, Skeleton, Spinner } from '../components/ui'
 import { orNull, useAction, useForm, useLoad } from '../hooks'
+import { kept } from '../kept'
+import { glides } from '../motion'
 import { fileName, hasPdf, isLatex, resumeExt, safeHref } from '../util'
 
+const versions = kept('resumes', api.listResumes)
 const BLANK: ResumeFields = { name: '', description: null, link: null, content: null }
 
 export default function Resumes() {
@@ -20,7 +23,7 @@ export default function Resumes() {
   const pdf = useAction()
   const review = useAction('inline')
   const { runIf } = useAction()
-  const { data: items, reload: load, error: loadError } = useLoad(api.listResumes, 'inline')
+  const { data: items, reload: load, error: loadError } = useLoad(versions(), 'inline')
   const { data: latex } = useLoad(api.latexStatus, 'quiet')
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFor = useRef<number | null>(null)
@@ -177,7 +180,7 @@ export default function Resumes() {
           Paste the LaTeX or text of your resume. Discover ranks openings against it, and the AI can review and tailor it.
         </EmptyState>
       ) : (
-        <ul className="resume-list">{bases.flatMap((b) => [row(b), ...children(b.id).map((c) => row(c, true))])}</ul>
+        <ul className="resume-list" ref={glides}>{bases.flatMap((b) => [row(b), ...children(b.id).map((c) => row(c, true))])}</ul>
       )}
       {editing && (
         <Modal title={editing === 'new' ? 'Add resume version' : `Edit ${editing.name}`} onClose={() => setEditing(null)}>

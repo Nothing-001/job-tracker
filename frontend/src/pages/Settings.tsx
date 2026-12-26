@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { SettingsData } from '../api'
 import { useToast } from '../components/Feedback'
-import Icon from '../components/Icon'
 import { Account } from '../components/settings/Account'
 import { AnswersForm } from '../components/settings/AnswersForm'
 import { Backups } from '../components/settings/Backups'
@@ -17,8 +16,9 @@ import { Problems } from '../components/settings/Problems'
 import { ProfileForm } from '../components/settings/ProfileForm'
 import { Services } from '../components/settings/Services'
 import { WhatToLookFor } from '../components/settings/WhatToLookFor'
-import { PageHeader, Skeleton } from '../components/ui'
-import { useLoad } from '../hooks'
+import { Back, PageHeader, Skeleton } from '../components/ui'
+import { useLoad, useMedia } from '../hooks'
+import { fades, useWay } from '../motion'
 
 const MENU = [
   { title: 'Finding jobs', pages: [
@@ -49,6 +49,8 @@ export default function Settings() {
   const asked = params.get('tab') ?? ''
   const page = PAGES.find((p) => p.k === (BEFORE[asked] ?? asked))
   const shown = page ?? PAGES[0]
+  const oneByOne = useMedia('(max-width: 960px)') // no room for the menu and a page: a page then lies behind the menu
+  const way = useWay(page?.k ?? '', oneByOne && page ? 1 : 0)
   const { data, setData } = useLoad(api.settings)
   // What a page saves comes back here, because its form starts from it the next time.
   const saved = (part: Partial<SettingsData>) => setData((d) => d && { ...d, ...part })
@@ -66,28 +68,30 @@ export default function Settings() {
     <div className={`wide settings ${page ? 'picked' : ''}`}>
       <PageHeader title="Settings" />
       <Problems />
-      <div className="settings-columns">
-        <nav className="settings-menu" aria-label="Settings">
-          {MENU.map((group) => (
-            <div key={group.title}>
-              <h3>{group.title}</h3>
-              {group.pages.map((p) => (
-                <Link key={p.k} to={`?tab=${p.k}`} aria-current={p === shown ? 'page' : undefined}>
-                  {p.label}
-                  <span className="muted small-text">{p.about}</span>
-                </Link>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="settings-page">
-          <Link to="?" className="back">
-            <Icon name="arrowLeft" size={16} /> Settings
-          </Link>
-          <h2>{shown.label}</h2>
-          <p className="muted">{shown.about}</p>
-          {data ? <OnePage key={shown.k} k={shown.k} data={data} saved={saved} /> : <Skeleton rows={4} />}
-        </div>
+      <div className="settings-columns" data-way={way}>
+        {!(oneByOne && page) && (
+          <nav className="settings-menu" aria-label="Settings" ref={fades}>
+            {MENU.map((group) => (
+              <div key={group.title}>
+                <h3>{group.title}</h3>
+                {group.pages.map((p) => (
+                  <Link key={p.k} to={`?tab=${p.k}`} aria-current={p === shown ? 'page' : undefined}>
+                    {p.label}
+                    <span className="muted small-text">{p.about}</span>
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </nav>
+        )}
+        {(page || !oneByOne) && (
+          <div key={shown.k} className="settings-page" ref={fades}>
+            {oneByOne && <Back to="/settings">Settings</Back>}
+            <h2>{shown.label}</h2>
+            <p className="muted">{shown.about}</p>
+            {data ? <OnePage k={shown.k} data={data} saved={saved} /> : <Skeleton rows={4} />}
+          </div>
+        )}
       </div>
     </div>
   )

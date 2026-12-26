@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 import { api, setUnauthorizedHandler, tokenStore } from './api'
 import type { User } from './api'
+import { forgetAll } from './kept'
 import { remembered } from './util'
 
 interface AuthState {
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     tokenStore.set(null)
     lastUser.set(null)
+    forgetAll()
     setUser(null)
   }, [])
 

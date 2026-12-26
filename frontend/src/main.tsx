@@ -10,6 +10,7 @@ import './index.css'
 
 applyTheme()
 initPwa()
+document.addEventListener('touchstart', () => {}, { passive: true }) // an iPhone shows what's pressed (:active) only on a page that listens for touches
 
 const app = (
   <FeedbackProvider>

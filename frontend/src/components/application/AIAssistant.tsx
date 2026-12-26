@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { api } from '../../api'
 import type { AIKind, AIOutput, ApplicationDetail, Resume } from '../../api'
 import { useAction, useLoad } from '../../hooks'
+import { glides } from '../../motion'
 import { fmtUtc } from '../../util'
 import { CopyButton } from '../CopyButton'
 import { Box, Choice } from '../form'
@@ -102,7 +103,7 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
       )}
       {error && <div className="error">{error}</div>}
 
-      <div className="ai-history">
+      <div className="ai-history" ref={glides}>
         {shown.map((o) => (
           <div key={o.id} className="ai-item">
             <div className="ai-item-head" onClick={() => setOpenId(openId === o.id ? null : o.id)}>

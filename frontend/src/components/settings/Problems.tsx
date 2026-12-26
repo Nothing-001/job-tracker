@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import { useAction, useLoad } from '../../hooks'
+import { glides } from '../../motion'
 import { fmtUtc } from '../../util'
 import { Row } from '../ui'
 
@@ -13,7 +14,7 @@ export function Problems() {
   if (!alerts?.length) return null
   const dismiss = (id: number) => run(async () => setAlerts((await api.dismissAlert(id)).alerts), id)
   return (
-    <div className="card problems">
+    <div className="card problems" ref={glides}>
       <h2>Needs attention</h2>
       {alerts.map((a) => (
         <Row key={a.id} title={<span className="warn-text">{a.title}</span>}

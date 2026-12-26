@@ -24,7 +24,14 @@ export const late = (page: Page, address: string) =>
     await route.continue()
   })
 
-export async function logIn(page: Page) {
+/** What fades out is taken away at once here, so that no test finds it by mistake. The tests about that (motion.spec.ts) keep it. */
+export async function logIn(page: Page, { fading = false } = {}) {
+  if (!fading)
+    await page.addInitScript(() => {
+      new MutationObserver((changes) => {
+        for (const node of changes.flatMap((c) => [...c.addedNodes])) if (node instanceof HTMLElement && 'leaving' in node.dataset) node.remove()
+      }).observe(document, { subtree: true, childList: true })
+    })
   await page.goto('/')
   await page.locator('input[type="email"]').fill(EMAIL)
   await page.locator('input[type="password"]').fill(PASSWORD)

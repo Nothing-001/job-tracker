@@ -1,20 +1,26 @@
 // Loading, polling, filling in a form and what happens when you press a button, written once for every page. They guard
 // against an answer that arrives after you've moved on (to another tab, another search) and lands on what you're looking
 // at now, against two polling loops at once, and against a button pressed twice.
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { startTransition, useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
+import type { FormEvent, SetStateAction } from 'react'
+import { useNavigationType } from 'react-router-dom'
 import { useConfirm, useToast } from './components/Feedback'
 import type { Question } from './components/Feedback'
+import { keep, lastAnswer } from './kept'
+import type { Ask } from './kept'
 
 /**
- * Something from the server: loaded when the page opens, again whenever `ask` changes (wrap it in useCallback), and on
- * reload(). Only the newest request counts. A slower answer to an earlier one is dropped, and so is its error. What went
- * wrong is shown as a toast, as `error` for a page with a place for it ('inline'), or not at all, for something the page
- * can do without ('quiet').
+ * Something from the server: loaded when the page opens, again whenever `ask` changes (wrap it in useCallback) or `again`
+ * does, and on reload(). Only the newest request counts. A slower answer to an earlier one is dropped, and so is its error.
+ * Until the answer is there, `data` is the last one to the same question, if that was kept (kept.ts). What went wrong is
+ * shown as a toast, as `error` for a page with a place for it ('inline'), or not at all, for something the page can do
+ * without ('quiet').
  */
-export function useLoad<T>(ask: () => Promise<T>, show: 'toast' | 'inline' | 'quiet' = 'toast') {
+export function useLoad<T>(ask: Ask<T>, show: 'toast' | 'inline' | 'quiet' = 'toast', again?: unknown) {
   const toast = useToast()
-  const [data, setData] = useState<T | null>(null)
+  const last = lastAnswer(ask)
+  const [held, setHeld] = useState({ ask, data: last }) // an answer, and the question it belongs to
+  if (held.ask !== ask && last !== null) setHeld({ ask, data: last }) // another question, which was answered before
   const [error, setError] = useState<string | null>(null)
   const [turn, setTurn] = useState(0)
   useEffect(() => {
@@ -22,7 +28,8 @@ export function useLoad<T>(ask: () => Promise<T>, show: 'toast' | 'inline' | 'qu
     ask().then(
       (answer) => {
         if (!newest) return
-        setData(answer)
+        // the same answer again changes nothing, so nothing is drawn again
+        setHeld((h) => (h.ask === ask && JSON.stringify(h.data) === JSON.stringify(answer) ? h : { ask, data: answer }))
         setError(null)
       },
       (e: Error) => {
@@ -34,8 +41,14 @@ export function useLoad<T>(ask: () => Promise<T>, show: 'toast' | 'inline' | 'qu
     return () => {
       newest = false
     }
-  }, [ask, show, toast, turn])
-  return { data, setData, error, reload: useCallback(() => setTurn((n) => n + 1), []) }
+  }, [ask, show, toast, turn, again])
+  useEffect(() => keep(held.ask, held.data), [held])
+  const setData = useCallback(
+    (now: SetStateAction<T | null>) =>
+      setHeld((h) => ({ ...h, data: typeof now === 'function' ? (now as (data: T | null) => T | null)(h.data) : now })),
+    [],
+  )
+  return { data: held.data, setData, error, reload: useCallback(() => setTurn((n) => n + 1), []) }
 }
 
 type Key = string | number
@@ -125,6 +138,29 @@ export function useSettled<T>(value: T, ms = 200): T {
     return () => clearTimeout(t)
   }, [value, ms])
   return settled
+}
+
+/** Whether the screen is like this: useMedia('(max-width: 960px)'). */
+export function useMedia(query: string) {
+  const follow = useCallback(
+    (changed: () => void) => {
+      const media = window.matchMedia(query)
+      media.addEventListener('change', changed)
+      return () => media.removeEventListener('change', changed)
+    },
+    [query],
+  )
+  return useSyncExternalStore(follow, () => window.matchMedia(query).matches)
+}
+
+/**
+ * False while a page is first drawn and true right after, for what may come a moment later: a page with a long list then answers
+ * your press sooner. Going back to a page, it's true from the start: the page opens where you left it, which may be far down.
+ */
+export function useRest() {
+  const [rest, setRest] = useState(useNavigationType() === 'POP')
+  useEffect(() => startTransition(() => setRest(true)), [])
+  return rest
 }
 
 const PATIENCE = 5 // requests that may fail in a row before polling gives up: a phone's connection comes and goes

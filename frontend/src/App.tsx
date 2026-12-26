@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { ComponentType } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, ScrollRestoration, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import ErrorBoundary from './components/ErrorBoundary'
 import { Sidebar } from './components/Sidebar'
 import { Loading } from './components/ui'
+import { fades, useWay } from './motion'
 import Board from './pages/Board'
 import Login from './pages/Login'
+import { noteAddress } from './trail'
 import { remembered } from './util'
 
 /** A newer build may have replaced the file this tab knew about: reload to pick that up, but only once. */
@@ -60,7 +62,9 @@ for (const p of PAGES) if (p.to === opened && 'ready' in p.Page) quietly(p.Page)
 
 export default function App() {
   const { user, loading } = useAuth()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const way = useWay(pathname, pathname.split('/').length) // an application lies behind the list you open it from
+  useEffect(() => noteAddress(pathname + search), [pathname, search])
   useEffect(() => {
     if (!user) return
     const later = setTimeout(() => FETCHED.forEach(quietly), 2500) // once this page has what it shows
@@ -71,17 +75,20 @@ export default function App() {
   return (
     <div className="shell">
       <Sidebar pages={PAGES} />
-      <main>
-        <ErrorBoundary key={pathname}>
-          <Routes>
-            {PAGES.map(({ to, Page }) => (
-              <Route key={to} path={to} element={<Page />} />
-            ))}
-            <Route path="/applications/:id" element={<ApplicationPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </ErrorBoundary>
+      <main data-way={way}>
+        <div key={pathname} ref={fades}>
+          <ErrorBoundary>
+            <Routes>
+              {PAGES.map(({ to, Page }) => (
+                <Route key={to} path={to} element={<Page />} />
+              ))}
+              <Route path="/applications/:id" element={<ApplicationPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </ErrorBoundary>
+        </div>
       </main>
+      <ScrollRestoration />
     </div>
   )
 }

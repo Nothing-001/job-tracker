@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { glides } from '../motion'
 import Icon from './Icon'
+import { Shade } from './Modal'
 
 // ------------------------------------------------------------------ toasts
 type Kind = 'success' | 'error' | 'info'
@@ -52,7 +54,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={toastApi}>
       <ConfirmCtx.Provider value={confirm}>
         {children}
-        <div className="toasts" role="status" aria-live="polite">
+        <div className="toasts" role="status" aria-live="polite" ref={glides}>
           {toasts.map((t) => (
             <div key={t.id} className={`toast ${t.kind}`}>
               <Icon name={t.kind === 'error' ? 'alert' : t.kind === 'success' ? 'check' : 'sparkle'} size={16} />
@@ -64,7 +66,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           ))}
         </div>
         {dialog && (
-          <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close(false)}>
+          <Shade onClose={() => close(false)}>
             <div className="modal card confirm" role="alertdialog" aria-labelledby="confirm-title">
               <h2 id="confirm-title">{dialog.title}</h2>
               {dialog.message && <div className="muted confirm-msg">{dialog.message}</div>}
@@ -77,7 +79,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                 </button>
               </div>
             </div>
-          </div>
+          </Shade>
         )}
       </ConfirmCtx.Provider>
     </ToastCtx.Provider>
