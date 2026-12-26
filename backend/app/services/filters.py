@@ -13,8 +13,8 @@ from sqlalchemy import func
 from ..clock import utcnow
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .fit import is_internship, non_tech, over_level, remote_open_to_india, stated_years, too_senior
-from .sources import PLATFORMS, RawPosting, is_indian, kind_of
+from .fit import is_internship, non_tech, over_level, remote_open_to_india, stated_years, takes, too_senior, years_named
+from .sources import INDIAN_CITIES, PLATFORMS, RawPosting, is_indian, kind_of
 
 _ENGINEERING = (
     r"engineer|developer|scien|analyst|\bml\b|machine learning|\bai\b|software|\bsde\b|\bswe\b|embedded|"
@@ -30,6 +30,7 @@ NCR = ("delhi", "new delhi", "noida", "greater noida", "gurugram", "ghaziabad", 
 _SYNONYMS = {
     "bangalore": "bengaluru", "gurgaon": "gurugram", "bombay": "mumbai", "madras": "chennai", "calcutta": "kolkata",
     "trivandrum": "thiruvananthapuram", "mysore": "mysuru", "cochin": "kochi", "vizag": "visakhapatnam",
+    "noid": "noida", "blr": "bengaluru", "bngl": "bengaluru", "chnn": "chennai",  # office codes: "IND NOID C-25 SEC-62 TWR 1"
 }
 
 # Why a posting was left out; the Sources tab counts these per source.
@@ -53,6 +54,22 @@ def canon_place(s: str) -> str:
     return s
 
 
+_CITY = re.compile(rf"\b(?:{'|'.join(sorted({canon_place(c) for c in INDIAN_CITIES}))})\b")
+
+
+def cities_in(place: str | None) -> frozenset[str]:
+    """The Indian cities a place names, by their current names. None in "India" or "Karnataka"."""
+    return frozenset(_CITY.findall(canon_place(place or "")))
+
+
+_NO_CITY = re.compile(r"\b(?:india|ind?|multiple|various|several|all|any|anywhere|across|pan|locations?|cities|offices?)\b|[^a-z]+")
+
+
+def only_the_country(place: str) -> bool:
+    """A place (canon_place) that says no more than India, so it could be any city: "India, Multiple Locations", "PAN India"."""
+    return bool(re.search(r"\bind(?:ia)?\b|^\s*in\s*$", place)) and not _NO_CITY.sub("", place)
+
+
 def location_ok(location: str | None, prefs: Preferences, india_checked: bool = False) -> bool:
     if not location or not location.strip():
         return True  # unknown: keep it (the source either filtered by country or gave no location)
@@ -60,8 +77,8 @@ def location_ok(location: str | None, prefs: Preferences, india_checked: bool = 
     if not wanted:
         return True
     loc = canon_place(location)
-    if re.fullmatch(r"\s*(?:india|in|ind)\s*", loc):
-        return True  # country-level only: could be any city
+    if only_the_country(loc):
+        return True
     if "remote" in loc:
         if not prefs.remote_ok:
             # An office in an Indian city that also allows remote ("Bengaluru, India, Remote") is a job in India. Only
@@ -97,7 +114,7 @@ def outside_cities(location: str | None, prefs: Preferences) -> bool:
         return False
     cities = [c for c in (canon_place(x) for x in prefs.locations if x.strip()) if c not in ("india", "remote")]
     loc = canon_place(location or "").strip()
-    if not cities or not loc or "remote" in loc or re.fullmatch(r"(?:india|in|ind)", loc):
+    if not cities or not loc or "remote" in loc or only_the_country(loc):
         return False
     return not city_match(location, cities)
 
@@ -127,8 +144,6 @@ def filter_reason(
         return "excluded"
     if too_senior(title, prefs.level):
         return "level"
-    if p.posted_at and p.posted_at < utcnow() - timedelta(days=prefs.max_age_days):
-        return "age"
     if company and not TECH_TITLE.search(title) and not any(r.lower() in title for r in prefs.roles):
         return "department"  # company boards list every department
     if non_tech(title, prefs.roles):
@@ -136,6 +151,10 @@ def filter_reason(
     india = india_checked or bool(getattr(p, "india_checked", False))
     if check_location and not location_ok(p.location, prefs, india):
         return "location"
+    # Last, because it may need the job's text: programmes open in September for next summer's graduates, and one that names
+    # your year isn't too old while its site still lists it.
+    if p.posted_at and p.posted_at < utcnow() - timedelta(days=prefs.max_age_days) and not takes(years_named(p), prefs.graduates_in):
+        return "age"
     return None
 
 

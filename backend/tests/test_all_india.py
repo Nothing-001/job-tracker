@@ -4,7 +4,7 @@ from app.models import JobPosting, User, utcnow
 from app.services import fetching
 from app.services.filters import filter_reason, location_ok, outside_cities, wants_all_india
 from app.services.matching import OUTSIDE_CITIES_PENALTY, display_score, pref_text
-from app.services.sources.base import RawPosting
+from app.services.sources.base import RawPosting, is_indian
 from app.user_settings import Preferences
 
 NCR_ONLY = Preferences(locations=["Noida", "Gurugram", "Delhi"])
@@ -34,8 +34,25 @@ def test_a_job_outside_your_cities_is_marked_only_when_you_track_all_of_india():
 
 
 def test_a_job_with_no_city_or_a_remote_job_is_not_marked_outside():
-    for where in (None, "", "India", "Remote", "Remote - India"):
+    for where in (None, "", "India", "Remote", "Remote - India", "IN", "PAN India", "India, Multiple Locations, Multiple Locations",
+                  "Multiple Locations, India", "Anywhere in India"):
         assert not outside_cities(where, ALL_INDIA), where
+        assert where and "remote" in where.lower() or location_ok(where, NCR_ONLY), where  # it could be in your cities
+
+
+def test_an_offices_own_code_for_a_city_is_that_city():
+    assert not outside_cities("IND NOID C-25 SEC-62 TWR 1", ALL_INDIA) and location_ok("IND NOID C-25 SEC-62 TWR 1", NCR_ONLY)
+    for where in ("IND-BLR-Divyasree Technopolis", "IND CHNN 32 A&B 3FL STE C-D"):
+        assert outside_cities(where, ALL_INDIA) and location_ok(where, ALL_INDIA), where
+    assert not outside_cities("IND-BLR-Divyasree Technopolis", Preferences(locations=["Bengaluru", "India"]))
+
+
+def test_a_town_in_indiana_is_not_in_india():
+    for where in ("Mooresville, IN", "Terre Haute, IN ", "South Bend, IN, Remote", "Lombard, IL; Griffith, IN; Valparaiso, IN",
+                  "Indianapolis, Indiana", "Carmel, IN, United States"):
+        assert not is_indian(where) and not location_ok(where, ALL_INDIA), where
+    for where in ("Noida, IN", "Bengaluru, KA, IN", "Halol, GJ, IN", "IN, KA, Bengaluru", "IN - Remote - IND", "IND HRYN 402"):
+        assert is_indian(where), where
 
 
 def test_the_score_shown_is_lower_outside_your_cities_for_ai_and_keyword_scores():

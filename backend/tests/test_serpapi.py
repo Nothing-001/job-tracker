@@ -1,4 +1,4 @@
-"""SerpApi (Google Jobs, free plan): off without a key, India jobs only, a daily and a monthly cap, no key in errors."""
+"""SerpApi (Google Jobs, free plan): off without a key, India jobs only, a monthly cap, no key in errors."""
 
 import json
 from datetime import UTC, datetime
@@ -12,7 +12,8 @@ from app.user_settings import Preferences
 
 from .test_discovery import _mock
 
-TERMS = S.SearchTerms(queries=["ml engineer", "data engineer", "backend engineer", "extra role"], places=["Noida", "Pune"], india=True, remote_ok=True)
+TERMS = S.SearchTerms(queries=["ml engineer"], places=[], india=True, remote_ok=True,
+                      google=["ml engineer in Noida", "data engineer in Noida", "backend engineer in Noida"])
 
 JOB = {
     "title": "ML Engineer", "company_name": "Fractal", "location": "Noida, Uttar Pradesh, India", "via": "via LinkedIn",
@@ -23,8 +24,10 @@ JOB = {
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch, settings, tmp_path):
+def one_search_a_check(monkeypatch, settings, tmp_path):
+    """How many a check makes is in test_google_searches.py."""
     settings(data_dir=str(tmp_path))  # an unused month
+    monkeypatch.setattr(S.plans.Plan, "searches", lambda plan: iter([n] if (n := plan.spend()) else []))
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 
@@ -46,7 +49,7 @@ def test_reads_india_jobs_from_one_search_and_uses_the_employers_own_link(monkey
     out = S.fetch_serpapi(TERMS)
     assert len(seen) == 1 and seen[0].url.path == "/search"
     q = seen[0].url.params
-    assert (q["engine"], q["gl"], q["q"]) == ("google_jobs", "in", "data engineer in Noida")
+    assert (q["engine"], q["gl"], q["q"]) == ("google_jobs", "in", "ml engineer in Noida")
     assert [(j.source, j.title, j.company, j.url, j.description) for j in out] == [
         ("serpapi", "ML Engineer", "Fractal", "https://careers.fractal.ai/jobs/1", "Python")]
     assert out[0].posted_at and 3 <= (datetime.now(UTC).replace(tzinfo=None) - out[0].posted_at).days <= 4
@@ -66,20 +69,19 @@ def test_a_link_to_a_site_the_app_never_reads_comes_last(monkeypatch, settings):
     opts = [{"title": "LinkedIn", "link": "https://in.linkedin.com/jobs/view/1"},
             {"title": "Shine", "link": "https://www.shine.com/jobs/1"},
             {"title": "Careers", "link": "https://careers.fractal.ai/jobs/1"}]
-    only_blocked = {**JOB, "job_id": "b", "apply_options": opts[:1]}
+    only_blocked = {**JOB, "location": "Delhi, India", "apply_options": opts[:1]}
     _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": [{**JOB, "apply_options": opts}, only_blocked]}))
     out = S.fetch_serpapi(TERMS)
     # Skips LinkedIn for the next link; with nothing else, the LinkedIn link is still kept for the person to open.
     assert [j.url for j in out] == ["https://www.shine.com/jobs/1", "https://in.linkedin.com/jobs/view/1"]
 
 
-def test_checks_rotate_through_the_roles_and_make_at_most_four_searches_a_day(monkeypatch, settings):
+def test_checks_go_through_the_searches_in_turn(monkeypatch, settings):
     settings(serpapi_api_key="k")
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": []}))
-    for _ in range(6):
+    for _ in range(4):
         S.fetch_serpapi(TERMS)
-    assert [c.url.params["q"] for c in calls] == [
-        "data engineer in Noida", "backend engineer in Noida", "ml engineer in Noida", "data engineer in Noida"]
+    assert [c.url.params["q"] for c in calls] == [*TERMS.google, TERMS.google[0]]
 
 
 def test_the_plan_is_counted_by_the_month_and_kept_over_a_restart(monkeypatch, settings, tmp_path):

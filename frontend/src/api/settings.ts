@@ -40,6 +40,7 @@ export interface Preferences {
   hide_internships: boolean // leave out internships
   exclude_keywords: string[]
   max_age_days: number
+  least_pay: number // the lowest you'd accept, in lakhs a year; 0 = any
   companies: string[]
   career_sites: string[]
   use_adzuna: boolean

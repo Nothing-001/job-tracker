@@ -78,15 +78,15 @@ BOARDS: tuple[Board, ...] = (
           keys=("jooble_api_key",),
           key_from="India key from in.jooble.org/api/about, whose form asks for your phone number → JOOBLE_API_KEY in backend/.env."),
     Board("jsearch", "JSearch (Google for Jobs)", S.fetch_jsearch,
-          f"What Google for Jobs lists. The free plan is {_JS.a_month} searches a month: checks use one each (up to "
-          f"{_JS.for_checks} a month) and Check on Google the rest.",
+          f"What Google for Jobs lists. The free plan is {_JS.a_month} searches a month: checks share {_JS.for_checks} of "
+          "them, and Check on Google has the rest.",
           "Licensed API (your key)", f"The app stops at {_JS.stop_at} a month.", cost=f"Free: {_JS.a_month} searches a month",
           keys=("jsearch_api_key",), key_from="Key from openwebninja.com/api/jsearch → JSEARCH_API_KEY in backend/.env.",
           in_registry="JSearch: Google for Jobs (LinkedIn, Indeed, Glassdoor and company listings)"),
     Board("serpapi", "SerpApi (Google Jobs)", S.fetch_serpapi,
-          f"What Google Jobs lists in India. The free plan is {_SA.a_month} searches a month: checks use one each, up to "
-          f"{_SA.checks_a_day} a day and {_SA.for_checks} a month.",
-          "Licensed API (your key)", f"The app stops at {_SA.stop_at} a month and {_SA.checks_a_day} a day.",
+          f"What Google Jobs lists in India. The free plan is {_SA.a_month} searches a month, and checks share "
+          f"{_SA.for_checks} of them.",
+          "Licensed API (your key)", f"The app stops at {_SA.stop_at} a month.",
           cost=f"Free: {_SA.a_month} searches a month",
           keys=("serpapi_api_key",), key_from="Free key from serpapi.com → SERPAPI_API_KEY in backend/.env.",
           url="https://serpapi.com/google-jobs-api",

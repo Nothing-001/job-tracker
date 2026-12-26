@@ -24,18 +24,18 @@ UA = "JobTracker/1.0 (personal job-search tool)"
 PAGE_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
 XML_HEADERS = {"Accept": "application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8"}
 
-INDIAN_PLACES = (
-    "india", "bangalore", "bengaluru", "hyderabad", "secunderabad", "pune", "mumbai", "navi mumbai", "thane",
-    "chennai", "delhi", "new delhi", "noida", "greater noida", "gurgaon", "gurugram", "ghaziabad", "faridabad",
-    "ncr", "kolkata", "ahmedabad", "gandhinagar", "jaipur", "chandigarh", "mohali", "panchkula", "kochi", "cochin",
-    "indore", "coimbatore", "trivandrum", "thiruvananthapuram", "nagpur", "mysore", "mysuru", "vadodara",
-    "bhubaneswar", "lucknow", "visakhapatnam", "vizag", "goa", "surat", "karnataka", "maharashtra", "telangana",
-    "tamil nadu", "haryana", "uttar pradesh", "kerala", "gujarat", "west bengal", "rajasthan", "odisha",
-    "andhra pradesh",
+INDIAN_CITIES = (
+    "bangalore", "bengaluru", "hyderabad", "secunderabad", "pune", "mumbai", "thane", "chennai", "delhi", "noida",
+    "gurgaon", "gurugram", "ghaziabad", "faridabad", "kolkata", "ahmedabad", "gandhinagar", "jaipur", "chandigarh",
+    "mohali", "panchkula", "kochi", "cochin", "indore", "coimbatore", "trivandrum", "thiruvananthapuram", "nagpur",
+    "mysore", "mysuru", "vadodara", "bhubaneswar", "lucknow", "visakhapatnam", "vizag", "goa", "surat",
 )
-_INDIAN_RX = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in INDIAN_PLACES) + r")\b", re.I)
+_WIDER = ("india", "ncr", "karnataka", "maharashtra", "telangana", "tamil nadu", "haryana", "uttar pradesh", "kerala",
+          "gujarat", "west bengal", "rajasthan", "odisha", "andhra pradesh")
+_INDIAN_RX = re.compile(r"\b(?:" + "|".join(INDIAN_CITIES + _WIDER) + r")\b", re.I)
 _IN_CODE = re.compile(r"(?:^|[\s,/(|-])(?:IN|IND)(?=$|[\s,/)|-])")  # "Bengaluru, KA, IN", "IN, KA, Bengaluru"
-_US = re.compile(r"\b(?:USA?|United States|Indiana|Indianapolis)\b")  # "IN" is also Indiana's state code
+# "IN" is also Indiana's code. Americans write "Mooresville, IN"; an Indian address has its state in between, or a city above.
+_US = re.compile(r"\b(?:USA?|United States|Indiana|Indianapolis)\b|(?:^|;)[^,;]+,\s*IN\b")
 HOST = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
 
 
@@ -166,7 +166,9 @@ class SearchTerms:
     places: list[str]  # city names for sources that search by place; [] means all of India
     india: bool  # every location you listed is in India: ask sources to filter to India
     remote_ok: bool
+    google: list[str] = field(default_factory=list)  # whole searches for Google for Jobs, taken in turn (fetching.google_searches)
     sweep: list[str] = field(default_factory=list)  # companies with no readable feed, searched on Google for Jobs
+
 
 class PartialResults(DiscoveryError):
     """A source stopped part-way (e.g. rate-limited on a later page): keep what it listed before that."""

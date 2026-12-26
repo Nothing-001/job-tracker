@@ -246,7 +246,7 @@ def _mock(monkeypatch, handler, robots: dict[str, str | int] | None = None):
     return calls
 
 
-TERMS = S.SearchTerms(queries=["software engineer"], places=["Noida"], india=True, remote_ok=True)
+TERMS = S.SearchTerms(queries=["software engineer"], places=["Noida"], india=True, remote_ok=True, google=["software engineer in Noida"])
 
 
 def test_workday_uses_india_facet_pages_and_details(monkeypatch):

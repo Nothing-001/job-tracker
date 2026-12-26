@@ -105,8 +105,8 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 
 ## Conventions
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0012`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0012 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0013`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0013 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
@@ -202,13 +202,34 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
 - Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027")
   from its title and text. When the year in Your details isn't among them, the job is shown with a tag, scores 35 at most and gets
   no AI review, like one above your level that you've chosen to see: `matching.not_for_you` decides both. Kush asked for it on 25
-  Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first.
+  Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first. A job that names
+  his year isn't too old while its site lists it (`filter_reason`, which looks at the date last, because this may need the text):
+  ION's and Qualcomm's 2027 programmes, read at every check, had been dropped for opening in September (#83).
+- Searches on Google (`fetching.google_searches`, `sources/plans.py`, #83): SerpApi and JSearch take turns through one list,
+  JSearch from its end: role × city and India, and every second one for his graduation year. `Plan.searches` spreads what's left of
+  the month's free searches over its days. Until 26 Dec each made one search a check, for the first three roles only, and in all
+  of India once he'd added it: 16 of 240 used in December. **The wording decides what comes back** (26 Dec, one search each):
+  "software engineer in Noida" 10 listed, none for him; "fresher software engineer in Noida" 9 of 10; "2027 batch fresher
+  engineer" 8 of 10 naming 2027; "2027 graduate data scientist", or any role but the first, next to nothing. Try a new wording
+  with the app's own reader and count what passes `filter_reason` before putting it in. One check with it on a copy of his data:
+  12 searches, 24 new jobs on his list, 14 of the 16 reviewed at 50 or more. JSearch found the text of 1 in 3 jobs from LinkedIn
+  alerts, so there's no lookup for those.
+- The same job again (`postings._reworded`, #83): a search names a job's place its own way, so for those sources the same company
+  and title in the same city, or with no city named on one side, is one job. A company's own list is taken at its word, and
+  the opening there that an alert's job was matched to (`twin_url`) is that job, which gets its description from it.
 - What the AI reads of a job (`fit.job_excerpt`, `prompts.MATCH_EXCERPT`): 3,200 characters, chosen line by line: the opening, the
   lines that ask for something with the heading above them, then what else fits, without boilerplate. Until 25 Dec it looked for
   known headings, and for 3 in 10 open jobs (4 in 10 of those at 50 or more) found none, so the AI saw only the opening: that's
   why two jobs for other graduation years had 83 and 86. When a review says the posting is "cut off", look here first. To check a
   change, have Claude score random long postings from the excerpt and from the whole text (24 on 25 Dec: 2.9 points apart, before
   6.3). Reviews from an opening are marked `ai_by = 'opening'` (migration 0011) and made again.
+- What a review was made for (`JobPosting.ai_basis`, `matching.about_you`, migration 0012, #83): a fingerprint of his resumes,
+  roles, places and level. A review with another one is made again, from 20 points under his minimum up. 15 that were at 50 or more
+  before his December resume moved 13.6 points on 26 Dec. `resume_text_for` puts the newest resume first: until then the prompt's
+  7,000 characters held all of the older one, and the newest lost its skills.
+- Pay he'd accept (`Preferences.least_pay`, 6 lakhs by default, `matching.not_for_you`, #83): Kush doesn't trust estimates
+  (26 Dec), so only pay with confidence "high" lowers a score (`pay.surely_at_most`): stated in the posting or typed by him, not
+  called an estimate and not quoted from AmbitionBox, Glassdoor or Levels.fyi. Never let an estimate decide.
 - Pay (`services/pay_estimates.py`, #79): every check keeps the rupee pay that engineering jobs in India state, also of jobs
   that don't fit the search (`stated_pay`, `postings.keep_stated_pay`), and an estimate is made beside the 8 figures most
   like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request. A free backup
@@ -234,7 +255,7 @@ README (from Git Bash, give `E2E_PYTHON` as a full Windows path; `PW_CHROME` set
   (Qwen got too generous: 13.8), past scores as examples for the look at titles, a fixed correction, and a model on the laptop
   that learns from past reviews (0.55 on jobs picked by keywords, but 0.18 on ones picked at random: test on random ones).
   Cloudflare's DeepSeek, GLM-5.3 and Inkling need a paid plan. `ai_by` keeps who reviewed a job, so Claude looks again at a
-  backup's (`review_candidates(again=True)`). What a backup writes about Kush goes through `claims.only_true`: Qwen
+  backup's (`matching._worth_more`: what a new review is worth beside the one a job has). What a backup writes about Kush goes through `claims.only_true`: Qwen
   quotes the claims his facts don't make and gives the text back without them, and the app refuses an answer that still has one
   it named (gpt-oss named six in a resume and gave it back unchanged, so it isn't the checker). In two resumes, a letter and an
   answer, Claude then found no invented duty left. Replacing only the quoted words in code broke sentences in letters.

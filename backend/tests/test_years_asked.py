@@ -34,7 +34,11 @@ from app.services import fit
     # a degree's length comes first, then the years asked for
     ("4 year degree or equivalent experience\n1+ years of software development experience", 1),
     ("Desired Skills & Experience\n4 year Bachelor's or Master's degree\n1-3 years of experience in analytics", 1),
+    # brackets, and a word more
+    ("Experience – {6 – 13} years of experience Firmware Development", 6),
+    ("We are seeking a Firmware engineer with:\n - 3 more years of experience writing software", 3),
     # a section of its own after the wishes, and headings that only sound like wishes
+    ("Good to Have:\n\n• Knowledge in Embedded Linux\n\nBE/ME electronics background\n\n10 to 15 years", 10),
     ("Good to have\n• AWS\n• GCP\n• Azure\nJob details\n• Experience: 5–9 years\n• Education: B.Tech", 5),
     ("Good to have skills : NA\nMinimum 3 Year(s) Of Experience Is Required\nQualification : 15 years full time education", 3),
     ("You should also have:\n3- 5 years of relevant experience", 3),

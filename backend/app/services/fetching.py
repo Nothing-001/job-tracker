@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import cycle
 
 import httpx
 
@@ -17,6 +18,7 @@ from ..user_settings import Preferences
 from . import catalog
 from . import sources as S
 from .filters import wants_all_india
+from .fit import EARLY_LEVELS
 from .matching import Progress
 from .registry import BOARDS, BOARDS_BY_ID
 from .sources import DiscoveryError, RawPosting, is_indian
@@ -61,6 +63,27 @@ Fetched = list[tuple[SourceResult, list[RawPosting]]]
 
 
 # ------------------------------------------------------------------ planning
+# Google lists ten senior jobs for "software engineer in Noida" and nine for freshers for "fresher software engineer in Noida"
+# (26 Dec 2026), so a search says your level.
+_AT_LEVEL = {"intern": "{} intern", "fresher": "fresher {}", "junior": "junior {}", "any": "{}"}
+
+
+def google_searches(prefs: Preferences) -> list[str]:
+    """What to ask Google for Jobs, one after the other: each of your roles in each of your cities and, if you track it all,
+    in India; and in turn with those, when you're starting out, jobs for people who graduate when you do. Naming a role
+    beside the year finds nothing for most roles, so your first one stands for them all."""
+    roles = [r.strip() for r in prefs.roles if r.strip()] or ["software engineer"]
+    cities = [x.strip() for x in prefs.locations if x.strip().lower() not in ("", "india", "remote")]
+    places = [*cities, "India"] if wants_all_india(prefs) or not cities else cities
+    by_place = [f"{_AT_LEVEL[prefs.level].format(role)} in {place}" for place in places for role in roles]
+    year = prefs.graduates_in
+    if not year or prefs.level not in EARLY_LEVELS or year < utcnow().year - 1:
+        return by_place
+    by_year = [f"{year} batch fresher engineer", f"{year} graduate {roles[0]}", f"campus hire {year} engineer", f"{year} batch {roles[0]}",
+               f"off campus drive {year} batch", f"{year} new grad {roles[0]}", f"{year} graduate program engineer"]
+    return [x for place, batch in zip(by_place, cycle(by_year), strict=False) for x in (place, f"{batch} in India")]
+
+
 def search_terms(prefs: Preferences) -> S.SearchTerms:
     places = [x for x in prefs.locations if x.strip() and x.strip().lower() not in ("india", "remote")]
     if wants_all_india(prefs):
@@ -71,7 +94,8 @@ def search_terms(prefs: Preferences) -> S.SearchTerms:
     if prefs.level == "intern" and not any("intern" in q.lower() for q in queries):
         queries = (queries[:3] + ["intern"])[:4]
     return S.SearchTerms(
-        queries=queries, places=places, india=india, remote_ok=prefs.remote_ok, sweep=list(catalog.SWEEP_NAMES)
+        queries=queries, places=places, india=india, remote_ok=prefs.remote_ok, google=google_searches(prefs),
+        sweep=list(catalog.SWEEP_NAMES)
     )
 
 

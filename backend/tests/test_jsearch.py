@@ -1,4 +1,4 @@
-"""JSearch (Google for Jobs via OpenWeb Ninja): off without a key, India-only pay, a daily cap, no key in errors."""
+"""JSearch (Google for Jobs via OpenWeb Ninja): off without a key, India-only pay, a monthly cap, no key in errors."""
 
 import json
 from datetime import UTC, datetime
@@ -12,7 +12,8 @@ from app.user_settings import Preferences
 
 from .test_discovery import RECENT, _mock
 
-TERMS = S.SearchTerms(queries=["ml engineer", "data engineer", "backend engineer", "extra role"], places=["Noida", "Pune"], india=True, remote_ok=True)
+TERMS = S.SearchTerms(queries=["ml engineer"], places=[], india=True, remote_ok=True,
+                      google=["ml engineer in Noida", "data engineer in Noida", "backend engineer in Noida"])
 
 JOB = {
     "job_id": "abc==", "job_title": "ML Engineer", "employer_name": "Fractal", "job_publisher": "LinkedIn",
@@ -23,8 +24,10 @@ JOB = {
 
 
 @pytest.fixture(autouse=True)
-def fresh_budget(monkeypatch, settings, tmp_path):
+def one_search_a_check(monkeypatch, settings, tmp_path):
+    """How many a check makes is in test_google_searches.py."""
     settings(data_dir=str(tmp_path))  # an unused month
+    monkeypatch.setattr(S.plans.Plan, "searches", lambda plan: iter([n] if (n := plan.spend()) else []))
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
 
 
@@ -34,20 +37,19 @@ def test_no_key_means_no_requests(monkeypatch, settings):
     assert S.fetch_jsearch(TERMS) == [] and calls == []
 
 
-def test_reads_jobs_sends_the_key_as_a_header_and_makes_one_search(monkeypatch, settings):
+def test_reads_jobs_and_sends_the_key_as_a_header(monkeypatch, settings):
     settings(jsearch_api_key="secret-key")
     seen = []
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200, json={"status": "OK", "data": {"jobs": [JOB, {**JOB, "job_id": "us", "job_country": "US"}], "cursor": None}})
+        return httpx.Response(200, json={"status": "OK", "data": {"jobs": [JOB, {**JOB, "job_location": "Austin, TX", "job_country": "US"}], "cursor": None}})
 
     _mock(monkeypatch, handler)
     out = S.fetch_jsearch(TERMS)
-    assert len(seen) == 1  # one search a check; the role changes from one check to the next
-    assert all(r.headers["x-api-key"] == "secret-key" and "secret-key" not in str(r.url) for r in seen)
-    assert seen[0].url.path == "/jsearch/search-v2" and seen[0].url.params["query"] == "data engineer in Noida"
-    assert seen[0].url.params["country"] == "in" and seen[0].url.params["date_posted"] == "week"
+    assert len(seen) == 1 and seen[0].headers["x-api-key"] == "secret-key" and "secret-key" not in str(seen[0].url)
+    assert seen[0].url.path == "/jsearch/search-v2" and seen[0].url.params["query"] == "backend engineer in Noida"
+    assert seen[0].url.params["country"] == "in" and seen[0].url.params["date_posted"] == "month"
     j, other = out[0], out[1]
     assert (j.source, j.title, j.company, j.url, j.description, j.location) == (
         "jsearch", "ML Engineer", "Fractal", "https://careers.fractal.ai/jobs/1", "Python", "Noida, Uttar Pradesh")
@@ -55,12 +57,13 @@ def test_reads_jobs_sends_the_key_as_a_header_and_makes_one_search(monkeypatch, 
     assert not other.india_checked and other.pay is None  # no currency in the feed: only India's figures are read as rupees
 
 
-def test_checks_rotate_through_the_roles_and_make_at_most_three_searches_a_day(monkeypatch, settings):
+def test_checks_go_through_the_searches_from_the_last(monkeypatch, settings):
     settings(jsearch_api_key="k")
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"status": "OK", "data": {"jobs": []}}))
-    for _ in range(5):
+    for _ in range(4):
         S.fetch_jsearch(TERMS)
-    assert [c.url.params["query"] for c in calls] == ["data engineer in Noida", "backend engineer in Noida", "ml engineer in Noida"]
+    assert [c.url.params["query"] for c in calls] == [
+        "backend engineer in Noida", "data engineer in Noida", "ml engineer in Noida", "backend engineer in Noida"]
 
 
 def test_the_plan_is_counted_by_the_month_and_kept_over_a_restart(monkeypatch, settings, tmp_path):
@@ -104,13 +107,14 @@ def test_the_source_is_planned_only_with_a_key_and_the_switch_on(settings):
 
 def test_every_second_search_looks_for_a_company_the_app_cannot_read(monkeypatch, settings):
     settings(jsearch_api_key="k")
-    terms = S.SearchTerms(queries=["ml engineer"], places=["Noida"], india=True, remote_ok=True, sweep=["Zoho", "Flipkart"])
+    terms = S.SearchTerms(queries=["ml engineer"], places=[], india=True, remote_ok=True, google=["ml engineer in Noida"],
+                          sweep=["Zoho", "Flipkart"])
     seen = []
 
     def handler(request):
         seen.append(request.url.params["query"])
         return httpx.Response(200, json={"status": "OK", "data": {"jobs": [
-            {**JOB, "job_id": "z", "employer_name": "Zoho Corporation"}, {**JOB, "job_id": "o", "employer_name": "Somebody Else"}]}})
+            {**JOB, "employer_name": "Zoho Corporation"}, {**JOB, "employer_name": "Somebody Else"}]}})
 
     _mock(monkeypatch, handler)
     first = S.fetch_jsearch(terms)

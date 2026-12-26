@@ -100,6 +100,8 @@ class Preferences(BaseModel):
     hide_internships: bool = False  # leave out internships, unless the level is "intern"
     exclude_keywords: list[str] = Field(default_factory=list)
     max_age_days: int = Field(default=45, ge=1, le=365)  # skip postings older than this
+    # The lowest pay you'd accept, in lakhs of rupees a year; 0 = any. Counts only where the pay is certain (matching.not_for_you).
+    least_pay: float = Field(default=6, ge=0, le=200)
     # Employers from the built-in list (services/catalog.py), by id.
     companies: list[str] = Field(default_factory=lambda: list(DEFAULT_IDS))
     # Other careers sites: pasted links or 'platform:name' tokens, stored as tokens like 'lever:cred'.
