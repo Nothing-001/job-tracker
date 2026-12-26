@@ -114,6 +114,33 @@ def test_what_a_check_found_before_a_search_failed_is_kept(monkeypatch):
     assert [raw.title for raw in e.value.raws] == ["ML Engineer"] and len(calls) == 3  # once, and no more asking today
 
 
+@pytest.mark.parametrize(("slow", "asked", "kept", "note"), [
+    ({2}, 4, ["Job 1", "Job 3", "Job 4"], "One search wasn't answered."),
+    ({1, 3}, 3, ["Job 2"], "Two searches weren't answered"),
+])
+def test_a_search_without_an_answer_doesnt_cost_the_others(monkeypatch, slow, asked, kept, note):
+    """On 26 Dec 2026 the second of six took over 25 seconds, and the four after it were never made."""
+    monkeypatch.setattr(plans, "datetime", _in(2026, 6, 1))
+
+    def answer(request):
+        if len(calls) in slow:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"jobs_results": [
+            {"title": f"Job {len(calls)}", "company_name": "Fractal", "location": "Noida, India", "share_link": "https://x.example/1"}]})
+
+    calls = _mock(monkeypatch, answer)
+    with pytest.raises(S.PartialResults, match=note) as e:
+        S.fetch_serpapi(search_terms(_prefs()))
+    assert [raw.title for raw in e.value.raws] == kept and len(calls) == asked
+
+
+def test_a_service_that_answers_nothing_is_reported_as_such(monkeypatch):
+    calls = _mock(monkeypatch, lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("slow", request=request)))
+    with pytest.raises(httpx.ReadTimeout):
+        S.fetch_serpapi(search_terms(_prefs()))
+    assert len(calls) == 2  # and it isn't asked four more times
+
+
 @pytest.mark.parametrize(("title", "shown"), [
     ("Salesforce Software Engineer Job (AMTS) 2027 Batch Freshers - Bangalore/Hyderabad | Apply Link - JobInsider.in",
      "Salesforce Software Engineer Job (AMTS) 2027 Batch Freshers - Bangalore/Hyderabad"),

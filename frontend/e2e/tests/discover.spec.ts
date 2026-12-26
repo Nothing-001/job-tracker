@@ -214,6 +214,17 @@ test('a job you mark as closed is on the Closed tab, where you can open it again
   await expect(job).toHaveCount(0)
 })
 
+test('a job says until when you can apply, and the day goes with it to the pipeline', async ({ page }) => {
+  await logIn(page)
+  await page.goto('/discover')
+  const job = rows(page).filter({ hasText: 'Paged 5 ·' })
+  await expect(job.getByText(/^apply by \d+ \w+/)).toBeVisible()
+  await job.getByRole('button', { name: 'Add to pipeline' }).click()
+  await expect(job).toHaveCount(0)
+  await page.goto('/upcoming')
+  await expect(page.locator('.upcoming li', { hasText: 'Paged 5 —' })).toContainText('Deadline')
+})
+
 test('pay you know is entered on the job itself, and taken back there', async ({ page }) => {
   await logIn(page)
   await page.goto('/discover')

@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import parse_qsl, urlsplit
 
 from sqlalchemy import delete, func, or_, select, update
@@ -22,7 +22,7 @@ from ..textutil import html_to_text, norm_company, norm_text
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import pay_estimates
 from . import sources as S
-from .filters import ENGINEERING_TITLE, cities_in, company_source, filter_reason, origin_of
+from .filters import ENGINEERING_TITLE, cities_in, company_source, filter_reason, last_day, origin_of
 from .fit import non_tech, stated_years
 from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
 from .pay import parse_pay
@@ -400,6 +400,7 @@ def add_to_board(db: Session, p: JobPosting, prefs: Preferences) -> Application:
     app = db.get(Application, p.application_id) if p.application_id else None
     if app is not None:
         return app
+    day = last_day(p)
     app = new_application(
         p.user_id, "created", "Added from Discover",
         company=p.company or "Unknown company",
@@ -409,6 +410,7 @@ def add_to_board(db: Session, p: JobPosting, prefs: Preferences) -> Application:
         source=_board_source(p.source),
         job_url=p.url,
         jd_text=p.description,
+        deadline=day if day and day >= date.today() else None,
         status=Status.wishlist,
         notes=f"Match {round(display_score(p, prefs))}/100. {p.ai_summary or ''}".strip(),
     )

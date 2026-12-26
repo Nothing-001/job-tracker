@@ -81,6 +81,15 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
                 </span>
               </>
             )}
+            {p.deadline && (
+              <>
+                {' '}
+                <span className="tag exp-tag"
+                  title={`Read from its text.${p.deadline.startsWith('apply') ? ' Add the job to your pipeline to be reminded of the day.' : ''}`}>
+                  {p.deadline}
+                </span>
+              </>
+            )}
             {p.graduates && (
               <>
                 {' '}

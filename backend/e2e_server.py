@@ -46,12 +46,13 @@ with SessionLocal() as db:
             description=("Build ML systems in Python and PyTorch. " * 40) if good else "Cold calling and quotas. " * 5,
             keyword_score=70 - i if good else 30 - i,
         ))
-    # Three pages of matches, best first by company number. The worst match of them all is the newest.
+    # Three pages of matches, best first by company number. The worst match of them all is the newest, and one has a last day.
+    last_day = f" Apply before {utcnow() + timedelta(days=9):%d %B %Y}."
     for i in range(110):
         db.add(JobPosting(
             user_id=user.id, source="greenhouse:paged", dedupe_key=f"e2e-page-{i}", title="Backend Engineer", company=f"Paged {i}",
             location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=20 - (i == 109) * 20, minutes=i),
-            description="Build backend services in Python.", keyword_score=59 - i * 0.05,
+            description="Build backend services in Python." + last_day * (i == 5), keyword_score=59 - i * 0.05,
         ))
     # Two that ask for more years than a fresher has, and an internship: each has its switch in Settings.
     for company, title, asks in (("Veteran 0", "Backend Engineer", "5+ years"), ("Veteran 1", "Backend Engineer", "5+ years"),

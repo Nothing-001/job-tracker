@@ -5,7 +5,7 @@ Discover lists stored ones (posting_visible), so all three follow the same rules
 """
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 
 from sqlalchemy import func
@@ -13,7 +13,17 @@ from sqlalchemy import func
 from ..clock import utcnow
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .fit import is_internship, non_tech, over_level, remote_open_to_india, stated_years, takes, too_senior, years_named
+from .fit import (
+    apply_by,
+    is_internship,
+    non_tech,
+    over_level,
+    remote_open_to_india,
+    stated_years,
+    takes,
+    too_senior,
+    years_named,
+)
 from .sources import INDIAN_CITIES, PLATFORMS, RawPosting, is_indian, kind_of
 
 _ENGINEERING = (
@@ -126,6 +136,14 @@ def origin_of(source: str) -> str:
     if kind in COMPANY_KINDS:
         return "company"
     return "alerts" if kind in ("alert", "email") else "boards"
+
+
+def last_day(p: JobPosting) -> date | None:
+    """The last day to apply for a job, when it names one. Its company still listing it after that day means that it gave more
+    time; a job board leaves old ones up."""
+    day = apply_by(f"{p.title}\n{p.description or ''}", (p.posted_at or p.fetched_at or utcnow()).date())
+    more_time = day and p.seen_at and p.seen_at.date() > day and origin_of(p.source) == "company"
+    return None if more_time else day
 
 
 def company_source(source: str) -> bool:
