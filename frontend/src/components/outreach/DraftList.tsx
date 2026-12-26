@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { label } from '../../api'
 import type { Draft } from '../../api'
+import { glides } from '../../motion'
 import { fmtUtc } from '../../util'
 import { Skeleton } from '../ui'
 
@@ -9,7 +10,7 @@ export function DraftList({ drafts, empty, onOpen }: { drafts: Draft[] | null; e
   if (drafts === null) return <Skeleton />
   if (drafts.length === 0) return empty
   return (
-    <div className="list">
+    <div className="list" ref={glides}>
       {drafts.map((d) => (
         <DraftRow key={d.id} d={d} onOpen={() => onOpen(d)} />
       ))}

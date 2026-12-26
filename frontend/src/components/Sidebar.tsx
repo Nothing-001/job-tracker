@@ -58,39 +58,43 @@ export function Sidebar({ pages }: { pages: readonly MenuItem[] }) {
   return (
     <aside className={`sidebar ${more ? 'open' : ''}`} onClick={(e) => closes(e) && setMore(false)}>
       <Brand />
-      <nav className="nav" aria-label="Main">
-        {pages.slice(0, IN_BAR).map(entry)}
-        <button className="more" onClick={() => setMore(!more)} aria-expanded={more}>
-          <Icon name="more" />
-          <span>More</span>
-          {now && <Count n={now.outreach + now.alerts} warn={now.alerts > 0} />}
-        </button>
-        <div className="rest">{pages.slice(IN_BAR).map(entry)}</div>
-      </nav>
-      <div className="sidebar-foot">
-        {now && (
-          <>
-            <span className={`ai-status ${now.ai_ready ? 'on' : 'off'}`} title={now.ai_detail}>
-              AI {now.ai_ready ? 'ready' : 'unavailable'}
-            </span>
-            <Inboxes now={now} />
-          </>
-        )}
-        <div className="user-row">
-          <span className="avatar" aria-hidden="true">
-            {user?.name.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {user?.name}
-          </span>
-          <button className="icon-btn theme-btn" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme">
-            <Icon name={dark ? 'sun' : 'moon'} />
-          </button>
-          <button className="icon-btn" onClick={logout} title="Log out" aria-label="Log out">
-            <Icon name="logout" />
+      <nav aria-label="Main">
+        <div className="nav">
+          {pages.slice(0, IN_BAR).map(entry)}
+          <button className="more" onClick={() => setMore(!more)} aria-expanded={more}>
+            <Icon name="more" />
+            <span>More</span>
+            {now && <Count n={now.outreach + now.alerts} warn={now.alerts > 0} />}
           </button>
         </div>
-      </div>
+        <div className="sheet">
+          <div className="nav rest">{pages.slice(IN_BAR).map(entry)}</div>
+          <div className="sidebar-foot">
+            {now && (
+              <>
+                <span className={`ai-status ${now.ai_ready ? 'on' : 'off'}`} title={now.ai_detail}>
+                  AI {now.ai_ready ? 'ready' : 'unavailable'}
+                </span>
+                <Inboxes now={now} />
+              </>
+            )}
+            <div className="user-row">
+              <span className="avatar" aria-hidden="true">
+                {user?.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {user?.name}
+              </span>
+              <button className="icon-btn theme-btn" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme">
+                <Icon name={dark ? 'sun' : 'moon'} />
+              </button>
+              <button className="icon-btn" onClick={logout} title="Log out" aria-label="Log out">
+                <Icon name="logout" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </nav>
     </aside>
   )
 }

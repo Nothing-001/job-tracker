@@ -5,8 +5,8 @@ interface Props {
   children: ReactNode
 }
 
-// Keeps a rendering bug on one page from blanking the whole app. App.tsx keys it by route, so navigating
-// to another page mounts a fresh boundary and clears the error.
+// Keeps a rendering bug on one page from blanking the whole app. App.tsx gives each page one of its own, so
+// another page starts without the error.
 export default class ErrorBoundary extends Component<Props, { error: Error | null }> {
   state: { error: Error | null } = { error: null }
 

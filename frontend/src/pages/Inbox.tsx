@@ -1,4 +1,3 @@
-import { useCallback, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, label, syncSummary } from '../api'
 import type { InboxEmail } from '../api'
@@ -7,23 +6,28 @@ import Icon from '../components/Icon'
 import { EmailRow } from '../components/inbox/EmailRow'
 import { EmptyState, Filters, PageHeader, Skeleton, Spinner } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
+import { kept, useHere } from '../kept'
+import { glides } from '../motion'
 
 const KINDS = ['application_received', 'oa_invite', 'interview_invite', 'offer', 'rejection', 'recruiter'] as const
 const FILTERS = [['updates', 'Updates'], ['job_alert', 'Job alerts'], ...KINDS.map((k) => [k, label(k)] as const)] as const
 const PAGE = 20
 
+type Filter = (typeof FILTERS)[number][0]
+const listed = kept('emails', (filter: Filter) => api.emails(filter === 'updates' ? {} : { category: filter }))
+const inboxes = kept('inboxes', api.gmailStatus)
+
 export default function Inbox() {
   const toast = useToast()
   const nav = useNavigate()
-  const { data: gmail, reload: loadGmail } = useLoad(api.gmailStatus, 'quiet')
+  const { data: gmail, reload: loadGmail } = useLoad(inboxes(), 'quiet')
   const { data: apps } = useLoad(api.listApplications, 'quiet')
-  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('updates')
-  const [shown, setShown] = useState(PAGE)
+  const [filter, setFilter] = useHere<Filter>('filter', 'updates')
+  const [shown, setShown] = useHere('shown', PAGE)
   const { run, isBusy } = useAction()
   const syncing = isBusy('sync')
 
-  const ask = useCallback(() => api.emails(filter === 'updates' ? {} : { category: filter }), [filter])
-  const { data: emails, setData: setEmails, reload: load } = useLoad(ask)
+  const { data: emails, setData: setEmails, reload: load } = useLoad(listed(filter))
 
   const syncAll = () =>
     run(async () => {
@@ -48,7 +52,7 @@ export default function Inbox() {
       load()
     }, em.id)
 
-  const show = (which: typeof filter) => {
+  const show = (which: Filter) => {
     setFilter(which)
     setShown(PAGE)
   }
@@ -57,7 +61,7 @@ export default function Inbox() {
   const needsReauth = gmail?.accounts.filter((a) => a.status === 'reauth') ?? []
 
   return (
-    <div className="wide">
+    <div className="wide" ref={glides}>
       <PageHeader
         title="Inbox"
         subtitle="Job emails from your connected inboxes, what each one was recognised as, and what it changed."
@@ -93,7 +97,7 @@ export default function Inbox() {
             </EmptyState>
           ) : (
             <>
-              <div className="list">
+              <div className="list" ref={glides}>
                 {emails.slice(0, shown).map((em) => (
                   <EmailRow key={em.id} em={em} apps={apps ?? []} onLink={relink} onHide={hide} />
                 ))}

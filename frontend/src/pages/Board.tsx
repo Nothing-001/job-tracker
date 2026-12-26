@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
 import { api, label, ROLE_TYPES } from '../api'
 import type { Application, ApplicationFields, Status } from '../api'
@@ -10,9 +10,12 @@ import { useToast } from '../components/Feedback'
 import { Check, Options } from '../components/form'
 import Icon from '../components/Icon'
 import Modal from '../components/Modal'
-import { PageHeader } from '../components/ui'
+import { PageHeader, Skeleton } from '../components/ui'
 import { useAction, useLoad, useSettled } from '../hooks'
+import { kept, useHere } from '../kept'
+import { glides } from '../motion'
 
+const applications = kept('applications', (q: string, role_type: string) => api.listApplications({ q, role_type }))
 const NONE: Application[] = []
 const ACTIVE: Status[] = ['wishlist', 'applied', 'oa', 'interviewing', 'offer']
 const CLOSED: Status[] = ['rejected', 'withdrawn', 'ghosted']
@@ -20,15 +23,14 @@ const CLOSED: Status[] = ['rejected', 'withdrawn', 'ghosted']
 export default function Board() {
   const toast = useToast()
   const { run } = useAction()
-  const [q, setQ] = useState('')
-  const [roleType, setRoleType] = useState('')
-  const [showClosed, setShowClosed] = useState(false)
+  const [q, setQ] = useHere('q', '')
+  const [roleType, setRoleType] = useHere('role', '')
+  const [showClosed, setShowClosed] = useHere('closed', false)
   const [adding, setAdding] = useState(false)
   const [dragOver, setDragOver] = useState<string | null>(null)
 
   const search = useSettled(q)
-  const ask = useCallback(() => api.listApplications({ q: search, role_type: roleType }), [search, roleType])
-  const { data, setData: setApps, reload: load, error } = useLoad(ask, 'inline')
+  const { data, setData: setApps, reload: load, error } = useLoad(applications(search, roleType), 'inline')
   const { data: resumes } = useLoad(api.listResumes, 'quiet')
   const apps = data ?? NONE
 
@@ -71,7 +73,7 @@ export default function Board() {
         {title}
         <span className="count">{items.length}</span>
       </header>
-      <div className="cards">
+      <div className="cards" ref={glides}>
         {items.map((a) => (
           <AppCard key={a.id} app={a} />
         ))}
@@ -87,7 +89,7 @@ export default function Board() {
     load()
   }
   return (
-    <div>
+    <div ref={glides}>
       <PageHeader
         title="Pipeline"
         actions={
@@ -96,7 +98,7 @@ export default function Board() {
           </button>
         }
       />
-      <SummaryStrip apps={apps} />
+      <SummaryStrip apps={data} />
       <QuietApplications apps={apps} onGhosted={load} />
       <div className="toolbar">
         <div className="input-icon">
@@ -113,10 +115,14 @@ export default function Board() {
           {error}
         </div>
       )}
-      <div className="board">
-        {ACTIVE.map((s) => column(s, label(s), byStatus[s] ?? [], s))}
-        {showClosed && column('rejected', 'Closed', closed, 'rejected')}
-      </div>
+      {data ? (
+        <div className="board">
+          {ACTIVE.map((s) => column(s, label(s), byStatus[s] ?? [], s))}
+          {showClosed && column('rejected', 'Closed', closed, 'rejected')}
+        </div>
+      ) : (
+        !error && <Skeleton />
+      )}
       {empty && (
         <p className="muted hint">
           {q || roleType ? 'No application matches.'

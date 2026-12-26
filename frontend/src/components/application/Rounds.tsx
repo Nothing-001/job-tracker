@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, label } from '../../api'
 import type { ApplicationDetail, RoundFields } from '../../api'
 import { useAction } from '../../hooks'
+import { glides } from '../../motion'
 import { fmtDateTime } from '../../util'
 import Icon from '../Icon'
 import RoundEditor from './RoundEditor'
@@ -42,7 +43,7 @@ export function Rounds({ app, onChanged }: { app: ApplicationDetail; onChanged: 
       {app.rounds.length === 0 && !addingRound && (
         <p className="muted">No rounds yet. Log the OA or first interview here; the status moves forward on its own.</p>
       )}
-      <ol className="rounds">
+      <ol className="rounds" ref={glides}>
         {app.rounds.map((r) =>
           editingRound === r.id ? (
             <li key={r.id}>

@@ -1,5 +1,7 @@
 import { api, noFeed } from '../../api'
 import { useLoad } from '../../hooks'
+import { kept } from '../../kept'
+import { glides } from '../../motion'
 import { plural } from '../../util'
 import { Fold, Skeleton } from '../ui'
 import { AlertEmails } from './AlertEmails'
@@ -10,9 +12,11 @@ import { NotRead } from './NotRead'
 import { Portals } from './Portals'
 import { SourceRegistry } from './SourceRegistry'
 
+const sources = kept('sources', api.jobSources)
+
 /** How the last check went, what it couldn't read, and everything else about the sources a press away. */
 export function SourcesView({ onManage }: { onManage: () => void }) {
-  const { data } = useLoad(api.jobSources)
+  const { data } = useLoad(sources())
   if (!data) return <Skeleton rows={4} />
   const chosen = data.companies.filter((c) => c.selected)
   const auto = chosen.filter((c) => c.automatic && !noFeed(c))
@@ -20,7 +24,7 @@ export function SourcesView({ onManage }: { onManage: () => void }) {
   const inUse = data.boards.filter((b) => b.in_use).length + data.feeds.length
   const sending = data.alerts.filter((a) => a.emails > 0).length
   return (
-    <div className="settings-grid">
+    <div className="settings-grid" ref={glides}>
       <LastCheck last={data.last_run} onManage={onManage} />
       <NotRead companies={auto} custom={data.custom} />
       <Fold title="Company careers sites" note={`${auto.length + data.custom.length} sites, and how each did last time`}>

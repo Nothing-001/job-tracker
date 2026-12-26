@@ -2,11 +2,13 @@ import { api, label } from '../api'
 import type { RateRow } from '../api'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
 import { useLoad } from '../hooks'
+import { kept } from '../kept'
 
+const numbers = kept('analytics', api.analytics)
 const BARS = ['cleared', 'failed', 'pending'] as const // in the order the bars show them
 
 export default function AnalyticsPage() {
-  const { data: a, error } = useLoad(api.analytics, 'inline')
+  const { data: a, error } = useLoad(numbers(), 'inline')
 
   if (error) return <div className="error">{error}</div>
   if (!a) return <Skeleton rows={3} />

@@ -3,6 +3,7 @@ import { api, label } from '../api'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Skeleton } from '../components/ui'
 import { useLoad } from '../hooks'
+import { kept } from '../kept'
 import { dayOf, daysUntil, fmtDate, fmtDateTime, localIso, onLaptop, openExternal, relDays, timeZone } from '../util'
 
 const KINDS = { round: 'Round', deadline: 'Deadline', follow_up: 'Follow up' }
@@ -18,7 +19,7 @@ interface Item {
 const CLOSED = ['rejected', 'withdrawn', 'ghosted', 'offer']
 
 /** What's on the calendar: rounds to come, and the dates of the applications still going. */
-const ahead = async (): Promise<Item[]> => {
+const ahead = kept('upcoming', async (): Promise<Item[]> => {
   const [rounds, apps] = await Promise.all([api.roundsAhead(), api.listApplications()])
   const items = [
     ...rounds.map((r) => ({ kind: 'round' as const, id: r.id, appId: r.application_id, title: `${r.company} — ${r.title || label(r.round_type)}`, start: r.scheduled_at })),
@@ -30,11 +31,11 @@ const ahead = async (): Promise<Item[]> => {
       }),
   ]
   return items.filter((i): i is Item => !!i.start).sort((x, y) => x.start.localeCompare(y.start))
-}
+})
 
 export default function Upcoming() {
   const navigate = useNavigate()
-  const { data: items, error } = useLoad(ahead, 'inline')
+  const { data: items, error } = useLoad(ahead(), 'inline')
 
   if (error) return <div className="error">{error}</div>
   if (!items) return <Skeleton rows={3} />

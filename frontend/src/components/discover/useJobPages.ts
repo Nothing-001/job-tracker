@@ -1,12 +1,20 @@
 // One group of jobs on a Discover tab, a page at a time. The server sorts, filters and counts (it sees every job); this
 // keeps the pages you've opened, and follows what you do to a job in them.
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { api } from '../../api'
 import type { Posting, PostingPage, PostingQuery } from '../../api'
 import { useAction, useLoad } from '../../hooks'
+import { kept } from '../../kept'
 
 export const PAGE = 50
 const MOST = 500 // the most the server sends at once
+
+// Asked again (a check finished, you come back to the page), a list brings back as many jobs as you had opened.
+const opened = new Map<string, number>()
+const jobs = kept('jobs', async (query: PostingQuery | null) => {
+  const open = opened.get(JSON.stringify(query)) ?? 0
+  return query && { query, page: await api.postings({ ...query, limit: Math.min(MOST, Math.max(PAGE, open)) }) }
+})
 
 export interface JobPages {
   /** null while the first page loads, and when nothing is asked for */
@@ -20,20 +28,12 @@ export interface JobPages {
   drop: (p: Posting) => void
 }
 
-/** query: what to list, or null for nothing. Keep its identity (useMemo) while it asks for the same thing. */
+/** query: what to list, or null for nothing. */
 export function useJobPages(query: PostingQuery | null): JobPages {
   const { run, busy: loadingMore } = useAction()
-  const shown = useRef<{ query: PostingQuery | null; count: number }>({ query: null, count: 0 })
-
-  const ask = useCallback(async () => {
-    if (!query) return null
-    // A reload (a check finished) brings back as many jobs as you had opened; another search starts at the first page.
-    const open = shown.current.query === query ? shown.current.count : 0
-    return { query, page: await api.postings({ ...query, limit: Math.min(MOST, Math.max(PAGE, open)) }) }
-  }, [query])
-  const { data: held, setData: setHeld, reload } = useLoad(ask)
+  const { data: held, setData: setHeld, reload } = useLoad(jobs(query))
   useEffect(() => {
-    shown.current = { query: held?.query ?? null, count: held?.page.items.length ?? 0 }
+    if (held) opened.set(JSON.stringify(held.query), held.page.items.length)
   }, [held])
 
   // Another tab's jobs are never shown under this one, not even for the moment until its own arrive.

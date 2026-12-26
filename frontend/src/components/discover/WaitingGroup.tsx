@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Posting } from '../../api'
+import { glides } from '../../motion'
 import Icon from '../Icon'
 import { Skeleton } from '../ui'
 import { ShowMore } from './ShowMore'
@@ -48,7 +49,7 @@ export function WaitingGroup({ count, list, row, aiReady, aiPerRun, minScore, ru
           <Skeleton rows={2} />
         ) : (
           <>
-            <div className="list" style={{ marginTop: 12 }}>{list.page.items.map(row)}</div>
+            <div className="list" style={{ marginTop: 12 }} ref={glides}>{list.page.items.map(row)}</div>
             <ShowMore list={list} />
           </>
         ))}

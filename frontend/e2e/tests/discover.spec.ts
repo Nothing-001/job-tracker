@@ -111,32 +111,53 @@ test('a slow answer for the tab you left never shows under the one you are on', 
   await expect(rows(page)).toHaveCount(0)
 })
 
-test('a check is followed by one loop and reported once, whatever you open meanwhile', async ({ page }) => {
-  await logIn(page)
-  let asked = 0
-  let running = true
+/** Has the server say that a check is under way, until `running` is false. It counts how often the website asks how it goes. */
+async function aCheck(page: Page) {
+  const check = { running: true, asked: 0 }
   await page.route('**/api/overview/discover', async (route) => {
-    await route.fulfill({ json: { ...(await (await route.fetch()).json()), checking: running } })
+    await route.fulfill({ json: { ...(await (await route.fetch()).json()), checking: check.running } })
   })
   await page.route('**/api/jobs/refresh', async (route) => {
-    asked += 1
+    check.asked += 1
     await new Promise((r) => setTimeout(r, 300)) // long enough to change tab while an answer is on its way
-    const result = running ? null : { sources: 0, failed: 0, fetched: 10, added: 2, ai_scored: 0 }
-    await route.fulfill({ json: { state: running ? 'running' : 'done', phase: 'Reading', done: 1, total: 9, result } })
+    const result = check.running ? null : { sources: 0, failed: 0, fetched: 10, added: 2, ai_scored: 0 }
+    await route.fulfill({ json: { state: check.running ? 'running' : 'done', phase: 'Reading', done: 1, total: 9, result } })
   })
+  return check
+}
+
+test('a check is followed by one loop and reported once, whatever you open meanwhile', async ({ page }) => {
+  await logIn(page)
+  const check = await aCheck(page)
   await page.goto('/discover')
   await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible()
   for (const tab of ['Saved', 'New', 'Closed', 'New']) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
     await page.waitForTimeout(150)
   }
-  asked = 0
+  check.asked = 0
   await page.waitForTimeout(3600)
-  expect(asked).toBeLessThanOrEqual(3) // one loop asks every 1.8 s here; four loops would have asked eight times
-  running = false
+  expect(check.asked).toBeLessThanOrEqual(3) // one loop asks every 1.8 s here; four loops would have asked eight times
+  check.running = false
   await expect(page.getByText(/^Checked 0 sources/)).toHaveCount(1)
   await page.waitForTimeout(2000)
   await expect(page.getByText(/^Checked 0 sources/)).toHaveCount(1)
+})
+
+test('a check that ended while you were on another page is no news when you come back', async ({ page }) => {
+  await logIn(page)
+  const check = await aCheck(page)
+  const open = (to: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: to }).click()
+  await open('Discover')
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible()
+  await open('Pipeline')
+  await expect(page.getByRole('heading', { name: 'Pipeline' })).toBeVisible()
+  Object.assign(check, { running: false, asked: 0 })
+  await open('Discover') // it shows its last answer first, which has the check running
+  await expect.poll(() => check.asked).toBe(1)
+  await page.waitForTimeout(800)
+  expect(await page.getByText(/^Checked /).count()).toBe(0) // now, and not once a message has gone again
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeEnabled()
 })
 
 test('an alert about the sources opens their tab, with times in your own zone', async ({ browser }) => {

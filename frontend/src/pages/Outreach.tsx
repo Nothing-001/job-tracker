@@ -11,6 +11,7 @@ import { DraftList } from '../components/outreach/DraftList'
 import { SuggestionList } from '../components/outreach/SuggestionList'
 import { EmptyState, PageHeader, Tabs } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
+import { kept, useHere } from '../kept'
 
 type View = 'suggestions' | 'drafts' | 'sent' | 'contacts'
 
@@ -21,16 +22,19 @@ function seedFrom(params: URLSearchParams): ComposeSeed | null {
   return null
 }
 
-const allDrafts = () => api.drafts('all')
+const toWrite = kept('suggestions', api.suggestions)
+const allDrafts = kept('drafts', () => api.drafts('all'))
+const people = kept('contacts', api.contacts)
+const inboxes = kept('inboxes', api.gmailStatus)
 
 export default function Outreach() {
   const { runIf } = useAction()
   const [params, setParams] = useSearchParams()
-  const [view, setView] = useState<View>('suggestions')
-  const { data: suggestions, reload: loadSuggestions } = useLoad(api.suggestions)
-  const { data: drafts, reload: loadDrafts } = useLoad(allDrafts)
-  const { data: contacts, reload: loadContacts } = useLoad(api.contacts)
-  const { data: gmail } = useLoad(api.gmailStatus, 'quiet')
+  const [view, setView] = useHere<View>('view', 'suggestions')
+  const { data: suggestions, reload: loadSuggestions } = useLoad(toWrite())
+  const { data: drafts, reload: loadDrafts } = useLoad(allDrafts())
+  const { data: contacts, reload: loadContacts } = useLoad(people())
+  const { data: gmail } = useLoad(inboxes(), 'quiet')
   const { data: apps } = useLoad(api.listApplications, 'quiet')
   const [compose, setCompose] = useState<ComposeSeed | null>(() => seedFrom(params))
   const [editingContact, setEditingContact] = useState<Contact | 'new' | null>(null)

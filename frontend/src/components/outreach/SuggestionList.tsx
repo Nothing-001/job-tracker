@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { label } from '../../api'
 import type { Suggestion } from '../../api'
 import Icon from '../Icon'
+import { glides } from '../../motion'
 import { EmptyState, Skeleton } from '../ui'
 import type { ComposeSeed } from './ComposeModal'
 
@@ -15,7 +16,7 @@ export function SuggestionList({ suggestions, onCompose }: { suggestions: Sugges
       </EmptyState>
     )
   return (
-    <div className="list">
+    <div className="list" ref={glides}>
       {suggestions.map((s) => (
         <div key={`${s.kind}-${s.application_id}`} className="card item">
           <div className="item-main">

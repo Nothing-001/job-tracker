@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Posting, PostingQuery, RefreshStatus } from '../api'
@@ -16,7 +16,9 @@ import { useToast } from '../components/Feedback'
 import { Options } from '../components/form'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
-import { useAction, useLoad, usePolling, useSettled } from '../hooks'
+import { useAction, useLoad, usePolling, useRest, useSettled } from '../hooks'
+import { kept, useHere } from '../kept'
+import { glides } from '../motion'
 import { ago, fmtUtc, plural, utcTime } from '../util'
 
 const VIEWS: { k: View; label: string }[] = [
@@ -30,51 +32,47 @@ const VIEWS: { k: View; label: string }[] = [
   { k: 'rate', label: 'Rate' },
 ]
 
+const FIRST = 12 // rows drawn with the page: more than a screen holds
 const SORTS = [['match', 'Best match first'], ['pay', 'Highest pay first'], ['newest', 'Newest first']] as const
 const FROM = [['all', 'All sources'], ['company', 'Company careers sites'], ['alerts', 'Job-alert emails'], ['boards', 'Job boards & feeds']] as const
 
 /** The numbers at the top, and whether the last check was over a day ago: Job Tracker wasn't running. */
-const topOfPage = async () => {
+const topOfPage = kept('discover', async () => {
   const now = await api.discoverNumbers()
   return { ...now, stale: !!now.last_checked && Date.now() - utcTime(now.last_checked) > 24 * 3600_000 }
-}
+})
 
 export default function Discover() {
   const toast = useToast()
   const nav = useNavigate()
   const [params] = useSearchParams()
   // An alert about the sources links straight to their tab (/discover?view=sources).
-  const [view, setView] = useState<View>(() => VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
-  const { data: now, reload: loadTop } = useLoad(topOfPage)
+  const [view, setView] = useHere<View>('view', VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
+  const { data: now, reload: loadTop } = useLoad(topOfPage())
   const aiReady = now?.ai ?? false
-  const [chosenMin, setMinScore] = useState<number | null>(null) // null: your own, from Settings
+  const [chosenMin, setMinScore] = useHere<number | null>('min', null) // null: your own, from Settings
   const minScore = chosenMin ?? now?.min_score ?? null
-  const [q, setQ] = useState('')
-  const [from, setFrom] = useState<From>('all')
+  const [q, setQ] = useHere('q', '')
+  const [from, setFrom] = useHere<From>('from', 'all')
   const { run } = useAction()
   const [check, setCheck] = useState<RefreshStatus | null>(null)
   const [checksSeen, setChecksSeen] = useState(0)
   const [importing, setImporting] = useState(false)
-  const [sort, setSort] = useState<PostingQuery['sort']>('match')
-  const [showWaiting, setShowWaiting] = useState(false)
+  const [sort, setSort] = useHere<PostingQuery['sort']>('sort', 'match')
+  const [showWaiting, setShowWaiting] = useHere('waiting', false)
   const [filtering, setFiltering] = useState(false) // on a phone, where the filters wait behind a button
 
   // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
   const search = useSettled(q)
   const min = useSettled(chosenMin)
-  const query = useMemo<PostingQuery | null>(() => {
-    if (view === 'sources' || view === 'rate') return null
-    return { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 'yours') : undefined }
-  }, [view, search, from, sort, min])
+  const query: PostingQuery | null = view === 'sources' || view === 'rate' ? null
+    : { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 'yours') : undefined }
   // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
   // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
   // more experience than your level when Settings shows them (the AI doesn't review those: their score is capped).
-  const waitingQuery = useMemo<PostingQuery | null>(
-    () => (query && view === 'new' && showWaiting ? { ...query, group: aiReady ? 'waiting' : 'below' } : null),
-    [query, view, showWaiting, aiReady],
-  )
+  const rest = useRest()
   const matches = useJobPages(query)
-  const waiting = useJobPages(waitingQuery)
+  const waiting = useJobPages(query && view === 'new' && showWaiting ? { ...query, group: aiReady ? 'waiting' : 'below' } : null)
   const reload = () => {
     matches.reload()
     waiting.reload()
@@ -89,21 +87,24 @@ export default function Discover() {
   }
 
   // ---- a check or a review, which runs in the background on the server
+  const tell = (st: RefreshStatus) => {
+    const r = st.state === 'done' ? st.result : null
+    if (r && 'sources' in r) {
+      toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
+      if (r.failed) toast.info(`${plural(r.failed, 'source')} couldn't be read. See the Sources tab.`)
+    } else if (r) {
+      toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')
+    } else if (st.state === 'error') {
+      toast.error(st.error ?? 'The check failed.')
+    }
+  }
   const watch = usePolling({
     ask: api.refreshStatus,
     every: 1500,
     settled: (st) => {
       setCheck(st)
       if (st.state === 'running') return false
-      const r = st.state === 'done' ? st.result : null
-      if (r && 'sources' in r) {
-        toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
-        if (r.failed) toast.info(`${plural(r.failed, 'source')} couldn't be read. See the Sources tab.`)
-      } else if (r) {
-        toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')
-      } else if (st.state === 'error') {
-        toast.error(st.error ?? 'The check failed.')
-      }
+      if (check) tell(st) // not one that ended before you came back: the answer kept from then still had it running
       reload()
       loadTop()
       setChecksSeen((n) => n + 1)
@@ -171,7 +172,7 @@ export default function Discover() {
   )
 
   return (
-    <div className="wide">
+    <div className="wide" ref={glides}>
       <PageHeader
         title="Discover"
         subtitle={
@@ -232,7 +233,7 @@ export default function Discover() {
             <NothingHere view={view} noSources={now?.planned === 0} minScore={minScore} reviewedBelow={reviewedBelow} />
           ) : (
             <>
-              {page.items.length > 0 && <div className="list">{page.items.map(row)}</div>}
+              {page.items.length > 0 && <div className="list" ref={glides}>{(rest ? page.items : page.items.slice(0, FIRST)).map(row)}</div>}
               <ShowMore list={matches} />
               {page.items.length > 0 && reviewedBelow > 0 && (
                 <p className="muted small-text">

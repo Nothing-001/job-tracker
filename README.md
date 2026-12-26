@@ -185,6 +185,8 @@ If the address doesn't open from your phone, run `.venv\Scripts\python -m app.ch
 
 On a phone the menu is a bar at the bottom: Pipeline, Discover, Inbox and Upcoming, and **More** for the other pages, the light or dark switch and Log out.
 
+Pages slide and fade as in an app, and Back takes you to where you were: the same tab, search and place in the list. On a device that asks for less movement (on Windows: Settings → Accessibility → Visual effects → **Animation effects** off) things only fade.
+
 Open **Settings → Phone and calendar** on the phone, through the public link:
 
 - **Install the app**: adds Job Tracker to the home screen; it opens full screen. On iPhone: Safari → Share → Add to Home Screen. When the laptop can't be reached, pages show a short explanation and reopen by themselves once it's back, instead of the browser timing out.
@@ -380,6 +382,9 @@ frontend/src/
                        of parts for each page made of several: application, board, discover, outreach and settings
   hooks.ts             loading, polling, forms and button presses for every page: late answers are dropped, there's one
                        polling loop, a second press is held back, and what went wrong is shown
+  kept.ts              a page you come back to is there at once, as you left it
+  motion.ts            how pages, dialogs and lists come and go (with the "motion" part of index.css)
+  trail.ts             whether a "back" link on a page is a step back
   util.ts              dates, words, file names, links and pay, as every page writes them
   pwa.ts               install prompt, service worker and notification subscriptions
 frontend/public/        sw.js (offline page, notifications), offline.html, manifest.webmanifest, icons/

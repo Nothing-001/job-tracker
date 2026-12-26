@@ -20,7 +20,8 @@ export function applyTheme(choice: ThemeChoice = storedTheme()) {
 
 export function setTheme(choice: ThemeChoice) {
   choices.set(choice === 'system' ? null : choice)
-  applyTheme(choice)
+  if (!document.startViewTransition) return applyTheme(choice)
+  document.startViewTransition(() => applyTheme(choice)).ready.catch(() => {}) // the colours fade into each other, where the browser can
 }
 
 media?.addEventListener('change', () => applyTheme())
