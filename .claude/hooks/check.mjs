@@ -38,21 +38,24 @@ export function stateOf(tree, files) {
 const WIN = process.platform === 'win32'
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 
+// A worktree borrows the website's packages through a link. Removing the worktree removes only the link.
+function websitePackages(tree, main) {
+  const [here, there] = [tree, main].map((folder) => join(folder, 'frontend/node_modules'))
+  const lock = (folder) => readFileSync(join(folder, 'frontend/package-lock.json'), 'utf8')
+  if (!existsSync(here) && existsSync(there) && lock(tree) === lock(main)) symlinkSync(there, here, 'junction')
+  return existsSync(here)
+}
+
 function tools(tree) {
   const main = mainFolder(tree)
   const venv = join(main, 'backend/.venv', WIN ? 'Scripts/python.exe' : 'bin/python')
   const python = existsSync(venv) ? venv : 'python'
-  const packages = join(tree, 'frontend/node_modules')
-  const lock = (folder) => readFileSync(join(folder, 'frontend/package-lock.json'), 'utf8')
-  // A worktree borrows the website's packages through a link; removing the worktree removes only the link.
-  if (!existsSync(packages) && existsSync(join(main, 'frontend/node_modules')) && lock(tree) === lock(main))
-    symlinkSync(join(main, 'frontend/node_modules'), packages, 'junction')
-  const backend = (name, args, env) => ({ name, cwd: join(tree, 'backend'), cmd: [python, '-m', ...args], env })
+  const backend = (name, args, env) => ({ name, cwd: join(tree, 'backend'), cmd: [python, '-m', ...args], env: { PYTHONIOENCODING: 'utf-8', ...env } })
   const website = (name, args) => ({
     name,
     cwd: join(tree, 'frontend'),
     cmd: [process.execPath, ...args],
-    missing: !existsSync(packages) && 'the website packages are missing or for another version: run `npm ci` in frontend',
+    missing: !websitePackages(tree, main) && 'the website packages are missing or for another version: run `npm ci` in frontend',
   })
   return { python, backend, website }
 }
@@ -84,7 +87,7 @@ export function run({ name, cwd, cmd, env, missing }) {
   return new Promise((done) => {
     let says = ''
     const child = spawn(cmd[0], cmd.slice(1), { cwd, env: { ...process.env, ...env }, windowsHide: true })
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (says += text))
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => (says += text))
     child.on('error', (e) => done({ name, ok: false, ms: 0, says: `couldn't run: ${e.message}` }))
     child.on('close', (code) => done({ name, ok: code === 0, ms: Date.now() - start, says }))
   })

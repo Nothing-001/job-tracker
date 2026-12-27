@@ -136,6 +136,8 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **End-to-end tests** run the built website in Chromium against a throwaway server with its own database (`backend\e2e_server.py`): build the website, then in `frontend\e2e` run `npm install`, `npx playwright install chromium`, and `$env:E2E_PYTHON="..\..\backend\.venv\Scripts\python.exe"; npx playwright test` (in PowerShell; from Git Bash give the full Windows path). To skip downloading Chromium, set `PW_CHROME` to an installed Chrome or Edge, such as `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`. To test a build that isn't in `frontend\dist` (the running app serves that folder), set `FRONTEND_DIST` to its folder. They sign in and out, add an application, page through Discover, use the Rate tab, save settings, check that every page fits a 360-pixel screen, and that no page breaks its Content-Security-Policy.
 
+**Everything at once:** `node .claude\hooks\check.mjs --all` runs all of the above side by side, except the tests on Postgres, in about 80 seconds. Claude Code runs the quick part of it by itself each time it finishes a change.
+
 **Continuous integration:** every pull request on GitHub, and every change to `main`, runs all of the above (`.github/workflows/ci.yml`): the backend's lint, types and tests (with Chromium installed, so the form-filling browser tests run too), the tests again on Postgres 17, the website's lint and build, and the end-to-end tests, with the Python packages at the versions in `constraints.txt`.
 
 **Upgrading a Python package** on purpose: `.venv\Scripts\python -m pip install -U <package>`, run the tests, then `.venv\Scripts\python -m app.deps --freeze`, which writes the versions installed now into `constraints.txt`. Commit it, and the checks on GitHub test the same versions. A red cross next to a commit on GitHub means one failed; its log says which.
@@ -299,8 +301,11 @@ For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `ALLO
 ```
 Start in background, Stop and Restart Job Tracker: what you double-click day to day
 scripts/               the ones for now and then: start at login, public and private link, job alerts, reset password, rotate secrets
-CLAUDE.md              notes for Claude Code: ground rules, commands, where the work stands
-.claude/settings.json  stops Claude Code's file tools from reading or editing .env files
+CLAUDE.md              notes for Claude Code: ground rules, commands, how a change is made
+.claude/rules/         what it needs to know about one part: the server, the website, job checks, the AI
+.claude/hooks/         what runs by itself in Claude Code: guard.mjs before a shell command, check.mjs before it finishes
+.claude/settings.json  switches those on, and keeps Claude Code from reading or editing .env files
+docs/project-log.md    what was done and found, by date
 backend/app/
   main.py              app setup, security headers, size limits, scheduler
   config.py            settings (see .env.example)
