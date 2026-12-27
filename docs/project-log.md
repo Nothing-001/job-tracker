@@ -1,0 +1,133 @@
+# Project log
+
+What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
+changing the app are in `CLAUDE.md` and `.claude/rules/`.
+
+## 27 Dec 2026: how Claude Code is set up here
+
+Kush asked to learn harness engineering and to have it applied to his Claude Code. What was tried and measured, with Claude
+Code 2.1.356, so that nobody has to guess again:
+
+- **Notes.** `CLAUDE.md` had grown to 374 lines, 14,300 tokens by `claude -p "/context"`, read at every step.
+- **When rules load.** A rule with `paths` loads after Read, and after `cat` or `grep` on its own. Not after `cd ... &&`, in
+  a pipe, from a script or with the Grep tool, and nothing at all loads from a session's scratchpad, where 65 worktrees had
+  been made by hand. Hence `.claude/worktrees/`, and the reminder in `guard.mjs`.
+- **What the deny rules stop** (tried on a dummy file): `cat`, also after `cd` and in a pipe, `>>`, and `cd x && git clean`. Not
+  `node -e`, `git -C . clean` or `grep -r`. `guard.mjs` covers the last two; a script can still open any file.
+- **No hook after each edit.** Of 522 calls that had changed files, 358 were shell commands, which a hook on Edit and Write
+  never sees. `check.mjs` asks git what changed instead, once, when Claude is about to finish.
+- **`worktree.symlinkDirectories` fails here** (EPERM: Windows wants Developer Mode) and says so only in the debug log. So
+  `check.mjs` links `node_modules` with a junction. Removing the worktree with git, `rm -rf`, `git clean` or Remove-Item left
+  the real files alone (tried on dummy files).
+- **`check.mjs --all`** took 76 to 84 s in three runs. `motion.spec.ts` runs last and alone: beside the others it failed in
+  one run of two. Types are checked without tsc's build cache, which a worktree would share with the live folder.
+- **Said aloud.** In the first version a passed check said nothing, and Claude told Kush that it hadn't been checked. Now
+  he's shown "Checked and passed".
+- **47 calls lost, 19 to 22 Dec:** the AutoMode plugin put `set -o pipefail;` before piped checks, and auto mode refused them,
+  because the command was no longer the one it had reviewed. It didn't happen again on the 27th.
+- **Left to Kush:** a session for each task (the long one read 383,000 tokens a step; starting fresh after each merge comes to
+  about 225,000), and his auto-compact window, 1,000,000 tokens since 22 Dec (222,000 a step before, 567,000 since).
+
+## Where things stood on 20 Dec 2026
+
+1. **Most Workday sites, and Himalayas, refuse the app** with a Cloudflare bot check, with WARP off too, so it isn't
+   the laptop's network. The app skips them (never tries to get past one). In the 20 Dec check, `wd5` and `wd1` refused
+   (3 companies each, so each data centre waited 6 hours) and no `wd3` site did. The way in is Workday's own job-alert
+   emails: the Gmail sync takes `myworkdayjobs.com` links from them. NVIDIA, Micron, PayPal and Autodesk are also read
+   from Eightfold, and Nasdaq from Greenhouse (PR #13).
+   **21 Dec:** a full `python -m app.check_sources` run (741 sources, 433 s, no keys spent) read all 66 Workday sites
+   with no bot check, so the refusals come and go; the app still never tries to get past one when it happens. That run
+   started with no saved waits, so it asked every site (since 23 Dec it keeps to the app's). Results: 671 read, 67 with no
+   public feed (the `auto:` startups), 3 failed: AMD and Schneider (see 4 below) and one Workable rate limit.
+   - **Since 19 Dec, merged:** Unverified tab and closed-page text (PR #9); screen sizes (#10); JSearch, Google for
+     Jobs, optional with `JSEARCH_API_KEY`, capped at 130 automatic and 190 total searches a month in
+     `backend/data/jsearch-usage.json` (#11, #15); SerpApi Google Jobs, the free stand-in for Apify, optional with
+     `SERPAPI_API_KEY`, 4 checks a day and 240 searches a month in `backend/data/serpapi-usage.json` (#24, live-tested 21 Dec: 10 India jobs from one search, counted as 1); Check on Google, `POST /api/jobs/{id}/google-check` (#14); the
+     "No public feed" group, searched on Google in turn (#16); the "More employers" group, 532 Greenhouse, Lever and
+     Ashby boards from the CC BY-NC lists of Feashliaa/job-board-aggregator, none ticked by default, in
+     `services/catalog_boards.py` (#17, #18); the source registry, Recruitee/Personio/Breezy/Teamtailor/Rippling,
+     five remote feeds, Apify (paid, off without `APIFY_TOKEN`; Kush wants free sources only), the YC startups group
+     and one-job-many-sources (#21, migration 0006); five fixes from a code review: form filling can't submit through
+     Enter or a button, Gmail reads a backlog oldest first, Send can't send twice, expiry uses the last-confirmed
+     date, lookups skip resting sites (#22); one blocked-sites list refused by the HTTP client, connections only to
+     the checked public address, every website link through `ExternalLink` (#23); SerpApi apply links to LinkedIn and the
+     other `NO_FETCH` sites ranked last, and tests blanking every source key so a key in `.env` never reaches one (#25);
+     bot-check waits and rate-limit cool-downs saved, so a restart keeps them (#26; in one file for every program since
+     #69); a 10 second connect limit and clearer messages (#27).
+     Added 21 Dec (PR below): American Express, EXL, Honeywell and Dell on Oracle sites (Dell's own address is the one
+     entry in `ORACLE_OWN_HOSTS`), Expedia on Workday, Thoughtworks on Ashby, ten startups from a probe of 241 names, and
+     per-site counts of alert emails in Discover → Sources → Job-alert emails (`alert_coverage`).
+     Also 21 Dec: a "Tick N new employers" button (companies carry `added`); own-page readers in
+     `sources/careers_pages.py` (`site:deshaw`, `site:makemytrip`, `site:mediatek`, `site:tataelxsi`, `googlecareers:india`) and `sources/zohorecruit.py`. A page is read only
+     after both its robots.txt and its terms were read: SAP, Nutanix, Apple, Flipkart, Meta and IBM forbid bots in their terms; KPIT's list is behind a reCAPTCHA.
+     Sitemaps of
+     the no-feed companies were checked on 20 Dec: none gives a usable India location, so no reader was built.
+     Telegram and WhatsApp were checked the same day and are in the registry as not read (PR #37): Telegram's content terms
+     allow access only as an ordinary user or an API client or bot (and ban scraping for AI), and WhatsApp forbids automated
+     access and has no read API; the manual route is Discover → Import a job. Still unread: IBM, SAP, Nutanix, Apple,
+     Flipkart, Meta (terms), KPIT (reCAPTCHA), ZS (its job site shows "Application Maintenance" and `noindex`), Zerodha
+     (2 legal roles), Info Edge sites. Unused code was removed with vulture and knip (PR #38); the website's own 4 days tags
+     an unverified job, so `UNVERIFIED_TAG_DAYS` is gone from the backend.
+   **22 Dec vet:** a crawl of all 763 sources returned 60,068 postings; 80 sources returned nothing (67 `auto:` startups
+     with no public feed, 9 Workday sites on `wd1`/`wd5`, AMD and Schneider, 2 others). With Kush's saved settings
+     (Noida, Gurugram, Delhi; fresher; 45 days) 316 of them pass the filters; with "India" added, 1,909 do. Most of the
+     rest are other countries (location), senior titles (level) or older than 45 days (age: about 2,000 Indian jobs).
+     Pay: 261 of 308 priced jobs in the 21 Dec backup were AI estimates, 47 stated. The AI is now shown stated pay
+     from the same company and similar titles (PR #43; since #79, see "Pay" in `.claude/rules/ai.md`). Adzuna has no keys set, so its
+     salary histogram is not used; a free key would add a market anchor.
+     A probe of 239 more names on the platforms the app reads found boards for 56, and 8 with India engineering jobs
+     (Freecharge, Lendingkart, Unacademy, AbhiBus, Continental, JFrog, Clearwater Analytics, Vonage); they are added
+     (785 employers). Relevant Indian jobs lost only to the 45-day age limit: 769 (321 of them 46-90 days old).
+   **23 Dec, merged:** the bugs a review of the whole codebase confirmed: one way to store, show and add a job (PR #49), the
+     site rules in the HTTP client itself (#50), a check that saves in steps and looks up only visible jobs (#51), and
+     Discover paged on the server, settings forms that keep what they save, and late answers dropped (#52). Then the
+     restructuring the review proposed, with no behaviour changed except where noted: access checks, the AI rule and
+     errors in one place each (#54); the routes' work in services (#55); one row per search source (#56); the longest
+     functions split, which uncovered two faults in the free AI backups (#57: good answers thrown away for saying
+     "context length", and an endless retry); one way to press a button on the website (#58: Save pressed twice made
+     two resumes, and some errors were never shown); a file for each part of a page (#59); and the website's types
+     checked against the API, with CI once per commit (#60). Nothing from the review is left to do.
+   **23 Dec, later, merged:** Kush asked for less code, no hotfixes and more speed. The workarounds went, with their
+     causes fixed (#62); the server (#63, #64) and the website (#65) lost about 1,900 lines and no feature; a check
+     reads servers side by side and works out only the descriptions it stores (#66); pages open with few, small calls
+     (#67). Each old and new version was compared on recorded sites, made-up data and 80 views of the website. Faults
+     found on the way: MakeMyTrip's job texts were never fetched, the AI tools started from another resume when
+     resumes loaded late, the composer left out the address of a contact that loaded late, and opening the app while
+     the server was away signed you out. Reading Kush's whole list once with the new code (764 sources, no keys,
+     nothing stored) took 152 s and 9 s of processor time: 60,256 openings, 695 sources read, no bot check, only AMD
+     and Schneider failing. The last whole check with the old code took 421 s, all its steps included.
+   - **Kush's search settings** (20 Dec backup): roles software engineer, ML engineer, data scientist, AI engineer,
+     embedded software engineer; Noida, Gurugram, Delhi; fresher; minimum score 50. NCR-only locations drop most
+     board jobs; suggest, don't change, his settings. Role titles in other words ("SDE 1", "Firmware Engineer") get
+     the role bonus through `ROLE_ALIASES` in `services/matching.py`.
+2. **Connecting Gmail from the Tailscale address** works (merged, PR #2): `services/gmail.py` `redirect_uris()` adds
+   `https://<the .ts.net address>/api/gmail/callback` while the link is on, and the code is exchanged with the
+   callback the connect started on (carried in the signed state). Kush added that address to the Google Cloud OAuth
+   client on 19 Dec. Form filling stays laptop-only on purpose: its browser window opens on the laptop. It now
+   follows an Apply button, "Apply Manually", new tabs and Workday-style wizards (PR #3); it leaves sign-in to Kush
+   and never presses Next or Submit. Not yet tried on a live Workday job (Fiserv is the one to try).
+3. **The Claude Code login the app uses works again** (signed in 19 Dec; it ends between 13 and 16 Jan 2027, see
+   `claude auth status --text`). The app's AI and Kush's own Claude Code share his plan's limits.
+4. **AMD and Schneider Electric** (Jibe, `careers.amd.com` and `careers.se.com`) were unreachable on 21 Dec, from the
+   laptop and from Kush's phone too: AMD never accepts a connection, Schneider answers 503 after 60 seconds. They're
+   retried on every check; nothing in the app is at fault.
+   **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
+   sources. NXP's site sits behind a bot check; Xylem's robots.txt opts out.
+5. **"Still open?" on live sites:** in `.claude/rules/job-checks.md`.
+6. **Docs outside the repo:** in `CLAUDE.md`.
+
+## Connecting the folder to GitHub (needed once, in December 2026)
+
+- Until 19 Dec the code was edited elsewhere and copied into this folder, so it may not be a git checkout yet. If
+  `git status` fails here, connect it to GitHub without changing any file, then compare before taking GitHub's copy:
+
+  ```powershell
+  git init -b main
+  git remote add origin https://github.com/Nothing-001/job-tracker.git
+  git fetch origin
+  git reset origin/main     # GitHub's history; files on disk stay as they are
+  git status                # expected: icon PNGs (re-compressed copies); .github and .claude missing
+  git diff --stat           # if that's all, `git restore .` takes GitHub's versions
+  ```
+
+  If `git` itself isn't found, ask Kush before installing Git for Windows (`winget install --id Git.Git -e`).

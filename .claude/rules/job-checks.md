@@ -1,0 +1,88 @@
+---
+paths:
+  - "backend/app/services/sources/**"
+  - "backend/app/services/{catalog,catalog_boards,catalog_yc,closing,discovery,fetching,filters,fit,google_match,job_boards}.py"
+  - "backend/app/services/{listing,posting_view,postings,ranking,registry,robots,source_labels,source_status,texts}.py"
+  - "backend/app/{blocked_sites,check_sources}.py"
+---
+
+# How job checks work
+
+Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, and why some aren't read, is in
+`docs/project-log.md`.
+
+- **Sources** (`services/registry.py`): `REGISTRY` lists every source, read or not, with how it's read, cost,
+  restrictions and the reason for any that isn't (Discover → Sources → Every source; `docs/source-coverage.md` is the
+  report). `BOARDS` are the search APIs and feeds a check reads: one row holds all there is to say about one (reader, key,
+  plan, wording), and the check, Settings, the Sources tab and `check_sources --boards` read it. A new one is that row,
+  its reader, a `use_<id>` switch in Preferences (and in `frontend/src/api/settings.ts`) and, if it needs a key, a
+  setting with its line in `.env.example`; `tests/test_one_row_per_source.py` names whatever is missing. Company
+  boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page, what its
+  links look like, and its listing kind ("full" or "search"), which also sets the closing rules. A new platform is one
+  row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
+- **One job, many sources** (`postings.PostingIndex`): a job is stored once, by link (job-id query parameters kept)
+  or company + title + place. Other sources that list it go in `also_on`; a closed job's same company + title coming
+  back sets `repost_of`.
+- **Reading many things at once** goes through `in_lanes` (`sources/lanes.py`): each server gets up to 3 lanes of its own
+  and keeps its own pace, so none stands in line behind another's. A reader gives a description as
+  `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
+- Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
+  Radancy): missing twice and the job's own page or API says "not found". Ashby and Workable: missing 3 times.
+  Searched sites (Workday, Oracle, Eightfold, SmartRecruiters): missing twice, then "not found" on 2 different days.
+  Himalayas and imported links are looked up on a timer. A site that can't be read gets its jobs looked up once
+  they've gone unseen for 3 days. Brakes: a listing under half its last size, or a check that would close over half
+  of a source's jobs, closes nothing. A closed job is looked up again 2 days later. A job page that says "no longer
+  accepting applications", "position filled" or "page not found" in its title, headings or opening lines counts as a
+  "not found" answer (`closed_by_text` in `sources/lookup.py`). A job no check has confirmed for 10 days
+  (`seen_at`, else `fetched_at`: `last_confirmed` in `services/filters.py`) leaves New for Discover's Unverified tab,
+  is tagged from 4 days, and expires at 30; a check that finds it again brings it back. Lookups (40 a check) go only to
+  jobs the settings show, skip a site that is in a bot-check wait or cool-down (`polite.resting`, each lookup's host in
+  `sources/lookup.py` `CHECKS`), and ask a site that gave no clear answer about one job a check until it does (the
+  report's `silent`). Per-job lookups live in
+  `sources/lookup.py`; title searches for LinkedIn alert jobs (to find the same job on the company's own site) in
+  `sources/find.py`.
+- Descriptions: many sites list jobs without them, so a check reads up to `DETAILS_TOTAL` (400; 12 a site,
+  `fetching.read_descriptions`), first for jobs the AI judged by their title, then by role, city and date. The rest are
+  stored without: the next checks fill them in (`PostingIndex.undescribed`, `texts.fill`), and opening one reads it at
+  once (`POST /api/jobs/{id}/description`, `texts.read_now`, `sources/describe.py`). Until 23 Dec nothing went back for
+  them: when Kush added India, 1,340 jobs came in and 856 in New had no text, on top of the list, because a bare title
+  covers all of its few words. `keyword_scores` now counts under `ENOUGH_WORDS` in proportion, and each check scores
+  every listed job again on one scale. The AI isn't asked about a job whose description can still be read.
+- Experience: `stated_years` (`services/fit.py`) reads the years a description asks for: the first number that really asks.
+  "Up to 3 years", a degree's length, "a degree or 5 years", the company's history and what stands under "Preferred…"
+  don't. When a job is read wrongly, add its wording to `tests/test_years_asked.py` first. From 3 years on, a job is
+  above an intern, fresher or junior search (`over_level`): it's stored, but left out of New and Unverified, with their
+  number under the list (`filters.left_out`; the switch `hide_over_level` in Settings → What to look for, on by default).
+  No lookup or AI review is spent on it, and a check doesn't count it as new. Kush asked for this on 23 Dec: 701 of
+  his 1,719 jobs in New asked for that much. The same rule hides internships, by the title (`fit.is_internship`), when he
+  turns `hide_internships` on; it's off by default. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
+- Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027")
+  from its title and text. When the year in Your details isn't among them, the job is shown with a tag, scores 35 at most and gets
+  no AI review, like one above your level that you've chosen to see: `matching.not_for_you` decides both. Kush asked for it on 25
+  Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first. A job that names
+  his year isn't too old while its site lists it (`filter_reason`, which looks at the date last, because this may need the text):
+  ION's and Qualcomm's 2027 programmes, read at every check, had been dropped for opening in September (#83).
+- Searches on Google (`fetching.google_searches`, `sources/plans.py`, #83): SerpApi and JSearch take turns through one list,
+  JSearch from its end: role × city and India, and every second one for his graduation year. `Plan.searches` spreads what's left of
+  the month's free searches over its days. Until 26 Dec each made one search a check, for the first three roles only, and in all
+  of India once he'd added it: 16 of 240 used in December. **The wording decides what comes back** (26 Dec, one search each):
+  "software engineer in Noida" 10 listed, none for him; "fresher software engineer in Noida" 9 of 10; "2027 batch fresher
+  engineer" 8 of 10 naming 2027; "2027 graduate data scientist", or any role but the first, next to nothing. Try a new wording
+  with the app's own reader and count what passes `filter_reason` before putting it in. One check with it on a copy of his data:
+  12 searches, 20 new jobs on his list with repeats left out, 11 of the 12 reviewed at 50 or more. JSearch found the text of 1 in 3 jobs from LinkedIn
+  alerts, so there's no lookup for those.
+- The last day to apply (`fit.apply_by`, `filters.last_day`, #84): read from the text, in the wordings of 10 real jobs out of 4,600
+  (`tests/test_deadlines.py`; add a new one there first). Past it, `not_for_you` keeps the job at 35: Cognizant's drive had closed
+  on 9 Dec and stood sixth on his list on the 26th with 80, because the AI isn't told the date. On a company's own list a job seen
+  after its day has been given more time. `add_to_board` hands the day to the application's deadline.
+- The same job again (`postings._reworded`, #83): a search names a job's place its own way, so for those sources the same company
+  and title in the same city, or with no city named on one side, is one job. A company's own list is taken at its word, and
+  the opening there that an alert's job was matched to (`twin_url`) is that job, which gets its description from it.
+- **"Still open?" on live sites:** every platform with jobs to compare was checked against the sites' own lists on
+  23 Dec: Greenhouse (404 for a job that's gone), Lever (404) and Oracle (an empty list) were read rightly. Two
+  weren't until #71, so closed jobs stayed on Kush's list. **Workday** answers a job that was taken down with 403 and
+  error code S22, "permission denied". **Eightfold**'s older API still has the record of such a job, so only the newer
+  one counts ("Position not found"); Ericsson's closed jobs had even been marked as found at every lookup. With the
+  fix, all 45 jobs on a company's list came back open and all 33 that weren't came back gone. SmartRecruiters and
+  Radancy had no closed job to try; Himalayas answers lookups with a bot check. When a platform's lookups never say
+  "gone" (compare `missed` and `gone` in `job_postings`), look at its raw answers for a job that's surely closed.

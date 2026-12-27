@@ -8,6 +8,7 @@ imported, and each test gets its own database file in a temporary folder. To run
 Every table in that database is dropped between tests, so use a dedicated test database.
 """
 
+import atexit
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ os.environ["DATABASE_URL"] = TEST_DB or "sqlite://"
 os.environ["SCHEDULER_ENABLED"] = "false"
 os.environ["ALLOW_REGISTRATION"] = "true"  # many tests use a second account; test_hosting checks the closed default
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="jobtracker-test-data-")
+atexit.register(shutil.rmtree, os.environ["DATA_DIR"], ignore_errors=True)
 os.environ["BACKUP_MIRROR_DIR"] = ""  # tests never copy anything into your OneDrive
 os.environ["AUTOFILL_HEADLESS"] = "true"
 # Never call a real model from tests: AI is "unavailable" unless a test substitutes a fake LLM.

@@ -1,0 +1,64 @@
+---
+paths:
+  - "backend/app/{ai_models,check_ai,config,llm,prompts}.py"
+  - "backend/app/routers/ai.py"
+  - "backend/app/services/{assistant,claims,email_sync,fit,mail,matching,pay,pay_estimates,semantic}.py"
+---
+
+# What the AI does
+
+- What the AI reads of a job (`fit.job_excerpt`, `prompts.MATCH_EXCERPT`): 3,200 characters, chosen line by line: the opening, the
+  lines that ask for something with the heading above them, then what else fits, without boilerplate. Until 25 Dec it looked for
+  known headings, and for 3 in 10 open jobs (4 in 10 of those at 50 or more) found none, so the AI saw only the opening: that's
+  why two jobs for other graduation years had 83 and 86. When a review says the posting is "cut off", look here first. To check a
+  change, have Claude score random long postings from the excerpt and from the whole text (24 on 25 Dec: 2.9 points apart, before
+  6.3). Reviews from an opening are marked `ai_by = 'opening'` (migration 0011) and made again.
+- What a review was made for (`JobPosting.ai_basis`, `matching.about_you`, migration 0012, #83): a fingerprint of his resumes,
+  roles, places and level. A review with another one is made again, from 20 points under his minimum up. 15 that were at 50 or more
+  before his December resume moved 13.6 points on 26 Dec. `resume_text_for` puts the newest resume first: until then the prompt's
+  7,000 characters held all of the older one, and the newest lost its skills.
+- Pay he'd accept (`Preferences.least_pay`, 6 lakhs by default, `matching.not_for_you`, #83): Kush doesn't trust estimates
+  (26 Dec), so only pay with confidence "high" lowers a score (`pay.surely_at_most`): stated in the posting or typed by him, not
+  called an estimate and not quoted from AmbitionBox, Glassdoor or Levels.fyi. Never let an estimate decide.
+- Pay (`services/pay_estimates.py`, #79): every check keeps the rupee pay that engineering jobs in India state, also of jobs
+  that don't fit the search (`stated_pay`, `postings.keep_stated_pay`), and an estimate is made beside the 8 figures most
+  like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request. A free backup
+  is also shown Claude's own estimates of the jobs most like it (`pay.by` says who made one); never show it another backup's,
+  and never show Claude any: real figures only. To check a change, hide the stated pay
+  of real jobs and compare (24 Dec, 68 jobs: 32% off from memory, 15–18% beside other companies' pay, 6% beside their own).
+  Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
+- Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a
+  request (`title_score`, never shown), and reviews take turns between that order and the keywords'. On 440 reviewed jobs the
+  keyword score hardly agreed with the review (rank correlation 0.2, titles 0.55); of the first 40 waiting on 24 Dec, 15
+  reached his minimum score instead of 12.
+- AI (`llm.py`): the Claude Code CLI on this laptop (`claude -p`, Kush's login), then Groq, then Cloudflare Workers
+  AI. **Kush wants results without Claude as close to Claude's as possible (24 Dec)**, so a change to a prompt or a model is
+  measured on the backups too, against Claude's stored answers. Each backup has a model for judging jobs (`JUDGING`: Qwen 3.8)
+  and one for the rest (gpt-oss-120b), with a free allowance each (Groq, per model: 100 requests and 200,000 tokens a day,
+  7,000 to 8,000 a minute; Cloudflare: 10,000 Neurons, back at midnight UTC by its own account, but still refused at 09:03 UTC
+  on 25 Dec, so it's asked again every hour). Measured on 72 jobs Claude had scored: Qwen 8.7 points away (rank
+  correlation 0.85), gpt-oss 13.5 (0.69), Claude against itself 4.4. On the 36 jobs Qwen was chosen on it was 6.9 away, on 36
+  others 10.4: **choose on one set, report another**, and ask Claude again where its stored score is older than the resume.
+  Of 60 emails Qwen filed 50 as stored, gpt-oss 34, Claude again 52. Mail that a program wrote (`_CAMPUS_OPENING` in
+  `services/mail.py`: placement openings from Superset) is read by rule: Claude had filed 12 of 22 where Discover never sees it.
+  What didn't help: Claude's scores of the most similar jobs, asking for the reasons before the score
+  (Qwen got too generous: 13.8), past scores as examples for the look at titles, a fixed correction, and a model on the laptop
+  that learns from past reviews (0.55 on jobs picked by keywords, but 0.18 on ones picked at random: test on random ones).
+  Cloudflare's DeepSeek, GLM-5.3 and Inkling need a paid plan. `ai_by` keeps who reviewed a job, so Claude looks again at a
+  backup's (`matching._worth_more`: what a new review is worth beside the one a job has). What a backup writes about Kush goes through `claims.only_true`: Qwen
+  quotes the claims his facts don't make and gives the text back without them, and the app refuses an answer that still has one
+  it named (gpt-oss named six in a resume and gave it back unchanged, so it isn't the checker). In two resumes, a letter and an
+  answer, Claude then found no invented duty left. Replacing only the quoted words in code broke sentences in letters.
+
+## Moving to a newer Claude model
+
+Anthropic's migration guides (platform.claude.com/docs/en/about-claude/models/migration-guide) decide what a request may
+contain. Read the guide for the target model before changing a model id, then check `AnthropicAPILLM` in `llm.py`
+against it. For the 5.x models (`current_generation` in `llm.py`) that means: no `temperature`, `top_p` or `top_k`;
+no forced `tool_choice` (`auto`, with the prompt asking for the tool); no prefill; no thinking budget or disabling
+(thinking is adaptive, `output_config.effort` sets how much: `low` for quick extraction); read content blocks by `type`
+(a `thinking` block can come first); allow `max_tokens` for thinking; handle `stop_reason: "refusal"`; and don't ask the
+model to write its reasoning in tags. Older ids keep the old request shape. `tests/test_api_model_rules.py` covers both.
+The Claude Code route (`claude -p`) uses the aliases `sonnet` and `haiku`, which the installed CLI maps to a model by its
+own version: update the CLI (`claude update`) to move it. Model names live in `config.py`, the README and
+`backend/.env.example`.
