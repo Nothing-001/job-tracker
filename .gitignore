@@ -20,6 +20,9 @@ dist/
 *.tsbuildinfo
 *.local
 
+# Branches that Claude Code works on (its worktrees)
+.claude/worktrees/
+
 # Editors
 .vscode/
 .idea/

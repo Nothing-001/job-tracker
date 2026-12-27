@@ -96,6 +96,8 @@ jobs:
       - run: npm ci
       - name: Lint (oxlint)
         run: npm run lint
+      - name: Claude Code's hooks and rules
+        run: node --test ../.claude/hooks/hooks.test.mjs
       - name: Type check and build
         run: npm run build
       - uses: actions/upload-artifact@v6
