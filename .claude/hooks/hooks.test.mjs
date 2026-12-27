@@ -103,24 +103,25 @@ test('before finishing, Claude hears what fails, once for each state of the file
   const folder = repository()
   const failing = () => [{ name: 'ruff', cwd: folder, cmd: [process.execPath, '-e', 'console.log("llm.py:1 unused"); process.exit(1)'] }]
   const passing = () => [{ name: 'ruff', cwd: folder, cmd: [process.execPath, '-e', ''] }]
-  assert.equal(await beforeFinishing(folder, failing), '', 'nothing changed')
+  assert.deepEqual(await beforeFinishing(folder, failing), {}, 'nothing changed')
 
   writeFileSync(join(folder, 'backend/app/llm.py'), 'x = 2\n')
-  assert.match(await beforeFinishing(join(folder, 'backend'), failing), /ruff\n {2}llm\.py:1 unused/)
-  assert.equal(await beforeFinishing(folder, failing), '', 'the same state again')
+  assert.match((await beforeFinishing(join(folder, 'backend'), failing)).toClaude, /ruff\n {2}llm\.py:1 unused/)
+  assert.deepEqual(await beforeFinishing(folder, failing), {}, 'the same state again')
   commit(folder)
-  assert.equal(await beforeFinishing(folder, failing), '', 'committing changes nothing in the files')
+  assert.deepEqual(await beforeFinishing(folder, failing), {}, 'committing changes nothing in the files')
 
   writeFileSync(join(folder, 'backend/app/llm.py'), 'x = 3\n')
-  assert.match(await beforeFinishing(folder, failing), /unused/)
+  assert.match((await beforeFinishing(folder, failing)).toClaude, /unused/)
   writeFileSync(join(folder, 'backend/app/llm.py'), 'x = 4\n')
-  assert.equal(await beforeFinishing(folder, passing), '')
+  assert.deepEqual(await beforeFinishing(folder, passing), { toKush: 'Checked and passed: ruff.' })
 })
 
 test('a check that cannot run counts as failed, not as passed', async () => {
   const folder = repository()
   writeFileSync(join(folder, 'backend/app/llm.py'), 'x = 2\n')
-  assert.match(await beforeFinishing(folder, () => [{ name: 'mypy', cwd: folder, cmd: ['no-such-program'] }]), /couldn't run/)
+  const { toClaude } = await beforeFinishing(folder, () => [{ name: 'mypy', cwd: folder, cmd: ['no-such-program'] }])
+  assert.match(toClaude, /couldn't run/)
 })
 
 test('looks at files that were changed, added, deleted or committed on the branch', () => {

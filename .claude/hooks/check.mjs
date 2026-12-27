@@ -105,22 +105,22 @@ const listed = (failed) => failed.map((r) => `${r.name}\n${short(r.says).replace
 const note = (by, tree, state, results, start) =>
   log({ did: 'checked', by, tree, state, ms: Date.now() - start, failed: results.filter((r) => !r.ok).map((r) => r.name) })
 
-// What to tell Claude when it wants to finish: nothing if all is well, or if it heard about this very state before.
+// What to say when Claude wants to finish: to Claude what fails, or to Kush that all is well. A state is looked at once.
 export async function beforeFinishing(cwd, checks = quickChecks) {
   const start = Date.now()
   const tree = git(cwd, 'rev-parse', '--show-toplevel')
   const files = tree ? changedFiles(tree) : []
-  if (!files.length) return ''
+  if (!files.length) return {}
   const state = stateOf(tree, files)
-  if (readLog().some((l) => l.did === 'checked' && l.tree === tree && l.state === state)) return ''
+  if (readLog().some((l) => l.did === 'checked' && l.tree === tree && l.state === state)) return {}
   const results = await Promise.all(checks(tree, files).map(run))
   note('stop', tree, state, results, start)
   const failed = results.filter((r) => !r.ok)
-  if (!failed.length) return ''
-  return (
+  if (!failed.length) return { toKush: `Checked and passed: ${results.map((r) => r.name).join(', ')}.` }
+  const toClaude =
     `What changed in ${tree} doesn't pass its checks yet. Fix the cause of each. If one can't be fixed now, or the change isn't ` +
     `yours, say so and finish: you won't be stopped again until the files change.\n\n${listed(failed)}`
-  )
+  return { toClaude }
 }
 
 async function report(results, by, tree, start) {
@@ -204,9 +204,10 @@ function summary() {
 async function main(how) {
   if (how === '--log') return summary()
   if (how === '--stop') {
-    const problem = await beforeFinishing(hookInput().cwd)
-    if (problem) process.stderr.write(problem)
-    process.exitCode = problem ? 2 : 0 // with 2, Claude Code hands Claude the text and lets it carry on
+    const { toClaude, toKush } = await beforeFinishing(hookInput().cwd)
+    if (toKush) process.stdout.write(JSON.stringify({ systemMessage: toKush }))
+    if (toClaude) process.stderr.write(toClaude)
+    process.exitCode = toClaude ? 2 : 0 // with 2, Claude Code hands Claude the text and lets it carry on
     return
   }
   const start = Date.now()

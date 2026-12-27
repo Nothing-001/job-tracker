@@ -30,9 +30,11 @@ every session needs before changing anything. It's read in full each time, so it
 ## How a change is made
 
 1. **In a worktree** made with the EnterWorktree tool (it goes in `.claude/worktrees/`), so that this folder stays on a
-   finished version. Not in the scratchpad: Claude Code doesn't load these notes from there.
-2. **The quick checks run by themselves** when you're about to finish (`.claude/hooks/check.mjs`): ruff, mypy, the
-   structure tests, and the website's lint and types, for what changed. You only hear about what fails, once.
+   finished version. Not in the scratchpad: Claude Code doesn't load these notes from there. A worktree has no `.venv`
+   of its own: run Python with `C:\Users\kushg\Documents\job-tracker\backend\.venv\Scripts\python`.
+2. **The quick checks run by themselves** after your last message (`.claude/hooks/check.mjs`): ruff, mypy, the structure
+   tests, and the website's lint and types, for what changed. So don't run those by hand, and don't tell Kush they
+   haven't run: he sees whether they passed. If one fails, you hear about it, once, and carry on.
 3. **Before a pull request,** `node .claude/hooks/check.mjs --all` runs what CI runs, except Postgres: all the tests, the
    website's build in a folder of its own, and the browser tests. It takes about 80 seconds.
 
