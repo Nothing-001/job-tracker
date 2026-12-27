@@ -172,20 +172,25 @@ async function everything(tree) {
       cmd: [process.execPath, 'node_modules/@playwright/test/cli.js', 'test', spec, '--output', `test-results/${spec}`],
       env: { ...own, FRONTEND_DIST: dist, E2E_PYTHON: python, E2E_PORT: String(8771 + specs.indexOf(spec)), ...(edge && { PW_CHROME: EDGE }) },
     })
+  let go = false // whether there's a website to test, and something to test it with
   const built = async () => {
     const ready = await Promise.all([
       run(website('website build', ['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--emptyOutDir'])),
       ...(existsSync(join(e2e, 'node_modules')) ? [] : [run({ name: 'browser test packages', cwd: e2e, cmd: WIN ? ['cmd', '/c', 'npm ci'] : ['npm', 'ci'] })]),
     ])
-    const go = ready.every((r) => r.ok)
+    go = ready.every((r) => r.ok)
     return [...ready, ...(go ? await Promise.all(specs.filter((spec) => spec !== TIMED).map(inBrowser)) : [])]
   }
 
   try {
     const results = (await Promise.all([Promise.all(checks.map(run)), built()])).flat()
-    return existsSync(dist) ? [...results, await inBrowser(TIMED)] : results
+    return go ? [...results, await inBrowser(TIMED)] : results
   } finally {
-    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    try {
+      rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    } catch {
+      console.log(`Something still uses ${temp}: delete it later.`) // the results matter more
+    }
   }
 }
 
