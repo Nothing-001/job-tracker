@@ -1,9 +1,11 @@
 // Claude Code runs this before every shell command (settings.json, "PreToolUse").
 //
-// It refuses three commands, and says what to do instead:
+// It refuses four commands, and says what to do instead:
 //   build     building the website into the folder the running app serves
 //   worktree  a branch's worktree outside .claude/worktrees, where Claude Code loads no CLAUDE.md or rules
-//   search    a `grep -r` that would also read backend/.env: the deny rule in settings.json stops cat, but not that
+//   search    a `grep -r` that would also read backend/.env
+//   clean     git clean, which can delete the database, the data and the keys at once: git ignores all three
+// The deny rules in settings.json cover .env and git clean too, but not `grep -r` or `git -C . clean` (tried as well).
 // And once a session it names the rules for the files in a command. Claude Code loads those itself when a file is opened
 // with Read, or with cat or grep alone, but not after `cd ... &&`, in a pipe or from a script (tried on 27 Dec 2026).
 //
@@ -94,6 +96,13 @@ export function refusal({ dir, text }, live) {
           'ask Kush to run "Restart Job Tracker.cmd".',
       }
   }
+  if (/^git\s+(?:-\S+\s+\S+\s+)*clean\b/.test(text))
+    return {
+      rule: 'clean',
+      why:
+        "git clean can delete what git doesn't keep: here that's also the database, backend/data and the keys. Delete the " +
+        'files you mean by name.',
+    }
   if (/^git\s+(?:-C\s+\S+\s+)?worktree\s+add\b/.test(text) && !/\s(--detach|-d)\s|\.claude[\\/]+worktrees[\\/]/.test(text))
     return {
       rule: 'worktree',
@@ -134,7 +143,7 @@ const appIsRunning = () =>
 
 async function main() {
   const { cwd, session_id: session, tool_input: { command = '' } = {} } = hookInput()
-  const live = /\bbuild\b|\bworktree\b|\bgrep\b/.test(command) && mainFolder(process.env.CLAUDE_PROJECT_DIR ?? cwd)
+  const live = /\b(build|worktree|grep|clean)\b/.test(command) && mainFolder(process.env.CLAUDE_PROJECT_DIR ?? cwd)
   for (const step of live ? steps(command, cwd) : []) {
     const no = refusal(step, live)
     if (!no || !same(mainFolder(step.dir), live) || (no.rule === 'build' && !(await appIsRunning()))) continue

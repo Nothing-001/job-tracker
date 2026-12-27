@@ -81,6 +81,11 @@ test('refuses a recursive grep that would read backend/.env, and no other', () =
     assert.equal(refused(command, live), undefined, command)
 })
 
+test('refuses git clean, however it is written', () => {
+  for (const command of ['git clean -fdx', 'git -C . clean -fdx', 'cd backend && git -c x.y=z clean -n']) assert.equal(refused(command, live), 'clean', command)
+  for (const command of ['git status', 'git commit -m "git clean"', 'npm run clean', 'git log --grep clean']) assert.equal(refused(command, live), undefined, command)
+})
+
 test('Claude Code gets the refusal and the reason', () => {
   const folder = repository()
   const no = guard(folder, 'git worktree add ../elsewhere -b feat/a')

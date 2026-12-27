@@ -3,6 +3,31 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 27 Dec 2026: how Claude Code is set up here
+
+Kush asked to learn harness engineering and to have it applied to his Claude Code. What was tried and measured, with Claude
+Code 2.1.356, so that nobody has to guess again:
+
+- **Notes.** `CLAUDE.md` had grown to 374 lines, 14,300 tokens by `claude -p "/context"`, read at every step.
+- **When rules load.** A rule with `paths` loads after Read, and after `cat` or `grep` on its own. Not after `cd ... &&`, in
+  a pipe, from a script or with the Grep tool, and nothing at all loads from a session's scratchpad, where 65 worktrees had
+  been made by hand. Hence `.claude/worktrees/`, and the reminder in `guard.mjs`.
+- **What the deny rules stop** (tried on a dummy file): `cat`, also after `cd` and in a pipe, `>>`, and `cd x && git clean`. Not
+  `node -e`, `git -C . clean` or `grep -r`. `guard.mjs` covers the last two; a script can still open any file.
+- **No hook after each edit.** Of 522 calls that had changed files, 358 were shell commands, which a hook on Edit and Write
+  never sees. `check.mjs` asks git what changed instead, once, when Claude is about to finish.
+- **`worktree.symlinkDirectories` fails here** (EPERM: Windows wants Developer Mode) and says so only in the debug log. So
+  `check.mjs` links `node_modules` with a junction. Removing the worktree with git, `rm -rf`, `git clean` or Remove-Item left
+  the real files alone (tried on dummy files).
+- **`check.mjs --all`** took 76 to 84 s in three runs. `motion.spec.ts` runs last and alone: beside the others it failed in
+  one run of two. Types are checked without tsc's build cache, which a worktree would share with the live folder.
+- **Said aloud.** In the first version a passed check said nothing, and Claude told Kush that it hadn't been checked. Now
+  he's shown "Checked and passed".
+- **47 calls lost, 19 to 22 Dec:** the AutoMode plugin put `set -o pipefail;` before piped checks, and auto mode refused them,
+  because the command was no longer the one it had reviewed. It didn't happen again on the 27th.
+- **Left to Kush:** a session for each task (the long one read 383,000 tokens a step; starting fresh after each merge comes to
+  about 225,000), and his auto-compact window, 1,000,000 tokens since 22 Dec (222,000 a step before, 567,000 since).
+
 ## Where things stood on 20 Dec 2026
 
 1. **Most Workday sites, and Himalayas, refuse the app** with a Cloudflare bot check, with WARP off too, so it isn't
