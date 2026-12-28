@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from app.autofill import handover, launch, left_to_you, runner
+from app.autofill import handover, hands, launch, left_to_you, runner
 from app.autofill.drafts import (
     backs,
     for_an_answer,
@@ -23,6 +23,8 @@ from app.autofill.drafts import (
     what_you_did,
     worked_here,
 )
+from app.autofill.page import fields
+from app.autofill.planner import plan_fill
 from app.autofill.questions import match_answer
 from app.llm import LLMError, get_llm
 from app.main import app
@@ -271,6 +273,8 @@ def test_without_the_ai_the_form_is_filled_in_as_before(client, h, filling, pope
 def test_when_the_ai_cant_answer_it_says_why_and_can_be_asked_again(client, h, filling):
     a, ai, path, look = filling([question(1, "Describe a project you built", coming=True)], LLMError("Claude's limit is reached"))
     look()
+    look()
+    assert len(ai.calls) == 1  # not every second and a half again
     now = client.get(f"/api/applications/{a}/autofill", headers=h).json()
     assert (now["trouble"], now["tried"], now["busy"], sent(path)[1]["answer"]) == ("Claude's limit is reached", [], False, "")
     now = client.post(f"/api/applications/{a}/autofill/drafts", headers=h).json()
@@ -458,6 +462,16 @@ def test_long_answers_come_into_the_form_and_are_marked_as_the_ais(helped, tmp_p
     assert "For 1 of the rest, the AI has an answer on the application's page" in page.evaluate(NOTE) and page.evaluate(LINES)[2] == "rgb(245, 158, 11)"
     assert result["written"] == [{"question": "Why do you want to work at Acme?", "answer": text, "quote": "Built a compiler"}]
     assert "Describe a project that you are proud of *" in result["needs_input"] and web.sent == []
+
+
+@in_a_browser
+def test_a_box_that_you_begin_to_type_in_this_very_moment_is_left_alone(helped):
+    _, ctx, _, _ = asking(helped)
+    page = ctx.pages[-1]
+    why = next(f for f in fields(page) if f.id == "why")
+    page.fill("#why", "My own")  # after it was read as empty, and before the answer is typed
+    plan = plan_fill([why], {}, [{"question": why.label, "answer": "The AI's"}], None, None)
+    assert hands.carry_out(page, plan) == (0, [why.label]) and page.input_value("#why") == "My own"
 
 
 @in_a_browser
