@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api, label, ROLE_TYPES } from '../api'
 import type { Application, ApplicationFields, Status } from '../api'
 import ApplicationForm from '../components/application/ApplicationForm'
@@ -127,7 +128,13 @@ export default function Board() {
         <p className="muted hint">
           {q || roleType ? 'No application matches.'
             : closed.length > 0 ? 'Nothing in progress. Show closed lists the applications that are over.'
-              : 'No applications yet. Add your first one, then drag cards between columns as things move. Adding an interview round moves a card forward on its own.'}
+              : (
+                <>
+                  No applications yet. To find jobs, add <Link to="/resumes">your resume</Link>, say{' '}
+                  <Link to="/settings?tab=search">what you're looking for</Link>, and press Check now in <Link to="/discover">Discover</Link>. Or add an
+                  application that you've already sent.
+                </>
+              )}
         </p>
       )}
       {adding && (

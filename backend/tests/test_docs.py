@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from app.services.catalog import CATALOG
+from app.services.catalog import CATALOG, DEFAULT_IDS
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -28,6 +28,17 @@ def test_the_readme_counts_employers_as_the_catalog_does():
 def test_companies_named_as_having_no_feed_have_none(before):
     names = re.split(r", | and so on|…", re.search(before + r"([^)]+)\)", README)[1])
     assert [n for n in names if n and not any(company.startswith(n) for company in NO_FEED)] == []
+
+
+def test_start_here_names_what_somebody_new_will_find():
+    """Its bold words are pages, buttons and files: each one is there, under that name."""
+    here = README.split("## Start here")[1].split("\n## ")[0]
+    website = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "frontend/src").rglob("*.tsx"))
+    files = {p.name for folder in (ROOT, ROOT / "scripts") for p in folder.iterdir()} | {"Start at login"}
+    by_others = {"You need", "Set it up", "Tell it about you", "Day to day:", "When you like it", "Code", "Download ZIP", "More info", "Run anyway"}
+    named = {part.strip(" :.") for bold in re.findall(r"\*\*(.+?)\*\*", here) for part in bold.split("→")} - {n.strip(" :.") for n in by_others}
+    assert len(named) > 15 and [n for n in sorted(named) if n not in website and n not in files] == []
+    assert f"{len(DEFAULT_IDS)} are ticked to begin with" in here
 
 
 def test_defaults_are_the_apps():

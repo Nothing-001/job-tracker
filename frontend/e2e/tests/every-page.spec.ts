@@ -2,6 +2,14 @@
 import { expect, test } from '@playwright/test'
 import { PAGES, logIn } from './helpers'
 
+test('on a new computer the first page makes an account, and a sign-in is one press away', async ({ page }) => {
+  await page.route('**/api/auth/options', (route) => route.fulfill({ json: { registration_open: true, first: true } }))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+  await page.getByRole('button', { name: 'Have an account? Log in' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+})
+
 test('every page fits a phone screen', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await logIn(page)

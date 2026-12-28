@@ -39,12 +39,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app import main, security  # noqa: E402
+from app.autofill import runner  # noqa: E402
 from app.db import Base, SessionLocal, make_engine  # noqa: E402
 from app.db import engine as app_engine  # noqa: E402
 from app.llm import LLM, get_llm  # noqa: E402
 from app.main import app  # noqa: E402
 from app.migrate import _apply, _config, run_migrations  # noqa: E402
 from app.ratelimit import limiter  # noqa: E402
+
+from .made_up_web import BLOG, BROWSER, COMPANY, ROLE, Web, window  # noqa: E402
 
 # Hashing a password takes a quarter of a second on purpose, and nearly every test makes an account. Tests hash with the
 # fewest rounds instead (test_security checks the real setting).
@@ -340,3 +343,33 @@ def connect_gmail(client, headers, google_fake) -> dict:
     assert r.status_code == 302 and "gmail=connected" in r.headers["location"], r.headers.get("location")
     accts = client.get("/api/gmail/status", headers=headers).json()["accounts"]
     return accts[-1]
+
+
+# ------------------------------------------------------------------ form filling, in a real browser
+@pytest.fixture()
+def helped(monkeypatch, tmp_path):
+    """Start the helper on a made-up web: helped(pages, url) gives the web, the window's pages, the helper and its result."""
+    monkeypatch.setattr(runner, "PATIENCE", 3.0)
+    monkeypatch.setattr(runner, "LEADING_EVERY", 0.15)
+    open_webs = []
+
+    def start(pages, url=BLOG, **more):
+        web = Web(pages)
+        opened = window(web, BROWSER)
+        ctx = opened.__enter__()
+        open_webs.append((web, opened))
+        cv = tmp_path / "cv.pdf"
+        cv.write_bytes(b"%PDF-1.4 fake")
+        payload = {"url": url, "company": COMPANY, "role": ROLE, "resume_pdf": str(cv), "cover_letter": None, "answers": [],
+                   "profile": {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000"},
+                   "yes_path": str(tmp_path / "yes"), **more}
+        result = runner.new_result(url)
+        helper = runner.Helper(payload, result, lambda: None)
+        helper.start(ctx.new_page())
+        helper.settle(ctx, limit=20)
+        return web, ctx, helper, result
+
+    yield start
+    for web, opened in open_webs:
+        opened.__exit__(None, None, None)
+        web.close()

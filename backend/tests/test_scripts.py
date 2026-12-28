@@ -31,7 +31,7 @@ def test_a_link_is_turned_off_the_way_tailscale_accepts():
 
 
 def test_there_are_scripts_to_check():
-    assert {"Restart Job Tracker.cmd", "Start in background.vbs", "Reset password.cmd"} <= {s.name for s in SCRIPTS}
+    assert {"Install Job Tracker.cmd", "Restart Job Tracker.cmd", "Start in background.vbs", "Reset password.cmd"} <= {s.name for s in SCRIPTS}
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda s: s.name)

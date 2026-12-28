@@ -60,7 +60,7 @@ export function CompanyPicker({ data, chosen, onChange }: Props) {
             title={newOnes.map((c) => c.name).join(', ')}
             onClick={() => {
               toggle(newOnes.map((c) => c.id), true)
-              toast.success(`Ticked ${newOnes.length} new employers. Press Save to keep them.`)
+              toast.success(`Ticked ${plural(newOnes.length, 'new employer')}. Press Save to keep that.`)
             }}
           >
             Tick {plural(newOnes.length, 'new employer')}

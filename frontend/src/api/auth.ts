@@ -11,7 +11,7 @@ interface Token {
 }
 
 export const authApi = {
-  authOptions: () => get<{ registration_open: boolean }>('/api/auth/options'),
+  authOptions: () => get<{ registration_open: boolean; first: boolean }>('/api/auth/options'),
   register: (email: string, name: string, password: string) => post<Token>('/api/auth/register', { email, name, password }),
   login: (email: string, password: string) => post<Token>('/api/auth/login', new URLSearchParams({ username: email, password })),
   me: () => get<User>('/api/auth/me'),

@@ -17,6 +17,20 @@ def test_env_values_are_replaced_in_place_and_the_rest_kept():
     assert RS.set_env_values("A=1\n", {"A": "2"}) == "A=2\n"
 
 
+def test_a_new_computer_gets_a_secret_of_its_own_and_only_once(tmp_path, monkeypatch, capsys):
+    env = tmp_path / ".env"
+    (tmp_path / ".env.example").write_text("# Copy this file\nJWT_SECRET=replace-me\n# GROQ_API_KEY=\n", encoding="utf-8")
+    monkeypatch.setattr(RS.first_time, "__defaults__", (env,))
+    monkeypatch.setattr("sys.argv", ["rotate_secrets", "--first-time"])
+    assert RS.main() == 0
+    made = env.read_text(encoding="utf-8")
+    secret = made.split("JWT_SECRET=")[1].split("\n")[0]
+    assert len(secret) >= 60 and made == f"# Copy this file\nJWT_SECRET={secret}\n# GROQ_API_KEY=\n"
+    assert RS.main() == 0 and env.read_text(encoding="utf-8") == made  # what's there already stays
+    said = capsys.readouterr().out
+    assert "stays as it is" in said and secret not in said
+
+
 def test_rotation_moves_gmail_tokens_and_writes_new_secrets(db, session_factory, tmp_path):
     old = MultiFernet([_key("old-jwt-secret")])
     user = User(email="a@b.co", name="A", password_hash="x", created_at=utcnow())

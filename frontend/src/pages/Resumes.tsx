@@ -207,7 +207,7 @@ function ResumeForm({ initial, onSubmit, onCancel }: { initial: ResumeFields; on
   const { submit, busy, error } = useAction('inline')
   return (
     <form className="form-grid" onSubmit={submit(() => onSubmit(values))}>
-      <Box label="Name *" {...field('name')} placeholder="ML — RL + CNN" required autoFocus />
+      <Box label="Name *" {...field('name')} placeholder="Software engineer, 2027" required autoFocus />
       <Box label="Link" type="url" {...field('link', orNull)} placeholder="Drive / Overleaf link" />
       <Box label="What's different" wide {...field('description', orNull)} placeholder="Projects, skills emphasised…" />
       <Box label="Resume content (LaTeX, Markdown or plain text)" wide className="mono" rows={16} {...field('content', orNull)}

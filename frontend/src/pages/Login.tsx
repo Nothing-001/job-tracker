@@ -15,13 +15,14 @@ const FEATURES = [
 
 export default function Login() {
   const { login, register } = useAuth()
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [chosen, setChosen] = useState<'login' | 'register' | null>(null)
   const { values: v, field } = useForm({ email: '', name: '', password: '' })
   const { submit, busy, error, clearError } = useAction('inline')
   const [forgot, setForgot] = useState(false)
   // Sign-ups close once the owner's account exists (ALLOW_REGISTRATION opens them), so a public link shows no sign-up.
   const { data: options, error: unknown } = useLoad(api.authOptions, 'quiet')
   const canRegister = options?.registration_open || unknown !== null
+  const mode = chosen ?? (options?.first ? 'register' : 'login') // on a new computer there's nobody to welcome back
 
   const enter = () => (mode === 'login' ? login(v.email, v.password) : register(v.email, v.name, v.password))
 
@@ -41,7 +42,7 @@ export default function Login() {
         <form className="card auth" onSubmit={submit(enter)}>
           <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
           <p className="muted" style={{ margin: 0 }}>
-            {mode === 'login' ? 'Log in to continue.' : 'The first account on this computer becomes its owner.'}
+            {mode === 'login' ? 'Log in to continue.' : options?.first ? 'It stays on this computer, and makes this copy of the app yours.' : 'Your data is kept apart from other accounts.'}
           </p>
           {mode === 'register' && <Box label="Name" {...field('name')} autoComplete="name" required />}
           <Box label="Email" type="email" {...field('email')} autoComplete="email" required autoFocus />
@@ -57,7 +58,7 @@ export default function Login() {
               type="button"
               className="link"
               onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login')
+                setChosen(mode === 'login' ? 'register' : 'login')
                 clearError()
               }}
             >

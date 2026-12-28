@@ -3,6 +3,25 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026, night: words that are true now, and a repository somebody else can use
+
+Kush: "also go through the frontend texts and remove outdated things and not necessary things too / also if i share the repo with
+someone they should know how to use it" (#95).
+
+- **Texts:** all of them were read, in the source and on 24 pages with his data. Outdated: how the AI picks its jobs (changed in
+  #79), "once Gmail is connected" on an application though it is, LinkedIn and Naukri as the only sites whose text has to be
+  pasted. Not needed: how to publish the Google app under two connected inboxes, comparing AI providers before anything is
+  rated, the keys that the buttons show, and one sentence that stood 16 times in the table of sources (`docs/source-coverage.md`
+  has the long version).
+- **For somebody new:** the README opens with "Start here", from what to install to the first job, and **Install Job Tracker.cmd**
+  does the setup with one double-click. It makes `backend\.env` with a secret of its own, so nobody has to invent one.
+- **Tried on a fresh copy** with a made-up person, on another port, without checks or backups: 85 seconds, though this laptop had
+  packages cached. The first page said "Welcome back" when nobody had an account yet: now it makes one. And the empty Pipeline
+  points to the resume, the search and Discover.
+- **Before sharing:** no key, password or private file was ever committed (all 439 files of the history were searched). What does go
+  along is this log and the notes for Claude Code, which name and quote Kush.
+- **Not tried:** a computer without Python or Node.js, and Windows' warning about a downloaded file.
+
 ## 29 Dec 2026, later: a new account on the way to the application
 
 Kush, after a try on a Siemens job: "it is treating some page as sign in page even if it is stating to form an account and for
