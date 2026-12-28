@@ -1,4 +1,6 @@
+import socket
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address, ip_network
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -12,6 +14,7 @@ from .db import get_db
 from .models import User
 
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+_TAILSCALE = ip_network("100.64.0.0/10"), ip_network("fd7a:115c:a1e0::/48")  # where every device in Tailscale has its addresses
 
 
 def is_local(request: Request) -> bool:
@@ -19,6 +22,26 @@ def is_local(request: Request) -> bool:
     adds X-Forwarded-For, and uvicorn then reports the visitor's address as the client)."""
     host = request.client.host if request.client else ""
     return "x-forwarded-for" not in request.headers and host in _LOCAL_HOSTS
+
+
+def on_this_computer(request: Request) -> bool:
+    """A request made on this computer, at localhost or at the phone link's address. Opened here, that address leads straight back
+    to this computer, and Tailscale says who asked, whatever a visitor claims. For what needs a sign-in as well: the Guard (main.py),
+    which judges a request before that, goes by is_local."""
+    return is_local(request) or _own_tailscale(request.client.host if request.client else "")
+
+
+def _own_tailscale(address: str) -> bool:
+    """Whether it's one of this computer's own addresses in Tailscale. A socket can only be bound to those, not to another device's."""
+    try:
+        ip = ip_address(address)
+        if not any(ip in net for net in _TAILSCALE):
+            return False
+        with socket.socket(socket.AF_INET6 if ip.version == 6 else socket.AF_INET) as s:
+            s.bind((address, 0))
+        return True
+    except (ValueError, OSError):
+        return False
 
 
 password_hash = PasswordHash((BcryptHasher(),))

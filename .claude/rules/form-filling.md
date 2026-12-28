@@ -38,6 +38,9 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   button on a listing, and Superset (his placement cell, where he's signed in; not known what its Apply does).
 - **Everything goes through `hands.py`**: it never presses something that would submit a form, and sends no real Enter. A cookie notice
   gets a "no"; a bare "Decline" only when it stands in a small notice about cookies, because a job's privacy statement has one too.
+- **It starts only on this computer** (`security.on_this_computer`, #93): at localhost, or at the phone link's address opened there, going by the
+  sender that Tailscale's proxy names. The Guard in `main.py` judges before anybody has signed in, so it keeps to the stricter `is_local`,
+  for which whoever comes through a proxy is a visitor. Don't make one of the two.
 - **One window at a time** can use the browser profile he's signed in with. A second one ends with that reason, and the card shows it.
 - **What the app shows** is the result file: `state` (looking, waiting, filled, ended) and `note`, in words for Kush.
 - **The company's own posting** (`services/originals.py`) becomes the job's `twin_url`. Never loosen `way_to_posting` or
