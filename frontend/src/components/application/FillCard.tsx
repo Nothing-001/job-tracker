@@ -61,7 +61,7 @@ export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnL
               everything, then press Next and Submit yourself.
             </div>
           )}
-          {ended && !now.filled && !now.error && <div className="muted">The window is closed. No form was filled in.</div>}
+          {ended && !now.filled && !now.error && <div className="muted">The window is closed. The application wasn't filled in.</div>}
           {now.needs_input.length > 0 && (
             <div>
               <b>Needs you</b> (outlined in orange):

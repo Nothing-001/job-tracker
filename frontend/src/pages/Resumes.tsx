@@ -152,7 +152,7 @@ export default function Resumes() {
     <div className="wide">
       <PageHeader
         title="Resumes"
-        subtitle="Paste each version's full text or LaTeX. AI review scores it and suggests fixes; tailoring from an application creates a child version per company. Every version with text has a one-page PDF, made from it."
+        subtitle="Every version with text has a one-page PDF. The AI reviews versions here, and tailors one for a job on the application's page."
         actions={
           <button className="primary" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Add version

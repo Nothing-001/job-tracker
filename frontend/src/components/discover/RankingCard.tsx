@@ -89,18 +89,20 @@ export function RankingCard({ info, rated, busy, act }: Props) {
         </p>
       )}
       <p className="muted small-text">
-        The chosen ranking orders Discover, decides which jobs the AI reviews first, and gives the score of jobs the AI
-        hasn't reviewed (strong matches and notifications use it too).
+        Your choice gives the score of jobs that the AI hasn't reviewed, and helps decide which ones it reviews next.
       </p>
 
-      <h3>Do the AI providers agree?</h3>
-      <p className="muted small-text">
-        Scores 6 of your rated jobs with each AI provider (Claude Code and the free backups), to see how far apart
-        they land and how each matches your ratings. Uses some AI; the free backups can take a few minutes.
-      </p>
-      <button className="small" onClick={() => act(api.compareProviders)} disabled={busy || info.compare?.state === 'running' || rated < 3}>
-        {info.compare?.state === 'running' ? <Spinner /> : <Icon name="sparkle" size={14} />} Compare providers
-      </button>
+      {rated >= 3 && (
+        <>
+          <h3>Do the AI providers agree?</h3>
+          <p className="muted small-text">
+            Each AI provider, Claude Code and the free backups, scores 6 of the jobs you rated. The free backups can take a few minutes.
+          </p>
+          <button className="small" onClick={() => act(api.compareProviders)} disabled={busy || info.compare?.state === 'running'}>
+            {info.compare?.state === 'running' ? <Spinner /> : <Icon name="sparkle" size={14} />} Compare providers
+          </button>
+        </>
+      )}
       {info.compare?.state === 'error' && <p className="fail-text small-text">{info.compare.error}</p>}
       {info.providers && info.providers.providers.length > 0 && (
         <div className="table-wrap">

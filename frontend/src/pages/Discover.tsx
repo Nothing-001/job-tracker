@@ -87,7 +87,7 @@ export default function Discover() {
   const tell = (st: RefreshStatus) => {
     const r = st.state === 'done' ? st.result : null
     if (r && 'sources' in r) {
-      toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} AI-ranked` : ''}`)
+      toast.success(`Checked ${r.sources} sources · ${r.fetched} openings listed · ${r.added} new${r.ai_scored ? ` · ${r.ai_scored} reviewed by the AI` : ''}`)
       if (r.failed) toast.info(`${plural(r.failed, 'source')} couldn't be read. See the Sources tab.`)
     } else if (r) {
       toast.success(r.ai_scored ? `The AI reviewed ${plural(r.ai_scored, 'posting')}` : 'Nothing was waiting for a review')

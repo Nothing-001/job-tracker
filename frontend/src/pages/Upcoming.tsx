@@ -45,7 +45,7 @@ export default function Upcoming() {
     <div className="narrow">
       <PageHeader
         title="Upcoming"
-        subtitle="Interview rounds, assessment deadlines and follow-ups across all your applications."
+        subtitle="Interview rounds, deadlines and follow-ups of all your applications."
         actions={
           <button className="ghost small" onClick={() => navigate('/settings?tab=phone')} title="Keep these in Google Calendar or your phone's calendar">
             <Icon name="calendar" size={14} /> Calendar sync

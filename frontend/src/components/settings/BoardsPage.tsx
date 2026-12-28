@@ -43,7 +43,7 @@ export function BoardsPage({ saved, onSaved }: { saved: Preferences; onSaved: (p
         )}
       </Section>
       <Section title="Job-alert emails"
-        hint="LinkedIn, Naukri, Indeed and others can't be read directly, but the alerts they email you can. Turn alerts on there for your roles and cities; with Gmail connected, their jobs show up in Discover.">
+        hint="These sites can't be read automatically, but their alert emails can. Turn alerts on there for your roles and cities, and the jobs in them show up in Discover.">
         <AlertLinks alerts={data?.alerts ?? []} />
       </Section>
       <Section title="Job feeds" hint="RSS or Atom addresses, one per line.">

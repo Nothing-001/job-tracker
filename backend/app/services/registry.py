@@ -139,56 +139,40 @@ GROUPS = {
     "other": "Other ways in",
 }
 
-_ALERTS_ONLY = "Read through its job-alert emails (Gmail), which the app reads like any other email."
 _FREE = "Free"
 
 REGISTRY: tuple[Entry, ...] = (
     # Job boards: none can be read directly. Each is covered by its alert emails, and many of their jobs also reach
     # the app from the company's own board, JSearch (Google for Jobs) or the twin lookup.
-    *(Entry(b.id, b.name, "boards", "Job-alert emails", _FREE, b.rules, alert=b.id, url=b.url, reason=b.why + _ALERTS_ONLY)
+    *(Entry(b.id, b.name, "boards", "Job-alert emails", _FREE, b.rules, alert=b.id, url=b.url, reason=b.why.strip())
       for b in JOB_BOARDS if b.why),
     Entry("yc", "Y Combinator: Work at a Startup", "boards", "Company boards (YC startups group)", _FREE,
           "Its terms forbid scraping; it has no public jobs API.", url="https://www.workatastartup.com/jobs",
-          reason="The site isn't read. Instead, YC startups hiring in India are in the catalog (the \"Y Combinator "
-          "startups\" group) and read from their own Greenhouse, Lever, Ashby or other boards."),
-    Entry("remotive", "Remotive", "remote", "Not read", _FREE, "robots.txt disallows its API for automated tools.",
-          url="https://remotive.com/", reason="Its robots.txt asks automated tools not to read its API, so the app doesn't."),
+          reason="Its startups that hire in India are in Settings → Companies instead, and read from their own boards."),
+    Entry("remotive", "Remotive", "remote", "Not read", _FREE, "",
+          url="https://remotive.com/", reason="Its robots.txt asks automated tools not to read its API."),
     Entry("themuse", "The Muse", "search", "Not read", _FREE, "", url="https://www.themuse.com/",
           reason="Its public jobs API no longer answers (HTTP 404 in December 2026)."),
-    Entry("telegram", "Telegram job channels", "other", "Not read", _FREE,
-          "Terms for Content Licensing: no access to content except as an ordinary user, a Telegram client or a bot.",
-          url="https://telegram.org/tos/content-licensing",
-          reason="Telegram's terms allow reading channel content only as an ordinary user, or through a Telegram client "
-          "or bot that follows its API terms. The public preview pages (t.me/s/...) are for people, so the app doesn't "
-          "read them. Open the channel in Telegram yourself and use Import a job in Discover for the ones you like (paste the link or the text)."),
-    Entry("whatsapp", "WhatsApp groups and channels", "other", "Not read", _FREE,
-          "Terms of Service: no access to the service by automated means.",
-          url="https://www.whatsapp.com/legal/terms-of-service",
-          reason="WhatsApp has no way to read groups or channels: its terms forbid automated access, and its business "
-          "API only sends messages. Groups are private. Open the group yourself and use Import a job in Discover for the ones you like (paste the link or the text)."),
+    Entry("telegram", "Telegram job channels", "other", "Not read", _FREE, "", url="https://telegram.org/tos/content-licensing",
+          reason="Its terms let only people, Telegram's apps and bots read channels. Use Import a job in Discover for the ones you like."),
+    Entry("whatsapp", "WhatsApp groups and channels", "other", "Not read", _FREE, "", url="https://www.whatsapp.com/legal/terms-of-service",
+          reason="Its terms forbid automated access. Use Import a job in Discover for the ones you like."),
     *(Entry(b.id, b.in_registry or b.name, b.group, b.method, b.cost, b.rules, kinds=(b.id,), url=b.url) for b in BOARDS),
     Entry("theirstack", "TheirStack job search API", "search", "Not read", "Free: 200 job credits a month",
           "One credit per job returned.", url="https://theirstack.com/",
           reason="Its free plan returns at most 200 jobs a month, too few to search with."),
     Entry("jobspipe", "JobsPipe", "search", "Not read", "Free: 100 requests a month, card on file", "",
           url="https://jobspipe.dev/pricing", reason="Its free plan needs a card on file; not used while free keys without one exist."),
-    Entry("careerjet", "Careerjet", "search", "Not read", "Free affiliate key",
-          "Built for showing results on a website: it asks for the viewer's IP address and sends you through its tracking links.",
-          url="https://www.careerjet.com/partners/api/",
-          reason="Not used (read on 21 Dec). Its terms are for partners who show job search on their websites for a "
-                 "revenue share; they ban building an independent job database or search index from its data, and "
-                 "they need a declared fixed IP address, which a laptop at home doesn't have. India isn't confirmed "
-                 "on its pages, and every request needs the viewer's IP, browser string and Referer."),
+    Entry("careerjet", "Careerjet", "search", "Not read", "Free affiliate key", "", url="https://www.careerjet.com/partners/api/",
+          reason="It's for websites that show its results for a share of the revenue, and it asks for a fixed address, "
+                 "which a laptop at home doesn't have."),
     Entry("apify_scrapers", "Apify scrapers for LinkedIn, Indeed, Glassdoor", "search", "Not read",
-          "$0.04 to $5 per 1,000 jobs", "They scrape sites whose terms forbid it, through rotating proxies.",
-          url="https://apify.com/store",
-          reason="They read LinkedIn, Indeed and Glassdoor through rotating proxies, which those sites' terms forbid. "
-          "No Apify actor was found for Naukri, Wellfound, Instahyre, Cutshort or YC."),
+          "$0.04 to $5 per 1,000 jobs", "", url="https://apify.com/store", reason="They read sites whose terms forbid it."),
     Entry("rss", "Your RSS and Atom feeds", "other", "RSS / Atom", _FREE, "", kinds=("rss",)),
     # Hiring platforms: read from each company's public job board
     *(Entry(k, p.name if p.name != "Careers site" else f"Careers site ({k})", "ats",
             "Public job-board API" if p.listing == "full" else "Public job search on the company's site",
-            _FREE, "robots.txt, pacing, and a pause after any bot check.", kinds=(k,))
+            _FREE, "", kinds=(k,))
       for k, p in S.PLATFORMS.items()),
     Entry("successfactors", "SAP SuccessFactors", "ats", "Not read", _FREE, "",
           reason="No public jobs feed: its RSS link answers 404 on the sites tried (SAP, Siemens, Nutanix). SAP's and "

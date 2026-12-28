@@ -15,6 +15,7 @@ import logging
 import re
 from contextlib import suppress
 from dataclasses import dataclass
+from textwrap import shorten
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -140,7 +141,7 @@ def _pay(p: JobPosting, guess: M.PayGuess, real: RealFigures) -> Pay | None:
     if not guess.lpa_low or not guess.lpa_high or real.far_fetched(p, (guess.lpa_low + guess.lpa_high) / 2):
         return None
     own = real.same_company(p)
-    known = "; ".join(f"{_ASIDE.sub('', f.title).strip()[:50]}, {f.amount}" for f in own[:2])
+    known = "; ".join(f"{shorten(_ASIDE.sub('', f.title), 50, placeholder='…')}, {f.amount}" for f in own[:2])
     note = f"AI estimate: {guess.level.strip()[:60] or 'at the level it asks for'}"
     if real.all:
         note += f", next to {p.company[:40]}'s known pay: {known}" if own else ", next to other companies' known pay"

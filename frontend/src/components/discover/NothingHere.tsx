@@ -26,8 +26,7 @@ export function NothingHere({ view, noSources, minScore, reviewedBelow, paysLess
   if (noSources)
     return (
       <EmptyState icon="compass" title="Choose where to look" action={<button className="primary" onClick={() => nav('/settings?tab=companies')}>Choose companies</button>}>
-        Pick companies, careers sites and job boards in Settings. Job-alert emails from LinkedIn, Naukri, Internshala and
-        others also land here once Gmail is connected.
+        Pick companies and job boards in Settings. With Gmail connected, the jobs in your alert emails land here too.
       </EmptyState>
     )
   const scoredLess = reviewedBelow > 0 && `${plural(reviewedBelow, 'posting')} scored below ${minScore}. Lower the minimum score to see them.`
