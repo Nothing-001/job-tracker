@@ -8,7 +8,7 @@ A job-search manager with an AI assistant, for jobs in India. It finds openings 
 
 - [Python 3.14](https://www.python.org/downloads/latest/python3.14/), the version it's tested with: the 64-bit installer
 - [Node.js](https://nodejs.org), the LTS version
-- for the AI, now or later: [Claude Code](https://code.claude.com/docs/en/overview), signed in, or a [free key](#free-ai-backups) from Groq or Cloudflare. Without one, jobs are scored by keywords, emails are sorted by rules, and nothing is written for you. Keyword scores are low: set **Min score** in Discover to about 20.
+- for the AI, now or later: [Claude Code](https://code.claude.com/docs/en/overview), signed in, or a [free key](#free-ai-backups) from Groq or Cloudflare. Without one, jobs are scored by keywords, emails are sorted by rules, and nothing is written for you. Keyword scores are low, so tell **Settings → What to look for** to show matches scoring at least 20.
 
 **Set it up** (once):
 

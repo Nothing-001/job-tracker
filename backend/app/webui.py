@@ -133,7 +133,8 @@ def build(frontend: Path = FRONTEND) -> bool:
         if not (frontend / "node_modules").is_dir():
             return False  # nothing to build with; with the packages from last time, the build may still work
     if subprocess.run([npm, "run", "build"], cwd=frontend, check=False).returncode != 0:
-        print("Building the website failed (see above). The last working version is still served.")
+        there = (frontend / "dist" / "index.html").is_file()
+        print("Building the website failed (see above)." + (" The last working version is still served." if there else ""))
         return False
     return True
 
