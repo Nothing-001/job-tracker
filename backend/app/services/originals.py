@@ -68,10 +68,7 @@ def find(db: Session, user: User, p: JobPosting, llm: LLM | None = None, keep_re
     if own is None:
         _nothing_there[p.id] = utcnow()
         return False
-    try:
-        source = S.parse_source(own)
-    except ValueError:
-        source = "page"  # a careers site the app has no reader for: the job's own page
+    source = S.site_of(own)
     p.twin_source, p.twin_url = source, own[:1000]
     db.commit()  # before its site is asked: nothing may wait for that unsaved
     try:

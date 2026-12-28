@@ -255,6 +255,14 @@ def parse_source(text: str) -> str:
     return f"auto:{slug}"
 
 
+def site_of(url: str) -> str:
+    """The source a job's own page belongs to; "page" for a careers site the app has no reader for: the page itself is asked."""
+    try:
+        return parse_source(url)
+    except ValueError:
+        return "page"
+
+
 def board_label(token: str) -> str:
     """Which of a company's boards a token is, for companies with several (a Workday tenant's sites)."""
     kind, _, key = token.partition(":")

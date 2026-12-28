@@ -53,6 +53,7 @@ DROP_REASONS = {
     "age": "too old",
     "excluded": "a title you skip",
     "title": "no title",
+    "same": "a job you have from elsewhere",
 }
 
 

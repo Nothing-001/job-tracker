@@ -1,0 +1,388 @@
+"""One card for a job, however many sites list it (services/same.py). The pairs are from Kush's list on 28 Dec 2026: 17 of the 255
+that looked alike were one job, and every way in which the others weren't has its line here. When in doubt a job shows twice."""
+
+from datetime import timedelta
+
+import pytest
+
+from app.models import JobPosting, User, utcnow
+from app.services import discovery, same
+from app.services.fetching import SourceResult
+from app.services.postings import PostingIndex, add_postings, dedupe_key
+from app.services.sources import RawPosting
+from app.user_settings import Preferences, preferences_of
+
+from .test_discovery import _prefs
+
+WD = "https://acme.wd5.myworkdayjobs.com/External/job/Pune-India/"
+
+
+def _words(name: str, n: int = 160) -> str:
+    """A long text of its own: no run of four words is in another one."""
+    return " ".join(f"{name}{i}" for i in range(n))
+
+
+ADVERT = _words("advert")
+HALF = _words("advert", 80) + " " + _words("half", 80)  # as two openings of one company have it
+
+
+def job(title, company="Acme", location="Pune, India", source="serpapi", url=None, text=None, **kw) -> JobPosting:
+    job.made += 1
+    return JobPosting(id=job.made, user_id=1, title=title, company=company, location=location, source=source,
+                      url=url or f"https://jobs{job.made}.example/{job.made}", description=text, **kw)
+
+
+job.made = 0
+
+
+def _is_same(a: JobPosting, b: JobPosting) -> bool:
+    x, y = same.Listing(a), same.Listing(b)
+    assert same.same_job(x, y) == same.same_job(y, x)
+    return same.same_job(x, y)
+
+
+@pytest.mark.parametrize(("a", "b"), [
+    # the company's own list, and Google's link to the same number on its careers site
+    (job("Software Engineer (Database Developer)", "Mastercard", "Pune, India", "workday:mastercard.wd1/CorporateCareers",
+         "https://mastercard.wd1.myworkdayjobs.com/CorporateCareers/job/Pune-India/Software-Engineer--Database-Developer-_R-294983"),
+     job("Software Engineer (Database Developer)", "Mastercard", "Pune, Maharashtra",
+         url="https://careers.mastercard.com/us/en/job/R-294983/Software-Engineer-Database-Developer?utm_source=google_jobs_apply")),
+    # the same text, under the names two sites have for the company, with a slip in the title, and Google's New Delhi for Noida
+    (job("AI/ML Engineer-LMTS", "Siemens", "Noida, Uttar Pradesh", text=ADVERT), job("AI/ML Engineer-LMTS", "Siemens AG", "New Delhi, Delhi", text=ADVERT)),
+    (job("AI/ML Engineer-LMTS", "Siemens", "Noida, Uttar Pradesh", text=ADVERT),
+     job("AL/ML Engineer-LMTS", "Siemens EDA (Siemens Digital Industries Software)", "Noida, Uttar Pradesh", text=ADVERT)),
+    (job("Off Campus Drive - Non Engg - Batch 2027", "Bain & Company", "New Delhi, Delhi", text=ADVERT),
+     job("Off Campus Drive - Non Engg - Batch 2027", "Bain & Co.", "Gurugram, Haryana", text=ADVERT)),
+    # the same words in another order, and a campus drive that each blog writes up in its own words
+    (job("2027 Campus Hire_Engineer_SW", "Qualcomm", "Greater Hyderabad Area", "alert:linkedin", text=ADVERT),
+     job("2027 Campus Hire - Engineer, Software", "Qualcomm", "Hyderabad, Telangana")),
+    (job("2027 Campus Hire_Engineer_SW", "Qualcomm", "Greater Hyderabad Area", "alert:linkedin", text=ADVERT),
+     job("Software Engineer (Campus Hire)", "Qualcomm India Private Limited", "Hyderabad, Telangana (+3 others)", text=_words("blog"))),
+    (job("Software Engineer (Class of 2027)", "Bank of America", "Mumbai, Maharashtra", text=ADVERT),
+     job("Software Engineer (Class of 2027)", "Bank of America", "Hyderabad, Telangana (+5 others)", text=_words("blog"))),
+    # one site says New Delhi and another Bengaluru, of a job whose text names four cities
+    (job("2027 Campus Hire_Associate Engineer_SW", "Qualcomm", "New Delhi, Delhi",
+         text=f"Job Area : Engineering\nJob Location : Hyderabad / Bangalore / Chennai / Noida\n{ADVERT}"),
+     job("2027 Campus Hire - Associate Engineer (Software)", "Qualcomm", "Bengaluru, Karnataka", text=_words("blog"))),
+    # what an advert adds to a title
+    (job("Data Scientist Noida Onsite Work From Office Wfo (India)", "BonusHub", "Noida, Uttar Pradesh", text=ADVERT),
+     job("Data Scientist | Noida Onsite_Work From Office (WFO)", "BonusHub", "Noida, Uttar Pradesh", text=ADVERT)),
+    (job("AI/Machine Learning Engineer", "SMC Corporation India", "Tamil Nadu", text=ADVERT),
+     job("AI/Machine Learning Engineer", "Smc corporation India pvt ltd", "Chennai, Tamil Nadu", text=ADVERT)),
+    (job("SDE II", "Acme"), job("Software Development Engineer 2", "Acme Technologies Pvt. Ltd.", "Remote (India)")),
+    (job("Software Engineer", location="Nashik, Maharashtra"), job("Software Engineer", location="Nashik Maharashtra")),  # not a city it knows
+], ids=lambda p: p.title[:28])
+def test_one_job_on_two_sites(a, b):
+    assert _is_same(a, b)
+
+
+@pytest.mark.parametrize(("a", "b"), [
+    # one word makes another job of it, with the same text and all: Qualcomm's adverts share theirs
+    (job("2027 Campus Hire_Engineer_SW", "Qualcomm", text=ADVERT), job("2027 Campus Hire_Associate Engineer_SW", "Qualcomm", text=ADVERT)),
+    (job("2027 Campus Hire_Engineer_SW", "Qualcomm", text=ADVERT), job("2027 Campus Hire_Engineer_HW", "Qualcomm", text=ADVERT)),
+    (job("Engineer I - SQA", "Silicon Labs", text=ADVERT), job("Engineer I - Design Validation", "Silicon Labs", text=ADVERT)),
+    (job("Data Scientist (1-5 Years of Experience)", text=ADVERT), job("Data Scientist (1-3 Years of Experience)", text=ADVERT)),
+    (job("Software Engineer II", text=ADVERT), job("Software Engineer III", text=ADVERT)),
+    (job("Graduate Engineer Trainee 2026", text=ADVERT), job("Graduate Engineer Trainee 2027", text=ADVERT)),
+    (job("Software Engineer", text=ADVERT), job("Software Engineer 2027", text=ADVERT)),
+    # another company, whose advert is made from the same mould or whose name begins the same
+    (job("Machine Learning Engineer", "GirnarSoft", text=ADVERT), job("Machine Learning Engineer", "Testbook", text=ADVERT)),
+    (job("Software Engineer", "Siemens"), job("Software Engineer", "Siemens Energy")),
+    (job("Data Scientist", "A Client of Analytics Vidhya"), job("Data Scientist", "A Client of Analytics Vidhya")),
+    (job("Data Scientist", ""), job("Data Scientist", "")),
+    # another opening of the same name: another number, another posting on the company's site, another text, another place
+    (job("Software Engineer", "Cisco", "Bangalore, India", "workday:cisco.wd5/Cisco_Careers",
+         "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers/job/Bangalore-India/Software-Engineer_2032557"),
+     job("Software Engineer", "Cisco", "Bengaluru, Karnataka (+1 other)",
+         url="https://careers.cisco.com/global/en/job/CISCISGLOBAL2031250EXTERNALENGLOBAL/Software-Engineer?utm_source=google_jobs_apply")),
+    (job("Software Engineer", url="https://jobs.lever.co/acme/7b352691-118c-47ff-a4d2-14fe1b33617d", text=ADVERT),
+     job("Software Engineer", url="https://jobs.lever.co/acme/f881172d-44c8-4629-ad74-0bada9554620", text=ADVERT)),
+    (job("Software Engineer - AI", "Barclays", text=ADVERT), job("Software Engineer AI", "Barclays", text=HALF)),
+    (job("Python Developer", "Uplers", "India", text=ADVERT), job("Python Developer", "Uplers", "India", text=_words("client"))),
+    (job("Software Engineer", location="Pune, India", text=ADVERT), job("Software Engineer", location="Bengaluru, India", text=ADVERT)),
+    (job("Software Engineer - Pune", location="India"), job("Software Engineer - Noida", location="India")),
+    # Google adds the places of several openings up; the company's list has one for each
+    (job("Software Engineer", location="Bengaluru, India", source="workday:acme.wd5/External", url=WD + "Software-Engineer_R100200"),
+     job("Software Engineer", location="Noida, Uttar Pradesh (+3 others)")),
+    # a place the app doesn't know is a place all the same: only the text could tell
+    (job("Software Engineer", location="Tamil Nadu"), job("Software Engineer", location="Chennai, Tamil Nadu")),
+    (job("Careers at Acme"), job("Careers at Acme")),  # a title that says nothing
+], ids=lambda p: p.title[:28])
+def test_two_jobs_that_look_alike(a, b):
+    assert not _is_same(a, b)
+
+
+@pytest.mark.parametrize(("url", "number"), [
+    ("https://acme.wd5.myworkdayjobs.com/External/job/Pune/Software-Engineer_JR-0000131322", "131322"),
+    ("https://acme.wd5.myworkdayjobs.com/External/job/Pune/Validation-Engineer_1219051-2", "1219051"),  # the same opening in a second place
+    ("https://acme.wd5.myworkdayjobs.com/External/job/Pune/Field-Engineer_R26-9781", "269781"),
+    ("https://careers.cisco.com/global/en/job/CISCISGLOBAL2031250EXTERNALENGLOBAL/Software-Engineer", "2031250"),
+    ("https://acme.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/job/352432/apply", "352432"),
+    ("https://search.jobs.barclays/job/pune/software-engineer-ai/13015/103767320992", "103767320992"),  # not 13015, which is Barclays
+    ("https://jobs.sw.siemens.com/noida-ind/aiml-engineer-lmts/098DF65CFDFB4146A22D1F50DC36EA57/job/", None),
+    (None, None),
+])
+def test_the_number_in_a_posting_s_address(url, number):
+    assert same.number_in(url) == number
+
+
+# ------------------------------------------------------------------ many of them
+@pytest.fixture
+def me(db):
+    user = User(email="p@x.io", name="P", password_hash="x")
+    db.add(user)
+    db.flush()
+    return user
+
+
+@pytest.fixture
+def stored(db, me):
+    """Store a job; `days` ago, 10 unless it says otherwise."""
+    def add(title="Software Engineer", days=10, **kw) -> JobPosting:
+        p = job(title, **kw)
+        p.id, p.user_id, p.dedupe_key, p.fetched_at = None, me.id, f"{job.made}", utcnow() - timedelta(days=days)
+        p.status = kw.get("status", "new")
+        db.add(p)
+        db.flush()
+        return p
+    return add
+
+
+def _put_together(db, me, *found):
+    news = same.put_together(db, me, Preferences(locations=["Noida", "India"]), found)
+    db.commit()
+    return news
+
+
+def _own(number, **kw):
+    return {"source": "workday:acme.wd5/External", "url": f"{WD}Software-Engineer_R{number}", **kw}
+
+
+def test_the_company_s_own_opening_is_the_card(db, me, stored):
+    blog, own, board = stored(), stored(**_own(100200)), stored(source="jsearch")
+    assert _put_together(db, me) == []
+    assert (own.status, own.same_as) == ("new", None)
+    assert [(p.status, p.same_as) for p in (blog, board)] == [("copy", own.id)] * 2
+    assert [p.id for p in same.copies_of(db, [own])[own.id]] == [blog.id, board.id]
+    db.expire_all()
+    _put_together(db, me)
+    assert own.status == "new" and blog.same_as == own.id
+
+
+def test_a_listing_that_fits_two_openings_of_the_company_is_on_neither(db, me, stored):
+    openings = [stored(**_own(100200)), stored(**_own(100300)), stored(status="saved")]
+    blog = stored()
+    _put_together(db, me)
+    assert [p.status for p in openings] == ["new", "new", "saved"]
+    assert blog.same_as == openings[2].id  # but the two that other sites list can be put together
+    blog.description = "Apply under job ID 100300."
+    _put_together(db, me)
+    assert blog.same_as == openings[1].id  # until one says which it is
+
+
+def test_with_no_company_list_the_card_is_in_your_cities_and_says_most(db, me, stored):
+    title = "Software Engineer (Campus Hire)"
+    mumbai = stored(title, location="Mumbai", text=ADVERT, ai_score=90)
+    short = stored(title, location="Noida (+3 others)")
+    noida = stored(title, location="Noida (+3 others)", text=ADVERT, ai_score=60)
+    better = stored(title, location="Noida (+3 others)", text=ADVERT, ai_score=70)
+    _put_together(db, me)
+    assert better.status == "new" and {p.same_as for p in (mumbai, short, noida)} == {better.id}
+
+
+@pytest.mark.parametrize("status", ["saved", "added"])
+def test_what_you_decided_on_stays_the_card_and_leads_to_the_company(db, me, stored, status):
+    yours, own = stored(status=status), stored(**_own(100200, ai_score=81, ai_summary="Fits", pay={"source": "you", "min": 9}))
+    _put_together(db, me)
+    assert (yours.status, own.status, own.same_as) == (status, "copy", yours.id)
+    assert (yours.twin_url, yours.twin_source) == (own.url, own.source)  # so that Open, form filling and checks follow it
+    assert (yours.ai_score, yours.ai_summary, yours.pay) == (81, "Fits", {"source": "you", "min": 9})
+    assert yours.seen_at == own.fetched_at  # found there, it was still up
+
+
+def test_two_you_decided_on_are_both_kept(db, me, stored):
+    a, b = stored(status="saved"), stored(status="added")
+    copy = stored()
+    _put_together(db, me)
+    assert (a.status, b.status, copy.same_as) == ("saved", "added", b.id)
+
+
+def test_a_dismissed_job_stays_away_but_takes_nothing_with_it_that_you_left(db, me, stored):
+    beside = stored(days=5)  # there when you dismissed the other one
+    dismissed = stored(days=5, status="dismissed", dismissed_at=utcnow() - timedelta(days=3), seen_at=utcnow())
+    _put_together(db, me)
+    assert beside.status == "new" and beside.same_as is None
+    beside.status, beside.dismissed_at = "dismissed", utcnow() - timedelta(days=2)
+    later, own = stored(days=1), stored(**_own(100200, days=1))
+    assert _put_together(db, me, later, own) == [own]  # the company's own opening could be another one: it needs proof
+    assert later.status == "copy" and later.same_as in (dismissed.id, beside.id)
+    own.description = later.description = dismissed.description = ADVERT
+    assert _put_together(db, me, own) == [] and own.same_as == dismissed.id
+
+
+def test_a_job_dismissed_before_the_app_noted_when_takes_nothing_with_it(db, me, stored):
+    stored(status="dismissed")
+    fresh = stored(days=0)
+    assert _put_together(db, me, fresh) == [fresh]
+
+
+def test_the_next_opening_of_a_name_is_news(db, me, stored):
+    long_ago = utcnow() - timedelta(days=60)
+    stored(days=80, status="dismissed", dismissed_at=long_ago, seen_at=long_ago)
+    fresh = stored(days=0)
+    assert _put_together(db, me, fresh) == [fresh]
+
+
+def test_a_closed_job_keeps_the_listings_that_outlive_it(db, me, stored):
+    closed = stored(**_own(100200, text=ADVERT))
+    with_it = stored()
+    _put_together(db, me)
+    closed.closed_at = utcnow() - timedelta(days=4)
+    blog, other = stored(days=1, text=ADVERT), stored(days=1)
+    assert _put_together(db, me, blog, other) == [other]  # nothing shows that this one is the closed one
+    assert with_it.same_as == blog.same_as == closed.id
+    closed.closed_at = utcnow() - timedelta(days=40)
+    again = stored(days=1, text=ADVERT)
+    _put_together(db, me, again)
+    assert again.status == "new" and other.same_as == again.id  # after a month it's open again
+
+
+def test_you_say_that_a_listing_is_a_job_of_its_own(db, me, stored):
+    card = stored(**_own(100200, seen_at=utcnow()))
+    other, third = stored(ai_score=88, ai_summary="Fits", days=20), stored()
+    _put_together(db, me)
+    assert card.ai_score == 88
+    same.set_apart(db, other)
+    assert (other.status, other.same_as, other.seen_at) == ("new", other.id, card.seen_at)
+    assert card.ai_score is None  # that was the other job's review
+    _put_together(db, me)
+    assert other.status == card.status == "new" and third.same_as == card.id
+
+
+def test_a_description_that_comes_in_later_takes_two_jobs_apart(db, me, stored):
+    saved, other = stored(status="saved", text=ADVERT), stored(url="https://jobs.lever.co/acme/7b352691-118c-47ff-a4d2-14fe1b33617d")
+    _put_together(db, me)
+    assert other.same_as == saved.id and saved.twin_url == other.url
+    other.description = HALF
+    _put_together(db, me)
+    assert (other.status, other.same_as, saved.twin_url, saved.twin_source) == ("new", None, None, None)
+
+
+def test_only_jobs_you_did_not_have_are_news(db, me, stored):
+    old = stored()
+    copy, new, its_copy = stored(days=0), stored("Data Analyst", days=0), stored("Data Analyst", days=0)
+    assert _put_together(db, me, copy, new, its_copy) == [new]
+    own = stored(**_own(100200, days=0))
+    assert _put_together(db, me, own) == [] and old.same_as == own.id  # it takes the place of one you had
+
+
+# ------------------------------------------------------------------ in a check, an alert email and an import
+def _raw(source="serpapi", title="Software Engineer (Campus Hire)", location="Noida, Uttar Pradesh", url="https://blog.example/1", text=None):
+    return RawPosting(source, title, "Acme", location, url=url, description=text)
+
+
+GH, OWN = "greenhouse:acme", "https://job-boards.greenhouse.io/acme/jobs/100200"
+
+
+@pytest.fixture
+def account(client, h, db):
+    _prefs(client, h, career_sites=[GH], locations=["Noida", "India"], use_adzuna=False)
+    return db.query(User).one()
+
+
+def _check(db, user, monkeypatch, *found):
+    by_source = {}
+    for raw in found:
+        by_source.setdefault(raw.source, []).append(raw)
+    monkeypatch.setattr(discovery, "fetch_all", lambda *a: [
+        (SourceResult(source, source, None, ok=True, fetched=len(raws)), raws) for source, raws in by_source.items()])
+    return discovery.run_discovery(db, user, None)
+
+
+def _new(client, h, **params):
+    return client.get("/api/jobs", params=params, headers=h).json()["items"]
+
+
+def test_a_check_brings_one_job_that_two_sites_list(client, h, db, account, monkeypatch):
+    own, blog = _raw(GH, url=OWN, text=ADVERT), _raw(title="Campus Hire: Software Engineer", location="Noida (+2 others)")
+    r = _check(db, account, monkeypatch, own, blog)
+    assert r.added == len(r.new_ids) == 1
+    assert [(s["kept"], s["dropped"]) for s in r.sources] == [(1, {}), (0, {"same": 1})]
+    [card] = _new(client, h)
+    [listing] = card["also_listed"]
+    assert card["url"] == OWN and (listing["site"], listing["title"]) == ("blog.example", "Campus Hire: Software Engineer")
+    assert [p["id"] for p in _new(client, h, q="campus hire: software")] == [card["id"]]  # found by what the other site says
+
+    # The company's site can't be read any more, and the blog goes on listing it: that confirms the job, and nothing is new.
+    db.query(JobPosting).update({"seen_at": utcnow() - timedelta(days=9)})
+    db.commit()
+    db.expire_all()
+    assert _check(db, account, monkeypatch, blog).added == 0
+    assert _new(client, h)[0]["unverified_days"] == 0 and db.query(JobPosting).count() == 2
+
+
+def test_a_listing_can_be_set_apart(client, h, db, account, monkeypatch):
+    _check(db, account, monkeypatch, _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer"))
+    [card] = _new(client, h)
+    r = client.post(f"/api/jobs/{card['also_listed'][0]['id']}/apart", headers=h).json()
+    assert r["status"] == "new" and r["also_listed"] == []
+    assert len(_new(client, h)) == 2
+    db.expire_all()
+    _check(db, account, monkeypatch, _raw(GH, url=OWN))
+    assert len(_new(client, h)) == 2
+
+
+def test_what_you_press_on_an_older_page_counts_for_the_job(client, h, db, account, monkeypatch):
+    """The page was opened before the check that put the two together."""
+    _check(db, account, monkeypatch, _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer"))
+    [card] = _new(client, h)
+    older = f"/api/jobs/{card['also_listed'][0]['id']}"
+    assert client.get(older, headers=h).json()["id"] == card["id"]
+    assert client.patch(older, json={"status": "dismissed"}, headers=h).json()["id"] == card["id"]
+    assert _new(client, h) == [] and len(_new(client, h, status="dismissed")) == 1
+    client.patch(older, json={"status": "new"}, headers=h)
+    app = client.post(older + "/add", headers=h).json()
+    assert app["job_url"] == OWN and len(_new(client, h, status="added")) == 1
+
+
+def test_other_listings_are_on_no_tab_and_never_rated(client, h, db, account, monkeypatch):
+    _check(db, account, monkeypatch, _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer"))
+    [card] = _new(client, h)
+    client.put(f"/api/jobs/{card['id']}/closed", json={"closed": True}, headers=h)
+    assert [len(_new(client, h, status=s)) for s in ("closed", "all", "new", "copy")] == [1, 1, 0, 0]
+    client.post(f"/api/jobs/{card['id']}/label", json={"label": 2}, headers=h)
+    assert client.get("/api/ranking/next", headers=h).json() is None
+
+
+def test_a_job_that_expires_goes_with_its_listings_and_comes_back_when_it_is_found(client, h, db, account, monkeypatch):
+    own, blog = _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer")
+    _check(db, account, monkeypatch, own, blog)
+    db.query(JobPosting).update({"seen_at": utcnow() - timedelta(days=31)})
+    db.commit()
+    db.expire_all()
+    _check(db, account, monkeypatch)
+    assert {p.status for p in db.query(JobPosting)} == {"expired"} and _new(client, h) == []
+    assert _check(db, account, monkeypatch, own).added == 0
+    [card] = _new(client, h)  # its site lists it again
+    assert card["url"] == OWN
+
+
+def test_an_alert_email_about_a_job_you_have_brings_nothing_new(db, account):
+    prefs = preferences_of(db, account)
+    [have] = add_postings(db, account, [_raw(GH, url=OWN, text=ADVERT)], prefs)
+    alert = _raw("alert:linkedin", "Campus Hire_SW Engineer", "Greater Noida Area", "https://www.linkedin.com/jobs/view/1")
+    assert add_postings(db, account, [alert], prefs) == []
+    [copy] = same.copies_of(db, [have])[have.id]
+    assert copy.source == "alert:linkedin"
+    # Found again, by its link or under a slightly other place, it's the card that is found.
+    ix = PostingIndex.load(db, account)
+    for raw in (alert, _raw(title="Campus Hire_SW Engineer", location="India", url="https://b.example/2")):
+        assert ix.find(raw, dedupe_key(raw.company, raw.title, raw.location, raw.url)) == have.id
+
+
+def test_importing_the_link_of_another_listing_gives_the_job_s_card(client, h, db, account, monkeypatch):
+    _check(db, account, monkeypatch, _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer"))
+    [card] = _new(client, h)
+    monkeypatch.setattr("app.services.postings.safe_fetch", lambda url: (url, "Software Engineer at Acme. " * 30))
+    r = client.post("/api/jobs/import", json={"url": "https://blog.example/1", "company": "Acme"}, headers=h).json()
+    assert r["id"] == card["id"] and len(r["also_listed"]) == 1

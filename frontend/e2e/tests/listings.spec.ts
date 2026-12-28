@@ -47,6 +47,24 @@ test('a job that is gone from its own site says so, and can be closed right ther
   await expect(job.getByRole('button', { name: 'Mark as closed' })).toBeVisible()
 })
 
+test('a job that two sites list is one row, until you say that they are two jobs', async ({ page }) => {
+  await logIn(page)
+  await page.goto('/discover')
+  await page.getByPlaceholder('Search title, company, location').fill('Hiring: Platform Engineer') // what only the other site says
+  const row = page.locator('.posting')
+  await expect(row).toHaveCount(1)
+  await expect(row.locator('.item-name')).toHaveText('Platform Engineer')
+  await row.getByRole('button', { name: '1 more listing' }).click()
+  await expect(row.getByText('jobboard.example')).toBeVisible()
+  await expect(row.getByRole('link', { name: 'Hiring: Platform Engineer (Noida)' })).toHaveAttribute('href', 'https://jobboard.example/platform-engineer')
+  await row.getByRole('button', { name: 'Not the same job' }).click()
+  await expect(page.getByText('is a job of its own now, on New.')).toBeVisible()
+  await expect(row.locator('.item-name')).toHaveText('Hiring: Platform Engineer (Noida)')
+  await page.getByPlaceholder('Search title, company, location').fill('Twice Labs')
+  await expect(row).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'more listing' })).toHaveCount(0)
+})
+
 test('while the window fills in a form, the page says what it is doing and when it is your turn', async ({ page }) => {
   await logIn(page)
   const { id } = await api(page, 'POST', '/api/applications', { company: 'Acme', role: 'Software Engineer', job_url: LISTING })

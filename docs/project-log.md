@@ -32,6 +32,31 @@ either when the link doesn't open the form itself.
   jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
 - **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
 
+## 28 Dec 2026, later: one row for one job
+
+Kush: "there are some duplicate job postings too, specially from the google search apis; is there any way to handle them while not
+losing actual different jobs".
+
+- **His list that morning:** 2,075 open jobs, 341 of them from Google, job boards and alerts. 255 pairs with at least one of those looked
+  alike; read one by one, 17 were the same job. Qualcomm's campus jobs stood on it seven times, for four jobs.
+- **Why the old rule missed them** (`postings._reworded`, still there): it wants the same title and works only as a job is stored.
+  Google's sites word a title their own way ("2027 Campus Hire - Engineer, Software" for "2027 Campus Hire_Engineer_SW"), and one says
+  New Delhi and another Bengaluru of a job whose text names four cities.
+- **Why the text can't decide:** different openings of one company share up to all of it (Qualcomm .99, Silicon Labs and Adobe 1.0), and
+  blogs that write a campus drive up themselves share under .1 with the company's.
+- **Now:** 14 listings under 12 cards on a copy of his list; New went from 769 to 762. None of 22 pairs known to be two jobs was put
+  together. Four pairs that are, or may be, one job stay apart: Barclays' "Software Engineer AI" (half the text differs), Flight
+  Centre and FCM Travel (two names), Fractal's Gen AI data scientist, and two write-ups of Capgemini's Exceller.
+- **Tested on jobs that are different by definition:** two openings on one company's own list. Of 26,394 such pairs none was called the
+  same. A made-up blog page about one of 1,869 openings, with and without the company's text, went to the right card 3,569 times of
+  3,738, stayed alone 169 times and was never wrong. About an opening the app doesn't have, it landed on another of the same
+  name 51 (with the text) or 88 times (without) of 1,869: NVIDIA lists "GPU Core Pipeline IP Verification Engineer" twice.
+- **Three checks in a row** on a copy, in which every site listed the same again: nothing new, and no card changed after the first.
+- **Found on the way:** a job that had expired stayed hidden when its site listed it again (Gartner's Business Analyst, 27 Dec).
+- **"Why does some of it work only on localhost?"** Only **Fill application** does, because its window opens on the laptop; the API docs
+  and sign-ups are closed through the link on purpose. The README still said so of connecting Gmail, which has worked
+  through the link since #2.
+
 ## 27 Dec 2026: how Claude Code is set up here
 
 Kush asked to learn harness engineering and to have it applied to his Claude Code. What was tried and measured, with Claude

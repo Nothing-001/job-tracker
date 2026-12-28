@@ -62,8 +62,8 @@ from .sources import (
     kind_of,
     lookup_resting,
     never_read,
-    parse_source,
     polite,
+    site_of,
     still_open,
 )
 
@@ -157,10 +157,7 @@ def where_to_ask(p: JobPosting) -> tuple[str, str | None, str | None] | None:
         host = (urlsplit(p.url or "").hostname or "").lower()
         if not host or never_read(host):
             return None
-        try:
-            token = parse_source(p.url or "")
-        except ValueError:
-            token = "page"  # a careers site the app has no reader for: the job's own page
+        token = site_of(p.url or "")
         return (token, p.url, None) if kind_of(token) in CHECKS or kind_of(token) in LISTED_ONLY else None
     return p.source, p.url, p.external_id
 

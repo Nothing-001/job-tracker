@@ -1,10 +1,12 @@
 """A posting as the website shows it: with its score for your settings, where it came from, and the pay, experience and
 "not seen for N days" notes on its row."""
 
+from collections.abc import Iterable
 from datetime import date, datetime
 
 from pydantic import BaseModel
 
+from ..job_pages import host_of
 from ..models import JobPosting
 from ..user_settings import Preferences
 from .filters import last_day, listed_on, origin_of, unverified_days
@@ -12,6 +14,17 @@ from .fit import graduates, in_words, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .originals import can_look
 from .source_labels import source_label
+
+
+class OtherListing(BaseModel):
+    """The same job on another site (same.py)."""
+
+    id: int
+    title: str
+    location: str | None
+    url: str | None
+    site: str  # "shine.com"
+    pay: dict | None = None  # what it says the job pays, if it does
 
 
 class PostingOut(BaseModel):
@@ -57,16 +70,22 @@ class PostingOut(BaseModel):
     listed_on: str | None = None  # the site of that page: "freshershunt.in"
     can_find_own: bool = False  # the company's own posting isn't known, and that page may be read to find it (originals.py)
     said_gone: bool = False  # its own site answered "not found": it's closed once that's the answer again on another day
+    also_listed: list[OtherListing] = []  # this is one card for them all
 
 
 _COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "deadline", "not_for_you",
-             "description_full", "unverified_days", "outside_cities", "listed_on", "can_find_own", "said_gone"}
+             "description_full", "unverified_days", "outside_cities", "listed_on", "can_find_own", "said_gone", "also_listed"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
-def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> PostingOut:
-    """A posting as the UI shows it, scored for your settings (matching.display_score). preview sends only the
-    description's opening, which keeps the list small on a phone."""
+def _listing_out(p: JobPosting) -> OtherListing:
+    return OtherListing(id=p.id, title=p.title, location=p.location, url=p.url, site=host_of(p.url) or source_label(p.source)[0],
+                        pay=p.pay if p.pay and p.pay["source"] == "posting" else None)
+
+
+def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False, copies: Iterable[JobPosting] = ()) -> PostingOut:
+    """A posting as the UI shows it, scored for your settings (matching.display_score), with the job's other listings (same.copies_of).
+    preview sends only the description's opening, which keeps the list small on a phone."""
     label, link = source_label(p.source)
     ai, gaps = ai_verdict(p, prefs)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
@@ -93,4 +112,5 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         listed_on=listed_on(p),
         can_find_own=can_look(p),
         said_gone=bool(p.gone) and p.closed_at is None,
+        also_listed=[_listing_out(x) for x in copies],
     )

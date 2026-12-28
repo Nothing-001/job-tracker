@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { Posting } from '../../api'
-import { fmtDate, fmtUtc, openExternal, safeHref, SEP } from '../../util'
+import type { OtherListing, Posting } from '../../api'
+import { fmtDate, fmtUtc, openExternal, plural, safeHref, SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { ScorePill } from '../ui'
@@ -16,15 +16,16 @@ interface RowProps {
   onAct: (p: Posting, status: 'saved' | 'dismissed' | 'new') => void
   onClosed: (p: Posting, closed: boolean) => void
   onChecked: (updated: Posting) => void
+  onApart: (listing: OtherListing) => void
   onAdd: (p: Posting) => void
   onOpenApp: (applicationId: number) => void
 }
 
 /** One posting: what, where, pay and why it fits, which opens to the AI's full review. The buttons stay where they are as it opens. */
-export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onChecked, onAdd, onOpenApp }: RowProps) {
+export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onChecked, onApart, onAdd, onOpenApp }: RowProps) {
   const [open, setOpen] = useState(false)
   const checkable = view !== 'dismissed' && p.status !== 'expired'
-  const hasDetails = p.ai_reasons.length > 0 || p.ai_gaps.length > 0 || !!p.description || !!p.pay || aiReady || checkable
+  const hasDetails = [p.ai_reasons, p.ai_gaps, p.also_listed].some((x) => x.length > 0) || !!p.description || !!p.pay || aiReady || checkable
   return (
     <div className="card posting">
       <ScorePill score={p.score} ai={p.ai_score !== null}
@@ -75,6 +76,14 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
                     : 'This page only lists the job. Details looks for the company\'s own page where it may.'}>
                   {`${p.twin_url ? 'found' : 'listed'} on ${p.listed_on}`.replace(/ /g, '\u00a0')}
                 </ExternalLink>
+              </>
+            )}
+            {p.also_listed.length > 0 && (
+              <>
+                {SEP}
+                <button className="link" onClick={() => setOpen(true)} title={`The same job on ${p.also_listed.map((x) => x.site).join(', ')}`}>
+                  {plural(p.also_listed.length, 'more listing').replace(/ /g, '\u00a0')}
+                </button>
               </>
             )}
             {p.posted_at && `${SEP}${`posted ${fmtDate(p.posted_at)}`.replace(/ /g, '\u00a0')}`}
@@ -149,7 +158,7 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
         )}
       </div>
       {open && (
-        <PostingDetails p={p} aiReady={aiReady} googleReady={googleReady} checkable={checkable} onChecked={onChecked}
+        <PostingDetails p={p} aiReady={aiReady} googleReady={googleReady} checkable={checkable} onChecked={onChecked} onApart={onApart}
           onClosed={p.status === 'added' ? undefined : onClosed} />
       )}
     </div>

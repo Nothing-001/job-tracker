@@ -88,11 +88,18 @@ def test_a_job_from_an_alert_is_the_one_its_company_lists(db, me, stored):
     _found("Chennai, Tamil Nadu"),  # another city
     _found("Hyderabad, Telangana", title="2027 Campus Hire_Engineer_SW"),
     _found("Hyderabad, Telangana", company="Broadcom"),
-    _found("Hyderabad, Telangana", source="eightfold:qualcomm.com"),  # a company's own list says what's another opening
 ])
 def test_another_job_is_another_job(db, me, stored, raw):
     stored("Greater Hyderabad Area")
     assert len(_add(db, me, raw)) == 1
+
+
+def test_the_company_s_own_opening_is_stored_and_takes_its_place(db, me, stored):
+    """A company's own list says what's another opening, so it isn't dropped. When it can only be this one, it becomes the card."""
+    have = stored("Greater Hyderabad Area")
+    assert _add(db, me, _found("Hyderabad, Telangana", source="eightfold:qualcomm.com")) == []
+    own = db.query(JobPosting).filter_by(source="eightfold:qualcomm.com").one()
+    assert (own.status, have.status, have.same_as) == ("new", "copy", own.id)
 
 
 def test_one_that_was_taken_down_or_expired_can_come_back(db, me, stored):

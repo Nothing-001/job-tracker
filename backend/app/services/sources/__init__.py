@@ -78,6 +78,16 @@ from .rippling import fetch_rippling
 from .safe import safe_get
 from .smartrecruiters import fetch_smartrecruiters
 from .teamtailor import fetch_teamtailor
-from .tokens import PLATFORMS, Platform, board_label, careers_page, detect, fetch_token, parse_source, platform_name
+from .tokens import (
+    PLATFORMS,
+    Platform,
+    board_label,
+    careers_page,
+    detect,
+    fetch_token,
+    parse_source,
+    platform_name,
+    site_of,
+)
 from .workable import fetch_workable
 from .workday import fetch_workday, workday_site

@@ -2,7 +2,7 @@
 paths:
   - "backend/app/services/sources/**"
   - "backend/app/services/{catalog,catalog_boards,catalog_yc,closing,discovery,fetching,filters,fit,google_match,job_boards}.py"
-  - "backend/app/services/{listing,originals,posting_view,postings,ranking,registry,robots,source_labels,source_status,texts}.py"
+  - "backend/app/services/{listing,originals,posting_view,postings,ranking,registry,robots,same,source_labels,source_status,texts}.py"
   - "backend/app/{blocked_sites,check_sources}.py"
 ---
 
@@ -23,6 +23,15 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
 - **One job, many sources** (`postings.PostingIndex`): a job is stored once, by link (job-id query parameters kept)
   or company + title + place. Other sources that list it go in `also_on`; a closed job's same company + title coming
   back sets `repost_of`.
+- **One card for a job** (`services/same.py`, #87): listings that say the same job in other words are stored, and put under one of
+  them: status `copy`, `same_as` the card's id (its own id: Kush said it's another job). `put_together` works it all out anew after
+  every check, alert email and import, so a better rule mends old mistakes; `_give_back` first takes from a card what it had from
+  its copies, or they'd prove themselves. A query on `status` must know that copies exist: they're on no tab, and never
+  reviewed, looked up or rated. **Rather one job twice than one job less** is Kush's wish: title words, numbers, level and city must
+  agree, a company's own list is taken at its word, a listing that fits two of its openings stays alone, and the text only confirms
+  or contradicts (Qualcomm's Engineer and Associate Engineer share 99% of theirs). Before changing a rule, add the pair to
+  `tests/test_one_card.py`, then run it over pairs of openings on one company's own list, which are different by definition
+  (`docs/project-log.md`, 28 Dec). A dismissed job hides what's found of it later, not what stood beside it (`dismissed_at`).
 - **Reading many things at once** goes through `in_lanes` (`sources/lanes.py`): each server gets up to 3 lanes of its own
   and keeps its own pace, so none stands in line behind another's. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
@@ -35,7 +44,7 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   accepting applications", "position filled" or "page not found" in its title, headings or opening lines counts as a
   "not found" answer (`closed_by_text` in `sources/lookup.py`). A job no check has confirmed for 10 days
   (`seen_at`, else `fetched_at`: `last_confirmed` in `services/filters.py`) leaves New for Discover's Unverified tab,
-  is tagged from 4 days, and expires at 30; a check that finds it again brings it back. Lookups (40 a check) go only to
+  is tagged from 4 days, and expires at 30; a check that finds it again brings it back (from expired only since #87). Lookups (40 a check) go only to
   jobs the settings show, skip a site that is in a bot-check wait or cool-down (`polite.resting`, each lookup's host in
   `sources/lookup.py` `CHECKS`), and ask a site that gave no clear answer about one job a check until it does (the
   report's `silent`). Per-job lookups live in

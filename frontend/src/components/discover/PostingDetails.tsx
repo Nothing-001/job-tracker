@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { api } from '../../api'
-import type { GoogleCheck, Posting, StillOpen } from '../../api'
+import type { GoogleCheck, OtherListing, Posting, StillOpen } from '../../api'
 import { useAction } from '../../hooks'
 import { SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
+import { OtherListings } from './OtherListings'
 import { PayRow } from './PayRow'
 
 /** What a "Still open?" answer says, in a sentence. */
@@ -31,10 +32,13 @@ interface Props {
   onChecked: (updated: Posting) => void
   /** Closes it, or opens it again; not for one that's in your pipeline. */
   onClosed?: (p: Posting, closed: boolean) => void
+  /** One of its other listings is another job. */
+  onApart: (listing: OtherListing) => void
 }
 
-/** What opens under a posting: the AI's reasons and gaps, what its pay rests on, ways to ask whether it's still up, and its text. */
-export function PostingDetails({ p, aiReady, googleReady, checkable, onChecked, onClosed }: Props) {
+/** What opens under a posting: the AI's reasons and gaps, what its pay rests on, ways to ask whether it's still up, where else it's
+ * listed, and its text. */
+export function PostingDetails({ p, aiReady, googleReady, checkable, onChecked, onClosed, onApart }: Props) {
   return (
     <div className="item-details">
       {(p.ai_reasons.length > 0 || p.ai_gaps.length > 0) && (
@@ -54,6 +58,7 @@ export function PostingDetails({ p, aiReady, googleReady, checkable, onChecked, 
       <PayRow p={p} aiReady={aiReady} onChanged={onChecked} />
       <OwnPage p={p} onFound={onChecked} />
       {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} onClosed={onClosed} />}
+      <OtherListings p={p} onApart={onApart} />
       {p.description ? <Description p={p} /> : !p.closed_at && !p.can_find_own && <Reading p={p} onRead={onChecked} />}
     </div>
   )

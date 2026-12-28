@@ -11,12 +11,13 @@ A check, step by step (_run):
      ones, fill in the others, score them all                texts.fill, postings.score
      (a job put up again after it closed is linked to the earlier posting: repost_of)
   5. mark jobs that were taken down (or are back)           closing.track
-  6. have the AI look at the new titles, review the most    matching.look_at_titles, matching.ai_rerank,
+  6. put the listings of each job under one card             same.put_together
+  7. have the AI look at the new titles, review the most    matching.look_at_titles, matching.ai_rerank,
      promising jobs and estimate what the good ones pay      pay_estimates.estimate_waiting
-  7. expire old unseen postings and save the report the Sources tab shows
-  8. add each source's outcome to its counts for the source registry  registry.record_checks
+  8. expire old unseen postings and save the report the Sources tab shows
+  9. add each source's outcome to its counts for the source registry  registry.record_checks
 
-It saves as it goes, after 4 and 5 and after each answer in 6. SQLite lets one connection write at a time,
+It saves as it goes, after 4, 5 and 6 and after each answer in 7. SQLite lets one connection write at a time,
 so nothing may be left unsaved while a site or the AI is being asked: whatever you save meanwhile would have to wait
 for the check, and fail after 30 seconds.
 
@@ -36,7 +37,7 @@ from ..config import get_settings
 from ..llm import LLM
 from ..models import JobPosting, User
 from ..user_settings import Preferences, get_user_settings, preferences_of
-from . import closing, pay_estimates, postings, texts
+from . import closing, pay_estimates, postings, same, texts
 from . import sources as S
 from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
@@ -46,17 +47,18 @@ from .registry import record_checks
 from .sources import RawPosting
 
 Candidates = list[tuple[SourceResult, RawPosting]]
+New = list[tuple[SourceResult, JobPosting]]  # what a check stored, and where it came from
 
 
 @dataclass
 class DiscoveryResult:
     fetched: int
-    added: int  # new ones you can see: jobs you leave out aren't counted
+    added: int  # new ones you can see: jobs you leave out, or have from elsewhere, aren't counted
     ai_scored: int
     errors: list[str]
     sources: list[dict] = field(default_factory=list)
     seconds: float = 0.0
-    new_ids: list[int] = field(default_factory=list)  # postings this check stored
+    new_ids: list[int] = field(default_factory=list)  # the jobs this check brought that you didn't have
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -98,10 +100,10 @@ def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex,
 
 
 def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidates, missing: texts.Missing,
-               ix: postings.PostingIndex) -> list[JobPosting]:
+               ix: postings.PostingIndex) -> New:
     """Step 4: store the candidates, now with full details. A description can reveal a job is elsewhere, or the
     same as one stored under a slightly different listing."""
-    new: list[JobPosting] = []
+    new: New = []
     stored: set[str] = set()
     for res, raw in candidates:
         if not raw.location and raw.india_checked:
@@ -116,31 +118,37 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
         if key in stored:  # two listings that turned out to be the same job
             continue
         stored.add(key)
-        new.append(postings.store(db, user, raw, key, ix))
-        why = left_out(new[-1], prefs)
+        new.append((res, postings.store(db, user, raw, key, ix)))
+    postings.save_sightings(db, ix)
+    postings.score(db, user, prefs, [p for _, p in new] + texts.fill(db, missing), all_again=True)
+    return new
+
+
+def _put_together(db: Session, user: User, prefs: Preferences, new: New) -> list[JobPosting]:
+    """Step 6: one card for each job, however many sites list it. Returns the jobs this check brought that you didn't have, and
+    counts for each source the ones on your list."""
+    news = same.put_together(db, user, prefs, [p for _, p in new])
+    ids = {p.id for p in news}
+    for res, p in new:
+        why = left_out(p, prefs) if p.id in ids else "same"
         if why:
             res.drop(why)  # stored, but not on your list
         else:
             res.kept += 1
-    postings.save_sightings(db, ix)
-    postings.score(db, user, prefs, new + texts.fill(db, missing), all_again=True)
-    return new
+    return news
 
 
 def _expire_stale(db: Session, user: User) -> None:
-    """Step 7: new postings no check has confirmed for EXPIRE_DAYS drop off the New list (filters.last_confirmed:
-    a job its site still lists stays, however long ago it was first found)."""
-    for old in db.scalars(
-        select(JobPosting).where(
-            JobPosting.user_id == user.id, JobPosting.status == "new",
-            utcnow() - timedelta(days=EXPIRE_DAYS) > LAST_CONFIRMED,
-        )
-    ):
-        old.status = "expired"
+    """Step 8: new postings no check has confirmed for EXPIRE_DAYS drop off the New list, with their other listings
+    (filters.last_confirmed: a job its site still lists stays, however long ago it was first found)."""
+    old = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.status == "new",
+                                              utcnow() - timedelta(days=EXPIRE_DAYS) > LAST_CONFIRMED)).all()
+    for p in (*old, *(x for copies in same.copies_of(db, old).values() for x in copies)):
+        p.status = "expired"
 
 
 def _ask_ai(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress) -> int:
-    """Step 6, and what "Review now" does. Returns how many jobs the AI reviewed."""
+    """Step 7, and what "Review now" does. Returns how many jobs the AI reviewed."""
     llm = llm.in_background()
     look_at_titles(db, user, llm, prefs, progress)
     reviewed = ai_rerank(db, user, llm, prefs, limit, progress)
@@ -173,11 +181,13 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     closing_report = closing.track(db, user, results, progress,  # 5, before the AI spends anything on closed jobs
                                    previous=last.get("counts"), silent=last.get("silent"))
     db.commit()
+    news = _put_together(db, user, prefs, new)  # 6
+    db.commit()
     scored = 0
     if llm and prefs.ai_per_run:
-        scored = _ask_ai(db, user, llm, prefs, prefs.ai_per_run, progress)  # 6
-    _expire_stale(db, user)  # 7
-    record_checks(db, user, [r for r, _ in results], resolved)  # 8: for the source registry
+        scored = _ask_ai(db, user, llm, prefs, prefs.ai_per_run, progress)  # 7
+    _expire_stale(db, user)  # 8
+    record_checks(db, user, [r for r, _ in results], resolved)  # 9: for the source registry
 
     report = [asdict(r) for r, _ in results]
     fetched, added = sum(r.fetched for r, _ in results), sum(r.kept for r, _ in results)
@@ -198,7 +208,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     errors = [r.error for r, _ in results if r.error and not r.skipped]
     return DiscoveryResult(
         fetched=fetched, added=added, ai_scored=scored, errors=errors,
-        sources=report, seconds=seconds, new_ids=[p.id for p in new],
+        sources=report, seconds=seconds, new_ids=[p.id for p in news],
     )
 
 
