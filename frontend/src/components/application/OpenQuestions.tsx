@@ -1,37 +1,33 @@
 import { useState } from 'react'
-import type { AnswerDraft, OpenQuestion } from '../../api'
+import type { AnswerDraft, AutofillResult, OpenQuestion } from '../../api'
 import { useAction } from '../../hooks'
-import { plural } from '../../util'
 import Icon from '../Icon'
 import { Options } from '../form'
 import { Spinner } from '../ui'
 
 interface Props {
   questions: OpenQuestion[]
-  /** What came of the answers you approved, by the question's number: "in", or why it didn't go in. */
-  putIn: Record<string, string>
+  /** With what the AI has answered, and what came of the answers you approved. */
+  now: AutofillResult
   /** The window is closed: an approved answer waits for the next time. */
   ended: boolean
-  onDraft: () => Promise<AnswerDraft[]>
   onApprove: (id: number, answer: string) => Promise<void>
+  onAskAgain: () => Promise<void>
 }
 
-/** What the form still asks that the AI can draft an answer to. You read each one, change it if you like, and put it in. */
-export function OpenQuestions({ questions, putIn, ended, onDraft, onApprove }: Props) {
+/** What the form still asks that the AI may answer. Its long answers go in by themselves; here is what waits for you, to read, change and
+ * put in, and what it had no answer to. */
+export function OpenQuestions({ questions, now, ended, onApprove, onAskAgain }: Props) {
   const { run, isBusy, busy } = useAction()
-  const [drafts, setDrafts] = useState<Record<number, AnswerDraft>>({})
   const [answers, setAnswers] = useState<Record<number, string>>({}) // as you've changed them; what the window reports never touches these
-  const [asked, setAsked] = useState<number[]>([])
   const [sent, setSent] = useState<number[]>([]) // approved, and on their way into the form
-  const undrafted = questions.filter((q) => !drafts[q.id])
-  const fresh = undrafted.filter((q) => !asked.includes(q.id))
+  const drafts = Object.fromEntries(now.drafts.map((d) => [d.id, d]))
+  const rest = questions.filter((q) => !drafts[q.id])
+  const writing = rest.filter((q) => !ended && (q.coming || (now.busy && !now.tried.includes(q.id))))
+  const stuck = rest.filter((q) => !writing.includes(q))
+  const none = now.trouble ? [] : stuck.filter((q) => now.tried.includes(q.id))
+  const unasked = stuck.filter((q) => !none.includes(q))
 
-  const draft = () =>
-    run(async () => {
-      const got = await onDraft()
-      setAsked((a) => [...a, ...questions.map((q) => q.id)])
-      setDrafts((d) => ({ ...d, ...Object.fromEntries(got.filter((g) => !d[g.id]).map((g) => [g.id, g])) }))
-    }, 'draft')
   const put = (id: number, answer: string) =>
     run(async () => {
       await onApprove(id, answer)
@@ -41,24 +37,28 @@ export function OpenQuestions({ questions, putIn, ended, onDraft, onApprove }: P
   return (
     <div className="open-questions">
       {questions.map((q) => drafts[q.id] && (
-        <Answer key={q.id} question={q} draft={drafts[q.id]} value={answers[q.id] ?? drafts[q.id].answer} problem={putIn[q.id] === 'in' ? '' : putIn[q.id]}
-          ended={ended} sent={sent.includes(q.id) && !putIn[q.id]} busy={isBusy(`put ${q.id}`)} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
+        <Answer key={q.id} question={q} draft={drafts[q.id]} value={answers[q.id] ?? drafts[q.id].answer} problem={now.put_in[q.id] === 'in' ? '' : now.put_in[q.id]}
+          ended={ended} sent={sent.includes(q.id) && !now.put_in[q.id]} busy={isBusy(`put ${q.id}`)} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
           onPut={() => put(q.id, answers[q.id] ?? drafts[q.id].answer)} />
       ))}
-      {undrafted.length > 0 && (
+      {writing.length > 0 && <div><Spinner label="The AI is writing answers. Long ones go into the form by themselves:" /><List of={writing} /></div>}
+      {none.length > 0 && <div>Neither your resume nor your facts say an answer to:<List of={none} /></div>}
+      {unasked.length > 0 && (
         <div>
-          {fresh.length > 0 ? 'The AI can draft an answer, if your resume or your facts have one:' : 'Neither your resume nor your facts say an answer to:'}
-          <ul className="plain">{undrafted.map((q) => <li key={q.id}>{q.question}</li>)}</ul>
+          {now.trouble ? <div className="error">The AI couldn't answer: {now.trouble}</div> : 'The AI hasn’t been asked these:'}
+          <List of={unasked} />
+          {!ended && (
+            <button className="small" onClick={() => run(onAskAgain, 'ask')} disabled={busy}>
+              {isBusy('ask') ? <Spinner /> : <Icon name="sparkle" size={14} />} Let the AI try
+            </button>
+          )}
         </div>
-      )}
-      {fresh.length > 0 && (
-        <button className="small" onClick={draft} disabled={busy}>
-          {isBusy('draft') ? <Spinner /> : <Icon name="sparkle" size={14} />} Draft {plural(fresh.length, 'answer')}
-        </button>
       )}
     </div>
   )
 }
+
+const List = ({ of }: { of: OpenQuestion[] }) => <ul className="plain">{of.map((q) => <li key={q.id}>{q.question}</li>)}</ul>
 
 interface AnswerProps {
   question: OpenQuestion

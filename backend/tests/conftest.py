@@ -348,7 +348,7 @@ def connect_gmail(client, headers, google_fake) -> dict:
 # ------------------------------------------------------------------ form filling
 @pytest.fixture()
 def popen(monkeypatch):
-    """No browser's process starts: how it would have been called is kept instead."""
+    """No browser's process starts: how it would have been called is kept instead. Nor does the thread that answers what a form asks."""
     calls = []
 
     class FakePopen:
@@ -357,6 +357,7 @@ def popen(monkeypatch):
 
     monkeypatch.setattr("app.autofill.launch.subprocess.Popen", FakePopen)
     monkeypatch.setattr("app.browser.installed", lambda: True)
+    monkeypatch.setattr("app.services.form_answers._while_open", lambda *a: None)
     return calls
 
 
@@ -377,7 +378,7 @@ def helped(monkeypatch, tmp_path):
         cv.write_bytes(b"%PDF-1.4 fake")
         payload = {"url": url, "company": COMPANY, "role": ROLE, "resume_pdf": str(cv), "cover_letter": None, "answers": [],
                    "profile": {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000"},
-                   "yes_path": str(tmp_path / "yes"), "approved": str(tmp_path / "approved-"), **more}
+                   "yes_path": str(tmp_path / "yes"), "answer_files": str(tmp_path / "answer-"), **more}
         result = runner.new_result(url)
         helper = runner.Helper(payload, result, lambda: None)
         helper.start(ctx.new_page())

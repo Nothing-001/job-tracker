@@ -1,0 +1,178 @@
+"""The AI's answers to what a form still asks, written while its window is open.
+
+Kush, 29 Dec 2026: "i want you to fill the long answers based on what u know about me and my resume". So a question that you answer in your own
+words is answered right there in the form, and you read it before you submit. A yes or no, a number, a choice, and a text with something in it that
+neither your resume nor your facts say, wait on the application's page for your "Put it in".
+
+The window's process knows neither the AI nor the database. It says what's open (autofill/left_to_you.py) and takes answers as files
+(autofill/launch.py). Here every open question is asked of the AI once, as soon as it shows, by a thread that ends with the window."""
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+from sqlalchemy.orm import Session, sessionmaker
+
+from .. import ai_models as M
+from .. import prompts as P
+from ..autofill import drafts, launch
+from ..db import must_get
+from ..errors import Problem
+from ..llm import LLM, LLMError
+from ..models import Application, User
+from ..user_settings import profile_of
+from .claims import only_true, unbacked
+
+log = logging.getLogger("uvicorn.error")
+
+BATCH, BATCH_SMALL = 12, 5  # questions a request; the smaller is for the free backups, which take less at once
+EVERY = 1.5  # seconds between looks at what the form still asks
+OPENING = 90.0  # how long the window gets to open
+
+
+class Open(BaseModel):
+    """A question that a form still asks you."""
+
+    id: int
+    question: str
+    options: list[str] = []
+    long: bool = False  # a box for more than a line
+    most: int = 0  # characters that it takes; 0 when it doesn't say
+    coming: bool = False  # the AI is writing the answer, and it goes in by itself
+
+
+class Draft(BaseModel):
+    """An answer for you to read before it goes in."""
+
+    id: int
+    answer: str
+    quote: str = ""  # the words on your resume or in your facts that back it; empty when it's that they don't name the company
+    unbacked: list[str] = []  # names and numbers in it that neither of them has
+
+
+@dataclass(frozen=True)
+class Applicant:
+    """Who applies, for what: all that the AI gets to know, read from the database before it's asked."""
+
+    told: str  # your resume and your facts, as the AI gets them
+    claims: str  # of those, what says that you did or know something
+    company: str
+    role: str
+    jd: str
+
+
+# ------------------------------------------------------------------ writing
+def applicant(db: Session, user: User, app: Application) -> Applicant:
+    resume, facts = (app.resume_version.content or "") if app.resume_version else "", drafts.for_an_answer(profile_of(db, user).about)
+    return Applicant(P.candidate(resume, facts), f"{resume}\n\n{drafts.what_you_claim(facts)}", app.company, app.role, app.jd_text or "")
+
+
+def write(llm: LLM, who: Applicant, questions: list[Open]) -> list[Draft]:
+    """Answers to what a form still asks, as far as your resume and your facts say them. The rest is left out, and stays yours."""
+    here = [q for q in questions if drafts.worked_here(q.question, who.company)]
+    out = [Draft(id=q.id, answer=no) for q in here if not drafts.names_them(who.told, who.company) and (no := drafts.the_no_among(q.options) if q.options else "No")]
+    for batch in llm.batches([q for q in questions if q not in here], BATCH, BATCH_SMALL):
+        asked = {q.id: q for q in batch}
+        prompt = P.form_prompt(who.told, who.jd, who.company, who.role, [(q.id, q.question, q.options, q.most) for q in batch])
+        said = llm.ask(P.BASE_SYSTEM, prompt, M.FormAnswers, "form")
+        out += [d for a in said.answers if a.number in asked and (d := _backed(llm, said.by, asked[a.number], a, who))]
+    return sorted(out, key=lambda d: d.id)
+
+
+def _backed(llm: LLM, by: str, q: Open, a: M.FormAnswer, who: Applicant) -> Draft | None:
+    """The answer, if it holds: one of the options, and backed by words that are really there. That you don't know something is backed by all that
+    you've written, anything else by what you say you did."""
+    answer = a.answer.strip()
+    if q.options:
+        answer = next((o for o in q.options if o.strip().lower() == answer.lower()), "")
+    source = who.told if drafts.says_no(answer) else who.claims
+    if not answer or not drafts.is_quoted(a.quote, source) or not drafts.backs(a.quote, q.question, answer, q.options):
+        return None
+    if not q.options:
+        answer, cut = only_true(llm, by, answer, who.told, _the_job(who))
+        if cut is None:
+            return None
+    if drafts.leaves_a_gap(answer) or (q.most and len(answer) > q.most):
+        return None
+    return Draft(id=q.id, answer=answer, quote=a.quote.strip(), unbacked=[] if q.options else _not_said(q, answer, who))
+
+
+def _the_job(who: Applicant) -> str:
+    return f"{who.role} at {who.company}\n{who.jd[:3500]}"
+
+
+def _not_said(q: Open, answer: str, who: Applicant) -> list[str]:
+    """Names and numbers in an answer that neither your resume nor your facts have. The question and the job's description don't back them: they say
+    what's wanted, not what you did. An answer to "Why us?" may name what the job is about, though not as something of yours."""
+    yours = f"{who.claims}\n{who.role} at {who.company}"
+    if not drafts.asks_why(q.question):
+        return unbacked(answer, yours)
+    return list(dict.fromkeys([*unbacked(answer, yours, _the_job(who), q.question), *(n for part in drafts.about_you(answer) for n in unbacked(part, yours))]))
+
+
+def goes_in_by_itself(q: Open, d: Draft) -> bool:
+    return drafts.is_long(q.question, q.options) and not d.unbacked
+
+
+# ------------------------------------------------------------------ while the window is open
+_newest: dict[int, object] = {}  # by application, the last window opened for it: what's written for an older one isn't wanted any more
+
+
+def follow(db: Session, user: User, app: Application, llm: LLM | None) -> None:
+    """Answer what this application's window asks, from now until it's closed. Without an AI, all of it stays yours."""
+    ident = app.id
+    mine = _newest[ident] = object()
+    if llm is None:
+        return
+    now = launch.result(app)
+    launch.note(app, busy=any(q["id"] not in now["tried"] for q in now.get("open", [])), trouble="")
+    own = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    threading.Thread(target=_while_open, args=(own, user.id, ident, llm, lambda: _newest.get(ident) is mine), name=f"form-answers-{ident}", daemon=True).start()
+
+
+def _while_open(own: sessionmaker, user_id: int, app_id: int, llm: LLM, wanted: Callable[[], bool]) -> None:
+    began, asked = time.monotonic(), set[int]()
+    while wanted():
+        time.sleep(EVERY)
+        try:
+            state = look(own, user_id, app_id, llm, asked, wanted)
+        except Exception:  # the application was deleted meanwhile, say
+            log.exception("Couldn't follow the form of application %s", app_id)
+            return
+        if state == "ended" or (state == "none" and time.monotonic() - began > OPENING):
+            return
+
+
+def look(own: sessionmaker, user_id: int, app_id: int, llm: LLM, asked: set[int], wanted: Callable[[], bool] = lambda: True) -> str:
+    """One look at what the form asks: have the AI answer what's new, each question once (`asked`). Returns what the window is doing."""
+    with own() as db:  # closed again before the AI is asked
+        app = must_get(db, Application, app_id)
+        now = launch.result(app)
+        fresh = [Open(**q) for q in now.get("open", []) if q["id"] not in asked and q["id"] not in now["tried"]]
+        if not fresh or now["state"] in ("none", "ended"):
+            return now["state"]
+        who = applicant(db, must_get(db, User, user_id), app)
+    asked |= {q.id for q in fresh}
+    launch.note(app, busy=True, trouble="")
+    made, trouble = _tried(llm, who, fresh)
+    if not wanted():
+        return "ended"
+    for q in fresh:
+        if q.coming:
+            d = made.pop(q.id) if q.id in made and goes_in_by_itself(q, made[q.id]) else None
+            launch.send(app, q.id, q.question, d.answer if d else "", d.quote if d else "", by_itself=True)  # an empty one says that it's yours after all
+    launch.note(app, busy=False, trouble=trouble, tried=[*now["tried"], *([] if trouble else [q.id for q in fresh])], drafts=[*now["drafts"], *(d.model_dump() for d in made.values())])
+    return now["state"]
+
+
+def _tried(llm: LLM, who: Applicant, questions: list[Open]) -> tuple[dict[int, Draft], str]:
+    if not who.claims.strip():
+        return {}, "Your resume version has no text yet. Paste it on the Resumes page, so that the AI has something to answer from."
+    try:
+        return {d.id: d for d in write(llm, who, questions)}, ""
+    except (LLMError, Problem) as e:
+        log.warning("The AI couldn't answer a form's questions: %s", e)
+        return {}, str(e)

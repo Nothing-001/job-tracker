@@ -4,14 +4,14 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import browser
-from ..access import Db, Me, MyAI, owned
+from ..access import AnyAI, Db, Me, MyAI, owned
 from ..autofill import launch
 from ..config import get_settings
 from ..models import Application, ResumeVersion
-from ..owner import is_owner, require_owner
+from ..owner import is_owner, require_owner, use_ai
 from ..ratelimit import limiter
 from ..security import on_this_computer
-from ..services import assistant
+from ..services import form_answers
 
 router = APIRouter(prefix="/api", tags=["apply"])
 
@@ -25,6 +25,12 @@ class ApprovedIn(BaseModel):
     answer: str = Field(min_length=1, max_length=10_000)
 
 
+class Written(BaseModel):
+    question: str
+    answer: str
+    quote: str  # the words on your resume or in your facts that back it
+
+
 class AutofillOut(BaseModel):
     """How a form filling is going (autofill/runner.py)."""
 
@@ -34,7 +40,12 @@ class AutofillOut(BaseModel):
     filled: int = 0
     needs_input: list[str] = []
     left_alone: list[str] = []
-    open: list[assistant.Open] = []  # of what needs you, the questions that the AI may draft an answer to
+    open: list[form_answers.Open] = []  # of what needs you, the questions that the AI may answer
+    busy: bool = False  # the AI is at it
+    tried: list[int] = []  # the questions that it has been asked, by their numbers
+    drafts: list[form_answers.Draft] = []  # what it answered that waits for you: a yes or no, a number, a choice, or something to check
+    trouble: str = ""  # why it couldn't answer
+    written: list[Written] = []  # the long answers that it has put into the form: read them there
     ai_rule: str = ""  # what they say about AI in an application, on the form or in the job's text: then nothing goes in that the AI wrote
     by_ai: list[str] = []  # the fields with something in them that the AI wrote
     put_in: dict[str, str] = {}  # what came of the answers you approved, by the question's number: "in", or why it didn't go in
@@ -68,12 +79,14 @@ def _here(request: Request, db: Db, user: Me) -> None:
 
 
 @router.post("/applications/{app_id}/autofill")
-def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user: Me):
+def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user: Me, llm: AnyAI):
     _here(request, db, user)
     limiter.check(f"autofill:{user.id}", 20, 3600)
     app = owned(db, user, Application, app_id)
     resume = owned(db, user, ResumeVersion, body.resume_id) if body.resume_id else app.resume_version
-    message, warnings = launch.start(db, user, app, resume)
+    ai = use_ai(db, user, llm)
+    message, warnings = launch.start(db, user, app, resume, writes=ai is not None)
+    form_answers.follow(db, user, app, ai)
     return {"started": True, "message": message, "warnings": warnings}
 
 
@@ -84,12 +97,13 @@ def go_on(app_id: int, request: Request, db: Db, user: Me):
     return launch.go_on(owned(db, user, Application, app_id))
 
 
-@router.post("/applications/{app_id}/autofill/drafts", response_model=list[assistant.Draft])
-def draft_answers(app_id: int, request: Request, db: Db, user: Me, llm: MyAI):
-    """The AI's drafts for what the form still asks. You read them; nothing goes into the form."""
+@router.post("/applications/{app_id}/autofill/drafts", response_model=AutofillOut)
+def answer_the_rest(app_id: int, request: Request, db: Db, user: Me, llm: MyAI):
+    """Have the AI answer what it hasn't been asked yet: it couldn't answer before, or the app was restarted meanwhile."""
     _here(request, db, user)
     app = owned(db, user, Application, app_id)
-    return assistant.draft_answers(db, user, llm, app, [assistant.Open(**q) for q in launch.result(app).get("open", [])])
+    form_answers.follow(db, user, app, llm)
+    return launch.result(app)
 
 
 @router.post("/applications/{app_id}/autofill/answers", response_model=AutofillOut)

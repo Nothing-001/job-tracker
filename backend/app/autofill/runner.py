@@ -15,12 +15,11 @@ you've taken that step it goes on by itself.
 It never presses Next, Continue or Submit; hands.py sees to that. The browser stays open for you to review and submit; closing it
 ends the run."""
 
-import json
-import os
 import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from ..blocked_sites import blocked_host, hands_off
@@ -34,7 +33,7 @@ from ..job_pages import (
     says_closed,
     takes_applications,
 )
-from . import forms, hands
+from . import forms, handover, hands
 from .drafts import rule_on_ai
 from .left_to_you import LeftToYou
 from .page import Click, Gist, clicks, fields, gist, words
@@ -53,7 +52,7 @@ BY_AI = ("ai_answer", "cover_letter")  # what goes into a form that the AI wrote
 
 def new_result(url: str) -> dict:
     return {"ok": False, "state": LOOKING, "note": "", "asks": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [],
-            "open": [], "ai_rule": "", "by_ai": [], "put_in": {}, "url": url, "posting_url": None, "open_url": None, "error": None}
+            "open": [], "ai_rule": "", "by_ai": [], "written": [], "put_in": {}, "url": url, "posting_url": None, "open_url": None, "error": None}
 
 
 @dataclass
@@ -67,6 +66,7 @@ class _Tab:
     applied: bool = False  # it's past the Apply button
     before: set[tuple] = field(default_factory=set)  # the fields that showed before that, and where: its search, its job alerts
     joining: bool = False  # it has filled in this page's form for a new account
+    filled: int = 0  # fields of the application that it has filled in here
     declined: int = 0  # cookie notices on this page
     said: set[str] = field(default_factory=set)  # about this page
 
@@ -112,7 +112,7 @@ class Helper:
         self.last_sign = 0.0
         self.left: list[FieldInfo] = []  # the fields that it has just left to you
         self.yes = Path(payload["yes_path"]) if payload.get("yes_path") else None  # there once you've said that it's theirs
-        self.leftover = LeftToYou(self.company, result, save, _signature, payload.get("approved"))
+        self.leftover = LeftToYou(self.company, result, save, _signature, payload.get("answer_files"), bool(payload.get("writes")))
 
     # -------------------------------------------------------------- telling you
     def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False,
@@ -202,7 +202,7 @@ class Helper:
             return False
         now = gist(page)
         there = fields(page, self.company)
-        put_in = self.leftover.look(page, there, tab.sure)
+        news = self._answers_for(page, tab, there)
         if forms.is_bot_check(now):
             self._tell(page, f"{host} wants to know whether you're a person.",
                        "Answer it yourself: Job Tracker goes on after that. If it keeps asking, apply in your own browser.", open_url=page.url)
@@ -211,7 +211,7 @@ class Helper:
         asked, join = self._forms_on(page, tab, there)
         signing_in = forms.is_sign_in(page.url, now, there, asked or join)
         if asked and not signing_in and (tab.sure or self._said_yes(page, tab)):
-            return self._fill(page, tab, asked) or put_in
+            return self._fill(page, tab, asked) or news
         if self.front != id(page):
             return False
         if signing_in:
@@ -271,16 +271,34 @@ class Helper:
         done = self._put_in(page, asked, self.seen)
         if done is None:
             return False
-        filled, needs, outline = done
+        filled, needs, _ = done
         if filled:
             self.front = id(page)
         self.result["filled"] += filled
+        tab.filled += filled
         self.leftover.add(page, [f for f in self.left if f.label in needs], asked)
         self._under_way(FILLED, page)
         if filled or needs:
-            hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
-                      "It fills each new step of the form as it appears.", needs, outline)
+            self._sum_up(page, tab, asked)
         return True
+
+    def _answers_for(self, page, tab: _Tab, there: list[FieldInfo]) -> bool:
+        """Put in the answers that have come for what was left to you on this page. Returns whether any did."""
+        news = self.leftover.look(page, there, tab.sure)
+        if news:
+            self._sum_up(page, tab, there)
+        return news
+
+    def _sum_up(self, page, tab: _Tab, there: list[FieldInfo]) -> None:
+        """The note on a part of the application: what was filled in, what the AI has written or is writing, and what's yours."""
+        s = self.leftover.on(page, there)
+        title, note = f"Job Tracker filled {tab.filled} field(s) here. Review everything, then continue or submit yourself.", "It fills each new step of the form as it appears."
+        if s.written:
+            title = f"Read what the AI wrote before you submit: {len(s.written)} answer(s), outlined in blue."
+            note = f"It's from your resume and your facts. Change what you like. Job Tracker filled {tab.filled} other field(s) here: review them, too."
+        if s.coming:
+            note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. Give it half a minute: they come in here by themselves."
+        hands.say(page, title, note, s.yours, s.marks, s.written)
 
     def _join(self, page, tab: _Tab, form: list[FieldInfo]) -> bool:
         """Fill in the form that makes you an account on their site. The password, the terms and the button are yours. It isn't the
@@ -469,20 +487,6 @@ class Helper:
             time.sleep(LEADING_EVERY if self.leading else WATCHING_EVERY)
 
 
-def _saver(result: dict, path: Path) -> Callable[[], None]:
-    """Writes the result whole or not at all: the app reads it every few seconds."""
-    def save() -> None:
-        part = path.with_suffix(".part")
-        part.write_text(json.dumps(result, indent=2), encoding="utf-8")
-        for _ in range(20):
-            try:
-                os.replace(part, path)
-                return
-            except PermissionError:  # Windows: it's being read this very moment
-                time.sleep(0.05)
-    return save
-
-
 def _browser(p, payload: dict):
     kwargs: dict = {"headless": bool(payload.get("headless")), "no_viewport": True, "args": payload.get("browser_args") or []}
     if payload.get("executable_path"):
@@ -496,7 +500,7 @@ def run(payload: dict, wait_for_close: bool = True) -> dict:
     from playwright.sync_api import sync_playwright  # imported lazily: only needed on the machine that fills forms
 
     result = new_result(payload["url"])
-    save = _saver(result, Path(payload["result_path"]))
+    save = partial(handover.write, Path(payload["result_path"]), result)
     if blocked_host(host_of(payload["url"])):
         result.update(state=ENDED, error="This site doesn't allow automated form filling.")
         save()

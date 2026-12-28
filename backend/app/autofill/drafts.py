@@ -1,14 +1,14 @@
-"""What a form still asks once your details are in: which of it the AI may draft an answer to, and what a draft has to show before
-you see it. Pure functions, used by the form filler (it says what's open) and by the server (it asks the AI).
+"""What a form still asks once your details are in: which of it the AI may answer, which answers go in by themselves, and what has to back
+them. Pure functions, used by the form filler (it says what's open) and by the server (it asks the AI: services/form_answers.py).
 
-The AI knows your resume, your facts and the job, and nothing else. So it may draft what those can answer: your skills, your projects,
+The AI knows your resume, your facts and the job, and nothing else. So it may answer what those can: your skills, your projects,
 your reasons. The rest stays with you, also when a question isn't recognised: a promise ("I confirm that…"), your family, agreements
 with an employer, pay, places and hours, and what's there to catch programs. Whether you've worked at the company needs no AI."""
 
 import re
 
 from ..textutil import norm_company, tokens
-from .questions import classify
+from .questions import A_YES_OR_NO, classify
 
 
 def _any(*asked: str) -> re.Pattern:
@@ -91,6 +91,61 @@ def worked_here(label: str, company: str | None) -> bool:
     return names_them(label, company) or bool(re.search(r"\b(?:our|this) (?:company|firm|organi[sz]ation|group)\b|\b(?:for|at|by|with) us\b", label, re.I))
 
 
+# ------------------------------------------------------------------ in your own words
+_A_NUMBER = _any(r"^\W*how (?:many|much|long|often)\b", r"\b(?:ratings?|scores?)\b")
+_ASKS_FOR_A_STORY = _any(r"^\W*(?:can|could|would|will) you (?:please |briefly )*(?:give|describe|explain|tell|share|walk|provide)\b")
+_ASKS_WHY = _any(r"\bwhy\b", r"\bwhat (?:interests|motivates|excites|attracts|draws|inspires|makes you)\b", r"\binterested in\b", r"\bmotivat")
+
+
+def is_long(question: str, options: list[str]) -> bool:
+    """Whether you answer a question in your own words: with no options, no yes or no, and no number. By what it asks, not by its box: many
+    forms give "Describe a situation where…" one line."""
+    if options or _A_NUMBER.search(question):
+        return False
+    return not A_YES_OR_NO.search(question) or bool(_ASKS_FOR_A_STORY.search(question))
+
+
+def asks_why(question: str) -> bool:
+    return bool(_ASKS_WHY.search(question))
+
+
+# ------------------------------------------------------------------ what of your facts an answer may use
+_SAYS_NOT = _any(r"\b(?:never|not|no|none|cannot)\b", r"n['’]t\b")
+_KEEP_OUT = _any(r"(?:\b(?:never|not)\b|n['’]t\b).*\banswers?\b")  # "STORIES FOR INTERVIEW PREP (never put these in a resume, letter or answer)"
+
+
+def for_an_answer(about: str) -> str:
+    """Your facts without the parts, or the lines, that say themselves that they don't belong in an answer."""
+    parts = [p.strip() for p in re.split(r"\n\s*\n", about) if not _KEEP_OUT.search(p.strip().split("\n", 1)[0])]
+    return "\n\n".join("\n".join(line for line in p.splitlines() if not _KEEP_OUT.search(line)) for p in parts)
+
+
+def what_you_claim(facts: str) -> str:
+    """Of your facts, what says that you did or know something. "Never list these as my skills: AWS, Docker" has those words in it as well, and
+    until this was looked at, they backed "I've used Docker"."""
+    out, in_a_list = [], False
+    for line in facts.splitlines():
+        if in_a_list and re.match(r"\s|[-*•]", line):
+            continue  # "I haven't used:", and on the lines below it what that is
+        in_a_list = line.rstrip().endswith(":") and bool(_SAYS_NOT.search(line))
+        out.append(" ".join(s for s in re.split(r"(?<=[.!?])\s+", line) if not _SAYS_NOT.search(s)))
+    return "\n".join(filter(None, out))
+
+
+_YOU_DID = re.compile(r"\bI (?!want|would|hope|wish|look|like|love|enjoy|see|find|believe|think|plan|aim|admire|am (?:interested|drawn|excited|keen))\w+|\bI['’]ve\b|\b[Mm]y\b")
+_A_WISH = re.compile(r"\b(?:and|so|but|because|which is why|that['’]s why)\s+(?:I\s+|I['’]d\s+)?(?:want|would|hope|like|look|am (?:interested|drawn|excited|keen))\b")
+
+
+def about_you(answer: str) -> list[str]:
+    """The parts of an answer that say what you did, know or have. "Acme's MotorX fits what I've done: I tuned motors, and I'd like to work on it"
+    says of you that you tuned motors, not that you worked on MotorX."""
+    found = []
+    for sentence in re.split(r"(?<=[.!?;])\s+", answer):
+        if did := _YOU_DID.search(sentence):
+            found.append(_A_WISH.split(sentence[did.start():], maxsplit=1)[0])
+    return found
+
+
 # ------------------------------------------------------------------ what a draft has to show
 _A_GAP = re.compile(r"\[[^\]\n]{0,60}\]")  # "[X%]": something you'd have to fill in first
 _COMMON = {"experience", "hands", "development", "developer", "tools", "tool", "similar", "please", "describe", "share", "examples", "example", "including", "such", "languages", "language",
@@ -117,10 +172,14 @@ def is_about(question: str, quote: str) -> bool:
     return not asked or len(asked & set(tokens(quote))) / len(asked) >= 1 / 3
 
 
+def says_no(answer: str) -> bool:
+    return bool(re.match(r"\W*(?:no|not|never|none)\b", answer, re.I))
+
+
 def backs(quote: str, question: str, answer: str, options: list[str]) -> bool:
     """Whether the words quoted can back an answer. A yes or a no needs some about what was asked: that you know Python doesn't say that you
     don't know Docker. Another option of the form's needs those, or its own name in them."""
-    if re.match(r"\W*(?:yes|no|not|never)\b", answer, re.I):
+    if says_no(answer) or re.match(r"\W*yes\b", answer, re.I):
         return is_about(question, quote)
     return not options or is_about(question, quote) or is_about(answer, quote)
 

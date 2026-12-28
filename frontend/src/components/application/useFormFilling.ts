@@ -75,11 +75,11 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
     setClosed(true)
   }
 
+  const news = (now: AutofillResult) => setFill(fill && { ...fill, now })
   /** An answer to one of the form's questions that you've read: it goes into the form. */
-  const approve = async (id: number, answer: string) => {
-    const now = await api.approveAnswer(app!.id, id, answer)
-    setFill((f) => f && { ...f, now })
-  }
+  const approve = async (id: number, answer: string) => news(await api.approveAnswer(app!.id, id, answer))
+  /** Have the AI answer what it hasn't been able to. */
+  const askAgain = async () => news(await api.answerTheRest(app!.id))
 
-  return { fill, start, goOn, draft: () => api.draftAnswers(app!.id), approve, blocked, busy: isBusy('fill'), close }
+  return { fill, start, goOn, askAgain, approve, blocked, busy: isBusy('fill'), close }
 }

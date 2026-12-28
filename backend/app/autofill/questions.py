@@ -51,7 +51,7 @@ YES_NO: list[tuple[str, re.Pattern]] = [
 ]
 YES_NO_KEYS = {key for key, _ in YES_NO}
 WHERE_YOU_MAY_WORK = {"free_to_work", "needs_sponsorship", "work_authorized"}  # true in one country, and not in another
-_A_YES_OR_NO = re.compile(r"^\W*(?:are|do|does|did|have|has|had|is|was|were|will|would|can|could|may|should)\b", re.I)
+A_YES_OR_NO = re.compile(r"^\W*(?:are|do|does|did|have|has|had|is|was|were|will|would|can|could|may|should)\b", re.I)
 _ASKS_YOU = re.compile(r"\b(?:are|do|have|will|would|can) you\b", re.I)
 _IN_YOUR_WORDS = re.compile(r"^\W*(?:please )?(?:why|how long|describe|explain|tell|reasons?)\b", re.I)  # "Describe your current role"
 _ABOUT_ANOTHER_ANSWER = re.compile(r"^\W*(?:if|in case)\b", re.I)  # "If yes, please provide the details"
@@ -138,7 +138,7 @@ def classify(label: str, name: str = "", id_: str = "") -> str | None:
     if _ABOUT_ANOTHER_ANSWER.search(label) or any(school_class(said)) or _asks_two_things(label):
         return None
     yes_no = _first(YES_NO, said)
-    if yes_no or _A_YES_OR_NO.search(label):
+    if yes_no or A_YES_OR_NO.search(label):
         return yes_no  # "Do you have an agreement with your current employer?" doesn't ask who that is
     detail = _first(DETAILS, said) or _first(DETAILS, text)
     return None if detail in ("current_title", "current_company") and _IN_YOUR_WORDS.search(label) else detail
@@ -147,7 +147,7 @@ def classify(label: str, name: str = "", id_: str = "") -> str | None:
 def asks_you(label: str) -> bool:
     """Whether a label puts a question to you that "Yes" answers. "Work authorization status" doesn't, and "What is your current location, and
     are you willing to relocate?" asks for more."""
-    return bool(_ASKS_YOU.search(label) or _A_YES_OR_NO.search(label)) and not _WHAT_IS_IT.search(label)
+    return bool(_ASKS_YOU.search(label) or A_YES_OR_NO.search(label)) and not _WHAT_IS_IT.search(label)
 
 
 def about_a_skill(label: str) -> bool:
@@ -205,7 +205,7 @@ def match_answer(label: str, answers: list[dict], least: float = 0.5) -> dict | 
     for a in answers:
         q = a.get("question", "")
         qt = set(tokens(_CLASSES.sub(" ", q)))
-        if a.get("only_there") or not qt or school_class(q) != school_class(label) or (_A_YES_OR_NO.search(label) and not _A_YES_OR_NO.search(q)):
+        if a.get("only_there") or not qt or school_class(q) != school_class(label) or (A_YES_OR_NO.search(label) and not A_YES_OR_NO.search(q)):
             continue
         score = len(lt & qt) / len(lt | qt)
         if score < 0.9 and _is_most_of(q, label, len(lt - qt)):

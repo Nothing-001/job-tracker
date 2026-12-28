@@ -12,16 +12,16 @@ interface Props {
   onClose: () => void
   /** The form it asks about is the company's: it may be filled in. */
   onTheirs: () => void
-  /** The AI drafts answers to what's still open, and one that you've read goes into the form. */
-  onDraft: ReturnType<typeof useFormFilling>['draft']
+  /** An answer of the AI's that you've read goes into the form, and it's asked again for what it couldn't answer. */
   onApprove: ReturnType<typeof useFormFilling>['approve']
+  onAskAgain: ReturnType<typeof useFormFilling>['askAgain']
   onSubmitted?: () => void
   /** Keeps the company's own posting as the application's link, in place of the page that only listed the job. */
   onOwnLink?: (url: string) => void
 }
 
 /** How the form-filling browser is doing: on its way to the form, waiting for you, or what it has filled in and left for you. */
-export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove, onSubmitted, onOwnLink }: Props) {
+export function FillCard({ fill, company, onClose, onTheirs, onApprove, onAskAgain, onSubmitted, onOwnLink }: Props) {
   const { now } = fill
   const ended = now?.state === 'ended'
   const open = now?.ai_rule ? [] : (now?.open ?? []) // these have a place of their own, below the rest
@@ -69,6 +69,20 @@ export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove,
             </div>
           )}
           {ended && !now.filled && !now.error && <div className="muted">The window is closed. The application wasn't filled in.</div>}
+          {now.written.length > 0 && (
+            <div className="open-questions">
+              <div>
+                <b>Written by the AI</b>, from your resume and your facts, and in the form already (outlined in blue). Read it there before you submit:
+              </div>
+              {now.written.map((w) => (
+                <div key={w.question} className="open-question">
+                  <b>{w.question}</b>
+                  <div className="pre">{w.answer}</div>
+                  <span className="muted small-text">From your resume or facts: “{w.quote}”</span>
+                </div>
+              ))}
+            </div>
+          )}
           {needs.length > 0 && (
             <div>
               <b>Needs you</b> (outlined in orange):
@@ -89,7 +103,7 @@ export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove,
               {now.by_ai.length > 0 && <> <b>From before it said so, this is in:</b> {now.by_ai.join(', ')}. Put your own there.</>}
             </div>
           )}
-          {open.length > 0 && <OpenQuestions questions={open} putIn={now.put_in} ended={ended} onDraft={onDraft} onApprove={onApprove} />}
+          {open.length > 0 && <OpenQuestions questions={open} now={now} ended={ended} onApprove={onApprove} onAskAgain={onAskAgain} />}
           {now.left_alone.length > 0 && (
             <div className="muted small-text">
               <Icon name="shield" size={13} /> Left for you on purpose: {now.left_alone.join(', ')}

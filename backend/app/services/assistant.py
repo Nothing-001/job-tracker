@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from .. import ai_models as M
 from .. import prompts as P
-from ..autofill import drafts
 from ..errors import Invalid
 from ..llm import LLM, MAIN_PROVIDERS, LLMError
 from ..models import AIOutput, Application, ResumeVersion, Round, User
@@ -18,8 +17,6 @@ from ..schemas import AnswerRequest, CoverLetterRequest
 from ..user_settings import preferences_of, profile_of
 from .claims import only_true, unbacked
 from .matching import resume_fit
-
-FORM_BATCH, FORM_BATCH_SMALL = 12, 5  # a form's questions a request; the smaller is for the free backups, which take less at once
 
 
 def _usable(resume: ResumeVersion | None) -> ResumeVersion:
@@ -118,54 +115,6 @@ def answer_question(db: Session, user: User, llm: LLM, app: Application, resume:
     answer = llm.ask(P.BASE_SYSTEM, prompt, M.AnswerOut, "answer")
     answer.answer, cut = only_true(llm, answer.by, answer.answer, who, _about(app))
     return _keep(db, app, "screening_answer", wish.model_dump() | {"resume_id": resume.id}, answer, cut=cut)
-
-
-class Open(BaseModel):
-    """A question that a form still asks you."""
-
-    id: int
-    question: str
-    options: list[str] = []
-    long: bool = False  # a box for more than a line
-    most: int = 0  # characters that it takes; 0 when it doesn't say
-
-
-class Draft(BaseModel):
-    """An answer for you to read before it goes in."""
-
-    id: int
-    answer: str
-    quote: str = ""  # the words on your resume or in your facts that back it; empty when it's that they don't name the company
-    unbacked: list[str] = []  # names and numbers in it that neither of them has
-
-
-def draft_answers(db: Session, user: User, llm: LLM, app: Application, questions: list[Open]) -> list[Draft]:
-    """Answers to what a form still asks, as far as your resume and your facts say them. The rest is left out, and stays yours."""
-    who = _candidate(db, user, _usable(app.resume_version))
-    here = [q for q in questions if drafts.worked_here(q.question, app.company)]
-    out = [Draft(id=q.id, answer=no) for q in here if not drafts.names_them(who, app.company) and (no := drafts.the_no_among(q.options) if q.options else "No")]
-    for batch in llm.batches([q for q in questions if q not in here], FORM_BATCH, FORM_BATCH_SMALL):
-        asked = {q.id: q for q in batch}
-        prompt = P.form_prompt(who, app.jd_text, app.company, app.role, [(q.id, q.question, q.options, q.most) for q in batch])
-        said = llm.ask(P.BASE_SYSTEM, prompt, M.FormAnswers, "form")
-        out += [d for a in said.answers if a.number in asked and (d := _backed(llm, said.by, asked[a.number], a, who, _about(app)))]
-    return sorted(out, key=lambda d: d.id)
-
-
-def _backed(llm: LLM, by: str, q: Open, a: M.FormAnswer, who: str, job: str) -> Draft | None:
-    """The draft, if it holds: one of the options, and backed by words that are really there."""
-    answer = a.answer.strip()
-    if q.options:
-        answer = next((o for o in q.options if o.strip().lower() == answer.lower()), "")
-    if not answer or not drafts.is_quoted(a.quote, who) or not drafts.backs(a.quote, q.question, answer, q.options):
-        return None
-    if not q.options:
-        answer, cut = only_true(llm, by, answer, who, job)
-        if cut is None:
-            return None
-    if drafts.leaves_a_gap(answer) or (q.most and len(answer) > q.most):
-        return None
-    return Draft(id=q.id, answer=answer, quote=a.quote.strip(), unbacked=[] if q.options else unbacked(answer, who, job, q.question))
 
 
 def prep_sheet(db: Session, user: User, llm: LLM, app: Application, resume: ResumeVersion | None) -> AIOutput:

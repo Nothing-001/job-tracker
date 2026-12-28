@@ -183,6 +183,8 @@ def carry_out(page, plan: Plan) -> tuple[int, list[str]]:
             if a.op == "fill":
                 if loc.get_attribute("type", timeout=5000) == "password":  # it has become one since it was read
                     raise LookupError("a password is yours to type")
+                if loc.input_value(timeout=5000).strip():
+                    raise LookupError("you've begun to type there")
                 loc.fill(a.value, timeout=5000)
             elif a.op == "select":
                 loc.select_option(label=a.value, timeout=5000)
@@ -221,17 +223,17 @@ _BANNER_JS = r"""
   x.onclick = () => d.remove();
   d.appendChild(x);
   document.body.appendChild(d);
-  for (const mark of info.outline) {
+  for (const [marks, colour] of [[info.outline, '#f59e0b'], [info.written, '#2563eb']]) for (const mark of marks) {
     const el = document.querySelector(mark);
-    if (el) { el.style.outline = '3px solid #f59e0b'; el.style.outlineOffset = '2px'; }
+    if (el) { el.style.outline = '3px solid ' + colour; el.style.outlineOffset = '2px'; }
   }
 }
 """
 
 
-def say(page, title: str, note: str = "", needs: list[str] | None = None, outline: list[str] | None = None) -> None:
-    """Leave a note at the bottom of the page, and an orange line around what's meant."""
+def say(page, title: str, note: str = "", needs: list[str] | None = None, outline: list[str] | None = None, written: list[str] | None = None) -> None:
+    """Leave a note at the bottom of the page, an orange line around what's meant, and a blue one around what the AI has `written`."""
     try:
-        page.evaluate(_BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12], "outline": outline or []})
+        page.evaluate(_BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12], "outline": outline or [], "written": written or []})
     except Exception:
         pass  # the page went away, or takes no notes
