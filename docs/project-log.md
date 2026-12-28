@@ -3,6 +3,20 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 28 Dec 2026: the documents checked against the code
+
+Kush: "review the docs thoroughly please". Everything was read from start to end: the README, the rules, this log, the source
+report, the guide, the course and the page on harness engineering (#89, #90).
+
+- **About 60 passages in the guide and the course were out of date, and about 30 here.** Nearly all had been right once. The ones that could
+  mislead: AI requests "go through Claude Code" (at its limit they go to Groq or Cloudflare); "turn the VPN off and press Check now"
+  after a bot check (the app waits six hours either way); every job leaves New after 30 days (only one that no check has confirmed);
+  Python 3.11 (the code needs 3.12); and an exercise that would have made migration 0010 a second time.
+- **Workday sites couldn't be read 516 of 1,537 times** by the app's own count (`source_stats`), in bursts. The README said "on most checks".
+- **What found them.** A script that looked up every name in code letters and every bold label found almost nothing: those had been kept
+  up. The mistakes were in numbers, in lists of companies and in sentences that contradict each other, so the text had to be read.
+- `tests/test_docs.py` now compares the README's numbers, defaults and list of files with the code.
+
 ## 28 Dec 2026: a check reads the job blogs itself
 
 - **The first check with #87** (08:15, 774 sources, 319 s) put 31 listings under 27 rows. All were read one by one, and each row is one
@@ -19,36 +33,6 @@ changing the app are in `CLAUDE.md` and `.claude/rules/`.
 - **A browser test that failed once** (deleting a job from the pipeline, then dismissing it) had found an old bug: a list asked for
   just before Dismiss came in just after it, and put the job back until the next reload. The order of requests in Playwright's
   trace showed it, 16 ms apart. A test now holds the answer back on purpose.
-
-## 28 Dec 2026: from a job's link to its form
-
-Kush: some listings link to a third-party page with a link to the true posting, and form filling "bugs out" there; it may not work
-either when the link doesn't open the form itself.
-
-- **What was wrong.** The old helper was run on 54 real job pages without filling anything: it reached the form on 11 (Greenhouse, Lever,
-  Ashby, one of four Eightfold sites, Oracle's first step). Causes: cookie notices over the Apply button; "Apply" wordings it
-  didn't know; it gave up after 15 s, also behind a check that Kush could have answered; and search, newsletter and sign-in boxes
-  counted as the form. On freshershunt.in it had typed his email address into the newsletter box, and on freshersbridge.in it
-  pressed another job's Apply.
-- **Now**, on the same pages without the ones that show a check: 19 forms reached, 6 sign-ins left to him (Google, Synopsys, Siemens,
-  HCLTech, Qualcomm, Tata Elxsi), 4 jobs recognised as closed, 3 that lead to iCIMS (its servers couldn't be found that morning).
-  The Cisco job on freshershunt.in ends at Cisco's own form. **Not tried in a real window:** Workday, SmartRecruiters, Rippling and
-  Himalayas, which answered the headless test browser with a check or "access is temporarily restricted".
-- **Where his jobs link to:** of 226 found through Google, 26 to the company or its platform, 105 to a listing that may be read, 78 to
-  one whose terms forbid it, 17 to LinkedIn and the like. Google's own lists of places to apply had no better link in five searches.
-- **The way to the company** was found on 24 of 73 saved pages, never a wrong one; on eight blogs for freshers, on 20 of 23. Of the 19
-  different postings behind them **10 were gone** (two sent on to an error page), 3 open and 6 unclear: Superset asks programs to
-  stay out, and Accenture sent on to its job search.
-- **One Google web search per job** (six tried) found the posting for two. Not built: it costs a search each.
-- **Searches used for this:** 9 on SerpApi and 2 on JSearch, which the app's own counters don't show.
-- **Terms read that day.** They forbid automated tools or scraping: shine.com ("deep-link, page-scrape, robot, spider"), iitjobs.com,
-  xyntara.in, joblaggayi.in, hiredoor.in, goodprofile.in, gravityer.com, olibr.com, jobs.aanasolutions.net, joinsaarthi.com, wantjob.in,
-  mailermen.com, nexisgrow.com. Nothing against it: freshershunt.in, freshersdunia.in, freshersbridge.in, talentd.in, yohire.in,
-  careergemfreshers.org, fresheroffcampus.com, myinternships.in, thejobcompany.co.in (its robots.txt closes /apply/), careersat.tech
-  (within its robots.txt). No terms found: jobinsider.in, techible.io, tradermath.org. robots.txt says no: offcampusjobs4u.com, jobrapido,
-  jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
-- **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
-  (He said yes the same day: see above.)
 
 ## 28 Dec 2026, later: one row for one job
 
@@ -90,6 +74,36 @@ losing actual different jobs".
   and sign-ups are closed through the link on purpose. The README still said so of connecting Gmail, which has worked
   through the link since #2.
 
+## 28 Dec 2026: from a job's link to its form
+
+Kush: some listings link to a third-party page with a link to the true posting, and form filling "bugs out" there; it may not work
+either when the link doesn't open the form itself.
+
+- **What was wrong.** The old helper was run on 54 real job pages without filling anything: it reached the form on 11 (Greenhouse, Lever,
+  Ashby, one of four Eightfold sites, Oracle's first step). Causes: cookie notices over the Apply button; "Apply" wordings it
+  didn't know; it gave up after 15 s, also behind a check that Kush could have answered; and search, newsletter and sign-in boxes
+  counted as the form. On freshershunt.in it had typed his email address into the newsletter box, and on freshersbridge.in it
+  pressed another job's Apply.
+- **Now**, on the same pages without the ones that show a check: 19 forms reached, 6 sign-ins left to him (Google, Synopsys, Siemens,
+  HCLTech, Qualcomm, Tata Elxsi), 4 jobs recognised as closed, 3 that lead to iCIMS (its servers couldn't be found that morning).
+  The Cisco job on freshershunt.in ends at Cisco's own form. **Not tried in a real window:** Workday, SmartRecruiters, Rippling and
+  Himalayas, which answered the headless test browser with a check or "access is temporarily restricted".
+- **Where his jobs link to:** of 226 found through Google, 26 to the company or its platform, 105 to a listing that may be read, 78 to
+  one whose terms forbid it, 17 to LinkedIn and the like. Google's own lists of places to apply had no better link in five searches.
+- **The way to the company** was found on 24 of 73 saved pages, never a wrong one; on eight blogs for freshers, on 20 of 23. Of the 19
+  different postings behind them **10 were gone** (two sent on to an error page), 3 open and 6 unclear: Superset asks programs to
+  stay out, and Accenture sent on to its job search.
+- **One Google web search per job** (six tried) found the posting for two. Not built: it costs a search each.
+- **Searches used for this:** 9 on SerpApi and 2 on JSearch, which the app's own counters don't show.
+- **Terms read that day.** They forbid automated tools or scraping: shine.com ("deep-link, page-scrape, robot, spider"), iitjobs.com,
+  xyntara.in, joblaggayi.in, hiredoor.in, goodprofile.in, gravityer.com, olibr.com, jobs.aanasolutions.net, joinsaarthi.com, wantjob.in,
+  mailermen.com, nexisgrow.com. Nothing against it: freshershunt.in, freshersdunia.in, freshersbridge.in, talentd.in, yohire.in,
+  careergemfreshers.org, fresheroffcampus.com, myinternships.in, thejobcompany.co.in (its robots.txt closes /apply/), careersat.tech
+  (within its robots.txt). No terms found: jobinsider.in, techible.io, tradermath.org. robots.txt says no: offcampusjobs4u.com, jobrapido,
+  jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
+- **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
+  (He said yes the same day: see above.)
+
 ## 27 Dec 2026: how Claude Code is set up here
 
 Kush asked to learn harness engineering and to have it applied to his Claude Code. What was tried and measured, with Claude
@@ -114,6 +128,33 @@ Code 2.1.356, so that nobody has to guess again:
   because the command was no longer the one it had reviewed. It didn't happen again on the 27th.
 - **Left to Kush:** a session for each task (the long one read 383,000 tokens a step; starting fresh after each merge comes to
   about 225,000), and his auto-compact window, 1,000,000 tokens since 22 Dec (222,000 a step before, 567,000 since).
+
+## 23 to 26 Dec 2026: from more jobs to better ones
+
+How each part works now is in the rules. These are the numbers behind it. From #74 on everything was tested on the laptop only: GitHub's
+free minutes ran out on the 23rd.
+
+- **The public link couldn't be turned off** (#70): Tailscale refused the old command, and the script said "off" without looking.
+- **Closed jobs that looked open** (#71): Workday says "permission denied" (S22), and Eightfold's older API still has the record. Of 133
+  Workday jobs looked up until then, one was ever found gone.
+- **India added, and 45 of the best 50 jobs were bare titles** (#72): a title covers all of its few words. A check reads 400 descriptions
+  now, and opening a job reads its own. Rippling's came with #75.
+- **701 of the 1,719 jobs in New asked for 3 or more years** (#73). Before any was hidden, the reading was tried on all 1,470 stored
+  texts: 36 jobs no longer count as asking for that much, and 73 now do.
+- **Tailor resume had never been used** (#74): no PDF came out of it, and the AI knew one page. Hence Facts for the AI, a PDF made from the
+  text, and `claims.py`.
+- **Settings and pages** (#76 to #78): the longest settings page went from 6.1 screens to 1.8, and Sources from 17.2 to 1.5. A job deleted
+  from the pipeline goes back to New.
+- **Pay** (#79), on 68 jobs with their pay hidden: 32% off from memory, 15 to 18% beside other companies' pay, 6% beside their own.
+- **Without Claude** (#80, #81): Qwen judges, 9 points from Claude over 72 jobs. The 36 it was chosen on had said 7. Claude had filed 12 of
+  22 placement openings where Discover never sees them, so a rule reads those.
+- **The AI wasn't shown what a job asks for** in 29% of the open ones (#82). With the new excerpt its scores are 2.9 points from those for
+  the whole text; before, 6.3 (24 jobs).
+- **Google's searches** (#83): 16 of 240 free ones had been used by the 26th, and "software engineer in Noida" listed 10 jobs, none for a
+  fresher. Now every role in every city, said for freshers, and every second one for the class of 2027.
+- **A drive that closed on 9 Dec stood sixth, with 80** (#84): nobody had told the AI the date. The last day to apply is read now. And
+  one slow search no longer costs the four after it.
+- **Pages that move** (#85): Kush found the website weird without transitions, most of all on a phone.
 
 ## Where things stood on 20 Dec 2026
 
@@ -198,23 +239,7 @@ Code 2.1.356, so that nobody has to guess again:
 4. **AMD and Schneider Electric** (Jibe, `careers.amd.com` and `careers.se.com`) were unreachable on 21 Dec, from the
    laptop and from Kush's phone too: AMD never accepts a connection, Schneider answers 503 after 60 seconds. They're
    retried on every check; nothing in the app is at fault.
-   **Arm, Synopsys and Coherent** have readers but aren't among Kush's ticked companies. Ask before changing his
+   **Arm, Synopsys and Coherent** have readers but weren't among Kush's ticked companies (on 23 Dec Kush ticked all 785). Ask before changing his
    sources. NXP's site sits behind a bot check; Xylem's robots.txt opts out.
 5. **"Still open?" on live sites:** in `.claude/rules/job-checks.md`.
 6. **Docs outside the repo:** in `CLAUDE.md`.
-
-## Connecting the folder to GitHub (needed once, in December 2026)
-
-- Until 19 Dec the code was edited elsewhere and copied into this folder, so it may not be a git checkout yet. If
-  `git status` fails here, connect it to GitHub without changing any file, then compare before taking GitHub's copy:
-
-  ```powershell
-  git init -b main
-  git remote add origin https://github.com/Nothing-001/job-tracker.git
-  git fetch origin
-  git reset origin/main     # GitHub's history; files on disk stay as they are
-  git status                # expected: icon PNGs (re-compressed copies); .github and .claude missing
-  git diff --stat           # if that's all, `git restore .` takes GitHub's versions
-  ```
-
-  If `git` itself isn't found, ask Kush before installing Git for Windows (`winget install --id Git.Git -e`).
