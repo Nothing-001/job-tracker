@@ -53,9 +53,12 @@ def test_a_password_is_never_filled_in_whatever_it_is_called():
 
 def test_a_box_that_says_so_is_left_empty():
     boxes = [F(0, i, "input", "text", label=label, required=True) for i, label in enumerate((
-        "Enter website. This input is for robots only, do not enter if you're human.", "Leave this field blank (phone)", "Please keep the box empty: email"))]
+        "Enter website. This input is for robots only, do not enter if you're human.", "Leave this field blank (phone)", "Please keep the box empty: email",
+        "Phone: if you are human, leave this field blank"))]
     plan = plan_fill(boxes, {**PROFILE, "portfolio_url": "https://kush.example.com"}, [], None, None)
     assert plan.actions == [] and plan.needs_input == []
+    ordinary = [F(0, i, "input", "text", label=label) for i, label in enumerate(("LinkedIn URL (leave blank if you don't have one)", "Phone (if none, leave blank)"))]
+    assert [a.key for a in plan_fill(ordinary, PROFILE, [], None, None).actions] == ["linkedin_url", "phone"]
 
 
 def test_the_location_in_a_line_of_your_cv_is_not_where_you_live():

@@ -27,9 +27,10 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   board in `job_boards.py` must be on one of the two (`test_job_pages.py`). `MAY_READ`, beside them, is for checks (`job-checks.md`).
 - **A password doesn't make a page a sign-in** (#94): each form is judged by itself. With a resume to hand in, it's the application, passwords
   and all (Siemens' first step). With your name, or the password asked twice, it makes an account (`forms.sign_up`): it's filled in where
-  it's known whose page it is, and the way goes on afterwards (`_join`), while the application is where the leading ends for good
-  (`reached`): a script's "Apply" on its last step would hand it in. One password and no name is a sign-in, and stays his. A page
-  tells of a password only whether there's one (`'set'`), and `hands.py` types into no password box.
+  it's known whose page it is, and the way goes on afterwards (`_join`). It isn't counted in `filled`, because once a part of the
+  application is filled in, nothing is pressed any more: a script's "Apply" on its last step would hand it in. One password and no
+  name is a sign-in, and stays his. A page tells of a password only whether there's one (`'set'`), and `hands.py` types into no
+  password box.
 - **What a box says about itself counts:** one "for robots only" is left empty, "Location" in a line of the CV is the employer's or the
   school's, and an option inside the value must be a word of its own ("No" isn't in "Technology").
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the

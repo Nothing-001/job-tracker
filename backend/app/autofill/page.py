@@ -80,6 +80,8 @@ FIELDS_JS = r"""
     }
     return false;
   };
+  // "Verify New Password *", not "How would you store passwords?".
+  const isPassword = t => /^\W*(\S+ ){0,3}pass ?(word|code|phrase)( \S+){0,2}\W*$/i.test(t) && !t.includes('?');
   // Native fields, plus custom dropdowns: a button that opens a list (Workday) or a non-input combobox.
   let i = 0;
   for (const el of every('input, textarea, select, button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(textarea)')) {
@@ -113,9 +115,13 @@ FIELDS_JS = r"""
     if (part) { const q = part.querySelector('legend, .application-label, label, .label, .text'); if (q) question = textOf(q); }
     if (!label && listbox) label = question || clean(el.getAttribute('aria-label'));
     if (!label) label = question || clean(el.getAttribute('placeholder')) || clean(root.host && root.host.getAttribute('label'));
-    // A password is yours alone. It's known as one while the site shows it as plain text, too, and it's never read.
-    if (tag === 'input' && type === 'text' && /pass ?(word|code|phrase)/i.test(`${label} ${el.name} ${el.id}`)) type = 'password';
-    if (type === 'password' && !/\p{L}/u.test(label)) label = 'Password';  // Siemens' says only "*"
+    // A password is yours alone and never read, also while the site shows it as plain text: it was seen as one before, or says so.
+    if (tag === 'input' && type === 'text' && (el.hasAttribute('data-jt-secret') || isPassword(label) || /pass(word|code|phrase)/i.test(`${el.name} ${el.id}`)))
+      type = 'password';
+    if (type === 'password') {
+      el.setAttribute('data-jt-secret', '');
+      if (!/\p{L}/u.test(label)) label = 'Password';  // Siemens' says only "*"
+    }
     if (type === 'file' && !isResume(`${label} ${el.name} ${el.id}`.replace(/_/g, ' ')) && forResume(el)) label = 'Resume';
     let optionLabel = '', group = null, options = [];
     if (type === 'radio' || type === 'checkbox') {

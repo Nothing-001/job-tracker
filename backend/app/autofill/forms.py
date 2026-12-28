@@ -34,6 +34,10 @@ def _is_other(fields: list[FieldInfo]) -> bool:
     return bool(_OTHER.search(words) or (small and _SMALL_OTHER.search(words)))
 
 
+def _is_for_no_job(fields: list[FieldInfo]) -> bool:
+    return bool(fields[0].box) and bool(_NO_JOB.search(fields[0].place))
+
+
 def _keys(fields: list[FieldInfo]) -> set[str]:
     return {k for f in fields if f.type != "password" and (k := classify(f.label, f.name, f.id)) and k != "sensitive"}
 
@@ -61,7 +65,7 @@ def _is_whole(fields: list[FieldInfo], strict: bool) -> bool:
     if strict:
         return resume and bool(keys & _NAME) and bool(keys & _CONTACT) and not other
     if resume and keys & (_NAME | _CONTACT):
-        return not _NO_JOB.search(fields[0].place if fields[0].box else "")
+        return not _is_for_no_job(fields)
     return bool(keys & _NAME) and bool(keys & _CONTACT) and len(keys) >= 3 and not other and not _passwords(fields)
 
 
@@ -86,8 +90,8 @@ def application(fields: list[FieldInfo], url: str, trusted: bool, applied: bool)
 def sign_up(fields: list[FieldInfo]) -> list[FieldInfo]:
     """The form that makes you an account, if there is one. It asks for your name beside the password, or for the password twice; a
     form that signs you in does neither."""
-    return [f for inside in _boxes(fields).values()
-            if (keys := _keys(inside)) and (_passwords(inside) > 1 or (_passwords(inside) and keys & _NAME)) for f in inside]
+    return [f for inside in _boxes(fields).values() if not _is_for_no_job(inside)
+            and (keys := _keys(inside)) and (_passwords(inside) > 1 or (_passwords(inside) and keys & _NAME)) for f in inside]
 
 
 _APPLYING = re.compile(

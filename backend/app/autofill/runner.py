@@ -96,13 +96,13 @@ class Helper:
         self.whose = self.company or "the company"
         self.leading = True  # still on the way
         self.handed_over = False  # it has been your turn: you may be anywhere since
-        self.reached = False  # the application is in front of you: from here on it presses nothing
         self.steps = 0
         self.heading_for = ""  # the site the last step leads to
         self.tried: set[str] = set()
         self.tabs: dict[int, _Tab] = {}
         self.front: int | None = None  # the tab it leads in
-        self.seen: set[tuple] = set()
+        self.seen: set[tuple] = set()  # the application's fields that it has dealt with
+        self.seen_joining: set[tuple] = set()  # those of a form for a new account, which can have the very same boxes
         self.asking: tuple[int, str] | None = None  # the tab and the site of the form it asks about
         self.yes = Path(payload["yes_path"]) if payload.get("yes_path") else None  # there once you've said that it's theirs
 
@@ -183,7 +183,7 @@ class Helper:
         tab = self._tab_of(page)
         host = host_of(page.url)
         if blocked_host(host):
-            if self.front == id(page) and not self.reached:
+            if self.front == id(page) and not self.result["filled"]:
                 self._yours(page, f"This leads to {host}, which doesn't allow automated tools.",
                             "Open it in your own browser, not in this window.", open_url=page.url)
             return False
@@ -231,7 +231,7 @@ class Helper:
         if tab.url != page.url:
             tab.sure = self._whose(tab, page.url)
             tab.url, tab.since, tab.planned, tab.said, tab.joining, tab.declined = page.url, time.monotonic(), "", set(), False, 0
-            if self.handed_over and not self.reached:
+            if self.handed_over and not self.result["filled"]:
                 self.front, self.leading = id(page), self.steps < MOST_STEPS
             if self.front == id(page):
                 self._note_the_posting(page.url)
@@ -256,12 +256,16 @@ class Helper:
         return ([] if join else asked), join
 
     def _fill(self, page, tab: _Tab, asked: list[FieldInfo]) -> bool:
-        """Fill in a part of the application. Returns whether there was something new in it."""
-        tab.applied, self.leading, self.reached = True, False, True
-        done = self._put_in(page, asked)
+        """Fill in a part of the application. Returns whether there was something new in it. Once some of it is filled in, the helper
+        presses nothing any more: a button called Apply could hand it in."""
+        tab.applied, self.leading = True, False
+        done = self._put_in(page, asked, self.seen)
         if done is None:
             return False
         filled, needs, outline = done
+        if filled:
+            self.front = id(page)
+        self.result["filled"] += filled
         self.result["needs_input"] += [n for n in needs if n not in self.result["needs_input"]]
         self._under_way(FILLED, page)
         if filled or needs:
@@ -271,13 +275,13 @@ class Helper:
 
     def _join(self, page, tab: _Tab, form: list[FieldInfo]) -> bool:
         """Fill in the form that makes you an account on their site. The password, the terms and the button are yours. It isn't the
-        application yet, so the way goes on after it, as it does after a sign-in."""
+        application, and isn't counted as it: the way goes on after it, as it does after a sign-in."""
         tab.joining = True
-        done = self._put_in(page, form)
+        done = self._put_in(page, form, self.seen_joining)
         _, needs, outline = done or (0, [], [])
         self._tell(page, f"Create your account on {host_of(page.url)}.",
                    "Job Tracker has filled in what it knows. Choose the password, fill in what else is outlined in orange, and press the button "
-                   f"yourself.{'' if self.reached else ' The application comes after that.'}", outline, needs=needs)
+                   f"yourself.{'' if self.result['filled'] else ' The application comes after that.'}", outline, needs=needs)
         self._after_the_door(tab)
         return done is not None
 
@@ -287,13 +291,13 @@ class Helper:
         self.handed_over = True
         tab.since = time.monotonic()
 
-    def _put_in(self, page, asked: list[FieldInfo]) -> tuple[int, list[str], list[str]] | None:
-        """Fill in the fields it hasn't seen yet. Returns how many, what's left for you, and where on the page that is, or None when
+    def _put_in(self, page, asked: list[FieldInfo], seen: set[tuple]) -> tuple[int, list[str], list[str]] | None:
+        """Fill in the fields it hasn't `seen` yet. Returns how many, what's left for you, and where on the page that is, or None when
         there was nothing new."""
-        fresh = [f for f in asked if _signature(page, f) not in self.seen]
+        fresh = [f for f in asked if _signature(page, f) not in seen]
         if not fresh:
             return None
-        self.seen.update(_signature(page, f) for f in fresh)
+        seen.update(_signature(page, f) for f in fresh)
         hands.decline_cookies(page)
         # Fields with something in them stay as they are; a list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
@@ -302,7 +306,6 @@ class Helper:
         filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
         r = self.result
-        r["filled"] += filled
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
         return filled, needs, [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]

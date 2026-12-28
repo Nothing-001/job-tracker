@@ -77,6 +77,7 @@ def test_each_form_with_a_password_is_judged_by_itself():
     named, change = box(1, "Join", "First name", "Email", "Password"), box(2, "Save", "Password", "New password", "Repeat new password")
     assert names(sign_up(SIGN_IN + SIGN_UP)) == names(SIGN_UP) and names(sign_up(named)) == names(named)
     assert sign_up(SIGN_IN) == sign_up(change) == []
+    assert sign_up(box(6, "Join our Talent Community Submit", "Full name", "Email", "Password")) == []
     for trusted in (False, True):  # past Apply, and at an address that says so
         assert application(SIGN_IN + SIGN_UP + named, f"{ACME}/apply/login", trusted, applied=True) == []
         assert names(application(SIGN_IN + IN_ONE, ACME, trusted, applied=False)) == names(IN_ONE)
@@ -429,6 +430,7 @@ STEP_1 = """<title>Register | Careers Marketplace</title><h1>Software Engineer (
   <h3>Work experience</h3><label for="job">Job Title</label><input id="job"><label for="firm">Company</label><input id="firm"><label for="what">Description</label><textarea id="what"></textarea>
   <label for="where">Location</label><input id="where"><label for="now">Is current position?</label><select id="now"><option>Select an option<option>Yes<option>No</select>
   <h3>Education details</h3><label for="school">School</label><input id="school"><label for="campus">Location</label><input id="campus">
+  <label for="ask">How would you store passwords?</label><input id="ask">
   <label for="cv">CV / Resume *</label><input id="cv" type="file"><label><input id="terms" type="checkbox" required> I agree to the terms *</label><button>Next</button></form>"""
 ASHA = {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000", "city": "Noida", "country": "India", "college": "Example University",
         "current_title": "Technology Intern"}
@@ -439,16 +441,18 @@ def test_an_application_that_wants_a_password_as_well_is_filled_in_and_the_passw
     pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": "<h1>Software Engineer (Freshers)</h1><button type='button' onclick=\"location='/Register'\">Apply now</button>",
              "careers.acme.test/Register": STEP_1,
              "careers.acme.test/review": "<h1>Software Engineer (Freshers)</h1><p>Step 4: review.</p><button type='button' onclick='window.pressed = 1'>Apply</button>"}
-    web, ctx, helper, result = helped(pages, ACME, profile=ASHA, answers=[{"question": "Password", "answer": "never this"}])
+    answers = [{"question": "Password", "answer": "never this"}, {"question": "How would you store passwords?", "answer": "Hashed"}]
+    web, ctx, helper, result = helped(pages, ACME, profile=ASHA, answers=answers)
     page = ctx.pages[0]
     assert page.evaluate("() => [email.value, first.value, last.value, phone.value, land.value, city.value, school.value, cv.files.length, terms.checked]") == [
         "asha@example.com", "Asha", "Verma", "+91 90000 00000", "India", "Noida", "Example University", 1, False]
     # Where the employer or the school is, it doesn't know, and "No" isn't what "Technology Intern" says.
     assert page.evaluate("() => [p1.value, p2.value, where.value, campus.value, now.value, state.value]") == ["", "", "", "", "Select an option", ""]
+    assert page.input_value("#ask") == "Hashed"  # a question about passwords isn't one
     assert (result["state"], web.sent) == ("filled", [])
     assert {"Password", "Password confirmation *", "State / Province / County *", "I agree to the terms *"} <= set(result["needs_input"])
     assert page.evaluate("() => [p1, p2, state].map(e => e.style.outline !== '')") == [True] * 3
-    page.evaluate("() => { p1.value = 'my own secret'; p2.type = 'text'; p2.value = 'my own secret' }")  # you type it, and have the page show it
+    page.evaluate("() => { for (const p of [p1, p2]) { p.type = 'text'; p.value = 'my own secret' } }")  # you type it, and have the page show it
     settle_again(helper, ctx)
     assert "secret" not in json.dumps(result) and "secret" not in str(fields(page, COMPANY))
     assert page.evaluate("() => [p1.value, p2.value]") == ["my own secret"] * 2
@@ -457,29 +461,50 @@ def test_an_application_that_wants_a_password_as_well_is_filled_in_and_the_passw
     assert page.evaluate("() => window.pressed") is None  # the last step is yours, whatever its button is called
 
 
-ACCOUNT = """<title>Acme careers</title><h2>Create Account</h2><div><label for="email">Email Address *</label><input id="email"></div>
+# In no form element, with a box to leave empty, one you can't see, and two that are just like the application's.
+ACCOUNT = """<title>Acme careers</title><h2>Create Account</h2><label>First name <input id="first"></label><label>Email <input id="email" type="email"></label>
   <div><label for="p1">Password *</label><input id="p1" type="password"></div><div><label for="p2">Verify New Password *</label><input id="p2" type="password"></div>
   <div><label for="trap">Enter website. This input is for robots only, do not enter if you're human.</label><input id="trap" name="website"></div>
   <div style="position:absolute;left:-9999px"><label for="away">Phone</label><input id="away"></div>
-  <button type="button" onclick="location='/job/ACME2016168/Software-Engineer?in=1'">Create Account</button>"""  # in no form element, with a box to leave empty and one you can't see
+  <button type="button" onclick="location='/job/ACME2016168/Software-Engineer?in=1'">Create Account</button>"""
+AT_THE_JOB = "location='/job/ACME2016168/Software-Engineer?in=1'"
 
 
 @in_a_browser
-@pytest.mark.parametrize("then", ["location='", "window.open('"])  # back at the job, in the same tab or in one of its own
+@pytest.mark.parametrize("then", [AT_THE_JOB, "window.open('/job/ACME2016168/Software-Engineer?in=1')", "location='/verify'"])
 def test_after_a_new_account_it_goes_on_to_the_application(helped, then):
+    """The site sends you back to the job, in the same tab, in one of its own, or after asking for a code that it emailed."""
     pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": """<h1>Software Engineer (Freshers)</h1>
                <button type="button" onclick="location = location.search ? '/apply/2016168' : '/account'">Apply now</button>""",
-             "careers.acme.test/account": ACCOUNT.replace("onclick=\"location='", f'onclick="{then}').replace("?in=1'", "?in=1')" if "open" in then else "?in=1'"),
-             "careers.acme.test/apply/2016168": FORM}
+             "careers.acme.test/account": ACCOUNT.replace(AT_THE_JOB, then), "careers.acme.test/apply/2016168": FORM,
+             "careers.acme.test/verify": f"<h1>Check your email</h1><label for='code'>Verification code *</label><input id='code'><button type='button' onclick=\"{AT_THE_JOB}\">Continue</button>"}
     web, ctx, helper, result = helped(pages, ACME, profile={**ASHA, "portfolio_url": "https://asha.example.com"})
     page = ctx.pages[0]
-    assert page.evaluate("() => [email.value, p1.value, p2.value, trap.value, away.value]") == ["asha@example.com", "", "", "", ""]
-    assert result["state"] == "waiting" and "Create your account on careers.acme.test" in result["note"] and "Choose the password" in result["note"]
+    assert page.evaluate("() => [first.value, email.value, p1.value, p2.value, trap.value, away.value]") == ["Asha", "asha@example.com", "", "", "", ""]
+    assert (result["state"], result["filled"]) == ("waiting", 0) and "Create your account on careers.acme.test" in result["note"] and "Choose the password" in result["note"]
     assert "Password * · Verify New Password *" in page.inner_text("#jt-banner")
     page.click("button")  # you choose one, and press the button
     settle_again(helper, ctx)
+    if page.url.endswith("/verify"):
+        page.click("button")
+        settle_again(helper, ctx)
     form = ctx.pages[-1]
     assert form.url.endswith("/apply/2016168") and filled_in(form) == ALL_OF_IT and (result["state"], web.sent) == ("filled", [])
+
+
+@in_a_browser
+def test_it_goes_on_in_the_tab_where_it_filled_something_in(helped):
+    """The next step can open in a tab of its own. A check there is announced, and one in the tab you've left isn't."""
+    gate = "<title>Just a moment...</title><p>Performing security verification</p>"
+    _, ctx, helper, result = helped({"careers.acme.test/job/ACME2016168/Software-Engineer": FORM, "careers.acme.test/next": FORM, "careers.acme.test/gate": gate}, ACME)
+    ctx.new_page().goto("http://careers.acme.test/next")
+    settle_again(helper, ctx)
+    ctx.pages[0].goto("http://careers.acme.test/gate")
+    settle_again(helper, ctx)
+    assert (result["state"], result["filled"]) == ("filled", 10)
+    ctx.pages[1].goto("http://careers.acme.test/gate")
+    settle_again(helper, ctx)
+    assert result["state"] == "waiting" and "whether you're a person" in result["note"]
 
 
 @in_a_browser

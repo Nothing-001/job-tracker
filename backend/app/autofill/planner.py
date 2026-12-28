@@ -55,7 +55,9 @@ YES_NO_KEYS = {"work_authorized", "needs_sponsorship", "willing_to_relocate"}
 # Fields a saved answer can go in: typed ones, and custom lists (the answer picks the option).
 TEXT_TYPES = {"text", "email", "tel", "url", "number", "textarea", "combobox", "listbox", ""}
 PLACEHOLDER_OPTION = re.compile(r"^\s*(select|choose|--|please)", re.I)
-_LEAVE_EMPTY = re.compile(r"\brobots? only\b|\b(?:leave|keep) (?:this |the )?(?:field |box |input )?(?:blank|empty)\b|\bdo not (?:enter|fill|complete)\b.{0,30}\bhuman", re.I)
+# "Leave this field blank", but not "LinkedIn URL (leave blank if you don't have one)".
+_LEAVE_EMPTY = re.compile(r"\brobots? only\b|\bif you(?:'|’)?(?:re| are) (?:a )?human\b"
+                          r"|^(?!.*\b(?:if|unless|when)\b).*\b(?:leave|keep) (?:(?:this|the) )?(?:field |box |input )?(?:blank|empty)\b", re.I)
 # A line of your CV: "Job title, Company, Location, From, To". That location is the employer's or the school's, not where you live.
 _CV_LINE = re.compile(r"^\W*(?:(?:job )?title|position|company|employer|organi[sz]ation|school|college|university|institution|degree|major|field of study)\W*$", re.I)
 _LOCATION = re.compile(r"^\W*location\W*$", re.I)
