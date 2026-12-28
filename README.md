@@ -12,8 +12,8 @@ A job-search manager with an AI assistant, for jobs in India. It finds openings 
 
 **Set it up** (once):
 
-1. On GitHub, press **Code → Download ZIP** and unpack it into a folder that OneDrive doesn't sync, or clone the repository.
-2. Double-click **Install Job Tracker.cmd** in that folder. It takes a few minutes, then opens http://localhost:8000. If Windows warns about a file from the internet, choose **More info → Run anyway**.
+1. On GitHub, press **Code → Download ZIP**. Right-click the ZIP, choose **Properties**, tick **Unblock** and press OK, or Windows asks about the app's files whenever it starts. Then unpack it into a folder that OneDrive doesn't sync. (Cloning the repository works too, and needs no unblocking.)
+2. Double-click **Install Job Tracker.cmd** in that folder. It takes a few minutes, then opens http://localhost:8000.
 3. Create your account. The first one owns this copy of the app. Everybody else runs a copy of their own.
 
 **Tell it about you** (about ten minutes):

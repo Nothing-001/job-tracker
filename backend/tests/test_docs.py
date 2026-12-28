@@ -35,7 +35,7 @@ def test_start_here_names_what_somebody_new_will_find():
     here = README.split("## Start here")[1].split("\n## ")[0]
     website = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "frontend/src").rglob("*.tsx"))
     files = {p.name for folder in (ROOT, ROOT / "scripts") for p in folder.iterdir()} | {"Start at login"}
-    by_others = {"You need", "Set it up", "Tell it about you", "Day to day:", "When you like it", "Code", "Download ZIP", "More info", "Run anyway"}
+    by_others = {"You need", "Set it up", "Tell it about you", "Day to day:", "When you like it", "Code", "Download ZIP", "Properties", "Unblock"}
     named = {part.strip(" :.") for bold in re.findall(r"\*\*(.+?)\*\*", here) for part in bold.split("→")} - {n.strip(" :.") for n in by_others}
     assert len(named) > 15 and [n for n in sorted(named) if n not in website and n not in files] == []
     assert f"{len(DEFAULT_IDS)} are ticked to begin with" in here

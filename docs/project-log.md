@@ -30,7 +30,10 @@ someone they should know how to use it" (#95).
 - **Before sharing:** no key, password or private file was ever committed (all 439 files of the history were searched), nor his email
   addresses, phone number, college or grades; only his GitHub address. What does go along is this log and the notes for Claude Code,
   which name and quote Kush.
-- **Not tried:** the whole way on another computer, with the downloads of Python and Node.js and Windows' warning about a downloaded file.
+- **A downloaded copy:** Windows marks every file that comes out of a downloaded ZIP, and asks before it starts the app from marked files
+  (tried with a stand-in for the start file: nothing ran until somebody answered). The mark stays, so it would ask at every start, at login too.
+  With **Unblock** ticked on the ZIP before unpacking, no file has the mark. The README says so.
+- **Not tried:** the whole way on another computer, with the downloads of Python and Node.js.
 - **Before autumn 2027:** Windows 11's yearly update of 2027 turns VBScript off unless somebody turns it on again
   ([Microsoft's answers](https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-frequently-asked-questions/4581478)).
   The app starts through `Start in background.vbs`, from the installer, after a restart and at login, so that needs another way by then.

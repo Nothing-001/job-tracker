@@ -42,7 +42,7 @@ for /l %%i in (1,1,60) do (
   curl.exe -sf -o nul -m 2 http://127.0.0.1:8000/api/health && goto up
   timeout /t 1 /nobreak >nul
 )
-echo It didn't start. Its log, backend\data\logs\api.log, says why.
+echo It didn't start. If Windows asks about a file, allow it. Otherwise its log, backend\data\logs\api.log, says why.
 pause
 exit /b 1
 :up
