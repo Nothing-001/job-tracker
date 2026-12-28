@@ -1,22 +1,28 @@
 """Start the form-filling browser for an application, and read back what it did."""
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import browser
-from ..access import Db, Me, owned
+from ..access import Db, Me, MyAI, owned
 from ..autofill import launch
 from ..config import get_settings
 from ..models import Application, ResumeVersion
 from ..owner import is_owner, require_owner
 from ..ratelimit import limiter
 from ..security import on_this_computer
+from ..services import assistant
 
 router = APIRouter(prefix="/api", tags=["apply"])
 
 
 class AutofillIn(BaseModel):
     resume_id: int | None = None
+
+
+class ApprovedIn(BaseModel):
+    id: int
+    answer: str = Field(min_length=1, max_length=10_000)
 
 
 class AutofillOut(BaseModel):
@@ -28,6 +34,9 @@ class AutofillOut(BaseModel):
     filled: int = 0
     needs_input: list[str] = []
     left_alone: list[str] = []
+    open: list[assistant.Open] = []  # of what needs you, the questions that the AI may draft an answer to
+    no_ai: bool = False  # the form wants to be told that no AI wrote your answers, so none is drafted
+    put_in: dict[str, str] = {}  # what came of the answers you approved, by the question's number: "in", or why it didn't go in
     posting_url: str | None = None  # the company's own posting, when the job's link led to a page that only lists it
     open_url: str | None = None  # where you can go on in your own browser: a site it doesn't open (LinkedIn), or that doesn't let it in
     error: str | None = None
@@ -72,6 +81,21 @@ def go_on(app_id: int, request: Request, db: Db, user: Me):
     """The form that the window asks about is the company's, you say: it may be filled in."""
     _here(request, db, user)
     return launch.go_on(owned(db, user, Application, app_id))
+
+
+@router.post("/applications/{app_id}/autofill/drafts", response_model=list[assistant.Draft])
+def draft_answers(app_id: int, request: Request, db: Db, user: Me, llm: MyAI):
+    """The AI's drafts for what the form still asks. You read them; nothing goes into the form."""
+    _here(request, db, user)
+    app = owned(db, user, Application, app_id)
+    return assistant.draft_answers(db, user, llm, app, [assistant.Open(**q) for q in launch.result(app).get("open", [])])
+
+
+@router.post("/applications/{app_id}/autofill/answers", response_model=AutofillOut)
+def approve_answer(app_id: int, body: ApprovedIn, request: Request, db: Db, user: Me):
+    """You've read this answer, and it may go into the form."""
+    _here(request, db, user)
+    return launch.approve(db, owned(db, user, Application, app_id), body.id, body.answer)
 
 
 @router.get("/applications/{app_id}/autofill", response_model=AutofillOut)

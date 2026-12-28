@@ -3,9 +3,11 @@ how it's going. The hand-over is a file: what to fill in goes one way, the resul
 time something changes."""
 
 import json
+import os
 import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from sqlalchemy import select
@@ -22,12 +24,19 @@ from ..services import files
 from ..services.filters import by_a_listing
 from ..services.sources import is_indian
 from ..user_settings import Profile, answers_of, profile_of
+from . import drafts
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+SILENT = 180.0  # seconds without a sign of life from the browser's process, which gives one every few seconds, or after a slow page
 
 
 def _result_file(app: Application) -> Path:
     return files.folder(app.user_id, "autofill") / f"{app.id}-result.json"
+
+
+def _approved_files(app: Application) -> Path:
+    """What the names of the files with your approved answers begin with: 12-approved-3.json is for the form's third question."""
+    return files.folder(app.user_id, "autofill") / f"{app.id}-approved-"
 
 
 def _yes_file(app: Application) -> Path:
@@ -83,6 +92,8 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
     profile = profile_of(db, user)
     _result_file(app).unlink(missing_ok=True)
     _yes_file(app).unlink(missing_ok=True)
+    for old in _approved_files(app).parent.glob(f"{_approved_files(app).name}*"):
+        old.unlink(missing_ok=True)
     _open_browser(app, _hand_over(db, user, app, url, profile, pdf))
     log_event(app, "autofill", f"Opened {host_of(url)} in a browser window to fill in the application form")
     db.commit()
@@ -133,6 +144,7 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "cover_letter": next((o.output.get("body") for o in written if o.kind == "cover_letter"), None),
         "result_path": str(_result_file(app)),
         "yes_path": str(_yes_file(app)),
+        "approved": str(_approved_files(app)),
         "profile_dir": str(s.data_path / "autofill-browser"),
         "headless": s.autofill_headless,
         "channel": browser.channel(),
@@ -161,11 +173,44 @@ def result(app: Application) -> dict:
     ("ended"). "none" before that."""
     try:
         now = json.loads(_result_file(app).read_text(encoding="utf-8"))
+        silent = time.time() - _result_file(app).stat().st_mtime
     except (OSError, ValueError):
         return {"state": "none"}
+    if silent > SILENT:  # the laptop was shut down with the window open, say
+        now["state"] = "ended"
     if _is_asking(now) and _yes_file(app).exists():  # you've answered, and it goes on at its next look
         now.update(state="looking", note="", asks=False)
     return now
+
+
+def is_open(app: Application) -> bool:
+    """Whether the window for this application is open right now."""
+    return result(app)["state"] not in ("none", "ended")
+
+
+def approve(db: Session, app: Application, number: int, answer: str) -> dict:
+    """You've read an answer to a question that the form still asks, and it may go in. It's kept with the application as well, so that
+    it's there when you fill in the form again."""
+    now = result(app)
+    asked = next((q for q in now.get("open", []) if q["id"] == number), None)
+    if asked is None:
+        raise Invalid("The form doesn't ask this any more.")
+    answer = answer.strip()
+    if asked["options"] and answer not in asked["options"]:
+        raise Invalid("Choose one of the form's own options.")
+    if not answer or drafts.leaves_a_gap(answer):
+        raise Invalid("Finish the answer first: it still has a gap in [brackets].")
+    if asked["most"] and len(answer) > asked["most"]:
+        raise Invalid(f"The form takes at most {asked['most']} characters here, and this has {len(answer)}.")
+    db.add(AIOutput(application_id=app.id, kind="screening_answer", input={"question": asked["question"], "resume_id": app.resume_version_id},
+                    output={"answer": answer, "notes": ""}))
+    db.commit()
+    if now["state"] != "ended":
+        file = _approved_files(app).with_name(f"{_approved_files(app).name}{number}.json")
+        part = file.with_suffix(".part")
+        part.write_text(json.dumps({"answer": answer}), encoding="utf-8")
+        os.replace(part, file)
+    return result(app)
 
 
 def _is_asking(now: dict) -> bool:

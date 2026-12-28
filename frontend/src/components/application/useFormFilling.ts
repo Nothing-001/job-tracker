@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import type { ApplicationDetail, AutofillResult } from '../../api'
 import { useAction, useLoad, usePolling } from '../../hooks'
@@ -16,7 +16,7 @@ export interface FillState {
 
 /** Filling the job's application form in a browser window on this computer: whether it can, starting it, and how it's going until
  * you close that window (FillCard shows that). */
-export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | 'resume_version_id'> | null, onStarted: () => void) {
+export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | 'resume_version_id' | 'filling'> | null, onStarted: () => void) {
   const { run, isBusy } = useAction()
   const { data: autofill } = useLoad(api.autofillStatus, 'quiet')
   const [fill, setFill] = useState<FillState | null>(null)
@@ -31,6 +31,14 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
     },
     failed: () => setFill((f) => f && { ...f, lost: true }),
   })
+
+  // You've come back to the page, or loaded it again, and the window is still open.
+  const isOpen = app?.filling ?? false
+  useEffect(() => {
+    if (!isOpen) return
+    setFill((f) => f ?? { message: '', warnings: [], now: null, lost: false })
+    watch()
+  }, [isOpen, watch])
 
   const blocked = !autofill
     ? 'Checking…'
@@ -62,5 +70,11 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
       setFill((f) => f && { ...f, now })
     }, 'go on')
 
-  return { fill, start, goOn, blocked, busy: isBusy('fill'), close: () => setFill(null) }
+  /** An answer to one of the form's questions that you've read: it goes into the form. */
+  const approve = async (id: number, answer: string) => {
+    const now = await api.approveAnswer(app!.id, id, answer)
+    setFill((f) => f && { ...f, now })
+  }
+
+  return { fill, start, goOn, draft: () => api.draftAnswers(app!.id), approve, blocked, busy: isBusy('fill'), close: () => setFill(null) }
 }

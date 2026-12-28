@@ -40,6 +40,7 @@ def _to_out(app: Application, model=ApplicationOut):
 def _detail(db: Session, app: Application) -> ApplicationDetail:
     data = _to_out(app, ApplicationDetail)
     data.unproven_form = launch.unproven_form(db, app)
+    data.filling = launch.is_open(app)
     return data
 
 

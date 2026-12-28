@@ -345,7 +345,22 @@ def connect_gmail(client, headers, google_fake) -> dict:
     return accts[-1]
 
 
-# ------------------------------------------------------------------ form filling, in a real browser
+# ------------------------------------------------------------------ form filling
+@pytest.fixture()
+def popen(monkeypatch):
+    """No browser's process starts: how it would have been called is kept instead."""
+    calls = []
+
+    class FakePopen:
+        def __init__(self, args, **kw):
+            calls.append((args, kw))
+
+    monkeypatch.setattr("app.autofill.launch.subprocess.Popen", FakePopen)
+    monkeypatch.setattr("app.browser.installed", lambda: True)
+    return calls
+
+
+# ------------------------------------------------------------------ the same in a real browser
 @pytest.fixture()
 def helped(monkeypatch, tmp_path):
     """Start the helper on a made-up web: helped(pages, url) gives the web, the window's pages, the helper and its result."""
@@ -362,7 +377,7 @@ def helped(monkeypatch, tmp_path):
         cv.write_bytes(b"%PDF-1.4 fake")
         payload = {"url": url, "company": COMPANY, "role": ROLE, "resume_pdf": str(cv), "cover_letter": None, "answers": [],
                    "profile": {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000"},
-                   "yes_path": str(tmp_path / "yes"), **more}
+                   "yes_path": str(tmp_path / "yes"), "approved": str(tmp_path / "approved-"), **more}
         result = runner.new_result(url)
         helper = runner.Helper(payload, result, lambda: None)
         helper.start(ctx.new_page())

@@ -58,6 +58,7 @@ class FieldInfo:
     box: int = 0  # the form or dialog it's in, numbered as they come; 0 when it's in none
     place: str = ""  # what that calls itself ("Subscribe to our newsletter"), or the text around a field that's in none
     hint: str = ""  # what stands in an empty box ("DD/MM/YYYY")
+    most: int = 0  # characters that it takes; 0 when it doesn't say
 
 
 @dataclass
@@ -75,6 +76,7 @@ class Action:
 class Plan:
     actions: list[Action] = field(default_factory=list)
     needs_input: list[str] = field(default_factory=list)
+    left: list[FieldInfo] = field(default_factory=list)  # the fields of those questions
     sensitive: list[str] = field(default_factory=list)
 
 
@@ -82,7 +84,7 @@ def _is_a_list(f: FieldInfo) -> bool:
     return f.tag in ("select", "listbox") or f.type in ("radio", "combobox")
 
 
-def _choice(f: FieldInfo) -> tuple[int, str] | None:
+def option_group(f: FieldInfo) -> tuple[int, str] | None:
     """The group of options that a field is one of: radio buttons, or two boxes that say Yes and No."""
     if f.type == "radio":
         return f.frame, f.group or f"#{f.idx}"
@@ -121,7 +123,7 @@ class _Planner:
         self.plan = Plan()
         self._choices: dict[tuple[int, str], list[FieldInfo]] = {}
         for f in fields:
-            if group := _choice(f):
+            if group := option_group(f):
                 self._choices.setdefault(group, []).append(f)
         self._answered: set[tuple[int, str]] = set()  # the groups already dealt with
         self._in_cv = False  # among the fields of a line of your CV
@@ -155,7 +157,7 @@ class _Planner:
             self._leave(f)
         elif f.type == "file":
             self._file(f, key)
-        elif group := _choice(f):
+        elif group := option_group(f):
             self._one_of(group, f, key)
         elif f.type == "checkbox":
             self._checkbox(f, key)
@@ -194,9 +196,12 @@ class _Planner:
     def _ask_for(self, f: FieldInfo, needed: bool) -> None:
         if needed and self._label(f) not in self.plan.needs_input:
             self.plan.needs_input.append(self._label(f))
+            self.plan.left.append(f)
 
     # -------------------------------------------------------------- one method per kind of field
     def _file(self, f: FieldInfo, key: str | None) -> None:
+        if f.value:
+            return  # you've attached one
         if key == "resume" and self.resume_pdf:
             self._do(f, "upload", self.resume_pdf, key)
         else:

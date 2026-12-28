@@ -71,7 +71,9 @@ test('a job that two sites list is one row, until you say that they are two jobs
   await expect(page.getByRole('button', { name: 'more listing' })).toHaveCount(0)
 })
 
-const NOTHING_YET = { state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], posting_url: null, open_url: null, error: null }
+const NOTHING_YET = {
+  state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], open: [], no_ai: false, put_in: {}, posting_url: null, open_url: null, error: null,
+}
 
 /** An application whose form can be filled in, as on the laptop. Returns its id. */
 async function fillable(page: Page, job_url: string): Promise<number> {
@@ -106,6 +108,53 @@ test('a form that only a listing leads to says so, and is filled in once you say
   await card.getByRole('button', { name: "It's theirs, fill it in" }).click()
   await expect(card).toContainText('Filled 5 fields so far')
   await expect(card.getByRole('button', { name: "It's theirs, fill it in" })).toHaveCount(0)
+})
+
+test('the AI drafts what a form still asks, and what you have read and changed goes in', async ({ page }) => {
+  await logIn(page)
+  const id = await fillable(page, LISTING)
+  const why = { id: 1, question: 'Why do you want to work at Acme?', options: [], long: true, most: 300 }
+  const python = { id: 2, question: 'Do you have experience with Python?', options: ['Yes', 'No'], long: false, most: 0 }
+  const rating = { id: 3, question: 'Codeforces rating', options: [], long: false, most: 0 }
+  let now: object = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Codeforces rating *'], open: [why, python, rating] }
+  const approved: unknown[] = []
+  await page.route(`**/api/applications/${id}`, async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), filling: true } }))
+  await page.route(`**/api/applications/${id}/autofill`, (route) => route.fulfill({ json: now }))
+  await page.route(`**/api/applications/${id}/autofill/drafts`, (route) => route.fulfill({ json: [
+    { id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'] },
+    { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [] },
+  ] }))
+  await page.route(`**/api/applications/${id}/autofill/answers`, (route) => {
+    approved.push(route.request().postDataJSON())
+    return route.fulfill({ json: now })
+  })
+  await page.goto(`/applications/${id}`) // the window is still open, so the card is there without pressing anything
+  const card = page.locator('.autofill-card')
+  await expect(card).toContainText('Filled 7 fields so far')
+  await card.getByRole('button', { name: 'Draft 3 answers' }).click()
+  await expect(card).toContainText('From your resume or facts: “Built a compiler in C++”')
+  await expect(card).toContainText('Not on your resume or in your facts: Initech.')
+  await expect(card).toContainText('For the others, neither your resume nor your facts say an answer.')
+  await expect(card.getByRole('button', { name: /^Draft/ })).toHaveCount(0)
+  expect(approved).toEqual([]) // nothing goes in by itself
+
+  const answer = card.getByLabel('Why do you want to work at Acme?')
+  await answer.fill('I like your compilers.')
+  await page.waitForTimeout(2500) // the window reports every two seconds, and leaves what you're writing alone
+  await expect(answer).toHaveValue('I like your compilers.')
+  await card.locator('.open-question', { hasText: 'Acme' }).getByRole('button', { name: 'Put it in' }).click()
+  await expect(card).toContainText('On its way into the form…')
+  expect(approved).toEqual([{ id: 1, answer: 'I like your compilers.' }])
+  now = { ...now, filled: 8, open: [python, rating], put_in: { 1: 'in' } }
+  await expect(answer).toHaveCount(0)
+  await card.getByRole('button', { name: 'Put it in' }).click()
+  now = { ...now, put_in: { 1: 'in', 2: "The form didn't take it. Copy it there yourself." } }
+  await expect(card).toContainText("The form didn't take it. Copy it there yourself.")
+  await expect(card.getByRole('button', { name: 'Put it in' })).toBeEnabled()
+
+  now = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Why Acme? *'], no_ai: true }
+  await expect(card).toContainText('This form wants to be told that no AI wrote your answers, so Job Tracker drafts none here.')
+  await expect(card.getByRole('button', { name: /^Draft|^Put/ })).toHaveCount(0)
 })
 
 test('while the window fills in a form, the page says what it is doing and when it is your turn', async ({ page }) => {

@@ -4,7 +4,7 @@ browser takes that as "submit this form"."""
 
 import re
 
-from .page import Click
+from .page import Click, FieldInfo
 from .planner import Plan
 from .questions import pick_option, to_search_for
 
@@ -153,6 +153,24 @@ def choose(frame, loc, says: list[tuple[str, str]]) -> None:
     if is_input:
         loc.fill("")
     raise LookupError(f"no option says {says[0][0]!r}")
+
+
+def options_of(page, f: FieldInfo) -> list[str]:
+    """What a list that the site draws itself offers: it's opened, read, and closed again. Closed without Escape where that will do: in a
+    dialog, Escape can take the whole form away."""
+    options = page.frames[f.frame].locator(_OPTION)
+    loc = page.frames[f.frame].locator(f'[data-jt-idx="{f.idx}"]')
+    try:
+        click_safely(loc, timeout=2500)
+        texts = _option_texts(options, 1500)
+        for close in (lambda: loc.evaluate("el => el.blur()"), lambda: click_safely(loc, timeout=1500), lambda: press_key(loc, "Escape")):
+            close()
+            page.wait_for_timeout(150)
+            if not options.count():
+                break
+        return texts
+    except Exception:
+        return []
 
 
 def carry_out(page, plan: Plan) -> tuple[int, list[str]]:

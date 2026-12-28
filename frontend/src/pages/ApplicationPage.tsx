@@ -90,7 +90,7 @@ function Details({ id }: { id: number }) {
       </div>
 
       {filling.fill && (
-        <FillCard fill={filling.fill} company={app.company} onClose={filling.close} onTheirs={filling.goOn}
+        <FillCard fill={filling.fill} company={app.company} onClose={filling.close} onTheirs={filling.goOn} onDraft={filling.draft} onApprove={filling.approve}
           onSubmitted={app.status === 'wishlist' ? () => setStatus('applied') : undefined}
           onOwnLink={filling.fill.now?.posting_url === app.job_url ? undefined : (job_url) => run(() => save({ job_url }), 'link')} />
       )}

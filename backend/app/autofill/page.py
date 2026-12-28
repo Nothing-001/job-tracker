@@ -82,6 +82,15 @@ FIELDS_JS = r"""
   };
   // "Verify New Password *", not "How would you store passwords?".
   const isPassword = t => /^\W*(\S+ ){0,3}pass ?(word|code|phrase)( \S+){0,2}\W*$/i.test(t) && !t.includes('?');
+  // What a list that you type into shows as chosen: beside the box, which is empty again (React Select).
+  const chosenBeside = el => {
+    for (let at = el.parentElement, n = 0; at && n < 6; at = at.parentElement, n++) {
+      if (at.querySelectorAll('input:not([type="hidden"]):not([aria-hidden="true"]), select, textarea').length > 1) return '';
+      const chosen = at.querySelector('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="multiValue" i], [data-automation-id="selectedItem"]');
+      if (chosen) return textOf(chosen);
+    }
+    return '';
+  };
   // Native fields, plus custom dropdowns: a button that opens a list (Workday) or a non-input combobox.
   let i = 0;
   for (const el of every('input, textarea, select, button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(textarea)')) {
@@ -139,14 +148,15 @@ FIELDS_JS = r"""
     const required = el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label);
     let value;
     if (type === 'checkbox' || type === 'radio') value = el.checked ? 'checked' : '';
-    else if (type === 'file') value = '';
+    else if (type === 'file') value = el.files.length ? 'attached' : '';
     else if (type === 'password') value = el.value ? 'set' : '';
     else if (listbox) value = own;  // the chosen option's text, or a placeholder such as "Select One"
     else if (tag === 'select') value = el.value && el.selectedOptions.length ? clean(el.selectedOptions[0].text) : '';  // the same
-    else value = el.value || '';
+    else value = el.value || (type === 'combobox' ? chosenBeside(el) : '');
     const box = boxOf(el);
     out.push({idx: i, tag, type, name: el.name || '', id: el.id || '', label: label.slice(0, 300), required, options, group, option_label: optionLabel,
-              value, box: box.n, place: box.n ? box.words : around(el), hint: clean(el.getAttribute('placeholder')).slice(0, 100)});
+              value, box: box.n, place: box.n ? box.words : around(el), hint: clean(el.getAttribute('placeholder')).slice(0, 100),
+              most: el.maxLength > 0 ? el.maxLength : 0});
     i++;
   }
   return {at: location.href, all: out};

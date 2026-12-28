@@ -1,5 +1,19 @@
 import { get, post } from './client'
 
+/** A question that the form still asks, and that the AI may draft an answer to. */
+export interface OpenQuestion {
+  id: number
+  question: string
+  options: string[]
+  long: boolean // a box for more than a line
+  most: number // characters that it takes; 0 when it doesn't say
+}
+export interface AnswerDraft {
+  id: number
+  answer: string
+  quote: string // the words on your resume or in your facts that back it; '' when it's that they don't name the company
+  unbacked: string[] // names and numbers in it that neither of them has
+}
 export interface AutofillResult {
   /** What the browser window is doing: finding the way to the form, waiting for you (note says for what), or filling each step as you
    * reach it. 'none' until it has opened, 'ended' once it's closed. */
@@ -10,6 +24,12 @@ export interface AutofillResult {
   filled: number
   needs_input: string[]
   left_alone: string[]
+  /** Of what needs you, the questions that the AI can draft an answer to. */
+  open: OpenQuestion[]
+  /** The form wants to be told that no AI wrote your answers, so none is drafted. */
+  no_ai: boolean
+  /** What came of the answers you approved, by the question's number: "in", or why it didn't go in. */
+  put_in: Record<string, string>
   /** The company's own posting, when the job's link led to a page that only lists it. */
   posting_url: string | null
   /** Where you can go on in your own browser: a site the window doesn't open (LinkedIn), or that doesn't let it in. */
@@ -29,4 +49,6 @@ export const autofillApi = {
     post<{ started: boolean; message: string; warnings: string[] }>(`/api/applications/${appId}/autofill`, { resume_id }),
   autofillResult: (appId: number) => get<AutofillResult>(`/api/applications/${appId}/autofill`),
   autofillGoOn: (appId: number) => post<AutofillResult>(`/api/applications/${appId}/autofill/go-on`),
+  draftAnswers: (appId: number) => post<AnswerDraft[]>(`/api/applications/${appId}/autofill/drafts`),
+  approveAnswer: (appId: number, id: number, answer: string) => post<AutofillResult>(`/api/applications/${appId}/autofill/answers`, { id, answer }),
 }

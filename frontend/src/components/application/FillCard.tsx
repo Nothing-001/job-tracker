@@ -3,7 +3,8 @@ import { plural, siteOf } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
-import type { FillState } from './useFormFilling'
+import { OpenQuestions } from './OpenQuestions'
+import type { FillState, useFormFilling } from './useFormFilling'
 
 interface Props {
   fill: FillState
@@ -11,13 +12,16 @@ interface Props {
   onClose: () => void
   /** The form it asks about is the company's: it may be filled in. */
   onTheirs: () => void
+  /** The AI drafts answers to what's still open, and one that you've read goes into the form. */
+  onDraft: ReturnType<typeof useFormFilling>['draft']
+  onApprove: ReturnType<typeof useFormFilling>['approve']
   onSubmitted?: () => void
   /** Keeps the company's own posting as the application's link, in place of the page that only listed the job. */
   onOwnLink?: (url: string) => void
 }
 
 /** How the form-filling browser is doing: on its way to the form, waiting for you, or what it has filled in and left for you. */
-export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnLink }: Props) {
+export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove, onSubmitted, onOwnLink }: Props) {
   const { now } = fill
   const ended = now?.state === 'ended'
   return (
@@ -76,6 +80,11 @@ export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnL
                 <Link to="/settings?tab=answers">Saved answers</Link> in the words the form asks it.
               </span>
             </div>
+          )}
+          {now.no_ai ? (
+            <div className="info-box">This form wants to be told that no AI wrote your answers, so Job Tracker drafts none here.</div>
+          ) : (
+            now.open.length > 0 && <OpenQuestions questions={now.open} putIn={now.put_in} ended={ended} onDraft={onDraft} onApprove={onApprove} />
           )}
           {now.left_alone.length > 0 && (
             <div className="muted small-text">

@@ -101,6 +101,16 @@ class AnswerOut(_Out):
     notes: str = ""
 
 
+class FormAnswer(_Out):
+    number: int
+    answer: str = ""  # nothing, when neither the resume nor the facts say it
+    quote: str = ""  # the words that do
+
+
+class FormAnswers(_Out):
+    answers: list[FormAnswer] = []
+
+
 class FocusTopic(_Out):
     topic: str
     why: str = ""

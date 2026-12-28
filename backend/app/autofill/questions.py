@@ -169,6 +169,8 @@ def date_as(iso: str, kind: str, *says: str) -> str | None:
 def match_answer(label: str, answers: list[dict], least: float = 0.5) -> str | None:
     """Best saved answer for a question: same words, or the saved question contained in the label. `least`: how alike they have to be, 1 for
     the very same words. Your 10th class never answers for your 12th."""
+    if same := next((a["answer"] for a in answers if a.get("question") == label and a.get("answer")), None):
+        return same
     lt = set(tokens(_CLASSES.sub(" ", label)))
     if not lt:
         return None

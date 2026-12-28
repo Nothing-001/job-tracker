@@ -301,18 +301,6 @@ def test_blocked_hosts():
 
 
 # ------------------------------------------------------------------ endpoint
-@pytest.fixture()
-def popen(monkeypatch):
-    calls = []
-
-    class FakePopen:
-        def __init__(self, args, **kw):
-            calls.append((args, kw))
-
-    monkeypatch.setattr("app.autofill.launch.subprocess.Popen", FakePopen)
-    return calls
-
-
 def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     app.dependency_overrides[get_llm] = lambda: FakeLLM()
     monkeypatch.setattr("app.browser.installed", lambda: True)

@@ -35,6 +35,7 @@ from ..job_pages import (
     takes_applications,
 )
 from . import forms, hands
+from .left_to_you import LeftToYou
 from .page import Click, Gist, clicks, fields, gist
 from .planner import FieldInfo, plan_fill
 from .questions import PLACEHOLDER_OPTION
@@ -50,7 +51,7 @@ LOOKING, WAITING, FILLED, ENDED = "looking", "waiting", "filled", "ended"
 
 def new_result(url: str) -> dict:
     return {"ok": False, "state": LOOKING, "note": "", "asks": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [],
-            "url": url, "posting_url": None, "open_url": None, "error": None}
+            "open": [], "no_ai": False, "put_in": {}, "url": url, "posting_url": None, "open_url": None, "error": None}
 
 
 @dataclass
@@ -105,7 +106,10 @@ class Helper:
         self.seen: set[tuple] = set()  # the application's fields that it has dealt with
         self.seen_joining: set[tuple] = set()  # those of a form for a new account, which can have the very same boxes
         self.asking: tuple[int, str] | None = None  # the tab and the site of the form it asks about
+        self.last_sign = 0.0
+        self.left: list[FieldInfo] = []  # the fields that it has just left to you
         self.yes = Path(payload["yes_path"]) if payload.get("yes_path") else None  # there once you've said that it's theirs
+        self.leftover = LeftToYou(self.company, result, save, _signature, payload.get("approved"))
 
     # -------------------------------------------------------------- telling you
     def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False,
@@ -195,6 +199,7 @@ class Helper:
             return False
         now = gist(page)
         there = fields(page, self.company)
+        put_in = self.leftover.look(page, there, tab.sure)
         if forms.is_bot_check(now):
             self._tell(page, f"{host} wants to know whether you're a person.",
                        "Answer it yourself: Job Tracker goes on after that. If it keeps asking, apply in your own browser.", open_url=page.url)
@@ -203,7 +208,7 @@ class Helper:
         asked, join = self._forms_on(page, tab, there)
         signing_in = forms.is_sign_in(page.url, now, there, asked or join)
         if asked and not signing_in and (tab.sure or self._said_yes(page, tab)):
-            return self._fill(page, tab, asked)
+            return self._fill(page, tab, asked) or put_in
         if self.front != id(page):
             return False
         if signing_in:
@@ -267,7 +272,7 @@ class Helper:
         if filled:
             self.front = id(page)
         self.result["filled"] += filled
-        self.result["needs_input"] += [n for n in needs if n not in self.result["needs_input"]]
+        self.leftover.add(page, [f for f in self.left if f.label in needs], asked)
         self._under_way(FILLED, page)
         if filled or needs:
             hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
@@ -306,6 +311,7 @@ class Helper:
         plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"), bool(p.get("at_home")))
         filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
+        self.left = plan.left + [f for f in fresh if f.label in failed and f not in plan.left]
         r = self.result
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
@@ -411,6 +417,12 @@ class Helper:
         if c.link and not same_link(c.url, was):  # a dead press: open where the link leads
             self._open(page, c.url)
 
+    def alive(self) -> None:
+        """A sign of life for the app, which can't tell otherwise whether the window is still open (launch.SILENT)."""
+        if time.monotonic() - self.last_sign > 10:
+            self.last_sign = time.monotonic()
+            self.save()
+
     # -------------------------------------------------------------- the whole run
     def start(self, page) -> None:
         self.tabs[id(page)] = _Tab(sure=bool(self.payload.get("yours")))
@@ -419,6 +431,7 @@ class Helper:
     def look_around(self, ctx) -> bool:
         """One look at every tab. Returns whether something was done in one of them."""
         done = False
+        self.leftover.only_on(ctx.pages)
         for page in list(ctx.pages):
             try:
                 done = self.look(page) or done
@@ -440,6 +453,7 @@ class Helper:
         """Until you close the window: lead and fill, in every tab."""
         while ctx.pages:
             self.look_around(ctx)
+            self.alive()
             time.sleep(LEADING_EVERY if self.leading else WATCHING_EVERY)
 
 
