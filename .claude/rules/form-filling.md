@@ -33,6 +33,17 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   password box.
 - **What a box says about itself counts:** one "for robots only" is left empty, "Location" in a line of the CV is the employer's or the
   school's, and an option inside the value must be a word of its own ("No" isn't in "Technology").
+- **What a question asks for** is decided in `questions.py`, by its label; `planner.py` then takes your detail for it, or else a saved answer.
+  A wrong answer is worse than none (#96: whether Kush may work in the United States had been answered with what's true in India, and his
+  12th-class percentage with his CGPA). So: a yes-or-no question never gets a name or a company; "If yes, …" is about another answer; whether
+  he may work somewhere is answered only when the job is known to be in India (`at_home`) or the question names India, and a question that
+  names authorization and then sponsorship asks two things; a city is picked by its own name (Greater Noida isn't Noida), and his state or
+  country never stands in for it; the 10th and the 12th class are kept apart; a saved answer goes into a list or a choice only for the same question, and only when one option says it. Before you
+  widen a rule, put the wording that it must not match into `test_what_a_label_asks_for`.
+- **What's about him as a person** (gender, date of birth, marital status…) goes only into a form that insists on it. ID numbers, codes a site
+  sends, terms and passwords never do (Kush, 29 Dec: "fill everything necessary except the passwords").
+- **Lists that a site draws itself** are read before anything is typed into them, because typing hides options (`hands.choose`). Greenhouse
+  puts an `aria-hidden` box beside each list, for the browser to insist on: `page.py` skips those.
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
   in a row agree. So a way on to the company's own page comes before the question about a stranger's form, and Apply before a sign-up

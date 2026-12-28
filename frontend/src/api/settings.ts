@@ -5,8 +5,14 @@ export interface Profile {
   last_name: string
   email: string
   phone: string
+  street: string
   city: string
+  state: string
+  postal_code: string
   country: string
+  citizenship: string // a country
+  gender: '' | 'Male' | 'Female' | 'Other' // this and the next go only into a form that insists on them
+  birth_date: string // 2005-03-04, or ''
   linkedin_url: string
   github_url: string
   portfolio_url: string

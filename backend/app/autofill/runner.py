@@ -36,7 +36,8 @@ from ..job_pages import (
 )
 from . import forms, hands
 from .page import Click, Gist, clicks, fields, gist
-from .planner import PLACEHOLDER_OPTION, FieldInfo, plan_fill
+from .planner import FieldInfo, plan_fill
+from .questions import PLACEHOLDER_OPTION
 from .way import Step, next_step
 
 PATIENCE = 15.0  # how long a page gets to show its form or a way there: some draw it many seconds after loading
@@ -302,7 +303,7 @@ class Helper:
         # Fields with something in them stay as they are; a list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
         p = self.payload
-        plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"))
+        plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"), bool(p.get("at_home")))
         filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
         r = self.result

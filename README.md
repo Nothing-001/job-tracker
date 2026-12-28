@@ -61,7 +61,7 @@ The rest of this page is the manual, to look things up in.
 
 - **It never submits an application.** Form filling stops at a filled form in a window you control. It doesn't solve CAPTCHAs and doesn't automate LinkedIn, Naukri, Indeed or Glassdoor. On other job boards whose terms forbid automated tools, it opens the page and leaves the pressing to you.
 - **It reads careers sites politely.** Before reading a careers website (Workday, Eightfold, Oracle and other company careers sites, amazon.jobs, Workable, RSS feeds, imported links) it checks that site's `robots.txt` and leaves alone anything the site asks automated tools not to read; those show as **Opted out**, with a link so you can set up the site's own job alerts. It spaces out requests to each site and honours `Crawl-delay`; different sites are read side by side, so a slow or busy one doesn't hold up the rest. When a site says it's getting too many requests, the app waits as long as the site asks and tries once more, then leaves it alone for at least 10 minutes. A site that answers with a bot check (Cloudflare's "Just a moment..." page and the like) is skipped for six hours. On Workday's servers it doesn't count against the other companies until three in a row have answered with one; then that whole group waits. The app never tries to get past one. These waits are kept in `backend/data/site-waits.json`, so a restart keeps to them, and so does every program that reads sites (`check_sources` below). These rules are built into the part of the app that makes the requests, so they hold for every source. The job APIs that Greenhouse, Lever, Ashby, SmartRecruiters, Adzuna, Jooble, JSearch, SerpApi, Apify, Himalayas and Hacker News publish for programs are used as their documentation describes, and feeds that ask for a credit (Himalayas, Remote OK, Jobicy, We Work Remotely, Arbeitnow) get one next to their jobs, with links to their listings.
-- **It never guesses about you.** Screening answers (notice period, CTC, work authorisation, relocation) come only from your saved profile and answers. Gender, ethnicity, disability, date of birth and ID-number questions are never filled.
+- **It never guesses about you.** What goes into a form (address, notice period, CTC, work authorisation, relocation) comes only from your saved details and answers. Gender and date of birth go only into a form that insists on them. So does what else a form asks about you as a person, such as ethnicity, disability or marital status, and only with an answer you saved for that very question. Passwords, ID numbers, codes that a site sends you and boxes that accept terms are always left to you.
 - **It never emails anyone on its own.** Every email is a draft until you press Send and confirm, and pressing Send twice still sends it once. It only writes to people you added or who emailed you, and at most `OUTREACH_DAILY_LIMIT` (20) a day.
 - **The AI only uses what's in your resume.** It may reword, reorder and choose emphasis. It never invents skills, projects or numbers; where a number would help, it writes a placeholder like `[X%]`. Requirements you don't meet come back as gaps. These are instructions to the model, not guarantees, so read what it writes before you use it.
 
@@ -255,9 +255,11 @@ On Adzuna and Jooble, each check searches at most 3 roles × 2 places (6 searche
 
 **What it fills in:**
 
-- your profile (name, contact details, links, education, notice period, CTC, yes/no questions)
-- matching saved answers, plus screening answers generated for this application
-- the resume version's PDF and the latest cover letter
+- your details (name, contact, address, citizenship, links, education, notice period, CTC, yes/no questions)
+- matching saved answers, plus screening answers generated for this application. In a list or a choice, only when the form asks the same question
+- your resume as a PDF and the latest cover letter: the version chosen for this application, or your newest one when none is
+
+**A question gets only the answer it asks for.** Your details say that you may work in India, so for a job elsewhere, or a question about another country, that's left to you. Your total experience isn't your experience in Java. Your 12th-class marks come only from an answer you saved for the 12th class. When two options could be meant, neither is picked.
 
 That includes custom dropdowns: Workday's buttons that open a list, and boxes where you type to pick an option. Your details go into the application, and into the form that makes you an account for it. Never into a newsletter or search box, a comment, a sign-in, or a job blog's "check my resume".
 
@@ -436,6 +438,7 @@ backend/app/
     webpush.py / notify.py  encrypted notifications to your devices
   autofill/            launch (opens the browser in its own process), runner (finds the way, fills, waits for you), page (reads a
                        page), way (the next step) and forms (which boxes are the application), hands (presses and types), planner
+                       (what goes where), questions (what a label asks for, and which option says the same)
   routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, overview,
                        notifications, ranking. Routes read the request and shape the answer; the work is in services/,
                        which know nothing about requests (tests/test_layers.py checks both)

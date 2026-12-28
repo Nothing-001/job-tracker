@@ -104,6 +104,7 @@ FIELDS_JS = r"""
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
     const typed = tag === 'textarea' || (tag === 'input' && !['file', 'checkbox', 'radio'].includes(type));
     if (typed && el.getBoundingClientRect().right + window.scrollX <= 0) continue;  // off the page: what you can't see, you can't check
+    if (typed && el.getAttribute('aria-hidden') === 'true') continue;  // not for you: Greenhouse has one beside each list, for the browser to insist on
     let label = '';
     if (el.id) { const l = root.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = textOf(l); }
     if (!label && el.getAttribute('aria-labelledby')) label = el.getAttribute('aria-labelledby').split(/\s+/).map(id => textOf(root.getElementById(id))).join(' ');
@@ -114,6 +115,8 @@ FIELDS_JS = r"""
     let question = '';
     if (part) { const q = part.querySelector('legend, .application-label, label, .label, .text'); if (q) question = textOf(q); }
     if (!label && listbox) label = question || clean(el.getAttribute('aria-label'));
+    const own = listbox ? textOf(el) : '';  // "Citizenship * Select an option": its name can have what it shows in it, which changes
+    if (own && label !== own && label.endsWith(own)) label = clean(label.slice(0, -own.length));
     if (!label) label = question || clean(el.getAttribute('placeholder')) || clean(root.host && root.host.getAttribute('label'));
     // A password is yours alone and never read, also while the site shows it as plain text: it was seen as one before, or says so.
     if (tag === 'input' && type === 'text' && (el.hasAttribute('data-jt-secret') || isPassword(label) || /pass(word|code|phrase)/i.test(`${el.name} ${el.id}`)))
@@ -138,12 +141,12 @@ FIELDS_JS = r"""
     if (type === 'checkbox' || type === 'radio') value = el.checked ? 'checked' : '';
     else if (type === 'file') value = '';
     else if (type === 'password') value = el.value ? 'set' : '';
-    else if (listbox) value = textOf(el);  // the chosen option's text, or a placeholder such as "Select One"
+    else if (listbox) value = own;  // the chosen option's text, or a placeholder such as "Select One"
     else if (tag === 'select') value = el.value && el.selectedOptions.length ? clean(el.selectedOptions[0].text) : '';  // the same
     else value = el.value || '';
     const box = boxOf(el);
     out.push({idx: i, tag, type, name: el.name || '', id: el.id || '', label: label.slice(0, 300), required, options, group, option_label: optionLabel,
-              value, box: box.n, place: box.n ? box.words : around(el)});
+              value, box: box.n, place: box.n ? box.words : around(el), hint: clean(el.getAttribute('placeholder')).slice(0, 100)});
     i++;
   }
   return {at: location.href, all: out};
