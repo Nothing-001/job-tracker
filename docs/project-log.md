@@ -45,6 +45,8 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
   attached himself isn't replaced any more. A resume without headings couldn't be made into a PDF. Groq's error texts named his account's number, in the log and on the screen.
 - **Eleven more questions about an address or a name** are recognised ("Home Address (Street, City, State, Zip)", "Preferred Name"): of 1,558 things that the 128 forms insist on, 1,075
   are filled in with every detail given.
+- **Overlooked until it was live:** Settings → Facts for the AI said "It is never put into an application form", which the long answers had made untrue. It turned up when the user guide, which
+  said the same, was brought up to date (#98). When a rule changes, look for the words about it before the merge.
 - **Not tried:** filling in a real employer's form.
 
 ## 29 Dec 2026, early morning: everything a form insists on
