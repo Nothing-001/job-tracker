@@ -91,6 +91,14 @@ def test_free_backup_limits_and_sizes(monkeypatch):
         groq().complete_json("sys", "x" * 30000, {})
 
 
+def test_an_error_doesnt_name_your_account(monkeypatch):
+    """Groq puts its number into what it says of a limit, and that goes into the log and onto the screen."""
+    Replies(monkeypatch, (429, {"error": {"message": "Rate limit reached for model `qwen` in organization `org_01abc9` service tier `on_demand` on requests per day"}}, {"retry-after": "3600"}))
+    with pytest.raises(LLMLimitError) as e:
+        groq().complete_json("sys", "prompt", {})
+    assert "org_" not in str(e.value) and "model `qwen` service tier" in str(e.value)
+
+
 def test_free_backup_drops_options_a_model_does_not_take(monkeypatch):
     r = Replies(monkeypatch, (400, {"error": {"message": "response_format json_object is not supported"}}, {}),
                 ok('{"b": 2}'))

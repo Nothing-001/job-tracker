@@ -20,7 +20,8 @@ paths:
 - **Say each thing once.** A route asks for `Db`, `Me` and `AnyAI` or `MyAI` (`access.py`). A feature asks the AI with
   `llm.ask(system, prompt, Shape, task)`; the shape (`ai_models.py`) also makes the schema that's sent. A source reader uses
   `get_json`, `get_xml` and the helpers in `sources/base.py`. A column's type comes from its annotation (`db.Base`). Work
-  that runs in the background takes its turn through `services/background.py`. A round still ahead of you is
+  that runs in the background takes its turn through `services/background.py`, except the thread that follows a form's window
+  (`form_answers.follow`): it lives as long as the window, and a check would have to wait for it. A round still ahead of you is
   `pipeline.STILL_ON`, for the Upcoming page, the board, the morning summary and the calendar alike.
 - **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
   about requests, and site readers never touch the database. A service says what went wrong with `app/errors.py`.

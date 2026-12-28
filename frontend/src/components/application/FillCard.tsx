@@ -3,7 +3,8 @@ import { plural, siteOf } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
-import type { FillState } from './useFormFilling'
+import { OpenQuestions } from './OpenQuestions'
+import type { FillState, useFormFilling } from './useFormFilling'
 
 interface Props {
   fill: FillState
@@ -11,15 +12,20 @@ interface Props {
   onClose: () => void
   /** The form it asks about is the company's: it may be filled in. */
   onTheirs: () => void
+  /** An answer of the AI's that you've read goes into the form, and it's asked again for what it couldn't answer. */
+  onApprove: ReturnType<typeof useFormFilling>['approve']
+  onAskAgain: ReturnType<typeof useFormFilling>['askAgain']
   onSubmitted?: () => void
   /** Keeps the company's own posting as the application's link, in place of the page that only listed the job. */
   onOwnLink?: (url: string) => void
 }
 
 /** How the form-filling browser is doing: on its way to the form, waiting for you, or what it has filled in and left for you. */
-export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnLink }: Props) {
+export function FillCard({ fill, company, onClose, onTheirs, onApprove, onAskAgain, onSubmitted, onOwnLink }: Props) {
   const { now } = fill
   const ended = now?.state === 'ended'
+  const open = now?.ai_rule ? [] : (now?.open ?? []) // these have a place of their own, below the rest
+  const needs = now?.needs_input.filter((n) => !open.some((q) => q.question === n.replace(/^[ *]+|[ *]+$/g, ''))) ?? []
   return (
     <div className="card autofill-card" role="status">
       <div className="section-head">
@@ -63,11 +69,25 @@ export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnL
             </div>
           )}
           {ended && !now.filled && !now.error && <div className="muted">The window is closed. The application wasn't filled in.</div>}
-          {now.needs_input.length > 0 && (
+          {now.written.length > 0 && (
+            <div className="open-questions">
+              <div>
+                <b>Written by the AI</b>, from your resume and your facts, and in the form already (outlined in blue). Read it there before you submit:
+              </div>
+              {now.written.map((w) => (
+                <div key={w.question} className="open-question">
+                  <b>{w.question}</b>
+                  <div className="letter">{w.answer}</div>
+                  <span className="muted small-text">From your resume or facts: “{w.quote}”</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {needs.length > 0 && (
             <div>
               <b>Needs you</b> (outlined in orange):
               <ul className="plain">
-                {now.needs_input.map((n) => (
+                {needs.map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
@@ -77,6 +97,14 @@ export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnL
               </span>
             </div>
           )}
+          {now.ai_rule && (
+            <div className="warn-box" style={{ margin: 0 }}>
+              <b>{company} has a rule about AI:</b> “{now.ai_rule}” So Job Tracker puts in no answers by the AI, no cover letter and no resume
+              that it tailored. If an AI helped with your resume, that counts, too.
+              {now.by_ai.length > 0 && <> <b>From before it said so, this is in:</b> {now.by_ai.join(', ')}. Put your own there.</>}
+            </div>
+          )}
+          {open.length > 0 && <OpenQuestions questions={open} now={now} ended={ended} onApprove={onApprove} onAskAgain={onAskAgain} />}
           {now.left_alone.length > 0 && (
             <div className="muted small-text">
               <Icon name="shield" size={13} /> Left for you on purpose: {now.left_alone.join(', ')}

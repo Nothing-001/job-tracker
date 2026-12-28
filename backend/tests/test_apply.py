@@ -42,18 +42,20 @@ def test_classify_labels():
 
 
 @pytest.mark.parametrize(("key", "labels"), [
-    ("street", ("Street address *", "Address Line 1", "Address", "Permanent Address *", "Street / House number", "Mailing address")),
-    ("state", ("State / Province / County *", "State", "State/Province*", "Home State", "Province or Territory", "State or Union Territory")),
-    ("postal_code", ("Postal Code *", "ZIP / Postal Code", "Zip or Postal Code", "PIN code", "Pincode", "Postcode", "Zip")),
+    ("street", ("What is your legal mailing address? *", "Current Address (Street Address)? *", "Home Address (Street, City, State, Zip) *", "Please fill out your current residence address  *",
+                "Please enter your full address here. *", "Street address *", "Address Line 1", "Address", "Permanent Address *", "Street / House number", "Mailing address")),
+    ("state", ("Current Address (State)? *", "What state are you currently located in?  *", "State / Province / County *", "State", "State/Province*", "Home State", "Province or Territory", "State or Union Territory")),
+    ("postal_code", ("Zip Code (Current Location) *", "What is the zip code of your primary residence? *", "Postal Code *", "ZIP / Postal Code", "Zip or Postal Code", "PIN code", "Pincode", "Postcode", "Zip")),
     ("citizenship", ("Country/Region of citizenship *", "Nationality *", "Citizenship", "Please select your nationality", "Country of Citizenship")),
     ("gender", ("Gender *", "Sex")),
     ("birth_date", ("Date of birth *", "DOB", "Date of Birth (DD/MM/YYYY) *", "Birthdate")),
     ("language", ("Please choose your notification language *", "Preferred language", "Language for communication")),
     ("email", ("Email address *",)),
-    ("full_name", ("Name *", "Full Name", "What is your full legal name? *")),
+    ("full_name", ("Name *", "Full Name", "What is your full legal name? *", "First and last name *")),
     ("country", ("Country / Region of residence *", "What is your current country of residence? *")),
-    ("city", ("City *", "Current Location *", "What is your current location ? *", "Where are you currently located? *", "In what city and state is your primary residence?")),
-    ("current_company", ("Who is your current (or most recent) employer? *", "Most Recent Employer *", "What is current/ last payroll company name? *")),
+    ("first_name", ("Preferred Name *", "First name")),
+    ("city", ("Current Address (City)? *", "Place of residence city *", "City *", "Current Location *", "What is your current location ? *", "Where are you currently located? *", "In what city and state is your primary residence?")),
+    ("current_company", ("Please share the name of your current firm. *", "Who is your current (or most recent) employer? *", "Most Recent Employer *", "What is current/ last payroll company name? *")),
     ("current_title", ("Current Designation *", "What is your current (or most recent) title? *", "Most Recent Job Title *")),
     ("current_ctc", ("Current Annual Salary *", "What is your current annual CTC in INR ? *", "What is your current Compensation (Fixed) ? *")),
     ("expected_ctc", ("What is your expected annual CTC (lakhs/yr) *", "What are your compensation expectations? *", "What is your desired base salary expectation?")),
@@ -73,6 +75,9 @@ def test_classify_labels():
             "Have you interviewed with Acme or any of its portfolio companies? *", "Have you added your full legal name and surname? *",
             "What is the second highest academic qualification you have received? *", "What is your current CTC and expected CTC, in Lakhs Per Annum? *",
             "Would you need to relocate to work regularly from one of these offices? *", "Do you need relocation assistance?",
+            "Mention your highest qualification and year of passing (Bachelors, Masters, etc) *", "Highest Diploma/qualification achieved *", "Current Variable Compensation *",
+            "What is your current compensation (Base, Bonus, RSU) and What is your Notice Period? *", "Please select the country or countries you anticipate working in for the role *",
+            "Do you meet the work authorization and location requirements for the role (as posted)? *",
             "Describe your current role *", "Why do you want to leave your current company?", "How long have you been in your current position?", "Reason for leaving your current job title")),
 ])
 def test_what_a_label_asks_for(key, labels):
@@ -120,6 +125,18 @@ def test_boxes_to_tick_say_what_is_true_and_only_that():
     asked = "Are you authorized to work in India? *"
     assert ticked(asked, "Yes", "No") == (["Yes"], []) and ticked(asked, "Yes", "No", work_authorized=False) == (["No"], [])
     assert ticked(asked, "Yes", "No", work_authorized=None) == ([], [asked])
+
+
+@pytest.mark.parametrize(("label", "says"), [
+    ("What is your current location and are you willing to relocate to Pune? *", None),  # a "Yes" would be half of it
+    ("The role needs to be based in Pune. Are you based in Pune or open to relocate there? *", "Yes"),
+    ("Please enter your current city, state (or province), and country. *", "Noida, Uttar Pradesh, India"), ("Where do you live? (city and state) *", "Noida, Uttar Pradesh"),
+    ("Home Address (Street, City, State, Zip) *", "12 Example Road, Noida, Uttar Pradesh, 201301, India"), ("Current Address (Street Address)? *", "12 Example Road"),
+    ("Where do you live? *", "Noida"), ("Country of residence *", "India"), ("What is your current CTC and your notice period? *", None), ("Notice period *", "Immediate")])
+def test_what_you_type_answers_the_whole_question(label, says):
+    details = {**KNOWN, "willing_to_relocate": True, "current_ctc": "0", "notice_period": "Immediate"}
+    plan = plan_fill([F(0, 0, "input", "text", label=label, required=True)], details, [], None, None)
+    assert [a.value for a in plan.actions] == ([says] if says else []) and plan.needs_input == ([] if says else [label])
 
 
 def test_a_city_is_picked_by_its_name_and_never_becomes_a_country():
@@ -259,6 +276,8 @@ def test_the_location_in_a_line_of_your_cv_is_not_where_you_live():
 
 def test_an_option_is_matched_by_whole_words():
     assert pick_option(["Select", "Yes", "No"], "Technology Intern", "current_title") is None
+    # Until 29 Dec 2026, none at all became "10 - 15" years, because of the 0 in it.
+    assert pick_option(["1", "2", "10 - 15"], "0", "experience_years") is None and pick_option(["0-2 years", "2-4 years"], "0", "experience_years") == "0-2 years"
     assert pick_option(["Bachelors Degree", "Masters Degree"], "Bachelor", "degree") == "Bachelors Degree"
     assert pick_option(["Computer Science", "Economics"], "B.E. Computer Science", "major") == "Computer Science"
     assert pick_option(["British Indian Ocean Territory (IOT)", "India (IND)"], "India", "country") == "India (IND)"
@@ -292,8 +311,19 @@ def test_yes_no_only_when_profile_says_so():
 
 
 def test_answer_bank_matching():
-    assert match_answer("Why do you want to work here? *", ANSWERS) == ANSWERS[0]["answer"]
+    assert match_answer("Why do you want to work here? *", ANSWERS) == ANSWERS[0]
     assert match_answer("Describe a conflict with a teammate", ANSWERS) is None
+    assert match_answer("Why do you want to work here? Please answer in at most 200 words, and be specific *", ANSWERS) == ANSWERS[0]
+
+
+def test_a_saved_word_in_a_long_question_isnt_that_question():
+    """Kush's "Projects" would have gone into a question about API testing: it stands somewhere in it (found on 29 Dec 2026, on real forms)."""
+    projects = [{"question": "Projects", "answer": "My job board."}, {"question": "Certifications", "answer": "Deep Learning"}]
+    for label in ("Projects (if any) *", "Relevant projects", "Please describe your projects *"):
+        assert match_answer(label, projects) == projects[0], label
+    for label in ("Do you have hands-on experience with API testing? Please briefly describe your experience, including relevant projects or use cases. *", "How many projects have you led? *",
+                  "Do you have any certifications in AWS? *", "Subprojects"):
+        assert match_answer(label, projects) is None, label
 
 
 def test_blocked_hosts():
@@ -301,18 +331,6 @@ def test_blocked_hosts():
 
 
 # ------------------------------------------------------------------ endpoint
-@pytest.fixture()
-def popen(monkeypatch):
-    calls = []
-
-    class FakePopen:
-        def __init__(self, args, **kw):
-            calls.append((args, kw))
-
-    monkeypatch.setattr("app.autofill.launch.subprocess.Popen", FakePopen)
-    return calls
-
-
 def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     app.dependency_overrides[get_llm] = lambda: FakeLLM()
     monkeypatch.setattr("app.browser.installed", lambda: True)
@@ -333,7 +351,7 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     assert (payload["company"], payload["role"], payload["at_home"]) == ("Acme", "SWE", False)  # whose site to trust, which job, and is it in India
     assert "For the AI" not in json.dumps(payload)
     assert Path(payload["resume_pdf"]).name == "Resume.pdf" and Path(payload["resume_pdf"]).read_bytes() == b"%PDF-1.4 test"
-    assert {"question": "Why Acme?", "answer": "Because"} in payload["answers"]
+    assert {"question": "Why Acme?", "answer": "Because", "by_ai": True, "only_there": False} in payload["answers"]
     assert payload["channel"] == ("msedge" if sys.platform == "win32" else None)
     assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["state"] == "none"
     Path(payload["result_path"]).write_text(json.dumps({**runner.new_result(payload["url"]), "state": "filled", "filled": 7}))

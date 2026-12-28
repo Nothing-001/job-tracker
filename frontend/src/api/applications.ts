@@ -56,6 +56,8 @@ export interface ApplicationDetail extends Application {
   events: AppEvent[]
   /** Its link opens a form that anybody can make, and only a listing says that it's the company's. */
   unproven_form: boolean
+  /** The window that fills in its form is open. */
+  filling: boolean
 }
 
 export interface RateRow {

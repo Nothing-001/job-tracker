@@ -15,12 +15,11 @@ you've taken that step it goes on by itself.
 It never presses Next, Continue or Submit; hands.py sees to that. The browser stays open for you to review and submit; closing it
 ends the run."""
 
-import json
-import os
 import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from ..blocked_sites import blocked_host, hands_off
@@ -34,8 +33,10 @@ from ..job_pages import (
     says_closed,
     takes_applications,
 )
-from . import forms, hands
-from .page import Click, Gist, clicks, fields, gist
+from . import forms, handover, hands
+from .drafts import rule_on_ai
+from .left_to_you import LeftToYou, mark
+from .page import Click, Gist, clicks, fields, gist, words
 from .planner import FieldInfo, plan_fill
 from .questions import PLACEHOLDER_OPTION
 from .way import Step, next_step
@@ -46,11 +47,12 @@ LEADING_EVERY, WATCHING_EVERY = 0.5, 1.5  # seconds between looks, on the way to
 
 # What the helper is doing, for the application's page (frontend/src/api/autofill.ts).
 LOOKING, WAITING, FILLED, ENDED = "looking", "waiting", "filled", "ended"
+BY_AI = ("ai_answer", "cover_letter")  # what goes into a form that the AI wrote (planner.Action.key)
 
 
 def new_result(url: str) -> dict:
     return {"ok": False, "state": LOOKING, "note": "", "asks": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [],
-            "url": url, "posting_url": None, "open_url": None, "error": None}
+            "open": [], "ai_rule": "", "by_ai": [], "written": [], "put_in": {}, "url": url, "posting_url": None, "open_url": None, "error": None}
 
 
 @dataclass
@@ -64,6 +66,7 @@ class _Tab:
     applied: bool = False  # it's past the Apply button
     before: set[tuple] = field(default_factory=set)  # the fields that showed before that, and where: its search, its job alerts
     joining: bool = False  # it has filled in this page's form for a new account
+    filled: int = 0  # fields of the application that it has filled in here
     declined: int = 0  # cookie notices on this page
     said: set[str] = field(default_factory=set)  # about this page
 
@@ -93,6 +96,7 @@ class Helper:
 
     def __init__(self, payload: dict, result: dict, save: Callable[[], None]):
         self.payload, self.result, self.save = payload, result, save
+        result["ai_rule"] = payload.get("ai_rule") or ""  # what the job's own text says about AI in an application
         self.company, self.role = payload.get("company"), payload.get("role")
         self.whose = self.company or "the company"
         self.leading = True  # still on the way
@@ -105,10 +109,13 @@ class Helper:
         self.seen: set[tuple] = set()  # the application's fields that it has dealt with
         self.seen_joining: set[tuple] = set()  # those of a form for a new account, which can have the very same boxes
         self.asking: tuple[int, str] | None = None  # the tab and the site of the form it asks about
+        self.last_sign = 0.0
+        self.left: list[FieldInfo] = []  # the fields that it has just left to you
         self.yes = Path(payload["yes_path"]) if payload.get("yes_path") else None  # there once you've said that it's theirs
+        self.leftover = LeftToYou(self.company, result, save, _signature, payload.get("answer_files"), bool(payload.get("writes")))
 
     # -------------------------------------------------------------- telling you
-    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False,
+    def _tell(self, page, title: str, note: str = "", outline: list[hands.Mark] | None = None, open_url: str | None = None, asks: bool = False,
               needs: list[str] | None = None) -> None:
         """Say what it's waiting for, once per page, in the window and to the application's page. Again when something else came in
         between: a site can check twice. Only the tab where you go on has a say, not a sign-in that you've left open in another.
@@ -123,7 +130,7 @@ class Helper:
         if not blocked_host(host_of(page.url)):
             hands.say(page, title, note, needs, outline)
 
-    def _yours(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
+    def _yours(self, page, title: str, note: str = "", outline: list[hands.Mark] | None = None, open_url: str | None = None) -> None:
         """From here on it's your turn: it leads again once you've reached another page about this job."""
         self.leading, self.handed_over = False, True
         self._tell(page, title, note, outline, open_url)
@@ -195,6 +202,7 @@ class Helper:
             return False
         now = gist(page)
         there = fields(page, self.company)
+        news = self._answers_for(page, tab, there)
         if forms.is_bot_check(now):
             self._tell(page, f"{host} wants to know whether you're a person.",
                        "Answer it yourself: Job Tracker goes on after that. If it keeps asking, apply in your own browser.", open_url=page.url)
@@ -203,7 +211,7 @@ class Helper:
         asked, join = self._forms_on(page, tab, there)
         signing_in = forms.is_sign_in(page.url, now, there, asked or join)
         if asked and not signing_in and (tab.sure or self._said_yes(page, tab)):
-            return self._fill(page, tab, asked)
+            return self._fill(page, tab, asked) or news
         if self.front != id(page):
             return False
         if signing_in:
@@ -232,6 +240,7 @@ class Helper:
         if tab.url != page.url:
             tab.sure = self._whose(tab, page.url)
             tab.url, tab.since, tab.planned, tab.said, tab.joining, tab.declined = page.url, time.monotonic(), "", set(), False, 0
+            tab.filled = 0
             if self.handed_over and not self.result["filled"]:
                 self.front, self.leading = id(page), self.steps < MOST_STEPS
             if self.front == id(page):
@@ -263,16 +272,41 @@ class Helper:
         done = self._put_in(page, asked, self.seen)
         if done is None:
             return False
-        filled, needs, outline = done
+        filled, needs, _ = done
         if filled:
             self.front = id(page)
         self.result["filled"] += filled
-        self.result["needs_input"] += [n for n in needs if n not in self.result["needs_input"]]
+        tab.filled += filled
+        self.leftover.add(page, [f for f in self.left if f.label in needs], asked)
         self._under_way(FILLED, page)
         if filled or needs:
-            hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
-                      "It fills each new step of the form as it appears.", needs, outline)
+            self._sum_up(page, tab, asked)
         return True
+
+    def _answers_for(self, page, tab: _Tab, there: list[FieldInfo]) -> bool:
+        """Put in the answers that have come for what was left to you on this page. Returns whether any did."""
+        news = self.leftover.look(page, there, tab.sure)
+        if news:
+            self._sum_up(page, tab, there)
+        return news
+
+    def _sum_up(self, page, tab: _Tab, there: list[FieldInfo]) -> None:
+        """The note on a part of the application: what was filled in, what the AI has written or is writing, and what's yours."""
+        s, rule, in_it = self.leftover.on(page, there), self.result["ai_rule"], self.result["by_ai"]
+        title, note = f"Job Tracker filled {tab.filled} field(s) here. Review everything, then continue or submit yourself.", "It fills each new step of the form as it appears."
+        if s.written:
+            title = f"Read what the AI wrote before you submit: {s.written} answer(s), outlined in blue."
+            note = f"It's from your resume and your facts. Change what you like. Job Tracker filled {tab.filled} other field(s) here: review them, too."
+        if s.in_one_line:
+            note += " What's longer than its box is easier to read on the application's page in Job Tracker."
+        if s.waiting:
+            note += f" For {s.waiting} of the rest, the AI has an answer on the application's page in Job Tracker: read it there, then press Put it in."
+        if s.coming:
+            note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. That takes up to a minute, and they come in here by themselves."
+        if rule:
+            note = f"They have a rule about AI: “{rule}” So Job Tracker's AI writes nothing here. If an AI helped with your resume, that counts, too." + (
+                f" From before it said so, this is in already: {', '.join(in_it)}. Put your own there." if in_it else "")
+        hands.say(page, title, note, s.yours, s.marks, s.written_marks)
 
     def _join(self, page, tab: _Tab, form: list[FieldInfo]) -> bool:
         """Fill in the form that makes you an account on their site. The password, the terms and the button are yours. It isn't the
@@ -292,7 +326,7 @@ class Helper:
         self.handed_over = True
         tab.since = time.monotonic()
 
-    def _put_in(self, page, asked: list[FieldInfo], seen: set[tuple]) -> tuple[int, list[str], list[str]] | None:
+    def _put_in(self, page, asked: list[FieldInfo], seen: set[tuple]) -> tuple[int, list[str], list[hands.Mark]] | None:
         """Fill in the fields it hasn't `seen` yet. Returns how many, what's left for you, and where on the page that is, or None when
         there was nothing new."""
         fresh = [f for f in asked if _signature(page, f) not in seen]
@@ -302,14 +336,24 @@ class Helper:
         hands.decline_cookies(page)
         # Fields with something in them stay as they are; a list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
-        p = self.payload
-        plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"), bool(p.get("at_home")))
+        plan = plan_fill(fresh, self.payload.get("profile", {}), *self._to_put_in(page, asked), bool(self.payload.get("at_home")))
         filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
+        self.left = plan.left + [f for f in fresh if f.label in failed and f not in plan.left]
         r = self.result
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
+        r["by_ai"] += [a.label for a in plan.actions if a.label not in failed and (a.key in BY_AI or (a.key == "resume" and self.payload.get("tailored")))]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
-        return filled, needs, [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
+        return filled, needs, [mark(f) for f in fresh if f.label in needs]
+
+    def _to_put_in(self, page, asked: list[FieldInfo]) -> tuple[list[dict], str | None, str | None]:
+        """Your saved answers, your resume and the cover letter. When they have a rule on AI in applications, which stands in a question or beside
+        it, nothing goes in that the AI wrote. It's looked for before anything is typed; what was in by then, the card names."""
+        p, r = self.payload, self.result
+        r["ai_rule"] = r["ai_rule"] or rule_on_ai("\n".join([*(f.label for f in asked), words(page, self.company)]))
+        if not r["ai_rule"]:
+            return p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter")
+        return [a for a in p.get("answers", []) if not a.get("by_ai")], None if p.get("tailored") else p.get("resume_pdf"), None
 
     # -------------------------------------------------------------- finding the way
     def _lead(self, page, tab: _Tab, now: Gist) -> bool:
@@ -369,7 +413,7 @@ class Helper:
 
     def _point_at(self, page, c: Click) -> None:
         self._yours(page, f"Press “{c.text}” yourself (outlined in orange).", "The application form is filled in once it shows.",
-                    [f'[data-jt-way="{c.idx}"]'])
+                    [(c.frame, f'[data-jt-way="{c.idx}"]')])
 
     @staticmethod
     def _open(page, url: str) -> None:
@@ -411,6 +455,12 @@ class Helper:
         if c.link and not same_link(c.url, was):  # a dead press: open where the link leads
             self._open(page, c.url)
 
+    def alive(self) -> None:
+        """A sign of life for the app, which can't tell otherwise whether the window is still open (launch.SILENT)."""
+        if time.monotonic() - self.last_sign > 10:
+            self.last_sign = time.monotonic()
+            self.save()
+
     # -------------------------------------------------------------- the whole run
     def start(self, page) -> None:
         self.tabs[id(page)] = _Tab(sure=bool(self.payload.get("yours")))
@@ -419,6 +469,7 @@ class Helper:
     def look_around(self, ctx) -> bool:
         """One look at every tab. Returns whether something was done in one of them."""
         done = False
+        self.leftover.only_on(ctx.pages)
         for page in list(ctx.pages):
             try:
                 done = self.look(page) or done
@@ -440,21 +491,8 @@ class Helper:
         """Until you close the window: lead and fill, in every tab."""
         while ctx.pages:
             self.look_around(ctx)
+            self.alive()
             time.sleep(LEADING_EVERY if self.leading else WATCHING_EVERY)
-
-
-def _saver(result: dict, path: Path) -> Callable[[], None]:
-    """Writes the result whole or not at all: the app reads it every few seconds."""
-    def save() -> None:
-        part = path.with_suffix(".part")
-        part.write_text(json.dumps(result, indent=2), encoding="utf-8")
-        for _ in range(20):
-            try:
-                os.replace(part, path)
-                return
-            except PermissionError:  # Windows: it's being read this very moment
-                time.sleep(0.05)
-    return save
 
 
 def _browser(p, payload: dict):
@@ -470,7 +508,7 @@ def run(payload: dict, wait_for_close: bool = True) -> dict:
     from playwright.sync_api import sync_playwright  # imported lazily: only needed on the machine that fills forms
 
     result = new_result(payload["url"])
-    save = _saver(result, Path(payload["result_path"]))
+    save = partial(handover.write, Path(payload["result_path"]), result)
     if blocked_host(host_of(payload["url"])):
         result.update(state=ENDED, error="This site doesn't allow automated form filling.")
         save()

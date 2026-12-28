@@ -4,7 +4,7 @@ browser takes that as "submit this form"."""
 
 import re
 
-from .page import Click
+from .page import Click, FieldInfo
 from .planner import Plan
 from .questions import pick_option, to_search_for
 
@@ -155,6 +155,24 @@ def choose(frame, loc, says: list[tuple[str, str]]) -> None:
     raise LookupError(f"no option says {says[0][0]!r}")
 
 
+def options_of(page, f: FieldInfo) -> list[str]:
+    """What a list that the site draws itself offers: it's opened, read, and closed again. Closed without Escape where that will do: in a
+    dialog, Escape can take the whole form away."""
+    options = page.frames[f.frame].locator(_OPTION)
+    loc = page.frames[f.frame].locator(f'[data-jt-idx="{f.idx}"]')
+    try:
+        click_safely(loc, timeout=2500)
+        texts = _option_texts(options, 1500)
+        for close in (lambda: loc.evaluate("el => el.blur()"), lambda: click_safely(loc, timeout=1500), lambda: press_key(loc, "Escape")):
+            close()
+            page.wait_for_timeout(150)
+            if not options.count():
+                break
+        return texts
+    except Exception:
+        return []
+
+
 def carry_out(page, plan: Plan) -> tuple[int, list[str]]:
     """Fill the fields as planned. Returns how many worked, and the questions of those that didn't."""
     filled, failed = 0, []
@@ -165,6 +183,8 @@ def carry_out(page, plan: Plan) -> tuple[int, list[str]]:
             if a.op == "fill":
                 if loc.get_attribute("type", timeout=5000) == "password":  # it has become one since it was read
                     raise LookupError("a password is yours to type")
+                if loc.input_value(timeout=5000).strip():
+                    raise LookupError("you've begun to type there")
                 loc.fill(a.value, timeout=5000)
             elif a.op == "select":
                 loc.select_option(label=a.value, timeout=5000)
@@ -203,17 +223,26 @@ _BANNER_JS = r"""
   x.onclick = () => d.remove();
   d.appendChild(x);
   document.body.appendChild(d);
-  for (const mark of info.outline) {
-    const el = document.querySelector(mark);
-    if (el) { el.style.outline = '3px solid #f59e0b'; el.style.outlineOffset = '2px'; }
-  }
 }
 """
+_OUTLINE_JS = """(els, [colour, grow]) => { for (const el of els) {
+  el.style.outline = '3px solid ' + colour; el.style.outlineOffset = '2px';
+  if (grow && el.tagName === 'TEXTAREA' && el.scrollHeight > el.clientHeight) el.style.height = el.scrollHeight + 6 + 'px';  // so that you can read it whole
+} }"""
+YOURS, THE_AIS = "#f59e0b", "#2563eb"  # orange, blue
+Mark = tuple[int, str]  # a frame of the page, and which element in it
 
 
-def say(page, title: str, note: str = "", needs: list[str] | None = None, outline: list[str] | None = None) -> None:
-    """Leave a note at the bottom of the page, and an orange line around what's meant."""
+def _outline(page, marks: list[Mark], colour: str, grow: bool = False) -> None:
+    for n in {frame for frame, _ in marks}:
+        page.frames[n].locator(", ".join(m for frame, m in marks if frame == n)).evaluate_all(_OUTLINE_JS, [colour, grow])
+
+
+def say(page, title: str, note: str = "", needs: list[str] | None = None, outline: list[Mark] | None = None, written: list[Mark] | None = None) -> None:
+    """Leave a note at the bottom of the page, an orange line around what's meant, and a blue one around what the AI has `written`."""
     try:
-        page.evaluate(_BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12], "outline": outline or []})
+        page.evaluate(_BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12]})
+        _outline(page, outline or [], YOURS)
+        _outline(page, written or [], THE_AIS, grow=True)
     except Exception:
         pass  # the page went away, or takes no notes

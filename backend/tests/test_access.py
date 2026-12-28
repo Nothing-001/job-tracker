@@ -21,6 +21,7 @@ BODIES = {
     "POST /api/applications/{app_id}/answer": {"question": "Why us?"},
     "POST /api/applications/{app_id}/rounds": {"round_type": "oa"},
     "POST /api/applications/{app_id}/tailor": {"resume_id": 1},
+    "POST /api/applications/{app_id}/autofill/answers": {"id": 1, "answer": "Yes"},
     "POST /api/jobs/{posting_id}/label": {"label": 2},
     "PUT /api/contacts/{cid}": {"name": "Changed", "email": "changed@acme.io"},
     "PUT /api/jobs/{posting_id}/closed": {"closed": True},
@@ -31,7 +32,8 @@ BODIES = {
 # address is itself the secret (test_calendar.py).
 OWN_RULES = {"GET /api/calendar/{token}.ics", "DELETE /api/notifications/devices/{device_id}"}
 # Only for the owner's account, so another account is turned away (403) before any row is looked for.
-OWNER_ONLY = {"POST /api/resumes/{resume_id}/compile", "POST /api/applications/{app_id}/autofill", "POST /api/applications/{app_id}/autofill/go-on"}
+OWNER_ONLY = {"POST /api/resumes/{resume_id}/compile", "POST /api/applications/{app_id}/autofill", "POST /api/applications/{app_id}/autofill/go-on",
+              "POST /api/applications/{app_id}/autofill/drafts", "POST /api/applications/{app_id}/autofill/answers"}
 
 
 def _routes() -> list[str]:

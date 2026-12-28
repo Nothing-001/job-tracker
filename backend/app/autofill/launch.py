@@ -1,11 +1,12 @@
 """Open the form-filling browser for an application, in a process of its own (python -m app.autofill), and read back
 how it's going. The hand-over is a file: what to fill in goes one way, the result comes back the other, written anew each
-time something changes."""
+time something changes. Answers to what the form still asks go to the window the same way, a file for each."""
 
 import json
 import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from sqlalchemy import select
@@ -22,12 +23,26 @@ from ..services import files
 from ..services.filters import by_a_listing
 from ..services.sources import is_indian
 from ..user_settings import Profile, answers_of, profile_of
+from . import drafts, handover
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+SILENT = 180.0  # seconds without a sign of life from the browser's process, which gives one every few seconds, or after a slow page
+# The questions that the AI has been asked, its answers, and why it couldn't answer.
+NOTHING_WRITTEN: dict = {"tried": [], "drafts": [], "trouble": ""}
 
 
 def _result_file(app: Application) -> Path:
     return files.folder(app.user_id, "autofill") / f"{app.id}-result.json"
+
+
+def _answer_files(app: Application) -> Path:
+    """What the names of the files with answers begin with: 12-answer-3.json is for the form's third question."""
+    return files.folder(app.user_id, "autofill") / f"{app.id}-answer-"
+
+
+def _notes_file(app: Application) -> Path:
+    """How the AI is doing with the form's questions (`note`)."""
+    return files.folder(app.user_id, "autofill") / f"{app.id}-notes.json"
 
 
 def _yes_file(app: Application) -> Path:
@@ -64,9 +79,9 @@ def _to_attach(db: Session, user: User, chosen: ResumeVersion | None) -> tuple[R
     return next(((r, pdf) for r in versions if (pdf := files.pdf_to_send(r))), (chosen, None))
 
 
-def start(db: Session, user: User, app: Application, resume: ResumeVersion | None) -> tuple[str, list[str]]:
+def start(db: Session, user: User, app: Application, resume: ResumeVersion | None, writes: bool = False) -> tuple[str, list[str]]:
     """Open the job in a browser window that finds the way to its form and fills it in. Returns what to expect, and what's
-    missing, so you know what you'll have to add yourself."""
+    missing, so you know what you'll have to add yourself. `writes`: the AI answers what's left (services/form_answers.py)."""
     if not app.job_url:
         raise Invalid("Add the job posting link to this application first (Edit → Job URL).")
     url = _what_opens(db, app) or app.job_url
@@ -81,12 +96,13 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
     if pdf and app.resume_version_id is None:
         app.resume_version = resume  # a job added from Discover has none: the application says which one went along
     profile = profile_of(db, user)
-    _result_file(app).unlink(missing_ok=True)
-    _yes_file(app).unlink(missing_ok=True)
-    _open_browser(app, _hand_over(db, user, app, url, profile, pdf))
+    for old in (_result_file(app), _yes_file(app), _notes_file(app), *_answer_files(app).parent.glob(f"{_answer_files(app).name}*")):
+        old.unlink(missing_ok=True)
+    payload = _hand_over(db, user, app, url, profile, resume, pdf) | {"writes": writes}
+    _open_browser(app, payload)
     log_event(app, "autofill", f"Opened {host_of(url)} in a browser window to fill in the application form")
     db.commit()
-    with_it = f" It attaches {resume.name}." if resume and pdf else ""
+    with_it = f" It attaches {resume.name}." if resume and pdf and not (payload["tailored"] and payload["ai_rule"]) else ""
     return _what_to_expect(url, app.company, unproven_form(db, app)) + with_it, _missing(profile, pdf)
 
 
@@ -112,13 +128,14 @@ def _missing(profile: Profile, pdf: Path | None) -> list[str]:
     return out
 
 
-def _hand_over(db: Session, user: User, app: Application, url: str, profile: Profile, pdf: Path | None) -> dict:
-    """Everything the browser needs: your profile, your saved answers and what the AI wrote for this application."""
+def _hand_over(db: Session, user: User, app: Application, url: str, profile: Profile, resume: ResumeVersion | None, pdf: Path | None) -> dict:
+    """Everything the browser needs: your profile, your saved answers and what the AI wrote for this application, marked as that: some
+    employers don't want it (drafts.rule_on_ai)."""
     s = get_settings()
     written = db.scalars(select(AIOutput).where(AIOutput.application_id == app.id).order_by(AIOutput.id.desc())).all()
     answers = [a.model_dump() for a in answers_of(db, user)]
     answers += [
-        {"question": o.input.get("question", ""), "answer": o.output.get("answer", "")}
+        {"question": o.input.get("question", ""), "answer": o.output.get("answer", ""), "by_ai": True, "only_there": bool(o.input.get("approved"))}
         for o in written if o.kind == "screening_answer" and o.input.get("question") and o.output.get("answer")
     ]
     return {
@@ -130,9 +147,12 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,
         "resume_pdf": str(pdf) if pdf else None,
+        "tailored": bool(resume and (resume.parent_id or resume.application_id)),  # the AI wrote this version for a job
+        "ai_rule": drafts.rule_on_ai(app.jd_text or ""),
         "cover_letter": next((o.output.get("body") for o in written if o.kind == "cover_letter"), None),
         "result_path": str(_result_file(app)),
         "yes_path": str(_yes_file(app)),
+        "answer_files": str(_answer_files(app)),
         "profile_dir": str(s.data_path / "autofill-browser"),
         "headless": s.autofill_headless,
         "channel": browser.channel(),
@@ -158,23 +178,64 @@ def _open_browser(app: Application, payload: dict) -> None:
 
 def result(app: Application) -> dict:
     """What the browser is doing, what it filled in and what it left for you: from when it opens until you close the window
-    ("ended"). "none" before that."""
-    try:
-        now = json.loads(_result_file(app).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"state": "none"}
+    ("ended"). "none" before that. With it, how the AI is doing with the rest."""
+    notes, now = NOTHING_WRITTEN | (handover.read(_notes_file(app)) or {}), handover.read(_result_file(app))
+    if now is None:
+        return {"state": "none"} | notes
+    now |= notes
+    silent = time.time() - _result_file(app).stat().st_mtime
+    if silent > SILENT:  # the laptop was shut down with the window open, say
+        now["state"] = "ended"
     if _is_asking(now) and _yes_file(app).exists():  # you've answered, and it goes on at its next look
         now.update(state="looking", note="", asks=False)
     return now
+
+
+def note(app: Application, **news: object) -> None:
+    """Keep how the AI is doing with the form's questions, for the application's page."""
+    handover.write(_notes_file(app), (handover.read(_notes_file(app)) or {}) | news)
+
+
+def send(app: Application, number: int, question: str, answer: str = "", quote: str = "", by_itself: bool = False, waits: bool = False) -> None:
+    """An answer for the window, to one of its questions. It goes with the question's own words, so that one that's late can't land in another
+    form's. `by_itself`: the AI wrote it and you haven't read it yet, which the window tells you. Without an answer it says that the question is
+    yours, and whether something for it `waits` for you on the application's page."""
+    said = {"question": question, "answer": answer, "quote": quote, "by_itself": by_itself, "waits": waits}
+    handover.write(_answer_files(app).with_name(f"{_answer_files(app).name}{number}.json"), said)
+
+
+def is_open(app: Application) -> bool:
+    """Whether the window for this application is open right now."""
+    return result(app)["state"] not in ("none", "ended")
+
+
+def approve(db: Session, app: Application, number: int, answer: str) -> None:
+    """You've read an answer to a question that the form still asks, and it may go in. It's kept with the application as well, so that
+    it's there when you fill in the form again."""
+    now = result(app)
+    asked = next((q for q in now.get("open", []) if q["id"] == number), None)
+    if asked is None:
+        raise Invalid("The form doesn't ask this any more.")
+    answer = answer.strip()
+    if asked["options"] and answer not in asked["options"]:
+        raise Invalid("Choose one of the form's own options.")
+    if not answer or drafts.leaves_a_gap(answer):
+        raise Invalid("Finish the answer first: it still has a gap in [brackets].")
+    if asked["most"] and len(answer) > asked["most"]:
+        raise Invalid(f"The form takes at most {asked['most']} characters here, and this has {len(answer)}.")
+    db.add(AIOutput(application_id=app.id, kind="screening_answer", input={"question": asked["question"], "resume_id": app.resume_version_id, "approved": True},
+                    output={"answer": answer, "notes": ""}))
+    db.commit()
+    if now["state"] != "ended":
+        send(app, number, asked["question"], answer)
 
 
 def _is_asking(now: dict) -> bool:
     return now["state"] == "waiting" and bool(now.get("asks"))
 
 
-def go_on(app: Application) -> dict:
+def go_on(app: Application) -> None:
     """You've looked at the form that the browser asks about, and it's the company's: it may be filled in."""
     if not _is_asking(result(app)):
         raise Invalid("The browser window isn't asking about a form right now.")
     _yes_file(app).touch()
-    return result(app)

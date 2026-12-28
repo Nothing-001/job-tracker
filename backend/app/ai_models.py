@@ -36,7 +36,7 @@ def _kind(of: Any) -> dict:
         return {"type": "string", "enum": list(get_args(of))}
     if of == float | None:
         return {"type": ["number", "null"]}
-    return schema(of) if issubclass(of, BaseModel) else {"type": {str: "string", int: "integer"}[of]}
+    return schema(of) if issubclass(of, BaseModel) else {"type": {str: "string", int: "integer", bool: "boolean"}[of]}
 
 
 def _clamp(v: object) -> int:
@@ -99,6 +99,26 @@ class CoverOut(_Out):
 class AnswerOut(_Out):
     answer: str = Field(min_length=1)
     notes: str = ""
+
+
+class FormAnswer(_Out):
+    number: int
+    answer: str = ""  # nothing, when neither the resume nor the facts say it
+    quote: str = ""  # the words that do
+
+
+class FormAnswers(_Out):
+    answers: list[FormAnswer] = []
+
+
+class SecondLook(_Out):
+    number: int
+    fit: bool  # it can go to the employer as it stands
+    why: str = ""  # what's wrong, when it can't
+
+
+class SecondLooks(_Out):
+    looks: list[SecondLook] = []
 
 
 class FocusTopic(_Out):
