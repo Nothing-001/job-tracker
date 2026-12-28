@@ -114,10 +114,17 @@ _NOT_YOURS = _any(
 _KEEP_OUT = _any(r"(?:\b(?:never|not)\b|n['’]t\b).*\banswers?\b")  # "STORIES FOR INTERVIEW PREP (never put these in a resume, letter or answer)"
 
 
-def for_an_answer(about: str) -> str:
-    """Your facts without the parts, or the lines, that say themselves that they don't belong in an answer."""
-    parts = [p.strip() for p in re.split(r"\n\s*\n", about) if not _KEEP_OUT.search(p.strip().split("\n", 1)[0])]
-    return "\n\n".join("\n".join(line for line in p.splitlines() if not _KEEP_OUT.search(line)) for p in parts)
+def for_an_answer(about: str) -> tuple[str, str]:
+    """Your facts without the parts, or the lines, that say themselves that they don't belong in an answer; and those."""
+    fine, kept_back = [], []
+    for part in (p.strip() for p in re.split(r"\n\s*\n", about)):
+        if _KEEP_OUT.search(part.split("\n", 1)[0]):
+            kept_back.append(part)
+            continue
+        lines = part.splitlines()
+        fine.append("\n".join(line for line in lines if not _KEEP_OUT.search(line)))
+        kept_back += [line for line in lines if _KEEP_OUT.search(line)]
+    return "\n\n".join(fine), "\n\n".join(kept_back)
 
 
 def _sorted_out(facts: str) -> tuple[list[str], list[str]]:
@@ -155,7 +162,7 @@ def what_you_rule_out(facts: str) -> set[str]:
 
 
 # ------------------------------------------------------------------ what a sentence says of you, and what of the job
-_OF_THE_JOB = _any(r"\b(?:this|the|your) (?:role|position|job|team|company)\b", r"\byou(?:r|['’]re|['’]ve)?\b", r"\bI(?:['’]d| would) like\b|\bI (?:want|hope)\b")
+_OF_THE_JOB = _any(r"\b(?:this|the|your)\b[^.,;]{0,40}\b(?:role|position|job|team|company)\b", r"\byou(?:r|['’]re|['’]ve)?\b", r"\bI(?:['’]d| would) like\b|\bI (?:want|hope)\b")
 _YOU_DID = re.compile(
     r"\bI (?!want|would|hope|wish|look|like|love|enjoy|see|find|believe|think|plan|aim|admire|am (?:interested|drawn|excited|keen))\w+|\bI['’]ve\b|\b[Mm]y\b"
     r"|^\W*(?:(?:[Ss]trong|[Ss]olid|[Hh]ands-on|[Dd]eep|[Pp]roven) )?(?:[Ee]xperienced?|[Ss]killed|[Pp]roficient|[Ff]amiliar|[Kk]nowledge|[Bb]uilt|[Dd]eveloped|[Ww]orked|[Uu]sed|[Dd]esigned|[Ii]mplemented|[Ll]ed)\b")

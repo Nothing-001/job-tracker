@@ -42,9 +42,10 @@ def test_classify_labels():
 
 
 @pytest.mark.parametrize(("key", "labels"), [
-    ("street", ("Street address *", "Address Line 1", "Address", "Permanent Address *", "Street / House number", "Mailing address")),
-    ("state", ("State / Province / County *", "State", "State/Province*", "Home State", "Province or Territory", "State or Union Territory")),
-    ("postal_code", ("Postal Code *", "ZIP / Postal Code", "Zip or Postal Code", "PIN code", "Pincode", "Postcode", "Zip")),
+    ("street", ("What is your legal mailing address? *", "Current Address (Street Address)? *", "Home Address (Street, City, State, Zip) *", "Please fill out your current residence address  *",
+                "Please enter your full address here. *", "Street address *", "Address Line 1", "Address", "Permanent Address *", "Street / House number", "Mailing address")),
+    ("state", ("Current Address (State)? *", "What state are you currently located in?  *", "State / Province / County *", "State", "State/Province*", "Home State", "Province or Territory", "State or Union Territory")),
+    ("postal_code", ("Zip Code (Current Location) *", "What is the zip code of your primary residence? *", "Postal Code *", "ZIP / Postal Code", "Zip or Postal Code", "PIN code", "Pincode", "Postcode", "Zip")),
     ("citizenship", ("Country/Region of citizenship *", "Nationality *", "Citizenship", "Please select your nationality", "Country of Citizenship")),
     ("gender", ("Gender *", "Sex")),
     ("birth_date", ("Date of birth *", "DOB", "Date of Birth (DD/MM/YYYY) *", "Birthdate")),
@@ -52,7 +53,8 @@ def test_classify_labels():
     ("email", ("Email address *",)),
     ("full_name", ("Name *", "Full Name", "What is your full legal name? *", "First and last name *")),
     ("country", ("Country / Region of residence *", "What is your current country of residence? *")),
-    ("city", ("City *", "Current Location *", "What is your current location ? *", "Where are you currently located? *", "In what city and state is your primary residence?")),
+    ("first_name", ("Preferred Name *", "First name")),
+    ("city", ("Current Address (City)? *", "Place of residence city *", "City *", "Current Location *", "What is your current location ? *", "Where are you currently located? *", "In what city and state is your primary residence?")),
     ("current_company", ("Please share the name of your current firm. *", "Who is your current (or most recent) employer? *", "Most Recent Employer *", "What is current/ last payroll company name? *")),
     ("current_title", ("Current Designation *", "What is your current (or most recent) title? *", "Most Recent Job Title *")),
     ("current_ctc", ("Current Annual Salary *", "What is your current annual CTC in INR ? *", "What is your current Compensation (Fixed) ? *")),
@@ -129,6 +131,7 @@ def test_boxes_to_tick_say_what_is_true_and_only_that():
     ("What is your current location and are you willing to relocate to Pune? *", None),  # a "Yes" would be half of it
     ("The role needs to be based in Pune. Are you based in Pune or open to relocate there? *", "Yes"),
     ("Please enter your current city, state (or province), and country. *", "Noida, Uttar Pradesh, India"), ("Where do you live? (city and state) *", "Noida, Uttar Pradesh"),
+    ("Home Address (Street, City, State, Zip) *", "12 Example Road, Noida, Uttar Pradesh, 201301, India"), ("Current Address (Street Address)? *", "12 Example Road"),
     ("Where do you live? *", "Noida"), ("Country of residence *", "India"), ("What is your current CTC and your notice period? *", None), ("Notice period *", "Immediate")])
 def test_what_you_type_answers_the_whole_question(label, says):
     details = {**KNOWN, "willing_to_relocate": True, "current_ctc": "0", "notice_period": "Immediate"}

@@ -145,12 +145,14 @@ test('the AI writes the long answers into the form, and the others wait for you 
 
   now = { ...asked, busy: false, filled: 8, open: [why, python, rating], tried: [1, 2, 3, 4],
     written: [{ question: 'Describe a project', answer: 'I built a compiler in C++.', quote: 'Built a compiler in C++' }],
-    drafts: [{ id: 4, answer: 'I built a compiler in C++.', quote: 'Built a compiler in C++', unbacked: [], backup: false },
-      { id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'], backup: true }, { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [], backup: false }] }
+    drafts: [{ id: 4, answer: 'I built a compiler in C++.', quote: 'Built a compiler in C++', unbacked: [], backup: false, doubt: '' },
+      { id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'], backup: true, doubt: 'You never worked at Initech.' },
+      { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [], backup: false, doubt: '' }] }
   await expect(card).toContainText('Written by the AI, from your resume and your facts, and in the form already (outlined in blue). Read it there before you submit:Describe a project')
   await expect(card).toContainText('I built a compiler in C++.')
   await expect(card).toContainText('Not on your resume or in your facts: Initech.')
   await expect(card.getByText('A free backup wrote this, not Claude.')).toHaveCount(1)
+  await expect(card.getByText('On a second look:')).toHaveText('On a second look: You never worked at Initech.')
   await expect(card).toContainText('Neither your resume nor your facts say an answer to:Codeforces rating')
   await expect(card.getByRole('button', { name: 'Let the AI try' })).toHaveCount(0)
   expect(approved).toEqual([]) // what waits for you goes in only once you've put it in

@@ -56,8 +56,11 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   the rest wait on the application's page for "Put it in", and only what he put in from there is kept as a `screening_answer`. The window outlines the
   AI's in blue and says to read them. Don't show an answer that waits in the window: the site's scripts could read it.
 - **Nobody reads a long answer before it's typed, so what backs it is strict.** Only what he says he did counts (`drafts.what_you_claim`): "Never list
-  these as my skills: Docker" had backed "I've used Docker". A part of his facts that says it's not for an answer isn't given to the AI (`for_an_answer`).
-  The job's description and the question back nothing; a sentence on the job may name what it's about, though not as his (`_not_said`).
+  these as my skills: Docker" had backed "I've used Docker". A part of his facts that says it's not for an answer is given to the AI as just that
+  (`for_an_answer`): of it, only what the resume says. The job's description and the question back nothing; a sentence on the job may name what it's
+  about, though not as his (`_not_said`). And each is read once more by a request of its own (`_second_look`): one of 56 had begun "I enjoy-proof aside".
+- **Most one-line boxes take 255 characters** (Greenhouse), and its form often stands in a frame of the company's page: marks and notes have to work there
+  (`hands.Mark` has the frame). Seen on Verista's and Syndigo's forms on 29 Dec.
 - **An employer's rule on AI comes first** (`drafts.rule_on_ai`, #97). It's looked for in the labels, in all that the page says and in the job's
   description, before anything is typed (`runner._to_put_in`). Then nothing goes in that the AI wrote: `by_ai` answers (his approved ones, too),
   the letter, a `tailored` resume. The card quotes the rule, and names what was in before it showed. 4 of 128 real forms have one: KKR

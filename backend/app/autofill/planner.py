@@ -278,7 +278,7 @@ class _Planner:
             return ", ".join(filter(None, (profile_value(k, self.profile) for k in ("city", "state", "country"))))  # there can be two of that name
         if key == "birth_date":
             return date_as(value, f.type, f.hint, f.label)
-        if key == "street" and not self._in_parts and not re.search(r"street|1", f.label, re.I):  # one box for all of it
+        if key == "street" and (re.search(r"street.*\bcity\b", f.label, re.I) or not (self._in_parts or re.search(r"street|1", f.label, re.I))):  # one box for all of it
             return ", ".join(filter(None, (profile_value(k, self.profile) for k in ADDRESS)))
         if key in ("city", "country") and len(where := [k for k in ("city", "state", "country") if re.search(rf"\b{k}\b", f.label, re.I)]) > 1:
             return ", ".join(filter(None, (profile_value(k, self.profile) for k in where)))  # "Your current city, state and country"

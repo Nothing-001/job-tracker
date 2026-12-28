@@ -3,6 +3,7 @@ themselves, and that the rest waits for your approval."""
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -122,8 +123,8 @@ STORIES FOR INTERVIEWS (never put these in a resume, letter or answer)
 
 def test_what_your_facts_rule_out_backs_nothing():
     """Found on 29 Dec 2026: "Never list these as my skills: Docker" had backed "I've used Docker"."""
-    facts = for_an_answer(FACTS)
-    assert "collapsed" not in facts and "Never list" in facts  # the AI is told what not to claim, and not told what's for interviews
+    facts, stories = for_an_answer(FACTS)
+    assert "collapsed" not in facts and "Never list" in facts and "collapsed" in stories and for_an_answer("I like C++.\n- Don't put my age in an answer.") == ("I like C++.", "- Don't put my age in an answer.")
     for line in ("Never list these as my skills: Docker.", "- Docker, Kubernetes: not yet", "I haven't used Docker.", "Don't claim Docker.", "I've never touched Docker.", "My Docker isn't good.",
                  "I have no accuracy figure for Docker.", "No experience with Docker", "I'm good at Python, but not Docker."):
         assert "Docker" not in what_you_claim(line), line
@@ -148,7 +149,7 @@ def test_which_questions_you_answer_in_your_own_words():
 def test_what_a_sentence_says_of_you_and_what_of_the_job():
     assert what_you_did("Acme's MotorX fits what I've done: I tuned motors at Globex, and I'd like to work on Mercury.") == "I've done: I tuned motors at Globex, "
     assert what_you_did("I want to work on MotorX.") == "" and what_you_did("Hands-on experience with Spark, which this role needs.").startswith("Hands-on experience with Spark")
-    assert is_on_the_job("Acme's MotorX is new.", "Acme Technologies") and is_on_the_job("This role covers Spark.", "Acme") and not is_on_the_job("Built a job board with Spark.", "Acme")
+    assert is_on_the_job("Acme's MotorX is new.", "Acme Technologies") and is_on_the_job("The Research Associate role covers Spark.", "Acme") and not is_on_the_job("Built a job board with Spark.", "Acme")
 
 
 def test_an_answer_you_approved_is_for_that_question_only():
@@ -162,13 +163,18 @@ def test_an_answer_you_approved_is_for_that_question_only():
 
 # ------------------------------------------------------------------ answering
 class Answering(FakeLLM):
-    """An AI that answers a form's questions with what a test gives it."""
+    """An AI that answers a form's questions with what a test gives it, and finds them fit on a second look, but for its `doubts`."""
 
     def __init__(self, says):
         super().__init__()
-        self.says = says
+        self.says, self.doubts, self.looks = says, {}, []
 
     def complete_json(self, system, prompt, schema, **kw):
+        if "looks" in schema["properties"]:
+            self.looks.append(prompt)
+            if isinstance(self.doubts, Exception):
+                raise self.doubts
+            return {"looks": [{"number": int(n), "fit": int(n) not in self.doubts, "why": self.doubts.get(int(n), "")} for n in re.findall(r"<answer number=(\d+)>", prompt)]}
         self.calls.append(prompt)
         if isinstance(self.says, Exception):
             raise self.says
@@ -261,6 +267,22 @@ def test_an_answer_that_is_too_long_for_its_box_waits_for_you_to_shorten_it(fill
     assert [d["answer"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]] == ["I built a job board in FastAPI and React."]
 
 
+def test_what_goes_in_unread_is_read_a_second_time_first(filling, client, h):
+    """One of 56 answers tried with Claude on 29 Dec 2026 began "I enjoy-proof aside": no check on names and numbers finds that."""
+    says = {1: ("I enjoy-proof aside, I built a job board.", BOARD), 2: ("I built a job board.", BOARD), 3: ("Yes", "Languages: Python, C++, SQL")}
+    asked = [question(1, "Personal statement", coming=True), question(2, "Describe a project you built", coming=True), question(3, "Do you have experience with Python?", "Yes", "No")]
+    a, ai, path, look = filling(asked, says, about=FACTS)
+    ai.doubts = {1: "The first words are garbled."}
+    look()
+    assert {n: s["answer"] for n, s in sent(path).items()} == {1: "", 2: "I built a job board.", 3: ""} and len(ai.looks) == 1
+    assert "Answer: I built a job board." in ai.looks[0] and "<answer number=3>" not in ai.looks[0] and "collapsed" in ai.looks[0].split("<only_for_interviews>")[1]  # a yes or no, you read yourself
+    assert {d["id"]: d["doubt"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]} == {1: "The first words are garbled.", 2: "", 3: ""}
+    _, ai, path, look = filling([question(1, "Describe a project you built", coming=True)], {1: ("I built a job board.", BOARD)})
+    ai.doubts = LLMError("Claude's limit is reached")
+    look()
+    assert (sent(path)[1]["answer"], sent(path)[1]["waits"]) == ("", True)  # nobody could: so you do
+
+
 def test_what_a_free_backup_wrote_waits_for_you(filling, client, h, monkeypatch):
     """Claude keeps to the facts. A backup made a "production issue" of an internship, and called what it was about "erratic" (29 Dec 2026)."""
     a, ai, path, look = filling([question(1, "Describe a project you built", coming=True)], {1: ("I built a job board.", BOARD)})
@@ -278,14 +300,15 @@ def test_an_answer_is_shown_only_when_your_resume_or_your_facts_back_it(client, 
                               9: ("No", "Never list these as my skills: Docker, Kubernetes"), 10: ("Yes", "Languages: Python, C++, SQL"), 11: ("Yes", BOARD)}, about=FACTS)
     look()
     assert [(d["id"], d["answer"]) for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]] == [(9, "No"), (10, "Yes")]
-    assert "Options: Yes | No" in ai.calls[0] and "collapsed" not in ai.calls[0]
+    before, kept_back = ai.calls[0].split("<only_for_interviews>")  # it's told what not to tell, apart from the facts
+    assert "Options: Yes | No" in before and "collapsed" not in before and "collapsed" in kept_back
 
 
 def test_whether_you_have_worked_there_is_read_off_your_resume(client, h, filling):
     asked = question(1, "Have you previously worked for Acme?", "Yes, I have", "No, never")
     a, ai, _, look = filling([asked])
     look()
-    assert client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"] == [{"id": 1, "answer": "No, never", "quote": "", "unbacked": [], "backup": False}] and ai.calls == []
+    assert client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"] == [{"id": 1, "answer": "No, never", "quote": "", "unbacked": [], "backup": False, "doubt": ""}] and ai.calls == []
     b, _, _, look = filling([asked], about="In 2025 I was a campus ambassador for Acme.")
     look()
     assert client.get(f"/api/applications/{b}/autofill", headers=h).json()["drafts"] == []  # what that counts as is yours to say

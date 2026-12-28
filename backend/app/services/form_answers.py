@@ -53,6 +53,7 @@ class Draft(BaseModel):
     quote: str = ""  # the words on your resume or in your facts that back it; empty when it's that they don't name the company
     unbacked: list[str] = []  # names and numbers in it that neither of them has
     backup: bool = False  # one of the free backups wrote it, not Claude
+    doubt: str = ""  # what a second look at it found
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class Applicant:
     """Who applies, for what: all that the AI gets to know, read from the database before it's asked."""
 
     told: str  # your resume and your facts, as the AI gets them
+    stories: str  # what your facts say isn't for an answer: the AI is told not to tell it
     claims: str  # of those, what says that you did or know something
     not_yours: set[str]  # and the skills and tools that you say you don't have
     company: str
@@ -69,9 +71,9 @@ class Applicant:
 
 # ------------------------------------------------------------------ writing
 def applicant(db: Session, user: User, app: Application) -> Applicant:
-    resume, facts = (app.resume_version.content or "") if app.resume_version else "", drafts.for_an_answer(profile_of(db, user).about)
-    not_yours = drafts.what_you_rule_out(facts)
-    return Applicant(P.candidate(resume, facts), f"{resume}\n\n{drafts.what_you_claim(facts)}", not_yours, app.company, app.role, app.jd_text or "")
+    resume = (app.resume_version.content or "") if app.resume_version else ""
+    facts, stories = drafts.for_an_answer(profile_of(db, user).about)
+    return Applicant(P.candidate(resume, facts), stories, f"{resume}\n\n{drafts.what_you_claim(facts)}", drafts.what_you_rule_out(facts), app.company, app.role, app.jd_text or "")
 
 
 def write(llm: LLM, who: Applicant, questions: list[Open]) -> list[Draft]:
@@ -80,10 +82,28 @@ def write(llm: LLM, who: Applicant, questions: list[Open]) -> list[Draft]:
     out = [Draft(id=q.id, answer=no) for q in here if not drafts.names_them(who.told, who.company) and (no := drafts.the_no_among(q.options) if q.options else "No")]
     for batch in llm.batches([q for q in questions if q not in here], BATCH, BATCH_SMALL):
         asked = {q.id: q for q in batch}
-        prompt = P.form_prompt(who.told, who.jd, who.company, who.role, [(q.id, q.question, q.options, q.most) for q in batch])
+        prompt = P.form_prompt(who.told, who.stories, who.jd, who.company, who.role, [(q.id, q.question, q.options, q.most) for q in batch])
         said = llm.ask(P.BASE_SYSTEM, prompt, M.FormAnswers, "form")
-        out += [d for a in said.answers if a.number in asked and (d := _backed(llm, said.by, asked[a.number], a, who))]
+        made = [d for a in said.answers if a.number in asked and (d := _backed(llm, said.by, asked[a.number], a, who))]
+        _second_look(llm, who, [(asked[d.id], d) for d in made if goes_in_by_itself(asked[d.id], d)])
+        out += made
     return sorted(out, key=lambda d: d.id)
+
+
+def _second_look(llm: LLM, who: Applicant, unread: list[tuple[Open, Draft]]) -> None:
+    """Have what goes in unread read by somebody after all: a request that knows nothing of how it was written. Of 56 answers tried on 29 Dec 2026,
+    one began "I enjoy-proof aside", which no check on names and numbers finds."""
+    if not unread:
+        return
+    try:
+        prompt = P.second_look_prompt(who.told, who.stories, who.jd, who.company, who.role, [(q.id, q.question, d.answer) for q, d in unread])
+        looks = {x.number: x for x in llm.ask(P.BASE_SYSTEM, prompt, M.SecondLooks, "check").looks}
+    except LLMError as e:
+        log.warning("Nobody could take a second look at a form's answers: %s", e)
+        looks = {}
+    for _, d in unread:
+        look = looks.get(d.id)
+        d.doubt = "" if look and look.fit else (look.why if look else "") or "nobody has read it a second time."
 
 
 def _backed(llm: LLM, by: str, q: Open, a: M.FormAnswer, who: Applicant) -> Draft | None:
@@ -127,7 +147,7 @@ def _not_said(q: Open, answer: str, who: Applicant) -> list[str]:
 def goes_in_by_itself(q: Open, d: Draft) -> bool:
     """A long answer, when Claude wrote it, all that it names is yours, and it fits. The free backups stretch a story now and then: asked for "a recent production
     issue", one had made one of an internship, with a feature that was "erratic" (29 Dec 2026)."""
-    return drafts.is_long(q.question, q.options) and not d.unbacked and not d.backup and (not q.most or len(d.answer) <= q.most)
+    return drafts.is_long(q.question, q.options) and not (d.unbacked or d.backup or d.doubt) and (not q.most or len(d.answer) <= q.most)
 
 
 # ------------------------------------------------------------------ while the window is open

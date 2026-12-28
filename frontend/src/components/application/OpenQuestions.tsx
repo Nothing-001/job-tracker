@@ -89,6 +89,7 @@ function Answer({ question: q, draft, value, problem, ended, sent, busy, onChang
       </label>
       <span className="muted small-text">{draft.quote ? <>From your resume or facts: “{draft.quote}”</> : 'The company isn’t on your resume or in your facts.'}</span>
       {draft.unbacked.length > 0 && <div className="warn-box">Not on your resume or in your facts: {draft.unbacked.join(', ')}. Check it before you put it in.</div>}
+      {draft.doubt && <div className="warn-box">On a second look: {draft.doubt}</div>}
       {draft.backup && <span className="small-text">A free backup wrote this, not Claude. Read it closely: they stretch a story now and then.</span>}
       {q.most > 0 && value.length > q.most && <div className="warn-box">The form takes {q.most} characters here, and this has {value.length}. Shorten it first.</div>}
       {problem && <div className="error">{problem}</div>}

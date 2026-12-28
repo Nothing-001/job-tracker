@@ -26,16 +26,23 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
 - **Tried with Claude** on 66 of them, on 31 forms, with his resume and facts: 16 drafts, all true to them; 5 thrown out by the checks; 45 left to him, mostly because
   these jobs want experience that he doesn't have. The free backups, on 19 of the 66: 1 draft, 2 thrown out. Of seven questions that freshers often get (why us, a
   project, a language), Claude drafted four and the backups three.
-- **The long ones, which nobody reads before they're typed:** 19 from 13 real forms and 19 that freshers usually get, for three jobs on his list. Claude wrote 28 and left 10 to
-  him (a time he failed, his final-year project, a production issue: none of that is written down). Each was read beside his resume, and all were true. The free backups made an
-  internship into "a recent production issue", so theirs wait for him to read.
-- **What had backed a claim that isn't true:** his own list of skills never to claim ("Docker" stood in it), and the job's description. Neither does any more. His facts also
-  have stories marked "never put these in a resume, letter or answer": the AI doesn't get them here.
-- **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude, approval. Four approved answers went in, and the rest stayed.
+- **The long ones, which nobody reads before they're typed:** 19 from 13 real forms and 19 that freshers usually get, for three jobs on his list. 27 went into the form, one waited over
+  a word of the job's, and 10 stayed his (a time he failed, his final-year project, a production issue: none of that is written down). Each was read beside his resume, and all
+  were true. The free backups made an internship into "a recent production issue", so theirs wait for him to read.
+- **A second reader.** With the 255 characters that a one-line box takes, one answer began "I enjoy-proof aside, my record is this". No check on names and numbers finds that, so
+  each long answer is read again before it goes in, by a request that knows nothing of how it was written. At first it held back answers that were only incomplete.
+- **What had backed a claim that isn't true:** his own list of skills never to claim ("Docker" stood in it), and the job's description. Neither does any more, and a skill from that
+  list stops an answer in any spelling. His facts also have stories marked "never put these in a resume, letter or answer". Left out, the AI told one all the same, because the
+  same facts stand elsewhere; forbidden, it kept quiet about his work at Texas Instruments, which is one of them. So of these it tells what the resume tells.
+- **On two real forms,** opened once each in an invisible window, with nothing typed or uploaded: Verista's, and Syndigo's, which stands in a frame of its own site. The long questions were
+  recognised and marked in both. Rubrik's site refused such a window, and was left alone. Before this, nothing had been said or marked in a frame.
+- **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude. Two long answers were in the form after half a minute, three more once approved, and nothing was sent.
 - **On the way:** "Needs you" had only ever grown; it gets shorter now as he fills things in. The card is there again after a reload while the window is
   open, which the app knows from a sign of life every ten seconds; on the phone it isn't, because its buttons work only on the laptop. A resume that he has
   attached himself isn't replaced any more. A resume without headings couldn't be made into a PDF. Groq's error texts named his account's number, in the log and on the screen.
-- **Not tried:** a real employer's form.
+- **Eleven more questions about an address or a name** are recognised ("Home Address (Street, City, State, Zip)", "Preferred Name"): of 1,558 things that the 128 forms insist on, 1,075
+  are filled in with every detail given.
+- **Not tried:** filling in a real employer's form.
 
 ## 29 Dec 2026, early morning: everything a form insists on
 

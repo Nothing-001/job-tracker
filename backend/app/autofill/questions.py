@@ -22,7 +22,7 @@ SENSITIVE = re.compile(
 
 def _whole(asked: str) -> re.Pattern:
     """A label that asks for this and nothing else: "State *" does, "Personal statement" and "State your reasons" don't."""
-    return re.compile(rf"^\W*(?:what is |(?:please )?(?:select |choose |enter |provide ))?(?:(?:your|current|present|permanent|home|residential|primary)\s+)*(?:{asked})\W*$", re.I)
+    return re.compile(rf"^\W*(?:what is (?:the )?|(?:please )?(?:select |choose |enter |provide |fill (?:out|in) ))?(?:(?:your|current|present|permanent|home|residential|primary)\s+)*(?:{asked})(?: here)?\W*$", re.I)
 
 
 def _any(asked: str) -> re.Pattern:
@@ -80,19 +80,19 @@ DETAILS: list[tuple[str, re.Pattern]] = [
     ("resume", _any(r"resume|\bcv\b|curriculum vitae")),
     ("cover_letter", _any(r"cover\s*letter")),
     ("full_name", _any(r"^\W*(?:what is |please (?:enter|provide) )?(?:(?:your|full|legal|complete|candidate)\s*)*name\W*$|\bfirst (?:and|&) last names?\b")),
-    ("first_name", _any(r"first\s*name|given\s*name|forename|\bfname\b")),
+    ("first_name", _any(r"first\s*name|given\s*name|forename|\bfname\b|^\W*preferred name\W*$")),
     ("last_name", _any(r"last\s*name|surname|family\s*name|\blname\b")),
     ("email", _any(r"e-?mail")),
     ("phone", _any(r"^(?!.*(?:(?:device|phone) type|phone (?:country )?code|extension|^\W*(?:country|area|dial\w*) .*code\W*$)).*(?:phone|mobile|contact\s*(?:number|no)|whatsapp)")),
     ("linkedin_url", _any(r"linked\s*in")),
     ("github_url", _any(r"git\s*hub")),
     ("portfolio_url", _any(r"portfolio|personal\s*(?:web)?site|\bwebsite\b|\bblog\b")),
-    ("street", _whole(r"(?:(?:mailing|postal|street|full)\s+)*address(?:\s*(?:line)?\s*1)?|street(?:\s+name)?(?:\s*(?:and|&|/|,)\s*(?:house\s+)?(?:number|no\.?))?")),
-    ("state", _whole(rf"(?=.*\b(?:state|province)\b){_AREA}(?:\s*(?:/|,|or|and|&)\s*{_AREA})*(?:\s+of\s+residence)?")),
-    ("postal_code", _whole(rf"(?:(?:zip|postal|pin)\s*(?:/|or)\s*)?{_POSTAL}(?:\s*(?:/|or)\s*{_POSTAL})?")),
+    ("street", _whole(r"(?:(?:mailing|postal|street|full|legal|residence)\s+)*address(?:\s*(?:line)?\s*1|\s*\(street\b[^)]*\))?|street(?:\s+name)?(?:\s*(?:and|&|/|,)\s*(?:house\s+)?(?:number|no\.?))?")),
+    ("state", _whole(rf"(?=.*\b(?:state|province)\b){_AREA}(?:\s*(?:/|,|or|and|&)\s*{_AREA})*(?:\s+of\s+residence)?|address \(state\)|(?:what|which) state (?:are|do) you (?:currently )?(?:located|based|live|living|resid\w+)(?: in)?")),
+    ("postal_code", _whole(rf"(?:(?:zip|postal|pin)\s*(?:/|or)\s*)?{_POSTAL}(?:\s*(?:/|or)\s*{_POSTAL})?(?:\s*\(current location\)|\s+of your (?:(?:primary|current|permanent|home)\s+)?(?:residence|address|home))?")),
     ("country", _any(r"^(?!.*\b(?:code|working in|work in|countries)\b).*\bcountry\b")),
     ("city", _any(r"^\W*(?:what is your )?(?:current |present )?(?:city|location)\b(?!\s*prefer)|where (?:are|do) you (?:currently |presently )?(?:based|live|located|living|resid\w+)"
-                  r"|in (?:what|which) city")),
+                  r"|in (?:what|which) city|\baddress \(city\)|\bplace of residence\W*city\b")),
     ("college", _any(r"\bschool\b|college|university|institut")),
     ("major", _any(r"^(?!.*\bsecond\b).*(?:\bmajor\b|discipline|field of study|\bbranch\b|speciali[sz]ation|\bstream\b)")),
     ("degree", _any(r"^(?!.*\b(?:second|achieved|completed|obtained|earned)\b).*(?:\bdegree\b|qualification)")),

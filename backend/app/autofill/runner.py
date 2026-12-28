@@ -302,7 +302,7 @@ class Helper:
         if s.waiting:
             note += f" For {s.waiting} of the rest, the AI has an answer on the application's page in Job Tracker: read it there, then press Put it in."
         if s.coming:
-            note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. Give it half a minute: they come in here by themselves."
+            note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. That takes up to a minute, and they come in here by themselves."
         if rule:
             note = f"They have a rule about AI: “{rule}” So nothing goes in that the AI wrote." + (
                 f" From before it said so, this is in already: {', '.join(in_it)}. Put your own there." if in_it else "")

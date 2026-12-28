@@ -15,6 +15,7 @@ export interface AnswerDraft {
   quote: string // the words on your resume or in your facts that back it; '' when it's that they don't name the company
   unbacked: string[] // names and numbers in it that neither of them has
   backup: boolean // one of the free backups wrote it, not Claude
+  doubt: string // what a second look at it found; '' when nothing
 }
 export interface AutofillResult {
   /** What the browser window is doing: finding the way to the form, waiting for you (note says for what), or filling each step as you
