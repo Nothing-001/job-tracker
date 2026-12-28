@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { plural, siteOf } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
@@ -70,6 +71,10 @@ export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnL
                   <li key={n}>{n}</li>
                 ))}
               </ul>
+              <span className="muted small-text">
+                Fill them in on the form. What other forms will ask, too, save in <Link to="/settings?tab=profile">Your details</Link> or{' '}
+                <Link to="/settings?tab=answers">Saved answers</Link>: then the app does it next time.
+              </span>
             </div>
           )}
           {now.left_alone.length > 0 && (

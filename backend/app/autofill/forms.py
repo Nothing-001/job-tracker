@@ -12,7 +12,8 @@ from urllib.parse import urlsplit
 
 from ..job_pages import host_of, without_tracking
 from .page import Gist
-from .planner import FieldInfo, classify
+from .planner import FieldInfo
+from .questions import classify
 
 _NAME, _CONTACT = {"first_name", "last_name", "full_name"}, {"email", "phone"}
 # What the other boxes call themselves. The second list's words can also stand on a part of an application ("Already have an

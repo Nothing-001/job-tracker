@@ -23,8 +23,15 @@ export function ProfileForm({ saved, onSaved }: { saved: Profile; onSaved: (p: P
         {text('last_name', 'Last name')}
         {text('email', 'Email for applications', '', 'email')}
         {text('phone', 'Phone', '+91 …', 'tel')}
+        {text('citizenship', 'Citizenship', 'India')}
+        <span />
+        <h3>Address</h3>
+        {text('street', 'Street address', 'House, street, area')}
         {text('city', 'City', 'New Delhi')}
+        {text('state', 'State', 'Delhi')}
+        {text('postal_code', 'Postal code', '110001')}
         {text('country', 'Country')}
+        <span />
         <h3>Links</h3>
         {text('linkedin_url', 'LinkedIn', 'https://linkedin.com/in/…', 'url')}
         {text('github_url', 'GitHub', 'https://github.com/…', 'url')}
@@ -39,7 +46,7 @@ export function ProfileForm({ saved, onSaved }: { saved: Profile; onSaved: (p: P
         <span />
         <h3>Work & availability</h3>
         {text('current_company', 'Current company', 'Leave empty if none')}
-        {text('current_title', 'Current title')}
+        {text('current_title', 'Current or last job title', 'Software Intern, or Student')}
         {text('experience_years', 'Years of experience', '0')}
         {text('notice_period', 'Notice period / earliest start', 'Immediate')}
         {text('current_ctc', 'Current CTC')}
@@ -49,9 +56,12 @@ export function ProfileForm({ saved, onSaved }: { saved: Profile; onSaved: (p: P
         {yesNo('needs_sponsorship', 'Need visa sponsorship?')}
         {yesNo('willing_to_relocate', 'Willing to relocate?')}
         {text('how_heard', '"How did you hear about us?"', 'Company website')}
+        <h3>Only for forms that insist on it</h3>
+        <Choice label="Gender" of={['Male', 'Female', 'Other'].map((g) => [g, g])} none="Not set: leave it to me" {...field('gender')} />
+        {text('birth_date', 'Date of birth', '', 'date')}
         <p className="muted small-text span2" style={{ margin: 0 }}>
-          <Icon name="shield" size={13} /> What you leave empty is left for you on the form. Gender, ethnicity, disability, date of birth
-          and ID numbers are never filled automatically.
+          <Icon name="shield" size={13} /> What you leave empty is left for you on the form. So are passwords, ID numbers such as Aadhaar and
+          PAN, and boxes that accept terms.
         </p>
       </div>
       <SaveBar {...bar} />

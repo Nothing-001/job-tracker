@@ -12,12 +12,13 @@ from app import job_pages
 from app.autofill import hands, runner
 from app.autofill.page import fields as fields_of
 from app.autofill.planner import FieldInfo as F
-from app.autofill.planner import classify, match_answer, pick_option, plan_fill
+from app.autofill.planner import plan_fill
+from app.autofill.questions import classify, match_answer, pick_option
 from app.autofill.runner import run
 from app.blocked_sites import blocked_host
 from app.llm import get_llm
 from app.main import app
-from app.models import JobPosting, utcnow
+from app.models import JobPosting, ResumeVersion, utcnow
 
 from .conftest import FakeLLM, register
 
@@ -34,8 +35,75 @@ def test_classify_labels():
     assert classify("Expected CTC (in LPA)") == "expected_ctc"
     assert classify("Are you legally authorized to work in India?") == "work_authorized"
     assert classify("Current / Last position title *") == "current_title" and classify("Current or most recent employer") == "current_company"
-    for sensitive in ("Gender", "Date of birth", "Disability status", "Aadhaar number", "Veteran status"):
+    for sensitive in ("Gender identity", "Disability status", "Veteran status", "Do you hold dual nationality?", "What is your age?"):
         assert classify(sensitive) == "sensitive", sensitive
+    for yours in ("Aadhaar number", "Passport No. *", "PAN", "Enter the PIN code sent to your phone", "Verification code *", "The code we emailed to you", "OTP"):
+        assert classify(yours) == "yours", yours
+
+
+@pytest.mark.parametrize(("key", "labels"), [
+    ("street", ("Street address *", "Address Line 1", "Address", "Permanent Address *", "Street / House number", "Mailing address")),
+    ("state", ("State / Province / County *", "State", "State/Province*", "Home State", "Province or Territory", "State or Union Territory")),
+    ("postal_code", ("Postal Code *", "ZIP / Postal Code", "Zip or Postal Code", "PIN code", "Pincode", "Postcode", "Zip")),
+    ("citizenship", ("Country/Region of citizenship *", "Nationality *", "Citizenship", "Please select your nationality", "Country of Citizenship")),
+    ("gender", ("Gender *", "Sex")),
+    ("birth_date", ("Date of birth *", "DOB", "Date of Birth (DD/MM/YYYY) *", "Birthdate")),
+    ("language", ("Please choose your notification language *", "Preferred language", "Language for communication")),
+    ("email", ("Email address *",)),
+    ("full_name", ("Name *", "Full Name", "What is your full legal name? *")),
+    ("country", ("Country / Region of residence *", "What is your current country of residence? *")),
+    ("city", ("City *", "Current Location *", "What is your current location ? *", "Where are you currently located? *", "In what city and state is your primary residence?")),
+    ("current_company", ("Who is your current (or most recent) employer? *", "Most Recent Employer *", "What is current/ last payroll company name? *")),
+    ("current_title", ("Current Designation *", "What is your current (or most recent) title? *", "Most Recent Job Title *")),
+    ("current_ctc", ("Current Annual Salary *", "What is your current annual CTC in INR ? *", "What is your current Compensation (Fixed) ? *")),
+    ("expected_ctc", ("What is your expected annual CTC (lakhs/yr) *", "What are your compensation expectations? *", "What is your desired base salary expectation?")),
+    ("notice_period", ("Official Notice Period *", "How soon you can join us? *", "What is your earliest available start date? *")),
+    ("experience_years", ("Total Professional Experience *", "How many years of experience do you have in overall? *")),
+    ("how_heard", ("How did you first hear about Acme? *", "How did you come to know about Acme? *")),
+    ("needs_sponsorship", ("Will you require our company to sponsor you to obtain, maintain or extend employment/work authorization? *",
+                           "Do you, now or in the future, require a work permit, visa, or additional right to work support? *")),
+    ("work_authorized", ("Are you legally eligible/authorized to work in the country that you are applying? *", "Do you have the legal right to work in India?")),
+    ("willing_to_relocate", ("Would you be willing to relocate to Delhi NCR, should the role require it? *",)),
+    # What was answered wrongly, or could have been: they aren't questions for a detail of yours.
+    (None, ("Personal statement", "Statement of purpose", "State your reasons for applying", "Address Line 2", "PIN", "Post applied for", "Preferred programming language",
+            "Languages known", "Region", "Estate", "IP address", "Phone Device Type *", "Country Phone Code", "Location Preference *", "Variable Salary *",
+            "If yes, please provide your Acme employment details: job title, dates and the country you worked in",
+            'If "Employee Referral" was selected for "How did you hear about this job?" please type the full name of the referrer.',
+            "Do you have a non-compete agreement with your current employer? *", "May we contact your current employer?", "Do you have overall 8 years of experience? *",
+            "Have you interviewed with Acme or any of its portfolio companies? *", "Have you added your full legal name and surname? *",
+            "What is the second highest academic qualification you have received? *", "What is your current CTC and expected CTC, in Lakhs Per Annum? *",
+            "Would you need to relocate to work regularly from one of these offices? *", "Do you need relocation assistance?")),
+])
+def test_what_a_label_asks_for(key, labels):
+    assert {label: classify(label) for label in labels} == dict.fromkeys(labels, key)
+
+
+@pytest.mark.parametrize(("label", "abroad", "says"), [
+    ("Are you legally authorized to work in India? *", False, "Yes"), ("Are you legally authorized to work in India? *", True, "Yes"),
+    ("Are you legally authorized to work in the country where this role is located? *", False, "Yes"),
+    ("Are you legally authorized to work in the country where this role is located? *", True, None),  # the job is in Berlin, say
+    ("Are you legally authorized to work in the United States? *", False, None), ("Are you authorized to work in the US? *", False, None),
+    ("Will you now or in the future require sponsorship to work in the UK? *", False, None),
+    ("Will you now or in the future require sponsorship for employment visa status? *", False, "No"),
+    ("Will you now or in the future require sponsorship for employment visa status? *", True, None)])
+def test_where_you_may_work_is_said_of_india_only(label, abroad, says):
+    """A legal question: on 29 Dec 2026 the helper would have said that Kush may work in the United States."""
+    field = F(0, 0, "select", "select", label=label, options=["Yes", "No"], required=True)
+    plan = plan_fill([field], PROFILE, [], None, None, abroad)
+    assert [a.value for a in plan.actions] == ([says] if says else []) and plan.needs_input == ([] if says else [label])
+
+
+def test_a_detail_goes_only_where_its_the_whole_answer():
+    def typed(label, **more):
+        return planned([F(0, 0, "input", "text", label=label, required=True)], {**KNOWN, "experience_years": "2", "current_company": "Acme", **more})[0].get(label)
+
+    assert typed("Total years of experience *") == "2" and typed("How many years of experience you have in Java development? *") is None
+    assert typed("How many years of experience you have in Java development? *", experience_years="0") == "0"  # none at all is none with Java
+    assert typed("Work authorization status *") is None and typed("Are you authorized to work in India? *") == "Yes"
+    long = "Please tell us in some detail about the projects at your current company that you're proud of, and what your own part in each of them was *"
+    assert typed(long) is None
+    where = F(0, 0, "select", "select", label="Where are you currently located? *", options=["Afghanistan", "Albania", "India"], required=True)
+    assert planned([where])[0] == {where.label: "India"}
 
 
 def test_plan_never_touches_sensitive_fields_or_existing_values():
@@ -43,6 +111,82 @@ def test_plan_never_touches_sensitive_fields_or_existing_values():
               F(0, 2, "input", "checkbox", label="I agree to the terms", required=True)]
     plan = plan_fill(fields, PROFILE, ANSWERS, None, None)
     assert plan.actions == [] and plan.sensitive == ["Gender identity"] and plan.needs_input == ["I agree to the terms"]
+
+
+KNOWN = {**PROFILE, "street": "12 Example Road", "city": "Noida", "state": "Uttar Pradesh", "postal_code": "201301", "citizenship": "India", "gender": "Male",
+         "birth_date": "2005-03-04", "current_title": "Student"}
+
+
+def planned(fields, profile=KNOWN, answers=()):
+    """What goes into each field, by its label; what's left to you; and what's left alone."""
+    plan = plan_fill(fields, profile, list(answers), "cv.pdf", None)
+    return {a.label: a.value for a in plan.actions}, plan.needs_input, plan.sensitive
+
+
+def test_what_a_form_asks_about_you_as_a_person_is_filled_only_where_it_insists():
+    def asks(required):
+        return [F(0, 0, "select", "select", label="Gender", options=["Select", "Female", "Male"], required=required),
+                F(0, 1, "input", "date", label="Date of birth", required=required),
+                F(0, 2, "input", "text", label="Marital status", required=required), F(0, 3, "input", "text", label="Aadhaar number", required=required)]
+
+    single = [{"question": "Marital status", "answer": "Single"}]
+    assert planned(asks(False), answers=single) == ({}, [], ["Gender", "Date of birth", "Marital status", "Aadhaar number"])
+    assert planned(asks(True), answers=single) == ({"Gender": "Male", "Date of birth": "2005-03-04", "Marital status": "Single"}, ["Aadhaar number"], [])
+    # Nothing is guessed: not from another question, and not when you've left it empty.
+    assert planned(asks(True), PROFILE, [{"question": "Is your marital status relevant?", "answer": "No"}]) == (
+        {}, ["Gender", "Date of birth", "Marital status", "Aadhaar number"], [])
+
+
+@pytest.mark.parametrize(("kind", "label", "hint", "goes_in"), [
+    ("date", "Date of birth *", "", "2005-03-04"), ("text", "Date of birth *", "DD/MM/YYYY", "04/03/2005"), ("text", "Date of birth *", "mm-dd-yyyy", "03-04-2005"),
+    ("text", "Date of birth (yyyy/mm/dd) *", "", "2005/03/04"), ("text", "Date of birth *", "", None), ("text", "Date of birth *", "mm/dd/mm", None)])
+def test_a_date_goes_in_the_way_the_box_takes_it(kind, label, hint, goes_in):
+    filled, needs, _ = planned([F(0, 0, "input", kind, label=label, hint=hint, required=True)])
+    assert filled == ({label: goes_in} if goes_in else {}) and needs == ([] if goes_in else [label])
+
+
+def test_an_address_goes_in_parts_or_whole_as_the_form_has_it():
+    parts = [F(0, i, "input", "text", label=label) for i, label in enumerate(("Address *", "City", "State", "PIN code", "Country"))]
+    assert planned(parts)[0] == {"Address *": "12 Example Road", "City": "Noida", "State": "Uttar Pradesh", "PIN code": "201301", "Country": "India"}
+    assert planned([F(0, 0, "textarea", "textarea", label="Permanent address")])[0] == {"Permanent address": "12 Example Road, Noida, Uttar Pradesh, 201301, India"}
+    assert planned([F(0, 0, "input", "text", label="Address Line 1")])[0] == {"Address Line 1": "12 Example Road"}
+
+
+def test_a_job_on_your_cv_is_not_begun_with_a_title_alone_nor_given_your_address():
+    line = ("Job Title", "Company", "State", "Country", "Description", "Start Date", "End Date")
+    rows = [F(0, i, "input", "text", label=label) for i, label in enumerate((*line, "Email", "State"))]
+    assert planned(rows)[0] == {"Email": "kush@example.com", "State": "Uttar Pradesh"} and planned(rows)[1] == []
+    both = planned(rows, {**KNOWN, "current_company": "Acme"})[0]
+    assert (both["Job Title"], both["Company"]) == ("Student", "Acme")
+    plain = [F(0, i, "input", "text", label=label) for i, label in enumerate(("Company", "Job title", "City"))]  # no dates: it's about you
+    assert planned(plain)[0] == {"Job title": "Student", "City": "Noida"}
+
+
+def test_a_saved_answer_goes_into_lists_and_choices_when_it_is_the_same_question():
+    def choice(label, *options, required=True):
+        return [F(0, i, "input", "radio", label=label, group="g", option_label=o, required=required) for i, o in enumerate(options)]
+
+    visible = [{"question": "Visibility as candidate", "answer": "Only for the job I applied to"}]
+    assert planned(choice("Visibility as candidate *", "For all recruiters", "Only for the job I applied to"), answers=visible)[0] == {
+        "Visibility as candidate *": "Only for the job I applied to"}
+    device = F(0, 0, "select", "select", label="Phone Device Type *", options=["Select One", "Home", "Mobile"], required=True)
+    assert planned([device], {}, [{"question": "Phone device type", "answer": "Mobile"}])[0] == {"Phone Device Type *": "Mobile"}
+    # A long answer with a "no" in it doesn't say No, and another question's answer isn't this one's.
+    projects = [{"question": "Projects", "answer": "There is no better proof than Python code that runs"}]
+    assert planned(choice("Do you have any projects? *", "Yes", "No"), answers=projects) == ({}, ["Do you have any projects? *"], [])
+    shifts = [{"question": "Are you willing to work night shifts in Pune?", "answer": "Yes"}]
+    assert planned(choice("Are you willing to work night shifts in Berlin on weekends? *", "Yes", "No"), answers=shifts)[0] == {}
+    # Your details come first; a saved answer helps out where no option says what they do.
+    degree = F(0, 0, "select", "select", label="Degree *", options=["Select", "Bachelor's", "Master's"], required=True)
+    assert planned([degree], {"degree": "B.E. Computer Science"}, [{"question": "Degree", "answer": "Bachelor's"}])[0] == {"Degree *": "Bachelor's"}
+
+
+def test_the_language_for_letters_is_english_where_a_list_offers_it():
+    asked = "Please choose your notification language *"
+    options = ["Select an option", "Czech", "Dutch", "English"]
+    assert planned([F(0, 0, "select", "select", label=asked, options=options, required=True)], {})[0] == {asked: "English"}
+    assert planned([F(0, 0, "select", "select", label=asked, options=options[:3], required=True)], {}) == ({}, [asked], [])
+    assert planned([F(0, 0, "input", "text", label="Preferred language *", required=True)], {}) == ({}, ["Preferred language *"], [])  # C++, perhaps
 
 
 def test_a_password_is_never_filled_in_whatever_it_is_called():
@@ -75,6 +219,10 @@ def test_an_option_is_matched_by_whole_words():
     assert pick_option(["Select", "Yes", "No"], "Technology Intern", "current_title") is None
     assert pick_option(["Bachelors Degree", "Masters Degree"], "Bachelor", "degree") == "Bachelors Degree"
     assert pick_option(["Computer Science", "Economics"], "B.E. Computer Science", "major") == "Computer Science"
+    assert pick_option(["British Indian Ocean Territory (IOT)", "India (IND)"], "India", "country") == "India (IND)"
+    assert pick_option(["American", "Indian"], "India", "citizenship") == "Indian"
+    assert pick_option(["Female (F)", "Male (M)"], "Male", "gender") == "Male (M)" and pick_option(["Woman", "Man"], "Male", "gender") == "Man"
+    assert pick_option(["Female", "Other"], "Male", "gender") is None
 
 
 def test_yes_no_only_when_profile_says_so():
@@ -132,6 +280,38 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     Path(payload["result_path"]).write_text(json.dumps({**runner.new_result(payload["url"]), "state": "filled", "filled": 7}))
     going = client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()
     assert (going["state"], going["filled"], going["posting_url"]) == ("filled", 7, None)
+
+
+def test_your_newest_resume_goes_along_when_none_is_chosen(client, db, popen, monkeypatch):
+    """A job added from Discover has no resume, and Siemens' form was left without one on 29 Dec 2026, with two of them on file."""
+    monkeypatch.setattr("app.browser.installed", lambda: True)
+    h = register(client)
+
+    def version(name, pdf=True, **more):
+        r = ResumeVersion(user_id=1, name=name, **more)
+        db.add(r)
+        db.commit()
+        if pdf:
+            client.post(f"/api/resumes/{r.id}/pdf", files={"file": ("cv.pdf", b"%PDF-1.4 " + name.encode(), "application/pdf")}, headers=h)
+        return r.id
+
+    def went_along(app_id):
+        said = client.post(f"/api/applications/{app_id}/autofill", json={}, headers=h).json()
+        sent = json.loads(Path(popen[-1][0][3]).read_text())["resume_pdf"]
+        return (Path(sent).read_bytes().decode()[9:] if sent else None), said, client.get(f"/api/applications/{app_id}", headers=h).json()["resume_name"]
+
+    job = {"company": "Acme", "role": "SWE", "job_url": "https://boards.greenhouse.io/acme/jobs/1"}
+    one, two = (client.post("/api/applications", json=job, headers=h).json()["id"] for _ in range(2))
+    text, said, kept = went_along(one)
+    assert (text, kept) == (None, None) and "There's no resume to attach" in said["warnings"][0]
+    old = version("November")
+    newest = version("December")
+    version("For another job", parent_id=newest, application_id=two)
+    version("Only a link", pdf=False)
+    text, said, kept = went_along(one)
+    assert (text, kept) == ("December", "December") and said["message"].endswith("It attaches December.") and "resume" not in " ".join(said["warnings"])
+    client.patch(f"/api/applications/{two}", json={"resume_version_id": old}, headers=h)
+    assert went_along(two)[0] == "November"  # the one you chose
 
 
 @pytest.mark.parametrize(("url", "twin", "opens", "says"), [

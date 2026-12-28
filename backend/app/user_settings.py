@@ -1,7 +1,7 @@
 """Per-user applicant profile, answer bank and job-search preferences (stored as JSON on UserSettings)."""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -38,6 +38,7 @@ def _zone(name: str) -> str:
 
 
 Zone = Annotated[str, AfterValidator(_zone)]  # "" = this computer's
+Day = Annotated[str, AfterValidator(lambda v: v and date.fromisoformat(v).isoformat())]  # "2005-03-04", or ""
 
 
 class Profile(BaseModel):
@@ -47,8 +48,15 @@ class Profile(BaseModel):
     last_name: str = Short
     email: str = Short
     phone: str = Short
+    street: str = Short
     city: str = Short
+    state: str = Short
+    postal_code: str = Field(default="", max_length=20)
     country: str = Field(default="India", max_length=100)
+    citizenship: str = Field(default="", max_length=100)  # a country
+    # These two go only into a form that insists on them.
+    gender: Literal["", "Male", "Female", "Other"] = ""
+    birth_date: Day = ""
     linkedin_url: Page = Short
     github_url: Page = Short
     portfolio_url: Page = Short

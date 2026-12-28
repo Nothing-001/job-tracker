@@ -1,0 +1,194 @@
+"""What a form's question asks for: one of your details, a yes or no that you've given, or something that's yours alone. And which option
+of a list says the same as your answer. Pure functions: no browser needed, easy to test.
+
+Many of the rules and traps come from the questions of 41 real application forms, read on 29 Dec 2026 (Greenhouse publishes them):
+"Will you require us to sponsor you to obtain work authorization?" had been answered as if it asked whether you're authorised, and
+"Are you authorized to work in the United States?" with what's true in India. A wrong answer is worse than none."""
+
+import re
+from datetime import date
+
+from ..textutil import tokens
+
+# ------------------------------------------------------------------ yours alone, and about you as a person
+YOURS_ALONE = re.compile(r"passport|aadhaar|aadhar|\bpan\b|social security|\bssn\b|\botp\b|\b(?:verification|confirmation|security|one[- ]time|access) (?:code|pin|pass ?code)\b"
+                         r"|\bcode\b.*\b(?:sent|e-?mailed|texted)\b|\b(?:sent|e-?mailed|texted)\b.*\bcode\b", re.I)
+SENSITIVE = re.compile(
+    r"gender|\bsex\b|\brac(?:e|ial)\b|ethnic|veteran|disabilit|pronoun|sexual orientation|religio|\bcaste\b|marital|"
+    r"date of birth|\bdob\b|\bage\b|nationality|citizenship|criminal|convict|background check|salary history",
+    re.I,
+)
+
+
+def _whole(asked: str) -> re.Pattern:
+    """A label that asks for this and nothing else: "State *" does, "Personal statement" and "State your reasons" don't."""
+    return re.compile(rf"^\W*(?:what is |(?:please )?(?:select |choose |enter |provide ))?(?:(?:your|current|present|permanent|home|residential|primary)\s+)*(?:{asked})\W*$", re.I)
+
+
+def _any(asked: str) -> re.Pattern:
+    return re.compile(asked, re.I)
+
+
+_AREA = r"(?:state|province|county|region|(?:union )?territory)"
+_POSTAL = r"(?:(?:zip|postal|post|pin)\s*-?\s*code|zip)"
+# Asked about before what's SENSITIVE, which is about all the rest ("Do you hold dual nationality?").
+PERSONAL: list[tuple[str, re.Pattern]] = [
+    ("citizenship", _whole(r"(?:country(?:\s*/\s*region)?\s+of\s+)?(?:citizenship|nationality)")),
+    ("gender", _whole(r"gender|sex")),
+    ("birth_date", _whole(r"(?:date of birth|d\.?o\.?b\.?|birth\s*date)(?:[\s(]+[dmy]+[/. -][dmy]+[/. -][dmy]+)?")),
+]
+PERSONAL_KEYS = {"citizenship", "gender", "birth_date", "sensitive"}
+ONLY_WHERE_IT_INSISTS = PERSONAL_KEYS - {"citizenship"}
+
+# ------------------------------------------------------------------ yes or no
+YES_NO: list[tuple[str, re.Pattern]] = [  # sponsorship first: "sponsor you to obtain work authorization" is about that
+    ("needs_sponsorship", _any(r"\bsponsor|\brequire\b.*\b(?:visa|work permit)\b")),
+    ("work_authorized", _any(r"\b(?:authori[sz]ed|allowed|eligible|entitled|permitted) to work\b|\bwork authori[sz]ation\b|\bright to work\b")),
+    ("willing_to_relocate", _any(r"^(?!.*(?:\bneed to relocat|\brelocation (?:assist|support|package|allowance)|\bsupport\b.*\brelocat)).*\brelocat")),
+]
+YES_NO_KEYS = {key for key, _ in YES_NO}
+WHERE_YOU_MAY_WORK = {"needs_sponsorship", "work_authorized"}  # true in one country, and not in another
+_A_YES_OR_NO = re.compile(r"^\W*(?:are|do|does|did|have|has|had|is|was|were|will|would|can|could|may|should)\b", re.I)
+_ASKS_YOU = re.compile(r"\b(?:are|do|have|will|would|can) you\b", re.I)
+_ABOUT_ANOTHER_ANSWER = re.compile(r"^\W*(?:if|in case)\b", re.I)  # "If yes, please provide the details"
+ABROAD = re.compile(
+    r"\b(?:united states|(?-i:USA?|U\.S\.(?:A\.)?|UK|U\.K\.|EU|UAE|EEA)|america|united kingdom|britain|england|scotland|ireland|germany|france|netherlands|spain|italy|poland|portugal|"
+    r"sweden|norway|denmark|finland|switzerland|austria|belgium|romania|czech\w*|hungary|europe(?:an)?|schengen|canada|mexico|brazil|australia|new zealand|singapore|"
+    r"malaysia|indonesia|philippines|thailand|vietnam|japan|china|hong kong|taiwan|korea|israel|emirates|dubai|saudi|qatar|egypt|south africa)\b", re.I)
+
+# ------------------------------------------------------------------ your details
+_NOW = r"\b(?:current|present|most recent|latest)\b[\s(/]*(?:(?:or|and|&)\s*)?(?:(?:most recent|last|latest|previous)[\s)]*)?"
+_PAY = r"(?:ctc|salary|compensation|package|pay|remuneration)\b"
+DETAILS: list[tuple[str, re.Pattern]] = [
+    ("resume", _any(r"resume|\bcv\b|curriculum vitae")),
+    ("cover_letter", _any(r"cover\s*letter")),
+    ("first_name", _any(r"first\s*name|given\s*name|forename|\bfname\b")),
+    ("last_name", _any(r"last\s*name|surname|family\s*name|\blname\b")),
+    ("full_name", _any(r"^\W*(?:what is |please (?:enter|provide) )?(?:(?:your|full|legal|complete|candidate)\s*)*name\W*$")),
+    ("email", _any(r"e-?mail")),
+    ("phone", _any(r"^(?!.*(?:(?:device|phone) type|phone (?:country )?code|extension|^\W*(?:country|area|dial\w*) .*code\W*$)).*(?:phone|mobile|contact\s*(?:number|no)|whatsapp)")),
+    ("linkedin_url", _any(r"linked\s*in")),
+    ("github_url", _any(r"git\s*hub")),
+    ("portfolio_url", _any(r"portfolio|personal\s*(?:web)?site|\bwebsite\b|\bblog\b")),
+    ("street", _whole(r"(?:(?:mailing|postal|street|full)\s+)*address(?:\s*(?:line)?\s*1)?|street(?:\s+name)?(?:\s*(?:and|&|/|,)\s*(?:house\s+)?(?:number|no\.?))?")),
+    ("state", _whole(rf"(?=.*\b(?:state|province)\b){_AREA}(?:\s*(?:/|,|or|and|&)\s*{_AREA})*(?:\s+of\s+residence)?")),
+    ("postal_code", _whole(rf"(?:(?:zip|postal|pin)\s*(?:/|or)\s*)?{_POSTAL}(?:\s*(?:/|or)\s*{_POSTAL})?")),
+    ("country", _any(r"^(?!.*\bcode\b).*\bcountry\b")),
+    ("city", _any(r"^\W*(?:what is your )?(?:current |present )?(?:city|location)\b(?!\s*prefer)|where (?:are|do) you (?:currently |presently )?(?:based|live|located|living|resid\w+)"
+                  r"|in (?:what|which) city")),
+    ("college", _any(r"\bschool\b|college|university|institut")),
+    ("major", _any(r"^(?!.*\bsecond\b).*(?:\bmajor\b|discipline|field of study|\bbranch\b|speciali[sz]ation|\bstream\b)")),
+    ("degree", _any(r"^(?!.*\bsecond\b).*(?:\bdegree\b|qualification)")),
+    ("graduation_year", _any(r"graduat\w*\s*(?:year|date)|year of (?:graduation|passing)|passing year|\bbatch\b|expected graduation")),
+    ("cgpa", _any(r"\bc?gpa\b|cumulative grade|grade point|percentage")),
+    ("current_ctc", _any(rf"^(?!.*\b(?:expect|desire)).*\b(?:current|present)\b[^?.]{{0,30}}\b{_PAY}")),
+    ("expected_ctc", _any(rf"^(?!.*\bcurrent\b).*(?:\b(?:expected|desired)\b[^?.]{{0,30}}\b{_PAY}|(?:salary|ctc|compensation|pay)\s*expectation)")),
+    ("current_company", _any(_NOW + r"(?:payroll\s+)?(?:company|employer|organi[sz]ation)|^\s*company\s*\*?\s*$|^\s*organi[sz]ation\s*\*?\s*$")),
+    ("current_title", _any(_NOW + r"(?:job\s*)?(?:title|role|designation|position)|^\s*job title")),
+    ("experience_years", _any(r"years?\s*of\s*(?:\w+\s+){0,2}experience|\b(?:total|overall|relevant)\s+(?:(?:professional|work)\s+)?experience")),
+    ("notice_period", _any(r"notice\s*period|when can you (?:start|join)|how soon (?:can you|you can) (?:start|join)|earliest\s*(?:possible |available )?(?:start|joining)"
+                           r"|available to (?:start|join)|joining date")),
+    ("how_heard", _any(r"how did you (?:first )?(?:hear|find|learn|come to know)|where did you (?:hear|find)|source of (?:this )?application")),
+    ("language", _any(r"\b(?:notification|communication|correspondence|preferred)s? language|language (?:for|of) (?:\w+ )?(?:notification|communication|correspondence|e-?mail)")),
+]
+# "How many years of experience in Java?": what's left of a label once the words that ask for all of it are gone.
+_ALL_OF_IT = re.compile(r"\b(?:do|does|you|have|in|total|overall|your|of|now|work|working|professional|years?|so|far|to|date|the|are|is|as|today|with|us|currently|current)\b|\W|\d", re.I)
+
+
+def _first(rules: list[tuple[str, re.Pattern]], text: str) -> str | None:
+    return next((key for key, rx in rules if rx.search(text)), None)
+
+
+def classify(label: str, name: str = "", id_: str = "") -> str | None:
+    """What a field asks for: the name of a detail, "sensitive", "yours" (alone), or None. By its label; a field's own name and id
+    help out where that says nothing (Lever's urls[GitHub])."""
+    text = " ".join(dict.fromkeys(x for x in (label, name.replace("_", " ").replace("[", " ").replace("]", " "), id_.replace("_", " ")) if x))
+    said = label or text
+    if YOURS_ALONE.search(said):
+        return "yours"
+    if about_you := _first(PERSONAL, said) or ("sensitive" if SENSITIVE.search(said) else None):
+        return about_you
+    if _ABOUT_ANOTHER_ANSWER.search(label):
+        return None
+    yes_no = _first(YES_NO, said)
+    if yes_no or _A_YES_OR_NO.search(label):
+        return yes_no  # "Do you have an agreement with your current employer?" doesn't ask who that is
+    return _first(DETAILS, said) or _first(DETAILS, text)
+
+
+def asks_you(label: str) -> bool:
+    """Whether a label puts a question to you that "Yes" answers. "Work authorization status" doesn't."""
+    return bool(_ASKS_YOU.search(label) or _A_YES_OR_NO.search(label))
+
+
+def about_a_skill(label: str) -> bool:
+    """Whether "years of experience" goes on: in Java, with firewalls."""
+    return bool(_ALL_OF_IT.sub("", re.split(r"experience", label, maxsplit=1, flags=re.I)[-1]))
+
+
+# ------------------------------------------------------------------ your answer, the way a field takes it
+_DATE_AS = re.compile(r"\b(d{1,2}|m{1,2}|y{4})([/. -])(d{1,2}|m{1,2}|y{4})\2(d{1,2}|m{1,2}|y{4})\b", re.I)
+PLACEHOLDER_OPTION = re.compile(r"^\s*(select|choose|--|please)", re.I)
+# Other words for the same answer, as a whole option.
+_ALSO = {"male": ("man", "m"), "female": ("woman", "f"), "india": ("indian",),
+         "company website": ("website", "careers page", "careers website", "careers site", "career site", "company careers page", "company career site", "corporate website")}
+
+
+def date_as(iso: str, kind: str, *says: str) -> str | None:
+    """A date the way a box takes it, by its kind or by what it `says`. None when it doesn't say: 03/04 is another day in another country."""
+    if kind == "date":
+        return iso
+    said = next(filter(None, map(_DATE_AS.search, says)), None)
+    if not said or {said[n][0].lower() for n in (1, 3, 4)} != {"d", "m", "y"}:
+        return None
+    d = date.fromisoformat(iso)
+    parts = {"d": f"{d.day:02}", "m": f"{d.month:02}", "y": f"{d.year:04}"}
+    return said[2].join(parts[said[n][0].lower()] for n in (1, 3, 4))
+
+
+def match_answer(label: str, answers: list[dict], least: float = 0.5) -> str | None:
+    """Best saved answer for a question: same words, or the saved question contained in the label. `least`: how alike they have to be, 1 for
+    the very same words."""
+    lt = set(tokens(label))
+    if not lt:
+        return None
+    best, best_score = None, 0.0
+    for a in answers:
+        q = a.get("question", "")
+        qt = set(tokens(q))
+        if not qt:
+            continue
+        score = len(lt & qt) / len(lt | qt)
+        if q.strip().lower() in label.lower() and score < 1:
+            score = 0.9
+        if score > best_score:
+            best, best_score = a.get("answer"), score
+    return best if best_score >= least else None
+
+
+def pick_option(options: list[str], value: str, key: str) -> str | None:
+    """The option that says `value`. For a saved answer, and for your gender, it has to say just that: "No" isn't what a long answer
+    with a "no" in it means, and "Male" stands in "Female"."""
+    opts = [o for o in options if o and not PLACEHOLDER_OPTION.match(o)]
+    v = value.strip().lower()
+    if key in YES_NO_KEYS:
+        for o in opts:
+            if o.strip().lower().startswith(v):  # "Yes" / "Yes, I am authorised…"
+                return o
+        return None
+    for said in (v, *_ALSO.get(v, ())):
+        for o in opts:
+            if o.strip().lower() == said:
+                return o
+    whole = re.compile(rf"(?<!\w){re.escape(v)}(?!\w)")
+    for o in opts:  # "India (IND)", not "British Indian Ocean Territory (IOT)"
+        if v and whole.search(o.lower()):
+            return o
+    if key in ("answer", "gender"):
+        return None
+    for o in opts:
+        ol = o.strip().lower()
+        # An option inside the value must be a word of its own: "No" isn't what "Technology Intern" says.
+        if v and len(ol) > 1 and (v in ol or re.search(rf"(?<!\w){re.escape(ol)}(?!\w)", v)):
+            return o
+    return None

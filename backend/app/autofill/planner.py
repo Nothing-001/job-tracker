@@ -1,66 +1,43 @@
 """Decide how to fill a form from the applicant profile. Pure functions: no browser needed, easy to test.
 
 Rules:
-- A field is filled only from an explicit profile value or a saved answer whose question matches.
-- Demographic / identity questions (gender, ethnicity, disability, date of birth, ID numbers...) are never touched.
+- A field is filled only from an explicit profile value or a saved answer whose question matches. Nothing is guessed.
+- What a form asks about you as a person (gender, date of birth, disability, marital status...) is filled only where the form insists on it,
+  and only with your detail for it or an answer you saved for that very question.
+- ID numbers (Aadhaar, PAN, passport...), codes that a site sends you, consent / terms checkboxes and passwords are always yours.
 - Yes/no questions are answered only when the corresponding profile flag is set.
 - Fields that already contain something are left alone.
-- Consent / terms checkboxes are left for you, and so is every password.
 - A box that says it's to be left empty is ("This input is for robots only").
 """
 
 import re
 from dataclasses import dataclass, field
 
-from ..textutil import tokens
-
-SENSITIVE = re.compile(
-    r"gender|sex\b|race|ethnic|veteran|disabilit|pronoun|sexual orientation|religio|caste|marital|"
-    r"date of birth|\bdob\b|\bage\b|nationality|citizenship|passport|aadhaar|aadhar|\bpan\b|social security|\bssn\b|"
-    r"criminal|convict|background check|salary history",
-    re.I,
+from .questions import (
+    ABROAD,
+    ONLY_WHERE_IT_INSISTS,
+    PERSONAL_KEYS,
+    WHERE_YOU_MAY_WORK,
+    YES_NO_KEYS,
+    about_a_skill,
+    asks_you,
+    classify,
+    date_as,
+    match_answer,
+    pick_option,
 )
 
-_CURRENT = r"current\s*(?:(?:/|or|and|&)\s*(?:last|latest|previous|most\s*recent)\s*)?"
-RULES: list[tuple[str, re.Pattern]] = [
-    ("resume", re.compile(r"resume|\bcv\b|curriculum vitae", re.I)),
-    ("cover_letter", re.compile(r"cover\s*letter", re.I)),
-    ("first_name", re.compile(r"first\s*name|given\s*name|forename|\bfname\b", re.I)),
-    ("last_name", re.compile(r"last\s*name|surname|family\s*name|\blname\b", re.I)),
-    ("full_name", re.compile(r"^\s*(?:full\s*|legal\s*|your\s*|candidate\s*)?name\s*\*?\s*$", re.I)),
-    ("email", re.compile(r"e-?mail", re.I)),
-    ("phone", re.compile(r"phone|mobile|contact\s*(?:number|no)|whatsapp", re.I)),
-    ("linkedin_url", re.compile(r"linked\s*in", re.I)),
-    ("github_url", re.compile(r"git\s*hub", re.I)),
-    ("portfolio_url", re.compile(r"portfolio|personal\s*(?:web)?site|\bwebsite\b|\bblog\b", re.I)),
-    ("country", re.compile(r"\bcountry\b", re.I)),
-    ("city", re.compile(r"^\s*(?:current\s*)?(?:city|location)\b|where (?:are you|do you) (?:based|live)", re.I)),
-    ("college", re.compile(r"\bschool\b|college|university|institut", re.I)),
-    ("degree", re.compile(r"\bdegree\b|qualification", re.I)),
-    ("major", re.compile(r"\bmajor\b|discipline|field of study|\bbranch\b|speciali[sz]ation|\bstream\b", re.I)),
-    ("graduation_year", re.compile(r"graduat\w*\s*(?:year|date)|year of (?:graduation|passing)|passing year|\bbatch\b|expected graduation", re.I)),
-    ("cgpa", re.compile(r"\bc?gpa\b|cumulative grade|grade point|percentage", re.I)),
-    ("current_company", re.compile(_CURRENT + r"(?:company|employer|organi[sz]ation)|^\s*company\s*\*?\s*$|^\s*organi[sz]ation\s*\*?\s*$", re.I)),
-    ("current_title", re.compile(_CURRENT + r"(?:job\s*)?(?:title|role|designation|position)|^\s*job title", re.I)),
-    ("experience_years", re.compile(r"years?\s*of\s*(?:total\s*|relevant\s*|professional\s*|work\s*)?experience|total\s*experience", re.I)),
-    ("notice_period", re.compile(r"notice\s*period|when can you (?:start|join)|earliest\s*(?:start|joining)|available to (?:start|join)|joining date", re.I)),
-    ("current_ctc", re.compile(r"current\s*(?:ctc|salary|compensation|package|pay)", re.I)),
-    ("expected_ctc", re.compile(r"expected\s*(?:ctc|salary|compensation|package|pay)|salary\s*expectation|desired\s*(?:salary|compensation)", re.I)),
-    ("work_authorized", re.compile(r"authori[sz]ed to work|work authori[sz]ation|legally (?:allowed|eligible|authori[sz]ed) to work|right to work|eligible to work", re.I)),
-    ("needs_sponsorship", re.compile(r"sponsor", re.I)),
-    ("willing_to_relocate", re.compile(r"relocat", re.I)),
-    ("how_heard", re.compile(r"how did you (?:hear|find|learn)|where did you (?:hear|find)|source of (?:this )?application", re.I)),
-]
-YES_NO_KEYS = {"work_authorized", "needs_sponsorship", "willing_to_relocate"}
-# Fields a saved answer can go in: typed ones, and custom lists (the answer picks the option).
-TEXT_TYPES = {"text", "email", "tel", "url", "number", "textarea", "combobox", "listbox", ""}
-PLACEHOLDER_OPTION = re.compile(r"^\s*(select|choose|--|please)", re.I)
+ADDRESS = ("street", "city", "state", "postal_code", "country")
+_A_JOB = ("current_title", "current_company")
+A_LOT_TO_READ = 120  # letters: past that a label says something, and a box under it isn't there for a detail of yours
 # "Leave this field blank", but not "LinkedIn URL (leave blank if you don't have one)".
 _LEAVE_EMPTY = re.compile(r"\brobots? only\b|\bif you(?:'|’)?(?:re| are) (?:a )?human\b"
                           r"|^(?!.*\b(?:if|unless|when)\b).*\b(?:leave|keep) (?:(?:this|the) )?(?:field |box |input )?(?:blank|empty)\b", re.I)
 # A line of your CV: "Job title, Company, Location, From, To". That location is the employer's or the school's, not where you live.
 _CV_LINE = re.compile(r"^\W*(?:(?:job )?title|position|company|employer|organi[sz]ation|school|college|university|institution|degree|major|field of study)\W*$", re.I)
 _LOCATION = re.compile(r"^\W*location\W*$", re.I)
+_A_CITY = re.compile(r"^\W*(?:city|town)\b", re.I)
+_SINCE_WHEN = re.compile(r"^\W*(?:from|to|start|end)\b|\b(?:start|end)\s*(?:date|month|year)\b", re.I)
 
 
 @dataclass
@@ -79,6 +56,7 @@ class FieldInfo:
     value: str = ""
     box: int = 0  # the form or dialog it's in, numbered as they come; 0 when it's in none
     place: str = ""  # what that calls itself ("Subscribe to our newsletter"), or the text around a field that's in none
+    hint: str = ""  # what stands in an empty box ("DD/MM/YYYY")
 
 
 @dataclass
@@ -98,18 +76,8 @@ class Plan:
     sensitive: list[str] = field(default_factory=list)
 
 
-def classify(label: str, name: str = "", id_: str = "") -> str | None:
-    text = " ".join(x for x in (label, name.replace("_", " ").replace("[", " ").replace("]", " "), id_.replace("_", " ")) if x)
-    if SENSITIVE.search(label or text):
-        return "sensitive"
-    for key, rx in RULES:
-        if rx.search(label) or (not label and rx.search(text)):
-            return key
-    # Fall back to name/id when the label didn't match anything (e.g. Lever's urls[GitHub]).
-    for key, rx in RULES:
-        if rx.search(text):
-            return key
-    return None
+def _is_a_list(f: FieldInfo) -> bool:
+    return f.tag in ("select", "listbox") or f.type in ("radio", "combobox")
 
 
 def profile_value(key: str, profile: dict) -> str | None:
@@ -125,46 +93,10 @@ def profile_value(key: str, profile: dict) -> str | None:
     return v or None
 
 
-def match_answer(label: str, answers: list[dict]) -> str | None:
-    """Best saved answer for a free-text question: same words, or the saved question contained in the label."""
-    lt = set(tokens(label))
-    if not lt:
-        return None
-    best, best_score = None, 0.0
-    for a in answers:
-        q = a.get("question", "")
-        qt = set(tokens(q))
-        if not qt:
-            continue
-        score = len(lt & qt) / len(lt | qt)
-        if q.strip().lower() in label.lower():
-            score = max(score, 0.9)
-        if score > best_score:
-            best, best_score = a.get("answer"), score
-    return best if best_score >= 0.5 else None
-
-
-def pick_option(options: list[str], value: str, key: str) -> str | None:
-    opts = [o for o in options if o and not PLACEHOLDER_OPTION.match(o)]
-    v = value.strip().lower()
-    if key in YES_NO_KEYS:
-        for o in opts:
-            if o.strip().lower().startswith(v):  # "Yes" / "Yes, I am authorised…"
-                return o
-        return None
-    for o in opts:
-        if o.strip().lower() == v:
-            return o
-    for o in opts:
-        ol = o.strip().lower()
-        # An option inside the value must be a word of its own: "No" isn't what "Technology Intern" says.
-        if v and len(ol) > 1 and (v in ol or re.search(rf"(?<!\w){re.escape(ol)}(?!\w)", v)):
-            return o
-    return None
-
-
-def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None, cover_letter: str | None) -> Plan:
-    planner = _Planner(fields, profile, answers, resume_pdf, cover_letter)
+def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None, cover_letter: str | None,
+              abroad: bool = False) -> Plan:
+    """`abroad`: the job isn't in the country that your details on working there are about."""
+    planner = _Planner(fields, profile, answers, resume_pdf, cover_letter, abroad)
     for f in fields:
         planner.look_at(f)
     return planner.plan
@@ -172,8 +104,8 @@ def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resum
 
 class _Planner:
     def __init__(self, fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None,
-                 cover_letter: str | None):
-        self.profile, self.answers, self.resume_pdf, self.cover_letter = profile, answers, resume_pdf, cover_letter
+                 cover_letter: str | None, abroad: bool):
+        self.profile, self.answers, self.resume_pdf, self.cover_letter, self.abroad = profile, answers, resume_pdf, cover_letter, abroad
         self.plan = Plan()
         self._radios: dict[tuple[int, str], list[FieldInfo]] = {}
         for f in fields:
@@ -181,28 +113,53 @@ class _Planner:
                 self._radios.setdefault((f.frame, f.group), []).append(f)
         self._answered: set[tuple[int, str]] = set()  # radio groups already dealt with
         self._in_cv = False  # among the fields of a line of your CV
+        self._with_dates = self._lines_with_dates(fields)
+        self._in_parts = any(classify(f.label) in ("state", "postal_code") or _A_CITY.search(f.label) for f in fields)  # your address
+
+    @staticmethod
+    def _lines_with_dates(fields: list[FieldInfo]) -> set[tuple[int, int]]:
+        """The fields of a CV that a form asks for line by line: one job or school, and from when to when."""
+        out: set[tuple[int, int]] = set()
+        line: list[FieldInfo] = []
+        for f in [*fields, FieldInfo(0, -1, "", "", label="Email")]:  # what's no part of a line ends it
+            key = classify(f.label, f.name, f.id)
+            if _CV_LINE.search(f.label) or (line and (key is None or key in ADDRESS)):
+                line.append(f)
+                continue
+            if any(_SINCE_WHEN.search(x.label) for x in line):
+                out |= {(x.frame, x.idx) for x in line}
+            line = []
+        return out
 
     def look_at(self, f: FieldInfo) -> None:
         if _LEAVE_EMPTY.search(f.label):
             return
         key = classify(f.label, f.name, f.id)
-        if not _LOCATION.search(f.label):
-            self._in_cv = bool(_CV_LINE.search(f.label)) or (self._in_cv and key is None)
         if f.type == "password":  # yours alone, whatever it's called
             self._ask_for(f, not f.value)
-        elif key == "sensitive":
-            if self._label(f) not in self.plan.sensitive:
-                self.plan.sensitive.append(self._label(f))
+        elif key == "yours" or (key in ONLY_WHERE_IT_INSISTS and not f.required):
+            self._leave_alone(f)
+        elif self._about_a_line_of_your_cv(f, key):
+            self._leave(f)
         elif f.type == "file":
             self._file(f, key)
         elif f.type == "radio":
             self._radio(f, key)
         elif f.type == "checkbox":
             self._checkbox(f, key)
-        elif self._in_cv and _LOCATION.search(f.label):
-            self._leave(f)
         elif not f.value.strip():  # one that's filled already (by the site or by you) is left alone
             self._typed(f, key)
+
+    def _about_a_line_of_your_cv(self, f: FieldInfo, key: str | None) -> bool:
+        """Whether a field is about a line of your CV in a way that your details don't answer: where that employer or school is, or a job
+        that you'd have to name the company of as well."""
+        if _LOCATION.search(f.label):
+            return self._in_cv
+        starts, dated = bool(_CV_LINE.search(f.label)), (f.frame, f.idx) in self._with_dates
+        self._in_cv = starts or (self._in_cv and (key is None or dated))
+        if f.required or not dated:
+            return False
+        return key in ADDRESS or (key in _A_JOB and not all(self.profile.get(k) for k in _A_JOB))
 
     @staticmethod
     def _label(f: FieldInfo) -> str:
@@ -214,6 +171,13 @@ class _Planner:
     def _leave(self, f: FieldInfo) -> None:
         """Yours to fill in: it's pointed out when the form insists on it."""
         self._ask_for(f, f.required)
+
+    def _leave_alone(self, f: FieldInfo) -> None:
+        """Nothing for a program: it's named as left on purpose, or as yours to fill in where the form insists on it."""
+        if f.required:
+            self._ask_for(f, not f.value)
+        elif self._label(f) not in self.plan.sensitive:
+            self.plan.sensitive.append(self._label(f))
 
     def _ask_for(self, f: FieldInfo, needed: bool) -> None:
         if needed and self._label(f) not in self.plan.needs_input:
@@ -232,11 +196,10 @@ class _Planner:
         if name in self._answered or any(g.value for g in group):
             return
         self._answered.add(name)
-        value = profile_value(key, self.profile) if key else None
-        choice = pick_option([g.option_label for g in group], value, key or "") if value else None
+        choice, said_by = self._option([g.option_label for g in group], f, key)
         target = next((g for g in group if g.option_label == choice), None) if choice else None
         if target:
-            self._do(target, "check", choice or "", key, asked=f)
+            self._do(target, "check", choice or "", said_by, asked=f)
         else:
             self._leave(f)
 
@@ -251,25 +214,51 @@ class _Planner:
 
     def _typed(self, f: FieldInfo, key: str | None) -> None:
         """Text boxes and lists."""
-        value = self._value(f, key)
-        if value is not None and f.tag == "select":
-            value = pick_option(f.options, value, key or "") or None
-        if value is None:
-            self._leave(f)
-        elif f.tag == "select":
-            self._do(f, "select", value, key or "answer")
-        elif f.tag == "listbox" or f.type == "combobox":
-            # The options show only once the list is open: the runner picks the one matching `value` (pick_option).
-            self._do(f, "choose", value, key or "answer")
-        else:
-            self._do(f, "fill", value, key or "answer")
+        said = self._answers(f, key)
+        if f.tag == "select":
+            choice, said_by = self._option(f.options, f, key)
+            said = [(choice, said_by)] if choice else []
+        if not said:
+            return self._leave(f)
+        value, said_by = said[0]
+        # The options of a list that isn't the browser's own show only once it's open: hands.choose picks the one that says `value`.
+        op = "select" if f.tag == "select" else "choose" if _is_a_list(f) else "fill"
+        self._do(f, op, value, said_by)
 
-    def _value(self, f: FieldInfo, key: str | None) -> str | None:
-        value = None
+    def _option(self, options: list[str], f: FieldInfo, key: str | None) -> tuple[str | None, str]:
+        """The option that says what your details say, or else your saved answer, and which of them it was."""
+        return next(((choice, by) for value, by in self._answers(f, key) if (choice := pick_option(options, value, by))), (None, ""))
+
+    def _answers(self, f: FieldInfo, key: str | None) -> list[tuple[str, str]]:
+        """What could go in, and where it's from: your detail for it, then the answer you saved. A list, and a box that a detail is for, take
+        only an answer to that question, and one about you as a person only an answer to the very same."""
+        mine = [(v, k) for k in self._details_for(f, key) if (v := self._mine(f, k))]
+        alike = 1.0 if key in PERSONAL_KEYS else 0.5 if f.tag == "textarea" or not (key or _is_a_list(f)) else 0.75
+        saved = match_answer(self._label(f), self.answers, alike)
+        return mine + ([(saved, "answer")] if saved else [])
+
+    @staticmethod
+    def _details_for(f: FieldInfo, key: str | None) -> tuple[str, ...]:
+        if not key or (len(f.label) > A_LOT_TO_READ and not _is_a_list(f)):
+            return ()
+        return ("city", "state", "country") if key == "city" and _is_a_list(f) else (key,)  # "Where are you located?", with countries to choose from
+
+    def _mine(self, f: FieldInfo, key: str) -> str | None:
+        """Your detail for a field, in the form it takes, if it's true there."""
         if key == "cover_letter":
-            value = self.cover_letter or None
-        elif key and key != "resume":
-            value = profile_value(key, self.profile)
-        if value is None and f.type in TEXT_TYPES and (f.tag == "textarea" or not key):
-            value = match_answer(self._label(f), self.answers)
+            return self.cover_letter or None
+        if key == "language":  # your resume and your letters are in it. As a word to type, it could be the language you program in
+            return "English" if _is_a_list(f) else None
+        value = None if key == "resume" else profile_value(key, self.profile)
+        if not value:
+            return None
+        if key in YES_NO_KEYS:
+            there = ABROAD.search(f.label) or (self.abroad and not re.search(r"\bindia\b", f.label, re.I))
+            return None if (key in WHERE_YOU_MAY_WORK and there) or not (_is_a_list(f) or asks_you(f.label)) else value
+        if key == "experience_years" and (f.tag == "textarea" or (about_a_skill(f.label) and value != "0")):
+            return None  # all your years aren't your years with Java, unless there are none
+        if key == "birth_date":
+            return date_as(value, f.type, f.hint, f.label)
+        if key == "street" and not self._in_parts and not re.search(r"street|1", f.label, re.I):  # one box for all of it
+            return ", ".join(filter(None, (profile_value(k, self.profile) for k in ADDRESS)))
         return value

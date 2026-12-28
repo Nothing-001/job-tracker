@@ -10,28 +10,64 @@ from app.autofill.page import fields
 
 from .made_up_web import ACME, ALL_OF_IT, COMPANY, FORM, filled_in, in_a_browser, settle_again
 
+
+def a_list(name: str, label: str, *options: str) -> str:
+    """A list of the site's own, as Siemens has them: what it shows is a part of its name, and its options come once it's open."""
+    return (f"""<div><span id="{name}-of">{label}</span><div id="{name}" role="combobox" tabindex="0" aria-haspopup="listbox" aria-labelledby="{name}-of {name}"
+      onclick="this.nextElementSibling.hidden = false">Select an option</div><ul role="listbox" hidden>"""
+            + "".join(f"""<li role="option" onclick="{name}.textContent = this.textContent; this.parentElement.hidden = true">{o}</li>""" for o in options) + "</ul></div>")
+
+
+# The first step of Siemens' application, as it was read on 28 Dec 2026: its labels, its kinds of fields, and which it insists on.
 STEP_1 = """<title>Register | Careers Marketplace</title><h1>Software Engineer (Freshers)</h1><p>Login / Registration 1, Profile information 2, Questions 3</p>
-  <form method="post" action="/send" class="form--step1 tpt_wizard"><h3>Profile Information</h3><label for="email">Email *</label><input id="email" type="email">
+  <form method="post" action="/send" class="form--step1 tpt_wizard"><h3>Profile Information</h3>
+  <label for="called">Title</label><select id="called"><option>Select a title<option>Miss/Mrs.<option>Mr.</select><label for="email">Email *</label><input id="email" type="email">
   <label for="p1">*</label><input id="p1" type="password"><label for="p2">Password confirmation *</label><input id="p2" type="password">
   <label for="first">First Name *</label><input id="first"><label for="last">Last Name *</label><input id="last"><label for="phone">Phone Number *</label><input id="phone" type="tel">
+  <label for="site">Website</label><input id="site">""" + a_list("citizen", "Country/Region of citizenship *", "British Indian Ocean Territory", "India") + """
   <label for="land">Country / Region of residence *</label><select id="land"><option>Select a country<option>British Indian Ocean Territory<option>India</select>
   <label for="state">State / Province / County *</label><input id="state"><label for="city">City *</label><input id="city">
+  <label for="street">Street address *</label><input id="street"><label for="post">Postal Code *</label><input id="post">
+  <label for="last_job">Current / Last position title *</label><input id="last_job">""" + a_list("sex", "Gender", "Female", "Male") + a_list("skills", "Skills", "C++", "Python") + """
   <h3>Work experience</h3><label for="job">Job Title</label><input id="job"><label for="firm">Company</label><input id="firm"><label for="what">Description</label><textarea id="what"></textarea>
-  <label for="where">Location</label><input id="where"><label for="now">Is current position?</label><select id="now"><option>Select an option<option>Yes<option>No</select>
-  <h3>Education details</h3><label for="school">School</label><input id="school"><label for="campus">Location</label><input id="campus">
+  <label for="where">Location</label><input id="where"><label for="since">Start Date</label><input id="since" type="month"><label for="till">End Date</label><input id="till" type="month">
+  <label for="now">Is current position?</label><select id="now"><option>Select an option<option>Yes<option>No</select>
+  <h3>Education details</h3><label for="school">School</label><input id="school"><label for="degree">Degree</label><input id="degree"><label for="major">Major</label><input id="major">
+  <label for="begun">Start Date</label><input id="begun" type="date"><label for="done">End Date</label><input id="done" type="date"><label for="campus">Location</label><input id="campus">
   <label for="ask">How would you store passwords?</label><input id="ask">
-  <label for="cv">CV / Resume *</label><input id="cv" type="file"><label><input id="terms" type="checkbox" required> I agree to the terms *</label><button>Next</button></form>"""
+  <label for="cv">CV / Resume *</label><input id="cv" type="file"><label for="letter">Cover Letter</label><input id="letter" type="file">
+  <label for="tongue">Please choose your notification language *</label><select id="tongue"><option>Select an option<option>Czech<option>Dutch<option>English</select>
+  <fieldset><legend>Visibility as candidate *</legend><label><input type="radio" name="seen" id="all"> For all recruiters</label>
+  <label><input type="radio" name="seen" id="one"> Only for this job</label></fieldset>
+  <label><input id="terms" type="checkbox" required> I agree to the terms *</label><button>Next</button></form>"""
 ASHA = {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000", "city": "Noida", "country": "India", "college": "Example University",
         "current_title": "Technology Intern"}
 
 
+WIZARD = {"careers.acme.test/job/ACME2016168/Software-Engineer": "<h1>Software Engineer (Freshers)</h1><button type='button' onclick=\"location='/Register'\">Apply now</button>",
+          "careers.acme.test/Register": STEP_1,
+          "careers.acme.test/review": "<h1>Software Engineer (Freshers)</h1><p>Step 4: review.</p><button type='button' onclick='window.pressed = 1'>Apply</button>"}
+
+
+@in_a_browser
+def test_everything_a_form_insists_on_is_filled_in_but_the_password_and_the_terms(helped):
+    """Kush, 29 Dec 2026: "i want you to fill everything necessary except the passwords". Nine boxes had been left on this step."""
+    details = {**ASHA, "street": "12 Example Road", "state": "Uttar Pradesh", "postal_code": "201301", "citizenship": "India", "gender": "Female", "birth_date": "2005-03-04"}
+    web, ctx, _, result = helped(WIZARD, ACME, profile=details, answers=[{"question": "Visibility as candidate", "answer": "Only for this job"}])
+    page = ctx.pages[0]
+    assert result["needs_input"] == ["Password", "Password confirmation *", "I agree to the terms *"]
+    assert page.evaluate("() => [citizen.textContent, land.value, state.value, city.value, street.value, post.value, last_job.value]") == [
+        "India", "India", "Uttar Pradesh", "Noida", "12 Example Road", "201301", "Technology Intern"]
+    assert page.evaluate("() => [cv.files.length, letter.files.length, tongue.value, all.checked, one.checked, terms.checked]") == [1, 0, "English", False, True, False]
+    # What it doesn't insist on: your gender is yours to give, and a job on the CV isn't begun with a title alone.
+    assert page.evaluate("() => [sex.textContent, job.value, firm.value, where.value, now.value]") == ["Select an option", "", "", "", "Select an option"]
+    assert result["left_alone"] == ["Gender"] and page.evaluate("() => [p1.value, p2.value]") == ["", ""] and web.sent == []
+
+
 @in_a_browser
 def test_an_application_that_wants_a_password_as_well_is_filled_in_and_the_password_is_yours(helped):
-    pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": "<h1>Software Engineer (Freshers)</h1><button type='button' onclick=\"location='/Register'\">Apply now</button>",
-             "careers.acme.test/Register": STEP_1,
-             "careers.acme.test/review": "<h1>Software Engineer (Freshers)</h1><p>Step 4: review.</p><button type='button' onclick='window.pressed = 1'>Apply</button>"}
     answers = [{"question": "Password", "answer": "never this"}, {"question": "How would you store passwords?", "answer": "Hashed"}]
-    web, ctx, helper, result = helped(pages, ACME, profile=ASHA, answers=answers)
+    web, ctx, helper, result = helped(WIZARD, ACME, profile=ASHA, answers=answers)
     page = ctx.pages[0]
     assert page.evaluate("() => [email.value, first.value, last.value, phone.value, land.value, city.value, school.value, cv.files.length, terms.checked]") == [
         "asha@example.com", "Asha", "Verma", "+91 90000 00000", "India", "Noida", "Example University", 1, False]
@@ -39,7 +75,7 @@ def test_an_application_that_wants_a_password_as_well_is_filled_in_and_the_passw
     assert page.evaluate("() => [p1.value, p2.value, where.value, campus.value, now.value, state.value]") == ["", "", "", "", "Select an option", ""]
     assert page.input_value("#ask") == "Hashed"  # a question about passwords isn't one
     assert (result["state"], web.sent) == ("filled", [])
-    assert {"Password", "Password confirmation *", "State / Province / County *", "I agree to the terms *"} <= set(result["needs_input"])
+    assert {"Password", "Password confirmation *", "State / Province / County *", "Country/Region of citizenship *", "I agree to the terms *"} <= set(result["needs_input"])
     assert page.evaluate("() => [p1, p2, state].map(e => e.style.outline !== '')") == [True] * 3
     page.evaluate("() => { for (const p of [p1, p2]) { p.type = 'text'; p.value = 'my own secret' } }")  # you type it, and have the page show it
     settle_again(helper, ctx)

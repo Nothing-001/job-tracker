@@ -20,6 +20,7 @@ from ..models import AIOutput, Application, JobPosting, ResumeVersion, User
 from ..pipeline import log_event
 from ..services import files
 from ..services.filters import by_a_listing
+from ..services.sources import is_indian
 from ..user_settings import Profile, answers_of, profile_of
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +56,14 @@ def unproven_form(db: Session, app: Application) -> bool:
     return anybodys_form(url) and _by_a_listing(db, app, url)
 
 
+def _to_attach(db: Session, user: User, chosen: ResumeVersion | None) -> tuple[ResumeVersion | None, Path | None]:
+    """The version that goes along, and its PDF: the one chosen for this application, or else your newest one. Those tailored for a job
+    are for that job only."""
+    yours = select(ResumeVersion).where(ResumeVersion.user_id == user.id, ResumeVersion.parent_id.is_(None), ResumeVersion.application_id.is_(None))
+    versions = [chosen] if chosen else db.scalars(yours.order_by(ResumeVersion.id.desc()))
+    return next(((r, pdf) for r in versions if (pdf := files.pdf_to_send(r))), (chosen, None))
+
+
 def start(db: Session, user: User, app: Application, resume: ResumeVersion | None) -> tuple[str, list[str]]:
     """Open the job in a browser window that finds the way to its form and fills it in. Returns what to expect, and what's
     missing, so you know what you'll have to add yourself."""
@@ -68,14 +77,17 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
             "here (Edit → Job URL), and that form can be filled.")
     if not browser.installed():
         raise Invalid("Playwright isn't installed: run  .venv\\Scripts\\python -m pip install playwright")
-    pdf = files.pdf_to_send(resume) if resume else None
+    resume, pdf = _to_attach(db, user, resume)
+    if pdf and app.resume_version_id is None:
+        app.resume_version = resume  # a job added from Discover has none: the application says which one went along
     profile = profile_of(db, user)
     _result_file(app).unlink(missing_ok=True)
     _yes_file(app).unlink(missing_ok=True)
     _open_browser(app, _hand_over(db, user, app, url, profile, pdf))
     log_event(app, "autofill", f"Opened {host_of(url)} in a browser window to fill in the application form")
     db.commit()
-    return _what_to_expect(url, app.company, unproven_form(db, app)), _missing(profile, pdf)
+    with_it = f" It attaches {resume.name}." if resume and pdf else ""
+    return _what_to_expect(url, app.company, unproven_form(db, app)) + with_it, _missing(profile, pdf)
 
 
 def _what_to_expect(url: str, company: str, unproven: bool) -> str:
@@ -94,7 +106,7 @@ def _what_to_expect(url: str, company: str, unproven: bool) -> str:
 def _missing(profile: Profile, pdf: Path | None) -> list[str]:
     out = []
     if pdf is None:
-        out.append("No resume PDF: pick a version with text or a PDF on the Resumes page.")
+        out.append("There's no resume to attach. Add a version with text or a PDF on the Resumes page.")
     if not (profile.phone and profile.first_name):
         out.append("Your profile is missing basics (name/phone): fill it in under Settings → Your details.")
     return out
@@ -113,6 +125,7 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "url": url,
         "company": app.company,  # whose site is trusted with your details, and
         "role": app.role,  # which of the jobs on a page is this one
+        "abroad": bool(app.location) and not is_indian(app.location),  # your details say where you may work: in India
         "yours": not _by_a_listing(db, app, url) and not only_lists(url),  # so whose page the link opens is known
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,

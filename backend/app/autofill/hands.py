@@ -5,7 +5,8 @@ browser takes that as "submit this form"."""
 import re
 
 from .page import Click
-from .planner import Plan, pick_option
+from .planner import Plan
+from .questions import pick_option
 
 # ------------------------------------------------------------------ pressing
 # Whether pressing an element would submit (or reset) the form it belongs to: a submit or image input, or a <button> with no
