@@ -274,7 +274,7 @@ Only what the form insists on is answered: a question marked as optional stays e
 - What only you can say is never sent to the AI: promises ("I confirm that…"), privacy notices, relatives, agreements with an employer, pay, places and hours, and any question that isn't clearly about your work.
 - Whether you've worked at the company is read off your resume, without the AI. When neither your resume nor your facts name it, the answer waiting for you is No.
 
-**An employer's rule about AI.** Some don't want AI in your application, or have a policy on it that you agree to on the form (4 of 128 real forms did). The helper looks for that on the form and in the job's description, before it types anything. Then nothing goes in that the AI wrote: no answer, no cover letter and no tailored resume. The application's page quotes the rule. When it shows only on a later page of the form, you're told what had gone in by then, so that you can put your own there.
+**An employer's rule about AI.** Some don't want AI in your application, or have a policy on it that you agree to on the form (4 of 128 real forms did). The helper looks for that on the form and in the job's description, before it types anything. Then no answer by the AI goes in, no cover letter and no resume that it tailored. The app can't know whether an AI helped with your other resumes: that would count, too. The application's page quotes the rule. When it shows only on a later page of the form, you're told what had gone in by then, so that you can put your own there.
 
 **Your turn.** Some steps are yours, and both the window and the application's page say which one it's waiting for. It goes on by itself once you've taken it:
 

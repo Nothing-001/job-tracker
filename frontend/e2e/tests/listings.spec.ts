@@ -175,7 +175,8 @@ test('the AI writes the long answers into the form, and the others wait for you 
   await expect(card.getByRole('button', { name: 'Put it in' })).toBeEnabled()
 
   now = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Why Acme? *'], ai_rule: 'Please do not use AI tools in your application.' }
-  await expect(card).toContainText('Acme has a rule about AI: “Please do not use AI tools in your application.” So nothing goes in that the AI wrote')
+  await expect(card).toContainText('Acme has a rule about AI: “Please do not use AI tools in your application.” So Job Tracker puts in no answers by the AI')
+  await expect(card).toContainText('If an AI helped with your resume, that counts, too.') // the app can't know that
   await expect(card).not.toContainText('From before it said so')
   await expect(card.getByRole('button', { name: /^Put|^Let/ })).toHaveCount(0)
   now = { ...now, by_ai: ['Cover letter', 'Resume *'] } // on an earlier page, which didn't say so

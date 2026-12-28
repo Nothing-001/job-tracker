@@ -215,9 +215,10 @@ def says_no(answer: str) -> bool:
 
 
 def backs(quote: str, question: str, answer: str, options: list[str]) -> bool:
-    """Whether the words quoted can back an answer. A yes or a no needs some about what was asked: that you know Python doesn't say that you
-    don't know Docker. Another option of the form's needs those, or its own name in them."""
-    if says_no(answer) or re.match(r"\W*yes\b", answer, re.I):
+    """Whether the words quoted can back an answer. A no, and a yes to a question that asks for one, need some about what was asked: that you know
+    Python doesn't say that you don't know Docker. Another option of the form's needs those, or its own name in them."""
+    yes = re.match(r"\W*yes\b", answer, re.I) and (options or A_YES_OR_NO.search(question))  # not "What languages have you worked on?" "Yes. C++ and Java are my strongest."
+    if says_no(answer) or yes:
         return is_about(question, quote)
     return not options or is_about(question, quote) or is_about(answer, quote)
 

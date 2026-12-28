@@ -91,8 +91,9 @@ def write(llm: LLM, who: Applicant, questions: list[Open]) -> list[Draft]:
 
 
 def _second_look(llm: LLM, who: Applicant, unread: list[tuple[Open, Draft]]) -> None:
-    """Have what goes in unread read by somebody after all: a request that knows nothing of how it was written. Of 56 answers tried on 29 Dec 2026,
-    one began "I enjoy-proof aside", which no check on names and numbers finds."""
+    """Have what goes in unread read by somebody after all: a request that knows nothing of how it was written. Of 40 answers written on 29 Dec 2026,
+    one began "I enjoy-proof aside", which no check on names and numbers finds. Given that one and five others that had gone wrong, among good
+    ones, it found all six, three times out of three."""
     if not unread:
         return
     try:

@@ -105,7 +105,8 @@ def test_what_backs_an_answer_has_to_be_there_and_about_it():
     assert not is_about("Have you used scripting languages such as Python or Shell for test automation? *", "automated reports with Python (pandas)")
     docker, frameworks = "Do you have hands-on experience with Docker? *", "Which frameworks have you used? *"
     assert backs("I have never used Docker", docker, "No", ["Yes", "No"]) and not backs("Languages: Python, C++, SQL", docker, "No", ["Yes", "No"])  # Python says nothing of Docker
-    assert not backs("Languages: Python, C++, SQL", docker, "No, but I know containers.", [])
+    assert not backs("Languages: Python, C++, SQL", docker, "No, but I know containers.", []) and not backs("Languages: Python, C++, SQL", docker, "Yes, for years.", [])
+    assert backs("Languages: Python, C++, SQL", "If you code, what have you worked in? *", "Yes. Python and C++.", []) and not backs("Languages: Python, C++, SQL", "Which SIEM platforms do you know? *", "None.", [])
     assert backs("Built a job board in FastAPI", frameworks, "FastAPI", ["Django", "FastAPI"]) and not backs("Built a job board in FastAPI", frameworks, "Django", ["Django", "FastAPI"])
 
 
@@ -268,7 +269,7 @@ def test_an_answer_that_is_too_long_for_its_box_waits_for_you_to_shorten_it(fill
 
 
 def test_what_goes_in_unread_is_read_a_second_time_first(filling, client, h):
-    """One of 56 answers tried with Claude on 29 Dec 2026 began "I enjoy-proof aside": no check on names and numbers finds that."""
+    """One of 40 answers written by Claude on 29 Dec 2026 began "I enjoy-proof aside": no check on names and numbers finds that."""
     says = {1: ("I enjoy-proof aside, I built a job board.", BOARD), 2: ("I built a job board.", BOARD), 3: ("Yes", "Languages: Python, C++, SQL")}
     asked = [question(1, "Personal statement", coming=True), question(2, "Describe a project you built", coming=True), question(3, "Do you have experience with Python?", "Yes", "No")]
     a, ai, path, look = filling(asked, says, about=FACTS)
@@ -489,8 +490,20 @@ def test_nothing_that_the_ai_wrote_goes_in_where_they_have_a_rule_on_it(helped, 
     _, ctx, _, result = helped({**SITES, "careers.acme.test/apply/2016168": ASKS.replace("ALSO", LETTER + also)}, ACME, **FROM_THE_AI, ai_rule=job_says)
     assert ctx.pages[-1].evaluate(IN_IT) == ["", "", 0, "Yes", "Asha"]  # your own answers do
     note = ctx.pages[-1].evaluate(NOTE)
-    assert f"They have a rule about AI: “{result['ai_rule']}”" in note and "is in already" not in note
+    assert f"They have a rule about AI: “{result['ai_rule']}”" in note and "is in already" not in note and "If an AI helped with your resume, that counts, too." in note
     assert "AI" in result["ai_rule"] and (result["open"], result["by_ai"]) == ([], []) and {"Why do you want to work at Acme? *", "Resume *"} <= set(result["needs_input"])
+
+
+@in_a_browser
+def test_the_apps_own_note_isnt_taken_for_what_they_say(helped):
+    """It lists the questions that are left in one line, where the words of two make a rule that nobody made."""
+    also = '<label for="which">Which AI tools do you use at work? *</label><input id="which"><label><input type="checkbox" required> I confirm that this application is not my first here *</label>'
+    _, ctx, helper, result = asking(helped, also)
+    page = ctx.pages[-1]
+    assert "Which AI tools do you use at work? * · I confirm that this application is not" in page.evaluate(NOTE)
+    page.evaluate("() => document.querySelector('form').insertAdjacentHTML('beforeend', '<label for=next>Your team size *</label><input id=next>')")  # the next step
+    settle_again(helper, ctx)
+    assert "Your team size *" in result["needs_input"] and result["ai_rule"] == ""
 
 
 @in_a_browser

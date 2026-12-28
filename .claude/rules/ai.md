@@ -53,8 +53,8 @@ paths:
 - What a form still asks (`form_answers.write`, `prompts.form_prompt`, #97): one request for all of it, an answer and the words that back it
   for each, or nothing. What it says is checked in code (`form_answers._backed`). Of 66 questions about his work on 31 real forms (29 Dec),
   Claude answered 16, all true beside his resume and his facts, and left 45; the checks threw out 5. Long ones go into the form unread, so they were tried
-  apart: of 19 from real forms and 19 usual ones ("Why should we hire you?"), 27 went in, each true, and 10 stayed his. Each is read a second time by a request of its own (`second_look_prompt`), after one of 56 came out garbled. That reader has to be told to
-  let an incomplete answer pass, or it holds back good ones. The backups' 16 had two that weren't true: of "a recent
+  apart: of 19 from real forms and 19 usual ones ("Why should we hire you?"), 27 went in, each true, and 10 stayed his. Each is read a second time by a request of its own (`second_look_prompt`), after one of 40 came out garbled. That reader has to be told to
+  let an incomplete answer pass, or it holds back good ones; try a change to its prompt on bad answers and good ones (it found six of six, three times). The backups' 16 had two that weren't true: of "a recent
   production issue" gpt-oss made his internship, with a feature that was "erratic", and Qwen let it pass. So theirs wait for him to read. To check a change, run real
   questions through both and read every text beside his resume. `test_the_ai_never_sees_where_you_live_or_what_you_are` covers this request, too.
 

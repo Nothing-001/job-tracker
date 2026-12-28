@@ -45,7 +45,14 @@ GIST_JS = r"""
 }
 """
 
-WORDS_JS = "() => ({at: location.href, all: [document.body ? document.body.innerText : '']})"
+# Without our own note, which lists the form's questions in one line: "Which AI tools do you use? · I confirm that this application is not…"
+WORDS_JS = r"""
+() => {
+  const said = el => el ? el.innerText : '';
+  const ours = said(document.getElementById('jt-banner'));
+  return {at: location.href, all: [ours ? said(document.body).replace(ours, '') : said(document.body)]};
+}
+"""
 
 FIELDS_JS = r"""
 () => {""" + _HELPERS + r"""

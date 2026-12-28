@@ -304,7 +304,7 @@ class Helper:
         if s.coming:
             note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. That takes up to a minute, and they come in here by themselves."
         if rule:
-            note = f"They have a rule about AI: “{rule}” So nothing goes in that the AI wrote." + (
+            note = f"They have a rule about AI: “{rule}” So Job Tracker's AI writes nothing here. If an AI helped with your resume, that counts, too." + (
                 f" From before it said so, this is in already: {', '.join(in_it)}. Put your own there." if in_it else "")
         hands.say(page, title, note, s.yours, s.marks, s.written_marks)
 

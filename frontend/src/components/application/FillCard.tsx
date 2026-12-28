@@ -99,7 +99,8 @@ export function FillCard({ fill, company, onClose, onTheirs, onApprove, onAskAga
           )}
           {now.ai_rule && (
             <div className="warn-box" style={{ margin: 0 }}>
-              <b>{company} has a rule about AI:</b> “{now.ai_rule}” So nothing goes in that the AI wrote: no answers, no cover letter, no tailored resume.
+              <b>{company} has a rule about AI:</b> “{now.ai_rule}” So Job Tracker puts in no answers by the AI, no cover letter and no resume
+              that it tailored. If an AI helped with your resume, that counts, too.
               {now.by_ai.length > 0 && <> <b>From before it said so, this is in:</b> {now.by_ai.join(', ')}. Put your own there.</>}
             </div>
           )}

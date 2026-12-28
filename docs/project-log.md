@@ -15,14 +15,15 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
 - **An employer's rule on AI.** The first version looked for one in the questions only, and only kept drafts away. A review of it asked: and the AI's
   cover letter, which goes in by itself? So the forms of 87 more companies were read (Greenhouse publishes them, one request each). Of 128 forms,
   four have a rule: KKR, KnowBe4, Samsara and Anthropic. The first version knew one of them, and took IMC's and Coinbase's notes on their own use of
-  AI for one. Now the whole page and the job's description count, and nothing goes in that the AI wrote. In 2,269 job descriptions 21 have such a rule
+  AI for one. Now the whole page and the job's description count, and none of the app's AI goes in. His December
+  resume was written with Claude's help, which the app can't know, so the window says that this counts, too. In 2,269 job descriptions 21 have such a rule
   (BlackRock, Anthropic, SupplyHouse). The rule was written with these texts in view, so another wording can still slip through.
 - **What the 87 new forms showed besides,** in the version in use: a list of years that starts at 1 got "10 - 15" for his 0 years, because of the 0 in it.
   His saved answer "Projects" went into two long questions on testing, because the word stood in them. Ten more answered half of a question, or something it
   didn't ask. Compared field by field, 15 of 2,053 answers changed with every detail given, and 10 with his own, all of them on purpose. The two questions on
   testing are from the first 41 forms: they had been measured with a made-up person, who has no saved answers.
-- **What goes to the AI:** of the 494 things that the 128 forms had left open, 72 are about his work or his reasons. Another 34 ask whether he has worked there,
-  which is read off his resume. The other 388 are promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised.
+- **What goes to the AI:** of the 483 things that the 128 forms still leave open, 72 are about his work or his reasons. Another 34 ask whether he has worked there,
+  which is read off his resume. The other 377 are promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised.
 - **Tried with Claude** on 66 of them, on 31 forms, with his resume and facts: 16 drafts, all true to them; 5 thrown out by the checks; 45 left to him, mostly because
   these jobs want experience that he doesn't have. The free backups, on 19 of the 66: 1 draft, 2 thrown out. Of seven questions that freshers often get (why us, a
   project, a language), Claude drafted four and the backups three.
@@ -30,7 +31,8 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
   a word of the job's, and 10 stayed his (a time he failed, his final-year project, a production issue: none of that is written down). Each was read beside his resume, and all
   were true. The free backups made an internship into "a recent production issue", so theirs wait for him to read.
 - **A second reader.** With the 255 characters that a one-line box takes, one answer began "I enjoy-proof aside, my record is this". No check on names and numbers finds that, so
-  each long answer is read again before it goes in, by a request that knows nothing of how it was written. At first it held back answers that were only incomplete.
+  each long answer is read again before it goes in, by a request that knows nothing of how it was written. At first it held back answers that were only incomplete. Given six that had
+  gone wrong that night among four good ones, it found all six and passed the four, three times out of three.
 - **What had backed a claim that isn't true:** his own list of skills never to claim ("Docker" stood in it), and the job's description. Neither does any more, and a skill from that
   list stops an answer in any spelling. His facts also have stories marked "never put these in a resume, letter or answer". Left out, the AI told one all the same, because the
   same facts stand elsewhere; forbidden, it kept quiet about his work at Texas Instruments, which is one of them. So of these it tells what the resume tells.

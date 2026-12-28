@@ -58,18 +58,19 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
 - **Nobody reads a long answer before it's typed, so what backs it is strict.** Only what he says he did counts (`drafts.what_you_claim`): "Never list
   these as my skills: Docker" had backed "I've used Docker". A part of his facts that says it's not for an answer is given to the AI as just that
   (`for_an_answer`): of it, only what the resume says. The job's description and the question back nothing; a sentence on the job may name what it's
-  about, though not as his (`_not_said`). And each is read once more by a request of its own (`_second_look`): one of 56 had begun "I enjoy-proof aside".
+  about, though not as his (`_not_said`). And each is read once more by a request of its own (`_second_look`): one of 40 had begun "I enjoy-proof aside".
 - **Most one-line boxes take 255 characters** (Greenhouse), and its form often stands in a frame of the company's page: marks and notes have to work there
   (`hands.Mark` has the frame). Seen on Verista's and Syndigo's forms on 29 Dec.
 - **An employer's rule on AI comes first** (`drafts.rule_on_ai`, #97). It's looked for in the labels, in all that the page says and in the job's
-  description, before anything is typed (`runner._to_put_in`). Then nothing goes in that the AI wrote: `by_ai` answers (his approved ones, too),
-  the letter, a `tailored` resume. The card quotes the rule, and names what was in before it showed. 4 of 128 real forms have one: KKR
+  description, before anything is typed (`runner._to_put_in`). Then none of the app's AI goes in: `by_ai` answers (his approved ones, too),
+  the letter, a `tailored` resume. The window and the card quote the rule, name what was in before it showed, and say that a resume an AI helped with counts, too:
+  the app can't know that, and his December one is such a resume. 4 of 128 real forms have one: KKR
   and KnowBe4 in a question, Anthropic and Samsara in the note beside one. What the employer does with AI is no rule for him (IMC, Coinbase),
   nor is one on live interviews (Adobe, Marvell). He may have to sign it, so when in doubt it counts.
 - **What the AI may see of a form** is `drafts.may_be_drafted`, and it says no unless a question is clearly about his work or his reasons. A
   promise, his family, an agreement, pay, places and hours never go there, nor does what he hasn't written down (weaknesses, career
   goals, gaps, why he left). An answer has to quote words that are really on his resume or in his facts (`is_quoted`), and they have to be about what was asked, for a No as well (`backs`). An answer that he approved goes only into that same
-  question (`only_there`). Of 494 questions that 128 real forms left open, 106 pass the gate, and 34 of them ask whether he has worked there.
+  question (`only_there`). Of 483 questions that 128 real forms leave open, 106 pass the gate, and 34 of them ask whether he has worked there.
   That last kind gets a No without the AI, so `worked_here` must be narrow: "employed by a competitor of Acme?" had passed.
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
