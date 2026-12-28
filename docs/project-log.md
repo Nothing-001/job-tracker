@@ -9,16 +9,24 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
 
 - **How it goes:** the form filler tells the app what's still open. On the application's page, "Draft answers" sends those questions to the AI, with
   his resume, his facts and the job description. Each draft shows the words that back it. "Put it in" sends that one answer to the window.
-- **What never goes to the AI:** of the 140 things that 41 real forms had left open, 34 are about his work or his reasons. The other 106 are
-  promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised. One of the 41 forms (KKR's) has him confirm that no
-  AI wrote or edited his answers. For such a form nothing is drafted.
-- **Tried on 13 of those forms** with his resume and facts, 25 questions: Claude drafted 8 and left 17, where nothing on the resume says an answer (most
-  of these jobs want years of experience). The free backups drafted fewer, and the checks threw out what wasn't backed. One of theirs taught
-  a rule: "automated reports with Python" had backed a Yes to "Python or Shell for test automation". Of seven questions that freshers often get (why us,
-  a project, a language), Claude drafted four, all true to the resume.
+- **An employer's rule on AI.** The first version looked for one in the questions only, and only kept drafts away. A review of it asked: and the AI's
+  cover letter, which goes in by itself? So the forms of 87 more companies were read (Greenhouse publishes them, one request each). Of 128 forms,
+  four have a rule: KKR, KnowBe4, Samsara and Anthropic. The first version knew one of them, and took IMC's and Coinbase's notes on their own use of
+  AI for one. Now the whole page and the job's description count, and nothing goes in that the AI wrote. In 2,269 job descriptions 21 have such a rule
+  (BlackRock, Anthropic, SupplyHouse). The rule was written with these texts in view, so another wording can still slip through.
+- **What the 87 new forms showed besides,** in the version in use: a list of years that starts at 1 got "10 - 15" for his 0 years, because of the 0 in it.
+  His saved answer "Projects" went into two long questions on testing, because the word stood in them. Ten more answered half of a question, or something it
+  didn't ask. Compared field by field, 15 of 2,053 answers changed with every detail given, and 10 with his own, all of them on purpose. The two questions on
+  testing are from the first 41 forms: they had been measured with a made-up person, who has no saved answers.
+- **What goes to the AI:** of the 494 things that the 128 forms had left open, 73 are about his work or his reasons. Another 34 ask whether he has worked there,
+  which is read off his resume. The other 387 are promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised.
+- **Tried with Claude** on 66 of them, on 31 forms, with his resume and facts: 16 drafts, all true to them; 5 thrown out by the checks; 45 left to him, mostly because
+  these jobs want experience that he doesn't have. The free backups, on 19 of the 66: 1 draft, 2 thrown out. Of seven questions that freshers often get (why us, a
+  project, a language), Claude drafted four and the backups three.
 - **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude, approval. Four approved answers went in, and the rest stayed.
 - **On the way:** "Needs you" had only ever grown; it gets shorter now as he fills things in. The card is there again after a reload while the window is
-  open, which the app knows from a sign of life every ten seconds. A resume that he has attached himself isn't replaced any more.
+  open, which the app knows from a sign of life every ten seconds; on the phone it isn't, because its buttons work only on the laptop. A resume that he has
+  attached himself isn't replaced any more. A resume without headings couldn't be made into a PDF.
 - **Not tried:** a real employer's form.
 
 ## 29 Dec 2026, early morning: everything a form insists on

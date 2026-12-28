@@ -51,10 +51,10 @@ paths:
   answer, Claude then found no invented duty left. Replacing only the quoted words in code broke sentences in letters.
 
 - Drafts for a form's open questions (`assistant.draft_answers`, `prompts.form_prompt`, #97): one request for all of them, an answer and the words
-  that back it for each, or nothing. The checks are in code, because the backups need them: on 13 real forms Claude answered 8 of 25 questions
-  about his work and left the rest, all of it true; the backups' drafts that nothing backed were thrown out (5 were left, all true). To check a
-  change, run real questions through both and read every draft beside his resume. `test_the_ai_never_sees_where_you_live_or_what_you_are`
-  covers this request, too.
+  that back it for each, or nothing. What it says is checked in code (`assistant._backed`). Of 66 questions about his work on 31 real forms (29 Dec),
+  Claude drafted 16, all true beside his resume and his facts, and left 45; the checks threw out 5. The backups, on 19 of them: 1 and 2. Whether he has worked
+  there is no question for the AI. To check a change, run real questions through both and read every draft beside his resume, and count
+  what the rule answered apart from what the AI did. `test_the_ai_never_sees_where_you_live_or_what_you_are` covers this request, too.
 
 ## Moving to a newer Claude model
 

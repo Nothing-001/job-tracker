@@ -60,8 +60,7 @@ A_SENTENCE = 400  # letters. What's longer is a job description without full sto
 
 def rule_on_ai(text: str) -> str:
     """What an employer says about AI in an application: that it isn't wanted there, that you have to say whether you used it, or that there's a
-    policy for you to read. "" when it says none of that. 4 of 128 real forms do. Only one of them says so in the question itself; the others
-    in the note beside it, or about the whole process (29 Dec 2026)."""
+    policy for you to read. "" when it says none of that. 4 of 128 real forms do, two of them in the note beside a question (29 Dec 2026)."""
     said = [s for s in (" ".join(s.split()) for s in re.split(r"\n+|(?<=[.!?])\s+", text)) if _AI.search(s) and len(s) < A_SENTENCE and not _THEIR_OWN_USE.search(s)]
     written = [s for s in said if _TO_APPLICANTS.search(s) and (not _IN_AN_INTERVIEW.search(s) or re.search(r"\bapplication", s, re.I))]
     policies = [s for s in said if _A_POLICY.search(s) and _FOR_APPLICANTS.search(s)]

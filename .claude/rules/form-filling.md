@@ -38,8 +38,10 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   12th-class percentage with his CGPA). So: a yes-or-no question never gets a name or a company; "If yes, …" is about another answer; whether
   he may work somewhere is answered only when the job is known to be in India (`at_home`) or the question names India, and a question that
   names authorization and then sponsorship asks two things; a city is picked by its own name (Greater Noida isn't Noida), and his state or
-  country never stands in for it; the 10th and the 12th class are kept apart; a saved answer goes into a list or a choice only for the same question, and only when one option says it. Before you
-  widen a rule, put the wording that it must not match into `test_what_a_label_asks_for`.
+  country never stands in for it; the 10th and the 12th class are kept apart; a saved answer goes into a list or a choice only for the same question, and only when one option says it.
+  Nothing is matched by a part of it: 0 years had become "10 - 15", and his saved "Projects" went into a long question on API testing that had the word in it
+  (#97). A label that asks two things is his. Before you widen a rule, put the wording that it must not match into `test_what_a_label_asks_for`,
+  and compare every answer on many real forms before and after: with every detail given, and with his own details and saved answers.
 - **What's about him as a person** (gender, date of birth, marital status…) goes only into a form that insists on it. ID numbers, codes a site
   sends, terms and passwords never do (Kush, 29 Dec: "fill everything necessary except the passwords").
 - **Lists that a site draws itself** are read before anything is typed into them, because typing hides options (`hands.choose`). Greenhouse
@@ -50,10 +52,16 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   (`approved`), and goes in only where the question still stands empty on a page that's known to be theirs. Don't keep a draft as a
   `screening_answer`: those go into the next form by themselves, so only what he approved is one. Don't show a draft in the window:
   the site's scripts could read it.
+- **An employer's rule on AI comes first** (`drafts.rule_on_ai`, #97). It's looked for in the labels, in all that the page says and in the job's
+  description, before anything is typed (`runner._to_put_in`). Then nothing goes in that the AI wrote: `by_ai` answers (his approved ones, too),
+  the letter, a `tailored` resume. The card quotes the rule, and names what was in before it showed. 4 of 128 real forms have one: KKR
+  and KnowBe4 in a question, Anthropic and Samsara in the note beside one. What the employer does with AI is no rule for him (IMC, Coinbase),
+  nor is one on live interviews (Adobe, Marvell). He may have to sign it, so when in doubt it counts.
 - **What the AI may see of a form** is `drafts.may_be_drafted`, and it says no unless a question is clearly about his work or his reasons. A
-  promise, his family, an agreement, pay, places and hours never go there. `rules_out_ai`: a form that wants to be told that no AI wrote
-  the answers gets no draft at all. A draft has to quote words that are really on his resume or in his facts (`is_quoted`), and a Yes has to be
-  about what was asked (`is_about`). Of 140 questions that 41 real forms left open, 34 pass the gate.
+  promise, his family, an agreement, pay, places and hours never go there. A draft has to quote words that are really on his resume or in his
+  facts (`is_quoted`), and they have to be about what was asked, for a No as well (`backs`). An answer that he approved goes only into that same
+  question (`only_there`). Of 494 questions that 128 real forms left open, 107 pass the gate, and 34 of them ask whether he has worked there.
+  That last kind gets a No without the AI, so `worked_here` must be narrow: "employed by a competitor of Acme?" had passed.
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
   in a row agree. So a way on to the company's own page comes before the question about a stranger's form, and Apply before a sign-up
