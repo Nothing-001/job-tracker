@@ -15,6 +15,7 @@ from app.job_pages import (
     way_to_posting,
 )
 from app.services.job_boards import JOB_BOARDS
+from app.textutil import html_links
 
 HERE = "https://jobsforfreshers.example/acme-software-engineer-2027/"
 ACME = "https://careers.acme.com/en/job/ACME2016168/Software-Engineer-Freshers"
@@ -138,3 +139,8 @@ def test_the_words_somebody_searched_for_are_not_the_jobs_title():
 def test_a_page_that_says_the_job_is_closed(words):
     assert says_closed("Software Engineer | Acme", words)
     assert not says_closed("Software Engineer | Acme", "We build firmware. " * 100 + words)  # far down, it's about something else
+
+
+def test_the_words_of_a_link_run_on():
+    """The way to a posting was measured with them read like this. In an alert email a link has lines (mail.alert_postings_rules)."""
+    assert html_links('<a href="https://a.example/"><h2>Freshers\n portal</h2><p>Apply</p></a>') == [("https://a.example/", "Freshers portalApply", "")]

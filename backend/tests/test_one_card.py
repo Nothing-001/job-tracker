@@ -350,8 +350,8 @@ def test_only_jobs_you_did_not_have_are_news(db, me, stored):
 
 # ------------------------------------------------------------------ in a check, an alert email and an import
 # ------------------------------------------------------------------ one text for many companies
-def _with_one_text(stored, *companies, site="https://all-jobs.example/{}", text=ADVERT, **kw) -> list[JobPosting]:
-    return [stored(company=c, url=site.format(i), text=f"{c} is hiring for its {c} team. {text} Apply at {c}.", **kw) for i, c in enumerate(companies)]
+def _with_one_text(stored, *companies, site="https://all-jobs.example/{}", text=ADVERT, says="{0} is hiring for its {0} team.", **kw) -> list[JobPosting]:
+    return [stored(company=c, url=site.format(i), text=f"{says.format(c)} {text}", **kw) for i, c in enumerate(companies)]
 
 
 def test_a_site_with_one_text_for_three_companies_made_it_from_a_template(db, me, stored):
@@ -367,11 +367,12 @@ def test_a_site_with_one_text_for_three_companies_made_it_from_a_template(db, me
 @pytest.mark.parametrize("listings", [
     {"companies": ("PhonePe", "Testbook")},  # one hires through the other, say
     {"companies": ("Siemens", "Siemens Energy", "Siemens EDA")},  # one company, as far as its name tells
+    {"says": "Our client is hiring."},  # recruiters with one client's advert, which names none of them
     {"site": "https://jobs{}.example/1"},  # each on a site of its own
     {"text": _words("short", 60)},  # too little to go by
     # a placement cell writes all of its emails alike, and a company's own list is taken at its word
     {"site": "https://app.joinsuperset.com/students/jobprofiles/{}", "source": "alert:email"}, {"source": "lever:acme"},
-], ids=["two", "related", "sites", "short", "emails", "own"])
+], ids=["two", "related", "recruiters", "sites", "short", "emails", "own"])
 def test_what_is_not_a_template(db, me, stored, listings):
     made = _with_one_text(stored, *listings.pop("companies", ("PhonePe", "Testbook", "GirnarSoft")), **listings)
     _put_together(db, me)
@@ -383,7 +384,7 @@ def test_a_template_stands_for_no_real_job(db, me, stored):
     first, second = _with_one_text(stored, "PhonePe", "Testbook")
     _put_together(db, me)
     assert (real.status, real.same_as) == ("copy", first.id)  # nothing tells yet
-    third = stored(company="GirnarSoft", url="https://all-jobs.example/3", text=ADVERT)
+    third = stored(company="GirnarSoft", url="https://all-jobs.example/3", text=f"GirnarSoft is hiring. {ADVERT}")
     _put_together(db, me)
     assert (real.status, real.same_as, real.same_text) == ("new", None, None) and first.status == "new"
     assert {p.same_text for p in (first, second, third)} == {3}

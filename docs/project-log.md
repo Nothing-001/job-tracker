@@ -19,7 +19,7 @@ Kush: "the check is done", then "Yes, fix them", and "also can we add a pay slid
 - **One text under seven companies' names,** all from myinternships.in: "Graduate Software Engineer (Entry Level)" at
   Boston Scientific, PhonePe, Philips and others. The page of the first is dated 20 June 2026, and its Apply leads to
   the general careers page. The AI had given them 71 to 83. Of 2,177 stored texts this was the only such group. Of the
-  1,323 pairs of unrelated companies' listings on one site, these 27 share 69 to 81% of their text, and no other pair
+  1,323 pairs of unrelated companies' listings on one site, these 27 share 70 to 81% of their text, and no other pair
   more than 37%. The site's Thoughtworks listing has a text of its own, so it isn't marked.
 - **ION's job was 2nd and 4th on his list,** because one title ends in ", ION Group, India" and "group" counted as a
   word of the job's name. With the rule changed, 27,140 pairs of openings from companies' own lists gave the same

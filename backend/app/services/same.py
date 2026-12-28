@@ -233,15 +233,16 @@ COMPANIES, ONE_TEXT = 3, 0.6
 
 
 def mark_templates(listings: Iterable[Listing]) -> None:
-    """Note which listings are made from a template (same_text): their site shows the same text for three companies or more, with
-    the names changed. On 28 Dec 2026 myinternships.in had one page like that for each of seven companies on Kush's list, and
-    Apply led to the company's general careers page. They shared 69 to 81% of their text, and no two others on one site more than
-    37%. An alert email is never one: a placement cell writes all of its emails alike."""
+    """Note which listings are made from a template (same_text): their site shows the same text for three companies or more, each
+    time with that company's name in it. On 28 Dec 2026 myinternships.in had such a page for seven companies on Kush's list, and
+    Apply led to the company's general careers page. They shared 70 to 81% of their text, and no two others on one site more than
+    37%. Recruiters who share one client's advert don't have their own names in it, and an alert email is never one: a placement
+    cell writes all of its emails alike."""
     on_site: dict[str, list[Listing]] = defaultdict(list)
     for x in listings:
         x.p.same_text = None
         site = listed_on(x.p) if x.firm and origin_of(x.p.source) == "boards" else None
-        if site and len(x.text) >= ENOUGH:
+        if site and len(x.text) >= ENOUGH and x.firm in norm_text(x.p.description):
             on_site[site].append(x)
     for some in on_site.values():
         for x in some:

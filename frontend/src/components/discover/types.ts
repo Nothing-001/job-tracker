@@ -18,7 +18,7 @@ export const NOTHING_CHOSEN: Chosen = { q: '', from: 'all', sort: 'match', min: 
 
 /** What the lowest pay leaves out: "52 more jobs pay less than ₹10 LPA, 42 of them only by an estimate. Lower …". */
 export function paysLessText({ pays_less: n, by_estimate: guessed }: PostingPage, pay: number): string {
-  if (n === 0) return ''
+  if (n === 0 || pay === 0) return '' // the answer can still be the one for the pay before
   const estimate = guessed === 0 ? '' : n === 1 ? ', by an estimate' : `, ${guessed === n ? 'all' : guessed} of them only by an estimate`
   return `${plural(n, 'more job')} ${n === 1 ? 'pays' : 'pay'} less than ₹${pay} LPA${estimate}. Lower the minimum pay to see ${n === 1 ? 'it' : 'them'}.`
 }

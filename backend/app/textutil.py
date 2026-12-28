@@ -124,8 +124,9 @@ def html_anchors(html: str | None) -> list[tuple[str, str, str]]:
 
 
 def html_links(html: str | None) -> list[tuple[str, str, str]]:
-    """(href, link text, the words before the link) for each http(s) link, in document order."""
-    return [(href, " ".join(text.split()), before) for href, text, _, before in _anchors(html)]
+    """(href, link text, the words before the link) for each http(s) link, in document order. The text has no lines: what stands in
+    two blocks of a link runs on, which the rules that read it were measured with (job_pages.way_to_posting)."""
+    return [(href, " ".join(text.replace("\n", "").split()), before) for href, text, _, before in _anchors(html)]
 
 
 def strip_tags(s: str | None) -> str:
