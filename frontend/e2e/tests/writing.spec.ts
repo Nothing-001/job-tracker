@@ -60,6 +60,7 @@ test('what a free backup had made up about you is listed under the text it was t
 test('your facts are kept, and every version with text has a PDF until you attach one of your own', async ({ page }) => {
   await logIn(page)
   await page.goto('/settings?tab=facts')
+  await expect(page.getByText('It also writes the long answers in application forms from it.')).toBeVisible() // until 29 Dec 2026 it said that this is never put into one
   await page.getByLabel('What else is true about you').fill('I built a tuning tool.')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
