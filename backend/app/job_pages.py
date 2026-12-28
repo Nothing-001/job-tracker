@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
-from .blocked_sites import blocked_host, hands_off
+from .blocked_sites import never_read
 from .textutil import norm_company, norm_text
 
 # ------------------------------------------------------------------ addresses
@@ -53,6 +53,10 @@ def host_of(url: str | None) -> str:
     return (urlsplit(url or "").hostname or "").lower().removeprefix("www.")
 
 
+def _on(host: str, sites: Iterable[str]) -> bool:
+    return any(host == site or host.endswith("." + site) for site in sites)
+
+
 # ------------------------------------------------------------------ whose page it is
 # Where companies take applications: hiring platforms, and the forms that small companies use instead of one.
 PLATFORMS = (
@@ -64,9 +68,13 @@ PLATFORMS = (
     "paylocity.com", "workforcenow.adp.com", "pinpointhq.com", "jobs.gem.com", "kula.ai", "turbohire.co", "peoplestrong.com",
     "joinsuperset.com", "forms.gle", "forms.office.com", "typeform.com", "tally.so", "jotform.com",
 )
-# Parts of an address that say nothing about whose it is.
-_ANYONES = {"www", "careers", "career", "jobs", "job", "apply", "work", "join", "hire", "hiring", "recruiting", "recruitment", "talent",
-            "people", "search", "global", "india", "in", "en", "us", "uk", "eu", "co", "com", "org", "net", "app", "portal", "my", "go"}
+# Sites that list other companies' jobs, and that Google sometimes names as the employer ("Freshers Dunia is hiring").
+LISTINGS = ("freshersdunia.in", "freshershunt.in", "freshersbridge.in", "fresheroffcampus.com", "offcampusjobs4u.com", "careergemfreshers.org",
+            "jobinsider.in", "yohire.in", "talentd.in", "careersat.tech", "thejobcompany.co.in", "myinternships.in", "joblaggayi.in",
+            "hiredoor.in", "iitjobs.com", "mailermen.com")
+# Endings with a dot in them: the name before "co.in" is whose the site is.
+_SUFFIXES = {f"{a}.{b}" for a in ("co", "com", "net", "org", "ac", "gov", "bank", "firm", "ind", "gen", "res", "edu") for b in
+             ("in", "uk", "au", "sg", "my", "br", "jp", "kr", "cn", "hk", "za", "mx", "tr", "nz", "tw", "ae", "id", "ph", "th", "vn", "bd", "lk")}
 # First words that many companies share: Bank of America isn't whoever has bank.in.
 _COMMON = {"bank", "first", "global", "national", "indian", "state", "general", "united", "american", "new", "data", "digital", "smart",
            "tech", "software", "cloud", "open", "one", "all", "blue", "red", "green", "next", "future", "career", "careers", "job",
@@ -75,30 +83,35 @@ _ENDINGS = {"careers", "jobs", "group", "service", "services", "tech", "technolo
             "software", "systems", "solutions", "hq", "ai", "digital", "online"}
 
 
+def _registered(host: str) -> list[str]:
+    """The names in an address that somebody had to register: "cisco" of careers.cisco.com, and "barclays" of jobs.barclays, whose
+    ending is its own. Anybody can put a company's name before that: cisco.jobs-for-you.in."""
+    parts = host.lower().rstrip(".").split(".")
+    names = parts[:-2] if ".".join(parts[-2:]) in _SUFFIXES else parts[:-1]
+    return [n.replace("-", "") for n in (*names[-1:], parts[-1])]
+
+
 def is_companys(host: str, company: str | None) -> bool:
     """Whether a site is this company's own, going by its name: careers.cisco.com for Cisco, hcltech.com for HCL Technologies,
     tcs.com for Tata Consultancy Services."""
     words = norm_company(company).split()
     name = "".join(words)
-    if len(name) < 2:
+    if len(name) < 2 or _on(host, LISTINGS):
         return False
     initials = "".join(w[0] for w in words)
     first = words[0] if len(words[0]) >= 3 and words[0] not in _COMMON else ""
-    for part in host.lower().split(".")[:-1]:
-        label = part.replace("-", "")
-        if label in _ANYONES or len(label) < 2:
-            continue
+
+    def says_so(label: str) -> bool:
         starts = len(label) >= 4 and label not in _COMMON and name.startswith(label)
         ends = len(name) >= 3 and label.startswith(name) and label[len(name):] in _ENDINGS
-        if label in (name, first) or (len(initials) >= 3 and label == initials) or starts or ends:
-            return True
-    return False
+        return label in (name, first) or (len(initials) >= 3 and label == initials) or starts or ends
+
+    return any(says_so(label) for label in _registered(host) if len(label) > 1)
 
 
 def is_platform(url: str | None) -> bool:
     host = host_of(url)
-    return any(host == p or host.endswith("." + p) for p in PLATFORMS) or (
-        host == "docs.google.com" and urlsplit(url or "").path.startswith("/forms/"))
+    return _on(host, PLATFORMS) or (host == "docs.google.com" and urlsplit(url or "").path.startswith("/forms/"))
 
 
 def takes_applications(url: str | None, company: str | None) -> bool:
@@ -198,7 +211,7 @@ def elsewhere(links: Iterable[Link], here: str) -> list[Link]:
     out = []
     for link in links:
         host = host_of(link.url)
-        if link.url.startswith(("http://", "https://")) and host != host_of(here) and not blocked_host(host) and not hands_off(host):
+        if link.url.startswith(("http://", "https://")) and host != host_of(here) and not never_read(host):
             out.append(link)
     return out
 

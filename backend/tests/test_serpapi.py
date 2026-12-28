@@ -64,16 +64,23 @@ def test_a_job_with_no_apply_link_uses_the_share_link(monkeypatch, settings):
     assert [j.url for j in out] == ["https://www.google.com/search?q=x"]
 
 
-def test_a_link_to_a_site_the_app_never_reads_comes_last(monkeypatch, settings):
+LINKEDIN, SHINE, BLOG = "https://in.linkedin.com/jobs/view/1", "https://www.shine.com/jobs/1", "https://jobsforfreshers.example/fractal-ml-engineer"
+OWN, OTHERS = "https://careers.fractal.ai/jobs/1", "https://jobsforfreshers.example/globex-ml-engineer"
+
+
+@pytest.mark.parametrize(("offered", "kept"), [
+    ([LINKEDIN, SHINE, BLOG, OWN], OWN),  # the company's own page, wherever Google puts it
+    ([SHINE, "https://boards.greenhouse.io/fractal/jobs/7"], "https://boards.greenhouse.io/fractal/jobs/7"),
+    ([LINKEDIN, SHINE, BLOG], BLOG),  # one that names the company and may be read: the way there can be found on it
+    ([SHINE, OTHERS], SHINE),  # Google can mix in another company's job of the same title
+    ([LINKEDIN, SHINE], SHINE),
+    ([LINKEDIN], LINKEDIN),  # with nothing else it's still kept, for you to open
+])
+def test_the_best_of_the_places_to_apply_is_kept(monkeypatch, settings, offered, kept):
     settings(serpapi_api_key="k")
-    opts = [{"title": "LinkedIn", "link": "https://in.linkedin.com/jobs/view/1"},
-            {"title": "Shine", "link": "https://www.shine.com/jobs/1"},
-            {"title": "Careers", "link": "https://careers.fractal.ai/jobs/1"}]
-    only_blocked = {**JOB, "location": "Delhi, India", "apply_options": opts[:1]}
-    _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": [{**JOB, "apply_options": opts}, only_blocked]}))
-    out = S.fetch_serpapi(TERMS)
-    # Skips LinkedIn for the next link; with nothing else, the LinkedIn link is still kept for the person to open.
-    assert [j.url for j in out] == ["https://www.shine.com/jobs/1", "https://in.linkedin.com/jobs/view/1"]
+    options = [{"title": "Somewhere", "link": link} for link in offered]
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"jobs_results": [{**JOB, "company_name": "Fractal", "apply_options": options}]}))
+    assert [j.url for j in S.fetch_serpapi(TERMS)] == [kept]
 
 
 def test_checks_go_through_the_searches_in_turn(monkeypatch, settings):

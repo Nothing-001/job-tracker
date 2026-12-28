@@ -9,9 +9,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ...blocked_sites import blocked_host
+from ...blocked_sites import blocked_host, hands_off
 from ...clock import utcnow
 from ...config import get_settings
+from ...job_pages import host_of, is_companys, takes_applications
 from ...textutil import html_to_text, norm_company, parse_iso, strip_tags
 from ..pay import make_pay, parse_pay, period_from
 from .base import (
@@ -188,7 +189,9 @@ def _jsearch_ads(query: str) -> list[RawPosting]:
                        note="Stated in the ad") if in_india else None
         out.append(_ad(
             "jsearch", j.get("job_title"), j.get("employer_name"), j.get("job_location"), j.get("job_description"),
-            external_id=str(j.get("job_id") or ""), url=j.get("job_apply_link"),
+            external_id=str(j.get("job_id") or ""),
+            url=_best_apply_link([x for x in (j.get("job_apply_link"), *(o.get("apply_link") for o in j.get("apply_options") or [])) if x],
+                                 j.get("employer_name")),
             posted_at=parse_iso(j.get("job_posted_at_datetime_utc")), india_checked=in_india, pay=pay,
         ))
     return out
@@ -217,11 +220,22 @@ def _posted_ago(text: str | None) -> datetime | None:
     return utcnow() - timedelta(seconds=int(m.group(1)) * _AGO_UNIT[m.group(2).lower()]) if m else None
 
 
-def _best_apply_link(options: list[dict[str, Any]], fallback: str | None) -> str | None:
-    """Google lists several places to apply for one job. A link to the employer's own page or a plain job board comes
-    first; the sites the app never reads (LinkedIn and the rest) come last, so a later still-open lookup can run."""
-    links = [o["link"] for o in options if o.get("link")]
-    return min(links, key=lambda x: blocked_host(urlsplit(x).hostname), default=fallback)
+def _best_apply_link(links: list[str], company: str | None, fallback: str | None = None) -> str | None:
+    """Google lists several places to apply for one job. The company's own page or its hiring platform comes first, then a page
+    that names the company and may be read (originals.py finds the way from there), then the rest as Google has them. The sites
+    the app never reads (LinkedIn and the others) come last. Google can mix in another company's job of the same title, so a
+    page that doesn't name the company never passes the one Google put first."""
+    name = "".join(norm_company(company).split())
+
+    def rank(link: str) -> int:
+        host, named = host_of(link), len(name) > 2 and name in re.sub(r"[^a-z0-9]", "", link.lower())
+        if blocked_host(host):
+            return 3
+        if is_companys(host, company) or (named and takes_applications(link, company)):
+            return 0
+        return 1 if named and not hands_off(host) else 2
+
+    return min(links, key=rank, default=fallback)
 
 
 def fetch_serpapi(terms: SearchTerms) -> list[RawPosting]:
@@ -256,7 +270,8 @@ def _serpapi_ads(query: str) -> list[RawPosting]:
         # india_checked stays False: the search asks for India, but each job's own place decides
         out.append(_ad(
             "serpapi", j.get("title"), j.get("company_name"), j.get("location"), j.get("description"),
-            external_id=str(j.get("job_id") or ""), url=_best_apply_link(j.get("apply_options") or [], j.get("share_link")),
+            external_id=str(j.get("job_id") or ""),
+            url=_best_apply_link([o["link"] for o in j.get("apply_options") or [] if o.get("link")], j.get("company_name"), j.get("share_link")),
             posted_at=_posted_ago(extras.get("posted_at")), pay=parse_pay(strip_tags(extras.get("salary")), assume_pay=True),
         ))
     return [p for p in out if p.title and p.url and is_indian(p.location)]

@@ -17,6 +17,7 @@ from app.autofill.runner import run
 from app.blocked_sites import blocked_host
 from app.llm import get_llm
 from app.main import app
+from app.models import JobPosting, utcnow
 
 from .conftest import FakeLLM, register
 
@@ -89,13 +90,34 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     assert args[1:3] == ["-m", "app.autofill"] and kw["cwd"].endswith("backend")
     payload = json.loads(Path(args[3]).read_text())
     assert payload["url"].startswith("https://boards.greenhouse.io") and payload["profile"]["phone"] == "+91 1"
+    assert (payload["company"], payload["role"]) == ("Acme", "SWE")  # whose site to trust, and which job
     assert "For the AI" not in json.dumps(payload)
     assert Path(payload["resume_pdf"]).name == "Resume.pdf" and Path(payload["resume_pdf"]).read_bytes() == b"%PDF-1.4 test"
     assert {"question": "Why Acme?", "answer": "Because"} in payload["answers"]
     assert payload["channel"] == ("msedge" if sys.platform == "win32" else None)
-    assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["status"] == "none"
-    Path(payload["result_path"]).write_text(json.dumps({"ok": True, "filled": 7, "needs_input": ["Expected CTC"]}))
-    assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["filled"] == 7
+    assert client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()["state"] == "none"
+    Path(payload["result_path"]).write_text(json.dumps({**runner.new_result(payload["url"]), "state": "filled", "filled": 7}))
+    going = client.get(f"/api/applications/{a['id']}/autofill", headers=h).json()
+    assert (going["state"], going["filled"], going["posting_url"]) == ("filled", 7, None)
+
+
+@pytest.mark.parametrize(("url", "twin", "opens", "says"), [
+    ("https://boards.greenhouse.io/acme/jobs/1", None, "https://boards.greenhouse.io/acme/jobs/1", "from the job's page to the application form"),
+    ("https://jobsforfreshers.example/acme/", None, "https://jobsforfreshers.example/acme/", "goes on from there to Acme's own page"),
+    ("https://www.shine.com/jobs/1", None, "https://www.shine.com/jobs/1", "press Apply there yourself"),
+    # A check has found the company's own page since: it starts there, also when the link was one it never opens.
+    ("https://in.linkedin.com/jobs/view/1", "https://careers.acme.com/job/12345", "https://careers.acme.com/job/12345", "application form"),
+])
+def test_where_it_starts_and_what_it_says(client, db, popen, monkeypatch, url, twin, opens, says):
+    monkeypatch.setattr("app.browser.installed", lambda: True)
+    h = register(client)
+    a = client.post("/api/applications", json={"company": "Acme", "role": "SWE", "job_url": url}, headers=h).json()
+    if twin:
+        db.add(JobPosting(user_id=1, source="alert:linkedin", url=url, twin_url=twin, twin_source="page", title="SWE", company="Acme", dedupe_key="x",
+                          status="added", application_id=a["id"], fetched_at=utcnow()))
+        db.commit()
+    started = client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=h).json()
+    assert says in started["message"] and json.loads(Path(popen[0][0][3]).read_text())["url"] == opens
 
 
 def test_autofill_guards(client, popen, monkeypatch, settings):

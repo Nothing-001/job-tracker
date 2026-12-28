@@ -37,7 +37,7 @@ LOOKING, WAITING, FILLED, ENDED = "looking", "waiting", "filled", "ended"
 
 def new_result(url: str) -> dict:
     return {"ok": False, "state": LOOKING, "note": "", "filled": 0, "actions": [], "needs_input": [], "left_alone": [], "url": url,
-            "posting_url": None, "error": None}
+            "posting_url": None, "open_url": None, "error": None}
 
 
 @dataclass
@@ -86,9 +86,10 @@ class Helper:
 
     # -------------------------------------------------------------- telling you
     def _tell(self, page, state: str, title: str, note: str = "", outline: list[str] | None = None) -> None:
-        """Say something once per page, in the window and to the application's page."""
+        """Say something once per page, in the window and to the application's page. Again when something else came in between: a
+        site can check twice."""
         tab = self.tabs[id(page)]
-        if title in tab.said:
+        if title in tab.said and self.result["note"].startswith(title):
             return
         tab.said.add(title)
         self.result.update(ok=True, state=state, note=f"{title} {note}".strip(), url=page.url)
@@ -124,12 +125,12 @@ class Helper:
         now = gist(page)
         there = fields(page, self.company)
         if forms.is_bot_check(now):
-            self._tell(page, WAITING, f"{host} wants to know whether you're a person.", "Answer it yourself: the helper goes on after that.")
+            self._tell(page, WAITING, f"{host} wants to know whether you're a person.", "Answer it yourself: Job Tracker goes on after that.")
             tab.since = time.monotonic()
             return False
         if forms.is_sign_in(page.url, now, there):
             self._tell(page, WAITING, f"Sign in or create your account on {host} yourself.",
-                       "The helper never fills in sign-in pages. Once the application form shows, it fills in each step as it appears.")
+                       "Job Tracker never fills in sign-in pages. Once the application form shows, it fills in each step as it appears.")
             self.tried.clear()  # the site may send you back to the job, to press Apply again
             tab.since = time.monotonic()
             return False
@@ -221,25 +222,25 @@ class Helper:
         return self._take(page, tab, step)
 
     def _about_the_job(self, url: str, now: Gist) -> bool:
-        return forms.says_applying(url) or max(likeness(t, self.role, self.company) for t in (now.top, url)) >= 0.5
+        return forms.says_applying(url) or max(likeness(t, self.role, self.company) for t in (now.top, url)) >= 0.6
 
     def _take(self, page, tab: _Tab, step: Step) -> bool:
         self.tried.add(step.key)
         tab.planned = ""
         if step.do == "yours":
-            c = step.click
             if step.url:
+                self.result["open_url"] = step.url
                 self._yours(page, f"This listing leads to {host_of(step.url)}, which doesn't allow automated tools.",
-                            f"Open it in your own browser: {step.url}")
-            elif c:
-                self._yours(page, f"Press “{c.text}” yourself (outlined in orange).",
-                            f"The form is filled in once you're on {self.whose}'s own page.", [f'[data-jt-way="{c.idx}"]'])
+                            "Open it in your own browser, not in this window.")
+            elif step.click:
+                self._point_at(page, step.click)
             return False
         self.steps += 1
         if self.steps > MOST_STEPS:
             self._yours(page, "This is taking more steps than it should.", "Go to the application form yourself: it's filled in once it shows.")
             return False
-        tab.applied = tab.applied or takes_applications(page.url, self.company)  # what comes next is the application
+        # Past the company's own Apply button, what comes next is the application.
+        tab.applied = tab.applied or (step.click is not None and takes_applications(page.url, self.company))
         self.heading_for = host_of(step.url or (step.click.url if step.click else ""))
         if step.do == "go":
             self._open(page, step.url)
@@ -247,6 +248,10 @@ class Helper:
             self._press(page, step.click)
         tab.since = time.monotonic()
         return True
+
+    def _point_at(self, page, c: Click) -> None:
+        self._yours(page, f"Press “{c.text}” yourself (outlined in orange).", "The application form is filled in once it shows.",
+                    [f'[data-jt-way="{c.idx}"]'])
 
     @staticmethod
     def _open(page, url: str) -> None:
@@ -281,6 +286,8 @@ class Helper:
                     return
                 if page.url != was or hands.what_shows(page) != shows:
                     return
+        except hands.WouldSubmit:
+            return self._point_at(page, c)
         finally:
             page.remove_listener("request", note)
         if c.link and not same_link(c.url, was):  # a dead press: open where the link leads

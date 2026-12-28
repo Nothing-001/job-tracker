@@ -41,6 +41,7 @@ GIST_JS = r"""
     text: text.slice(0, 3000),
     length: text.length,
     password: every('input[type="password"]').some(isVisible),
+    frames: Array.from(document.querySelectorAll('iframe')).map(f => f.src).filter(Boolean).slice(0, 10),
   };
 }
 """
@@ -166,6 +167,7 @@ class Gist:
     text: str = ""  # its first 3,000 characters
     length: int = 0  # and how much there is in all
     password: bool = False  # it asks for one
+    frames: tuple[str, ...] = ()  # the addresses of the frames in it
 
     @property
     def top(self) -> str:
@@ -211,7 +213,7 @@ def _read(page, script: str, company: str | None) -> list[tuple[int, dict[str, A
 
 def gist(page) -> Gist:
     raw = page.evaluate(GIST_JS)
-    return Gist(**{**raw, "headings": tuple(raw["headings"])})
+    return Gist(**{**raw, "headings": tuple(raw["headings"]), "frames": tuple(raw["frames"])})
 
 
 def fields(page, company: str | None = None) -> list[FieldInfo]:

@@ -1,5 +1,5 @@
 """Whose page a link leads to, and which link on a page leads to the job itself. The pages are made up, in the wordings and
-the traps of 62 real ones (28 Dec 2026): on those, 24 links to the company's own posting were found and none was wrong."""
+the traps of 73 real ones (28 Dec 2026): on those, 24 links to the company's own posting were found and none was wrong."""
 
 import pytest
 
@@ -26,6 +26,7 @@ ACME = "https://careers.acme.com/en/job/ACME2016168/Software-Engineer-Freshers"
     ("hcltech.com", "HCL Technologies"), ("tcs.com", "Tata Consultancy Services"), ("careers.bankofamerica.com", "Bank of America"),
     ("orange.jobs", "Orange Business"), ("careers.idfcfirst.bank.in", "IDFC FIRST Bank"), ("exlservice.com", "EXL"),
     ("dhl.com", "DHL INFORMATION SERVICES (INDIA) LLP"), ("logicclutch.ai", "Logic Clutch"), ("metacareers.com", "Meta"),
+    ("search.jobs.barclays", "Barclays"), ("apply.deshawindia.com", "D. E. Shaw India"), ("careers.acme.co.in", "Acme"),
 ])
 def test_a_companys_own_site_is_known_by_its_name(host, company):
     assert is_companys(host, company)
@@ -34,6 +35,9 @@ def test_a_companys_own_site_is_known_by_its_name(host, company):
 @pytest.mark.parametrize(("host", "company"), [
     ("jobsforfreshers.example", "Cisco"), ("careers.idfcfirst.bank.in", "Bank of America"), ("careers.example.com", "Career Point"),
     ("testbook.com", "Test"), ("jobs.example.in", "Jobs India"), ("cisco.jobsforfreshers.example", None), ("", "Cisco"),
+    # anybody can put a name before their own, or have a page on somebody's server
+    ("cisco.jobsforfreshers.example", "Cisco"), ("cisco.jobs-for-you.co.in", "Cisco"), ("acme.github.io", "Acme"), ("acme.blogspot.com", "Acme"),
+    ("freshersdunia.in", "Freshers Dunia"),  # a job blog, though Google names it as the employer
 ])
 def test_another_site_is_not(host, company):
     assert not is_companys(host, company)

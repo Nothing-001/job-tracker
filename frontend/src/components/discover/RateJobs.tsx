@@ -108,7 +108,7 @@ export function RateJobs() {
                   {[job.company, job.location, job.experience_years && `${job.experience_years}+ years`].filter(Boolean).join(SEP)}
                 </div>
               </div>
-              {safeHref(job.url) && <ExternalLink className="small-text" href={job.url} icon>Open</ExternalLink>}
+              {safeHref(job.twin_url ?? job.url) && <ExternalLink className="small-text" href={job.twin_url ?? job.url} icon>Open</ExternalLink>}
             </div>
             {job.ai_summary && <p className="small-text">{job.ai_summary}</p>}
             <p className="rate-desc small-text">

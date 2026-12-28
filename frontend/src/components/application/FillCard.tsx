@@ -1,10 +1,22 @@
-import { plural } from '../../util'
+import { plural, siteOf } from '../../util'
+import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
 import type { FillState } from './useFormFilling'
 
-/** What the form-filling browser has done so far, and what it left for you. */
-export function FillCard({ fill, onClose, onSubmitted }: { fill: FillState; onClose: () => void; onSubmitted?: () => void }) {
+interface Props {
+  fill: FillState
+  company: string
+  onClose: () => void
+  onSubmitted?: () => void
+  /** Keeps the company's own posting as the application's link, in place of the page that only listed the job. */
+  onOwnLink?: (url: string) => void
+}
+
+/** How the form-filling browser is doing: on its way to the form, waiting for you, or what it has filled in and left for you. */
+export function FillCard({ fill, company, onClose, onSubmitted, onOwnLink }: Props) {
+  const { now } = fill
+  const ended = now?.state === 'ended'
   return (
     <div className="card autofill-card" role="status">
       <div className="section-head">
@@ -15,39 +27,56 @@ export function FillCard({ fill, onClose, onSubmitted }: { fill: FillState; onCl
           <Icon name="x" size={14} />
         </button>
       </div>
-      <p style={{ marginTop: 0 }}>{fill.message}</p>
+      {!now?.filled && !ended && <p style={{ marginTop: 0 }}>{fill.message}</p>}
       {fill.warnings.map((w) => (
         <div key={w} className="warn-box">
           {w}
         </div>
       ))}
-      {fill.waiting && <Spinner label="Waiting for the browser to finish filling…" />}
-      {fill.result && (
+      {fill.lost ? (
+        <div className="error">The browser window didn't open. Press Fill application again.</div>
+      ) : (
+        (!now || now.state === 'looking') && <Spinner label="Finding the way to the form…" />
+      )}
+      {now && (
         <div className="facts">
-          {fill.result.error ? (
-            <div className="error">{fill.result.error}</div>
-          ) : (
-            <div className="info-box">
-              Filled {plural(fill.result.filled ?? 0, 'field')} so far. While the browser window is open
-              it fills each new step as it appears. Review everything, then click Next and Submit yourself.
+          {now.error && <div className="error">{now.error}</div>}
+          {now.state === 'waiting' && now.note && (
+            <div className="warn-box" style={{ margin: 0 }}>
+              <b>Your turn:</b> {now.note} <ExternalLink href={now.open_url} icon>{now.open_url && `Open ${siteOf(now.open_url)}`}</ExternalLink>
             </div>
           )}
-          {!!fill.result.needs_input?.length && (
+          {now.filled > 0 && (
+            <div className="info-box">
+              Filled {plural(now.filled, 'field')}{ended ? '.' : ' so far. While the window is open, it fills each new step as it appears.'} Review
+              everything, then press Next and Submit yourself.
+            </div>
+          )}
+          {ended && !now.filled && !now.error && <div className="muted">The window is closed. No form was filled in.</div>}
+          {now.needs_input.length > 0 && (
             <div>
               <b>Needs you</b> (outlined in orange):
               <ul className="plain">
-                {fill.result.needs_input.map((n) => (
+                {now.needs_input.map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
             </div>
           )}
-          {!!fill.result.left_alone?.length && (
+          {now.left_alone.length > 0 && (
             <div className="muted small-text">
-              <Icon name="shield" size={13} /> Left for you on purpose: {fill.result.left_alone.join(', ')}
+              <Icon name="shield" size={13} /> Left for you on purpose: {now.left_alone.join(', ')}
             </div>
           )}
-          {onSubmitted && (
+          {now.posting_url && onOwnLink && (
+            <div className="small-text">
+              {company}'s own posting is on {siteOf(now.posting_url)}.{' '}
+              <button className="link small-text" onClick={() => onOwnLink(now.posting_url!)}>
+                Use it as this application's link
+              </button>
+            </div>
+          )}
+          {onSubmitted && (now.filled > 0 || ended) && (
             <div className="actions" style={{ justifyContent: 'flex-start' }}>
               <button className="primary small" onClick={onSubmitted}>
                 I submitted it: mark as Applied

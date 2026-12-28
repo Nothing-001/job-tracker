@@ -39,7 +39,7 @@ function Details({ id }: { id: number }) {
   if (!app) return <Loading height={200} />
 
   const setStatus = (status: Status) => run(async () => setApp(await api.updateApplication(id, { status })), 'status')
-  const save = async (v: ApplicationFields) => {
+  const save = async (v: Partial<ApplicationFields>) => {
     setApp(await api.updateApplication(id, v))
     setEditing(false)
     toast.success('Saved')
@@ -74,7 +74,7 @@ function Details({ id }: { id: number }) {
               <Icon name="check" size={15} /> Mark applied
             </button>
           )}
-          <button className="primary" onClick={filling.start} disabled={!!filling.blocked || filling.busy} title={filling.blocked || 'Open the form in a browser and fill it in'}>
+          <button className="primary" onClick={filling.start} disabled={!!filling.blocked || filling.busy} title={filling.blocked || 'Open the job in a browser window, go to its form and fill it in'}>
             <Icon name="bolt" size={15} /> Fill application
           </button>
           <button onClick={() => nav(`/outreach?compose=1&application=${id}&kind=${app.status === 'wishlist' ? 'referral_request' : 'follow_up'}`)}>
@@ -90,7 +90,9 @@ function Details({ id }: { id: number }) {
       </div>
 
       {filling.fill && (
-        <FillCard fill={filling.fill} onClose={filling.close} onSubmitted={app.status === 'wishlist' ? () => setStatus('applied') : undefined} />
+        <FillCard fill={filling.fill} company={app.company} onClose={filling.close}
+          onSubmitted={app.status === 'wishlist' ? () => setStatus('applied') : undefined}
+          onOwnLink={filling.fill.now?.posting_url === app.job_url ? undefined : (job_url) => run(() => save({ job_url }), 'link')} />
       )}
 
       <div className="detail-grid">

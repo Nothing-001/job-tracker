@@ -52,8 +52,9 @@ export function PostingDetails({ p, aiReady, googleReady, checkable, onChecked, 
         </div>
       )}
       <PayRow p={p} aiReady={aiReady} onChanged={onChecked} />
+      <OwnPage p={p} onFound={onChecked} />
       {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} onClosed={onClosed} />}
-      {p.description ? <Description p={p} /> : !p.closed_at && <Reading p={p} onRead={onChecked} />}
+      {p.description ? <Description p={p} /> : !p.closed_at && !p.can_find_own && <Reading p={p} onRead={onChecked} />}
     </div>
   )
 }
@@ -124,6 +125,28 @@ function Asks({ p, googleReady, onChecked, onClosed }: Pick<Props, 'p' | 'google
         </div>
       )}
     </>
+  )
+}
+
+/** Google often finds a job on a page that only lists it. That page mostly has the way to the company's own, which is looked for now. */
+function OwnPage({ p, onFound }: { p: Posting; onFound: Props['onChecked'] }) {
+  const { run, busy } = useAction('inline')
+  const find = useEffectEvent(() => void (p.can_find_own && run(async () => onFound(await api.findOriginal(p.id)))))
+  useEffect(() => find(), [])
+  const whose = p.company ? `${p.company}'s` : "the company's"
+  if (busy) {
+    return (
+      <div className="small-text muted">
+        <Spinner /> Looking for {whose} own page through {p.listed_on}…
+      </div>
+    )
+  }
+  if (!p.said_gone) return null
+  return (
+    <div className="warn-box">
+      {p.twin_url ? `${whose.charAt(0).toUpperCase()}${whose.slice(1)} own page` : 'Its site'} says this job isn't there any more. Press Mark as closed if you
+      agree; otherwise it leaves your list once that's the answer again on another day.
+    </div>
   )
 }
 

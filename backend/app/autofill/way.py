@@ -12,7 +12,17 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from ..blocked_sites import blocked_host
-from ..job_pages import Link, elsewhere, host_of, is_companys, is_titled, takes_applications, way_to_posting
+from ..job_pages import (
+    Link,
+    elsewhere,
+    host_of,
+    is_a_posting,
+    is_companys,
+    is_titled,
+    same_link,
+    takes_applications,
+    way_to_posting,
+)
 from .page import Click
 
 _APPLY = re.compile(
@@ -79,8 +89,16 @@ def _on_their_page(options: list[Click], links: list[Link], here: str, company: 
     best = _best([c for c in options if c.visible], company, role)
     if best is not None:
         return Step("press", best)
-    onward = way_to_posting(links, here, company, role)
+    onward = way_to_posting(links, here, company, role) or _in_its_list(links, here, company, role)
     return Step("go", url=onward) if onward else None
+
+
+def _in_its_list(links: list[Link], here: str, company: str | None, role: str | None) -> str | None:
+    """This job in the company's list of openings, when a listing led no further than that: the one entry with its title."""
+    if is_a_posting(here, role, company):
+        return None  # a job's own page lists others like it
+    named = [link.url for link in links if is_titled(link.text, role, company) and takes_applications(link.url, company)]
+    return named[0] if named and all(same_link(url, named[0]) for url in named) else None
 
 
 def _on_a_listing(options: list[Click], links: list[Link], here: str, company: str | None, role: str | None) -> Step | None:

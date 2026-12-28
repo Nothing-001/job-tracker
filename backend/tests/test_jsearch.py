@@ -57,6 +57,14 @@ def test_reads_jobs_and_sends_the_key_as_a_header(monkeypatch, settings):
     assert not other.india_checked and other.pay is None  # no currency in the feed: only India's figures are read as rupees
 
 
+def test_the_companys_own_page_is_kept_when_it_is_among_the_places_to_apply(monkeypatch, settings):
+    settings(jsearch_api_key="k")
+    job = {**JOB, "job_apply_link": "https://www.shine.com/jobs/1", "apply_options": [
+        {"publisher": "Shine", "apply_link": "https://www.shine.com/jobs/1"}, {"publisher": "Fractal", "apply_link": "https://careers.fractal.ai/jobs/9"}]}
+    _mock(monkeypatch, lambda r: httpx.Response(200, json={"data": {"jobs": [job]}}))
+    assert [j.url for j in S.fetch_jsearch(TERMS)] == ["https://careers.fractal.ai/jobs/9"]
+
+
 def test_checks_go_through_the_searches_from_the_last(monkeypatch, settings):
     settings(jsearch_api_key="k")
     calls = _mock(monkeypatch, lambda r: httpx.Response(200, json={"status": "OK", "data": {"jobs": []}}))

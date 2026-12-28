@@ -12,7 +12,7 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 | **Discover** | Checks every source you've chosen (see [Where jobs come from](#where-jobs-come-from)), drops what doesn't fit (wrong city, senior titles, non-tech roles, too old), hides jobs that ask for 3 or more years of experience (for an intern, fresher or junior search; a switch in Settings → What to look for shows them, and another hides internships), marks jobs that are for people graduating in other years than you (the year in Settings → Your details) and keeps their score low, as it does for jobs that state less pay than you'd accept, scores the rest against your resume and asks the AI to rank the best few with reasons and gaps. Save, dismiss, or add a posting to your pipeline in one click. The list opens 50 jobs at a time; its search, sorting and counts cover all of them. Checks run in the background, so you can keep using the app, with live progress, and automatically every 12 hours. A **Sources** tab shows how each source did on the last check. A **Rate** tab lets you rate jobs Good / Maybe / No, shows how well each way of ranking matches your ratings, and lets you choose the ranking (see [Ranking](#ranking)). |
 | **Inbox** | Connect Gmail (personal and college accounts). Only job-related emails are read. Each one is classified: application received, assessment, interview, offer, rejection, recruiter or job alert. Your pipeline updates on its own: a new application, a status moved forward, a round added with its date. Job-alert emails feed Discover. The page opens with the updates about you; job alerts are a list of their own. Fix any wrong link in one click. |
 | **Outreach** | Suggestions for follow-ups (10+ quiet days) and thank-you notes (after an interview). The AI writes a first draft from your application and resume. You edit it and press Send (from your own Gmail, in the original thread for replies). Contacts are recruiters who emailed you plus people you add. |
-| **Form filling** | On an application, **Fill application** opens the posting in a browser window, goes to the form, and fills in your profile, saved answers, resume PDF and cover letter. Fields it can't answer from what you've saved are outlined in orange. **You review it and click Submit yourself.** |
+| **Form filling** | On an application, **Fill application** opens the job in a browser window, finds the way to its form (also from a page that only lists the job), and fills in your profile, saved answers, resume PDF and cover letter. It says when a step is yours: a sign-in, or a check whether you're a person. Fields it can't answer from what you've saved are outlined in orange. **You review it and click Submit yourself.** |
 | **Application page** | Details, rounds (OA, DSA, system design, behavioral…) with outcomes, questions and "struggled with" topics, linked emails, a timeline of every change, and the AI assistant. |
 | **AI assistant** | Tailor a resume to the JD (saved as a child version with its own PDF, with match score before/after, keywords, gaps and placeholders), cover letter, screening answers, and an interview prep sheet weighted by your past weak spots. It works from the resume and from **Settings → Facts for the AI** (projects, skills and results that aren't on the resume, and what to leave out), and it points out any number or name in a tailored resume that's in neither. |
 | **Resumes** | Every version's LaTeX or text, AI review (score, issues by severity, bullet rewrites, ATS notes), and a PDF per version. A version with plain text always has one: a one-page, single-column PDF made from the text when you download it or fill in a form, by the browser that fills in forms, so there's nothing to install and it never lags behind the text. You can attach your own instead; LaTeX is compiled if a TeX engine is installed. |
@@ -22,7 +22,7 @@ A job-search manager with an AI assistant. It finds openings that fit your resum
 
 ### Ground rules the app enforces
 
-- **It never submits an application.** Form filling stops at a filled form in a window you control. It doesn't solve CAPTCHAs and doesn't automate LinkedIn, Naukri, Indeed or Glassdoor.
+- **It never submits an application.** Form filling stops at a filled form in a window you control. It doesn't solve CAPTCHAs and doesn't automate LinkedIn, Naukri, Indeed or Glassdoor. On other job boards whose terms forbid automated tools, it opens the page and leaves the pressing to you.
 - **It reads careers sites politely.** Before reading a careers website (Workday, Eightfold, Oracle and other company careers sites, amazon.jobs, Workable, RSS feeds, imported links) it checks that site's `robots.txt` and leaves alone anything the site asks automated tools not to read; those show as **Opted out**, with a link so you can set up the site's own job alerts. It spaces out requests to each site and honours `Crawl-delay`; different sites are read side by side, so a slow or busy one doesn't hold up the rest. When a site says it's getting too many requests, the app waits as long as the site asks and tries once more, then leaves it alone for at least 10 minutes. A site that answers with a bot check (Cloudflare's "Just a moment..." page and the like) is skipped for six hours, without counting against the other companies on the same Workday servers; the app never tries to get past one. These waits are kept in `backend/data/site-waits.json`, so a restart keeps to them, and so does every program that reads sites (`check_sources` below). These rules are built into the part of the app that makes the requests, so they hold for every source. The job APIs that Greenhouse, Lever, Ashby, SmartRecruiters, Adzuna, Jooble, JSearch, Apify, Himalayas and Hacker News publish for programs are used as their documentation describes, and feeds that ask for a credit (Himalayas, Remote OK, Jobicy, We Work Remotely, Arbeitnow) get one next to their jobs, with links to their listings.
 - **It never guesses about you.** Screening answers (notice period, CTC, work authorisation, relocation) come only from your saved profile and answers. Gender, ethnicity, disability, date of birth and ID-number questions are never filled.
 - **It never emails anyone on its own.** Every email is a draft until you press Send and confirm, and pressing Send twice still sends it once. It only writes to people you added or who emailed you, and at most `OUTREACH_DAILY_LIMIT` (20) a day.
@@ -203,9 +203,11 @@ Open **Settings → Phone and calendar** on the phone, through the public link:
 
 - **Apify** (optional, paid): the [Career Site Job Listing API](https://apify.com/fantastic-jobs/career-site-job-listing-api) actor, a database of jobs from companies' own hiring systems, reaches companies the app has no reader for. On Apify's free plan it costs $0.012 a job and $0.01 a run, so it runs once a day and stops at `APIFY_MONTHLY_JOBS` (350) a month, about $4.50, inside Apify's $5 free monthly credit. Get a token at console.apify.com → Settings → API and set `APIFY_TOKEN`. Apify's LinkedIn, Indeed and Glassdoor scrapers aren't used: those sites' terms forbid scraping.
 
-- **SerpApi** (Google Jobs, free): sign up at [serpapi.com](https://serpapi.com), then set `SERPAPI_API_KEY`. Its free plan is 250 searches a month, and checks share 240 of them (counted in `backend/data/serpapi-usage.json`). Google Jobs gathers company careers pages, including Workday sites that turn this app away, so this is the free way to see them. Google often lists several places to apply for one job; the link kept is the first that isn't on a site the app never reads (LinkedIn and the rest), which only comes last. It is the replacement for Apify: the key goes in the URL SerpApi asks for, so it is never printed in the app's log or in an error.
+- **SerpApi** (Google Jobs, free): sign up at [serpapi.com](https://serpapi.com), then set `SERPAPI_API_KEY`. Its free plan is 250 searches a month, and checks share 240 of them (counted in `backend/data/serpapi-usage.json`). Google Jobs gathers company careers pages, including Workday sites that turn this app away, so this is the free way to see them. Google often lists several places to apply for one job; the company's own page or its hiring platform is kept first, then a page that names the company and may be read, and a site the app never reads (LinkedIn and the rest) only comes last. It is the replacement for Apify: the key goes in the URL SerpApi asks for, so it is never printed in the app's log or in an error.
 
 Both take turns through the same list of searches: each of your roles in each of your cities and, if you list it, in India, said for your level ("fresher software engineer in Noida"; without the level Google lists senior jobs), and every second one for people who graduate when you do ("2027 batch fresher engineer"). What's left of the month's searches is spread over its remaining days, at most 6 a check on each, so none is lost at the end of the month. A search that isn't answered is passed over; after a second one, that service waits for the next check.
+
+**Many of these jobs are listed on a job blog or a small job board**, not by the company itself. Opening such a job in Discover (or adding it to your pipeline) reads that page once, where its `robots.txt` and terms allow it, and looks for the link to the company's own posting. When it's found, **Open** and form filling go there, checks follow it, and the company's description takes the place of the listing's few lines. If the company's page says the job isn't there any more, the job is marked **Probably gone** at once: of the first 19 found this way, 10 were.
 
 With a JSearch key, **Check on Google** in a job's details searches Google for Jobs for that one job and shows where it is listed (the employer's own page, LinkedIn and so on). It runs only when you press it, uses one of the same 200 monthly searches, and never closes the job: not being listed on Google is weak evidence.
 
@@ -213,19 +215,28 @@ On Adzuna and Jooble, each check searches at most 3 roles × 2 places (6 searche
 
 ## Form filling
 
-**Fill application** (on an application with a job link) starts a helper that opens the posting in **Edge** on Windows (`AUTOFILL_BROWSER_CHANNEL`, or Playwright's Chromium elsewhere: run `.venv\Scripts\python -m playwright install chromium`). It uses its own browser profile in `backend\data\autofill-browser`, so you sign in to each careers site once and stay signed in.
+**Fill application** (on an application with a job link) opens the job in a window of **Edge** on Windows (`AUTOFILL_BROWSER_CHANNEL`, or Playwright's Chromium elsewhere: run `.venv\Scripts\python -m playwright install chromium`), finds the way to its application form, and fills it in. The window uses its own browser profile in `backend\data\autofill-browser`, so you sign in to each careers site once and stay signed in.
 
-It goes from the job page to the application form. On sites that draw the page with JavaScript it waits up to 15 seconds for the **Apply** button, clicks it, and on Workday picks **Apply Manually**. If the form opens in a new tab, it follows. Then it fills in:
+**The way there.** A job's link rarely opens its form. The helper goes on the way you would: it says no to a cookie notice, presses **Apply** (on Workday then **Apply Manually**), follows into a new tab, and passes over the Apply buttons of other jobs on the page. When the link leads to a page that only lists the job, such as a job blog or a job board, it goes on from there to the company's own posting, and the application's page offers to keep that link instead.
+
+**What it fills in:**
 
 - your profile (name, contact details, links, education, notice period, CTC, yes/no questions)
 - matching saved answers, plus screening answers generated for this application
 - the resume version's PDF and the latest cover letter
 
-That includes custom dropdowns: Workday's buttons that open a list, and boxes where you type to pick an option.
+That includes custom dropdowns: Workday's buttons that open a list, and boxes where you type to pick an option. Your details go into the application only: never into a newsletter or search box, a comment, a sign-in, or a job blog's "check my resume".
 
-**Sign-in pages are yours.** When a site asks for a password, the helper waits. Once the form shows, it fills it. **Forms in steps** (Workday's My Information → My Experience → Application Questions, and others) are filled one step at a time: while the window is open, the helper fills each new step as you reach it, and fields that appear after a choice (a phone number after the country). It never clicks Next or Submit, and never refills a field you cleared.
+**Your turn.** Some steps are yours, and both the window and the application's page say which one it's waiting for. It goes on by itself once you've taken it:
 
-A banner lists what's left on each step, and those fields are outlined in orange. Close the window when you're done, then **Mark applied**.
+- **signing in** or creating an account
+- a check **whether you're a person** (Workday and SmartRecruiters show one now and then): the helper waits, and never tries to get past it
+- a job board or blog **whose terms forbid automated tools** (Shine, Internshala, foundit and the others in `backend/app/blocked_sites.py`): it opens the page, and you press Apply
+- a page where **no button is clearly this job's**
+
+It also says when a job isn't open any more, or its site can't be reached. It doesn't open LinkedIn, Naukri, Indeed or Glassdoor at all, because they can restrict the account of somebody who uses such tools.
+
+**Forms in steps** (Workday's My Information → My Experience → Application Questions, and others) are filled one step at a time: while the window is open, the helper fills each new step as you reach it, and fields that appear after a choice (a phone number after the country). It never presses Next or Submit, and never refills a field you cleared. A banner lists what's left on each step, and those fields are outlined in orange. Close the window when you're done, then **Mark applied**.
 
 Form filling runs only for the owner account, on the computer running the backend (`AUTOFILL_ENABLED=false` turns it off).
 
@@ -287,7 +298,8 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 - Rate limits on registration, login, AI, discovery, imports, form filling, LaTeX and sending email.
 - Fetching a link you paste: http(s) only, private and local addresses blocked, every redirect re-checked, 2 MB cap. Careers-site hosts are validated before anything is fetched.
 - Every request the job sources make connects only to a public internet address, and to the very address that was checked. A site name can't answer a public address to the check and this laptop's address to the connection (DNS rebinding). Proxy and certificate settings from the environment (`HTTP_PROXY`, `SSL_CERT_FILE`) aren't used for these requests: a proxy would connect around the check, and certificates are checked against the bundled list.
-- LinkedIn, Naukri, Indeed and Glassdoor are listed once, in `backend/app/blocked_sites.py`. The HTTP client every source uses refuses them, and so do imported links, platform detection, still-open lookups and form filling, so a new reader can't forget the check.
+- LinkedIn, Naukri, Indeed and Glassdoor, and the other job boards and blogs whose terms forbid automated tools, are listed once, in `backend/app/blocked_sites.py`. The HTTP client every source uses refuses them, and so do imported links, platform detection and still-open lookups, so a new reader can't forget the check. Form filling reads and presses nothing on them.
+- Form filling types your details only on the company's own site or the hiring platform it uses, going by the name somebody had to register (`cisco.some-blog.com` isn't Cisco's), or into a form that can only be an application. Adverts in frames are never read or filled.
 - Links to other sites on the website go through one `ExternalLink` component (and new tabs through `openExternal`), so only http(s) addresses become clickable. `npm run lint` fails on a raw `<a>` or `window.open` anywhere else.
 - Security headers and a strict Content-Security-Policy on the API and on every page (scripts, styles, connections and workers only from the app itself; inline code only by hash), so an injected script can't run and read your sign-in token; request-size limits (5 MB for PDF uploads).
 - Secrets can be replaced at any time: **Rotate secrets.cmd** in the `scripts` folder makes a new `JWT_SECRET` (everyone signs in again) and `TOKEN_ENCRYPTION_KEY` (the Gmail tokens are re-encrypted, so Gmail stays connected), and takes a new Google client secret you paste, without showing any of them. The database is copied first.
@@ -331,7 +343,8 @@ backend/app/
   check_sources.py     python -m app.check_sources
   check_public_link.py python -m app.check_public_link: tests the public link step by step
   public_link.py       the link's address and whether it's public (Funnel) or private (Serve)
-  blocked_sites.py     the sites the app never reads or automates (LinkedIn, Naukri, Indeed, Glassdoor)
+  blocked_sites.py     the sites the app never reads (LinkedIn, Naukri, Indeed, Glassdoor, and job boards whose terms forbid it)
+  job_pages.py         whose page a link leads to, which link leads to the job itself, whether a page says it's closed
   services/
     sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,
                        recruitee, personio, breezy, teamtailor, rippling, workday, eightfold, oracle, jibe, amazon,
@@ -371,7 +384,8 @@ backend/app/
     claims.py          the numbers and names in a tailored resume that you never gave the AI
     calendar_feed.py   your rounds and deadlines as calendar events · ical.py  calendar files (.ics)
      webpush.py / notify.py  encrypted notifications to your devices
-  autofill/            launch (opens the browser in its own process), planner (pure logic), runner (Playwright)
+  autofill/            launch (opens the browser in its own process), runner (finds the way, fills, waits for you), page (reads a
+                       page), way (the next step) and forms (which boxes are the application), hands (presses and types), planner
   routers/             auth, settings, resumes, applications, analytics, ai, gmail, jobs, outreach, apply, calendar, overview,
                        notifications, ranking. Routes read the request and shape the answer; the work is in services/,
                        which know nothing about requests (tests/test_layers.py checks both)

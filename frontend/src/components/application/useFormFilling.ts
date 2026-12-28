@@ -3,32 +3,33 @@ import { api } from '../../api'
 import type { ApplicationDetail, AutofillResult } from '../../api'
 import { useAction, useLoad, usePolling } from '../../hooks'
 
-const FILL_WAIT = 3 * 60_000 // how long the page waits for the browser to finish filling a form
+const OPENING = 60_000 // how long the browser window gets to open
 
 export interface FillState {
   message: string
   warnings: string[]
-  result: AutofillResult | null
-  waiting: boolean
+  /** How it's going, once the window is open. */
+  now: AutofillResult | null
+  /** The window never opened, or the server went away. */
+  lost: boolean
 }
 
-/** Filling the job's application form in a browser window on this computer: whether it can, starting it, and what came
- * of it (FillCard shows that). */
+/** Filling the job's application form in a browser window on this computer: whether it can, starting it, and how it's going until
+ * you close that window (FillCard shows that). */
 export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | 'resume_version_id'> | null, onStarted: () => void) {
   const { run, isBusy } = useAction()
   const { data: autofill } = useLoad(api.autofillStatus, 'quiet')
   const [fill, setFill] = useState<FillState | null>(null)
-  const [filledSince, setFilledSince] = useState(0)
+  const [openingSince, setOpeningSince] = useState(0)
   const watch = usePolling({
     ask: () => api.autofillResult(app!.id),
-    every: 3000,
+    every: 2000,
     settled: (r) => {
-      const done = r.status === 'done'
-      const over = done || Date.now() - filledSince > FILL_WAIT
-      if (over) setFill((f) => f && { ...f, result: done ? r : f.result, waiting: false })
-      return over
+      const lost = r.state === 'none' && Date.now() - openingSince > OPENING
+      setFill((f) => f && { ...f, now: r.state === 'none' ? null : r, lost })
+      return lost || r.state === 'ended'
     },
-    failed: () => setFill((f) => f && { ...f, waiting: false }),
+    failed: () => setFill((f) => f && { ...f, lost: true }),
   })
 
   const blocked = !autofill
@@ -47,8 +48,8 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
     app &&
     run(async () => {
       const r = await api.autofill(app.id, app.resume_version_id)
-      setFill({ message: r.message, warnings: r.warnings, result: null, waiting: true })
-      setFilledSince(Date.now())
+      setFill({ message: r.message, warnings: r.warnings, now: null, lost: false })
+      setOpeningSince(Date.now())
       onStarted()
       watch()
     }, 'fill')

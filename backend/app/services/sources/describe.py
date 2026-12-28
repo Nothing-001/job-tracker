@@ -1,5 +1,6 @@
 """One job's description, from its own site: for a job whose site lists jobs without describing them, when a check hasn't
-read it yet (fetching.read_descriptions). Each reader makes the request its site's reader makes for a new job."""
+read it yet (fetching.read_descriptions). Each reader makes the request its site's reader makes for a new job. A careers site
+the app has no reader for ("page") is read from its page about the job, if that has the block Google for Jobs reads."""
 
 from collections.abc import Callable
 
@@ -7,8 +8,9 @@ from .base import kind_of
 from .eightfold import eightfold_details
 from .lookup import eightfold_job, oracle_job, smartrecruiters_posting, workday_path
 from .oracle import oracle_details, oracle_site
-from .radancy import radancy_details
+from .radancy import ld_details, radancy_details
 from .rippling import rippling_details
+from .safe import safe_get
 from .smartrecruiters import smartrecruiters_details
 from .workday import workday_details, workday_site
 
@@ -36,6 +38,11 @@ def _smartrecruiters(company: str, url: str, external_id: str | None, what: str)
     return smartrecruiters_details(posting, what) if posting else {}
 
 
+def _page(_key: str, url: str, _external_id: str | None, _what: str) -> Details:
+    _, body, encoding = safe_get(url, ("html",))
+    return ld_details(body.decode(encoding or "utf-8", errors="replace"))
+
+
 READERS: dict[str, Callable[[str, str, str | None, str], Details]] = {
     "workday": _workday,
     "oracle": _oracle,
@@ -43,6 +50,7 @@ READERS: dict[str, Callable[[str, str, str | None, str], Details]] = {
     "smartrecruiters": _smartrecruiters,
     "radancy": lambda _key, url, _external_id, _what: radancy_details(url),
     "rippling": lambda slug, url, _external_id, what: rippling_details(slug, url, what),
+    "page": _page,
 }
 
 

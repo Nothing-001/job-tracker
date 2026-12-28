@@ -107,10 +107,19 @@ def _himalayas(_key: str, url: str, _external_id: str | None) -> bool | None:
     return _from_page(r)
 
 
+# Where some sites send you from a job they no longer have: /careers/errors/404.html (Bank of America), /careersUSI/Error (Deloitte).
+# One that sends you to its job search says less: it may only want you to pick a country first.
+_ERROR_PAGE = re.compile(r"/(?:errors?|404|(?:page|job)?[-_]?not[-_]?found|job[-_]?(?:closed|expired))(?:[/.]|$)", re.I)
+
+
 def _page(_key: str, url: str, _external_id: str | None) -> bool | None:
-    """A job you imported from a site the app has no reader for: its own page, if it's a public address."""
+    """A job on a site the app has no reader for (one you imported, or the company's own posting of a listed one): its page, if
+    it's a public address."""
     check_host(url)
-    return _from_page(_get(url, headers=PAGE_HEADERS))
+    r = _get(url, headers=PAGE_HEADERS)
+    if r.is_redirect and _ERROR_PAGE.search(urlsplit(r.headers.get("location", "")).path):
+        return False
+    return _from_page(r)
 
 
 def workday_path(site: WorkdaySite, url: str) -> str | None:

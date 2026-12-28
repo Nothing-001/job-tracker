@@ -7,9 +7,10 @@ from pydantic import BaseModel
 
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .filters import last_day, origin_of, unverified_days
+from .filters import last_day, listed_on, origin_of, unverified_days
 from .fit import graduates, in_words, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
+from .originals import can_look
 from .source_labels import source_label
 
 
@@ -51,11 +52,15 @@ class PostingOut(BaseModel):
     seen_at: datetime | None = None  # when a check last found it listed
     unverified_days: int = 0  # days since a check last confirmed it was open (0 to a few when its site is being read)
     outside_cities: bool = False  # tracking all of India: it's in a place that isn't one of your cities (scored lower)
-    twin_url: str | None = None  # a job from an alert email: the same job on the company's own site, which checks follow
+    # A job from an alert email or a page that only lists it: the same job on the company's own site, which checks follow.
+    twin_url: str | None = None
+    listed_on: str | None = None  # the site of that page: "freshershunt.in"
+    can_find_own: bool = False  # the company's own posting isn't known, and that page may be read to find it (originals.py)
+    said_gone: bool = False  # its own site answered "not found": it's closed once that's the answer again on another day
 
 
 _COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "deadline", "not_for_you",
-             "description_full", "unverified_days", "outside_cities"}
+             "description_full", "unverified_days", "outside_cities", "listed_on", "can_find_own", "said_gone"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
@@ -85,4 +90,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False) -> Pos
         not_for_you=not_for_you(p, prefs),
         description_full=full,
         unverified_days=unverified_days(p),
+        listed_on=listed_on(p),
+        can_find_own=can_look(p),
+        said_gone=bool(p.gone) and p.closed_at is None,
     )

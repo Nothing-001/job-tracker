@@ -389,7 +389,7 @@ def add_to_board(db: Session, p: JobPosting, prefs: Preferences) -> Application:
         role_type=guess_role_type(p.title),
         location=p.location,
         source=_board_source(p.source),
-        job_url=p.url,
+        job_url=p.twin_url or p.url,  # the company's own page, where the form is
         jd_text=p.description,
         deadline=day if day and day >= date.today() else None,
         status=Status.wishlist,

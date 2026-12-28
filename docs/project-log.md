@@ -3,6 +3,35 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 28 Dec 2026: from a job's link to its form
+
+Kush: some listings link to a third-party page with a link to the true posting, and form filling "bugs out" there; it may not work
+either when the link doesn't open the form itself.
+
+- **What was wrong.** The old helper was run on 54 real job pages without filling anything: it reached the form on 11 (Greenhouse, Lever,
+  Ashby, one of four Eightfold sites, Oracle's first step). Causes: cookie notices over the Apply button; "Apply" wordings it
+  didn't know; it gave up after 15 s, also behind a check that Kush could have answered; and search, newsletter and sign-in boxes
+  counted as the form. On freshershunt.in it had typed his email address into the newsletter box, and on freshersbridge.in it
+  pressed another job's Apply.
+- **Now**, on the same pages without the ones that show a check: 19 forms reached, 6 sign-ins left to him (Google, Synopsys, Siemens,
+  HCLTech, Qualcomm, Tata Elxsi), 4 jobs recognised as closed, 3 that lead to iCIMS (its servers couldn't be found that morning).
+  The Cisco job on freshershunt.in ends at Cisco's own form. **Not tried in a real window:** Workday, SmartRecruiters, Rippling and
+  Himalayas, which answered the headless test browser with a check or "access is temporarily restricted".
+- **Where his jobs link to:** of 226 found through Google, 26 to the company or its platform, 105 to a listing that may be read, 78 to
+  one whose terms forbid it, 17 to LinkedIn and the like. Google's own lists of places to apply had no better link in five searches.
+- **The way to the company** was found on 24 of 73 saved pages, never a wrong one; on eight blogs for freshers, on 20 of 23. Of the 19
+  different postings behind them **10 were gone** (two sent on to an error page), 3 open and 6 unclear: Superset asks programs to
+  stay out, and Accenture sent on to its job search.
+- **One Google web search per job** (six tried) found the posting for two. Not built: it costs a search each.
+- **Searches used for this:** 9 on SerpApi and 2 on JSearch, which the app's own counters don't show.
+- **Terms read that day.** They forbid automated tools or scraping: shine.com ("deep-link, page-scrape, robot, spider"), iitjobs.com,
+  xyntara.in, joblaggayi.in, hiredoor.in, goodprofile.in, gravityer.com, olibr.com, jobs.aanasolutions.net, joinsaarthi.com, wantjob.in,
+  mailermen.com, nexisgrow.com. Nothing against it: freshershunt.in, freshersdunia.in, freshersbridge.in, talentd.in, yohire.in,
+  careergemfreshers.org, fresheroffcampus.com, myinternships.in, thejobcompany.co.in (its robots.txt closes /apply/), careersat.tech
+  (within its robots.txt). No terms found: jobinsider.in, techible.io, tradermath.org. robots.txt says no: offcampusjobs4u.com, jobrapido,
+  jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
+- **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
+
 ## 27 Dec 2026: how Claude Code is set up here
 
 Kush asked to learn harness engineering and to have it applied to his Claude Code. What was tried and measured, with Claude

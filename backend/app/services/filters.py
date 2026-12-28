@@ -11,6 +11,7 @@ from functools import lru_cache
 from sqlalchemy import func
 
 from ..clock import utcnow
+from ..job_pages import host_of, takes_applications
 from ..models import JobPosting
 from ..user_settings import Preferences
 from .fit import (
@@ -136,6 +137,14 @@ def origin_of(source: str) -> str:
     if kind in COMPANY_KINDS:
         return "company"
     return "alerts" if kind in ("alert", "email") else "boards"
+
+
+def listed_on(p: JobPosting) -> str | None:
+    """The site whose page a job's link opens, when that page only lists the job: a job board or a job blog, not the company or
+    the hiring platform it uses."""
+    if not p.url or origin_of(p.source) == "company" or company_source(p.source) or takes_applications(p.url, p.company):
+        return None
+    return host_of(p.url)
 
 
 def last_day(p: JobPosting) -> date | None:

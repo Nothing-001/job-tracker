@@ -23,10 +23,11 @@ open" is never overruled, not even one you give while the check is asking. The r
 Lookups go where they can help. Only jobs you can see are looked up: a stored job your settings leave out waits until
 it fits them again. And a site whose lookups all came back unclear is asked about one job a check until it answers.
 
-Jobs from alert emails (LinkedIn and the like) are never looked up on those sites: the app finds the same job on the
-company's own careers site (its twin), first among what that site listed, then by asking the site's own search for
-the title, and follows the twin instead. LinkedIn, Naukri, Indeed and Glassdoor pages are never fetched. Any job can
-also be marked closed by hand, which, unlike Dismiss, says nothing about whether you'd like it.
+Jobs from alert emails (LinkedIn and the like), and ones that Google lists by the page of a job board or a job blog, are never
+looked up there: the app finds the same job on the company's own careers site (its twin), first among what that site listed,
+then by asking the site's own search for the title, and follows the twin instead. Opening such a job can find it too
+(originals.py). LinkedIn, Naukri, Indeed and Glassdoor pages are never fetched. Any job can also be marked closed by hand,
+which, unlike Dismiss, says nothing about whether you'd like it.
 """
 
 import logging
@@ -47,7 +48,7 @@ from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences, preferences_of
 from .fetching import SourceResult
-from .filters import fits_settings
+from .filters import cities_in, fits_settings, listed_on, origin_of
 from .postings import dedupe_key, url_key
 from .sources import (
     BAD_DATA,
@@ -56,11 +57,11 @@ from .sources import (
     SEARCHABLE,
     DiscoveryError,
     RawPosting,
-    blocked_host,
     find_by_title,
     in_lanes,
     kind_of,
     lookup_resting,
+    never_read,
     parse_source,
     polite,
     still_open,
@@ -134,6 +135,9 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
     want = norm_text(p.title)
     if not want:
         return None
+    # Where both name their cities and share none, it's the same title in another office.
+    here = cities_in(p.location)
+    raws = [r for r in raws if not here or not (there := cities_in(r.location)) or here & there]
     same = [r for r in raws if norm_text(r.title) == want]
     if not same and len(want.split()) >= 6:
         w = set(want.split())
@@ -151,7 +155,7 @@ def where_to_ask(p: JobPosting) -> tuple[str, str | None, str | None] | None:
         return p.twin_source, p.twin_url, None
     if p.source == "manual":
         host = (urlsplit(p.url or "").hostname or "").lower()
-        if not host or blocked_host(host):
+        if not host or never_read(host):
             return None
         try:
             token = parse_source(p.url or "")
@@ -245,14 +249,16 @@ def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
     return out
 
 
-# ------------------------------------------------------------------ alert jobs: the same job on the company's own site
+# ------------------------------------------------------------------ jobs found elsewhere: the same job on the company's own site
 def _without_twin(db: Session, user: User) -> list[JobPosting]:
-    """Open jobs from alert emails that aren't matched to a job on their company's own site yet."""
+    """Open jobs from alert emails, and from pages that only list them, that aren't matched to a job on their company's own site
+    yet."""
     rows = db.scalars(select(JobPosting).where(
         JobPosting.user_id == user.id, JobPosting.status.in_(ACTIVE), JobPosting.closed_at.is_(None),
-        JobPosting.twin_url.is_(None), or_(JobPosting.source.startswith("alert:"), JobPosting.source == "email"),
+        JobPosting.twin_url.is_(None), or_(JobPosting.source.startswith("alert:"), JobPosting.source.not_like("%:%")),
     ))
-    return [p for p in rows if p.twin_url is None]  # one matched a moment ago isn't saved yet
+    # One matched a moment ago isn't saved yet.
+    return [p for p in rows if p.twin_url is None and (origin_of(p.source) == "alerts" or listed_on(p))]
 
 
 def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: Finder, progress: Progress | None) -> int:
@@ -301,8 +307,10 @@ def _judge(p: JobPosting, ask: _Ask, seen: _Listed, now: datetime) -> _Ask | Lit
         ask.confirm = True
         due = now - p.closed_at >= CONFIRM and (p.checked_at or p.closed_at) <= p.closed_at
         return ask if kind in CHECKS and due else None
-    on_its_own = p.source == "manual" or kind in LOOKUP_ONLY
-    if ask.src not in seen.keys and not on_its_own and ask.src not in seen.attempted:
+    elsewhere = ask.src not in seen.keys and ask.src not in seen.attempted
+    # Its twin can be on a site that isn't one of yours: found through a page that lists the job (originals.py).
+    on_its_own = p.source == "manual" or kind in LOOKUP_ONLY or (elsewhere and p.twin_url is not None)
+    if elsewhere and not on_its_own:
         return None  # not one of this check's sources any more
     missing = seen.shows_missing(ask.src)
     if missing:

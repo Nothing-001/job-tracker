@@ -23,8 +23,8 @@ from .base import (
     SearchTerms,
     SlowDown,
     _title,
-    blocked_host,
     kind_of,
+    never_read,
     site_host,
 )
 from .breezy import fetch_breezy
@@ -220,7 +220,7 @@ def _from_link(url: str) -> str:
     for kind, p in PLATFORMS.items():
         if (key := p.board(link)) is not None:
             return _token(kind, key)
-    if blocked_host(link.host):
+    if never_read(link.host):
         raise ValueError(f"{link.host} can't be read automatically; turn on its job-alert emails instead.")
     raise ValueError(
         f"Couldn't tell which hiring platform {link.host} uses. Open a job on that site and paste the link of the "

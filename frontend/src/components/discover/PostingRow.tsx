@@ -48,6 +48,12 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
               Outside your cities
             </span>
           )}
+          {p.said_gone && (
+            <span className="tag closed-tag"
+              title="Its own site answered that this job isn't there. It leaves your list once that's the answer again on another day.">
+              Probably gone
+            </span>
+          )}
           {p.closed_at && (
             <span className="tag closed-tag"
               title={p.closed_by === 'you' ? `You marked it closed (${fmtUtc(p.closed_at)})`
@@ -61,12 +67,13 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
             {p.company || 'Company not listed'}
             {SEP}
             {p.location || 'Location not stated'}
-            {safeHref(p.twin_url) && (
+            {p.listed_on && (
               <>
                 {SEP}
-                <ExternalLink href={p.twin_url}
-                  title="The same job on the company's own careers site. Checks follow this one to see whether the job is still open.">
-                  {`on ${p.company || 'the company'}'s site`.replace(/ /g, '\u00a0')}
+                <ExternalLink href={p.twin_url ? p.url : null}
+                  title={p.twin_url ? "Where it was found. Open goes to the company's own page, which checks follow to see whether the job is still open."
+                    : 'This page only lists the job. Details looks for the company\'s own page where it may.'}>
+                  {`${p.twin_url ? 'found' : 'listed'} on ${p.listed_on}`.replace(/ /g, '\u00a0')}
                 </ExternalLink>
               </>
             )}
@@ -110,8 +117,8 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
         )}
       </div>
       <div className="item-actions">
-        {safeHref(p.url) && (
-          <button className="ghost small" onClick={() => openExternal(p.url)}>
+        {(safeHref(p.twin_url) || safeHref(p.url)) && (
+          <button className="ghost small" onClick={() => openExternal(safeHref(p.twin_url) ?? p.url)}>
             <Icon name="external" size={14} /> Open
           </button>
         )}

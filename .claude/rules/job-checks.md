@@ -2,7 +2,7 @@
 paths:
   - "backend/app/services/sources/**"
   - "backend/app/services/{catalog,catalog_boards,catalog_yc,closing,discovery,fetching,filters,fit,google_match,job_boards}.py"
-  - "backend/app/services/{listing,posting_view,postings,ranking,registry,robots,source_labels,source_status,texts}.py"
+  - "backend/app/services/{listing,originals,posting_view,postings,ranking,registry,robots,source_labels,source_status,texts}.py"
   - "backend/app/{blocked_sites,check_sources}.py"
 ---
 
@@ -78,6 +78,12 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
 - The same job again (`postings._reworded`, #83): a search names a job's place its own way, so for those sources the same company
   and title in the same city, or with no city named on one side, is one job. A company's own list is taken at its word, and
   the opening there that an alert's job was matched to (`twin_url`) is that job, which gets its description from it.
+- A job on a page that only lists it (`filters.listed_on`; 200 of the 226 found through Google on 28 Dec): opening it, or adding it to
+  the pipeline, reads that page once and looks for the company's own posting (`services/originals.py`, `job_pages.way_to_posting`),
+  which becomes its `twin_url`, like an alert job's. A check matches such jobs to what their company's site lists, too
+  (`closing._without_twin`), and follows a twin on a site that isn't one of his by itself. 10 of the first 19 were gone from the
+  company's site while the blog still listed them: the row says "Probably gone" (`gone`), and a second "not found" on another day
+  closes it. Checks don't read those pages: whether they may, for the blogs whose terms allow it, is Kush's to say.
 - **"Still open?" on live sites:** every platform with jobs to compare was checked against the sites' own lists on
   23 Dec: Greenhouse (404 for a job that's gone), Lever (404) and Oracle (an empty list) were read rightly. Two
   weren't until #71, so closed jobs stayed on Kush's list. **Workday** answers a job that was taken down with 403 and

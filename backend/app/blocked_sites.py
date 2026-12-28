@@ -39,5 +39,10 @@ def blocked_host(host: str | None) -> bool:
 
 
 def hands_off(host: str | None) -> bool:
-    """True for a HANDS_OFF site: a page of its own is never read by the app, nor pressed or filled in for you."""
+    """True for a HANDS_OFF site: form filling opens its page and leaves it to you."""
     return _on(host, HANDS_OFF)
+
+
+def never_read(host: str | None) -> bool:
+    """True for a site on either list: the app doesn't read its pages."""
+    return blocked_host(host) or hands_off(host)

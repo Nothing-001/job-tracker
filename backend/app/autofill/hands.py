@@ -25,12 +25,13 @@ def click_safely(loc, timeout: float = 5000) -> None:
 
 
 def press_apply(page, c: Click) -> bool:
-    """Press an Apply button, also under a cookie notice that offers no "no". Returns whether it was pressed."""
+    """Press an Apply button, also under a cookie notice that offers no "no". Returns whether it was pressed; raises WouldSubmit
+    when it belongs to a form."""
     loc = page.frames[c.frame].locator(f'[data-jt-way="{c.idx}"]')
     try:
         click_safely(loc, timeout=2500)
     except WouldSubmit:
-        return False
+        raise
     except Exception:  # something lies over it, or it moves
         try:
             loc.evaluate("el => el.click()")

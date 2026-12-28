@@ -16,7 +16,7 @@ every session needs before changing anything. It's read in full each time, so it
 ## Where the rest is
 
 - **`.claude/rules/`** holds what only some work needs: `backend.md` (the server), `job-checks.md` (finding, sorting and
-  closing jobs), `ai.md` (reviews, pay, prompts, models) and `website.md`. Claude Code loads the ones that cover a file
+  closing jobs), `form-filling.md`, `ai.md` (reviews, pay, prompts, models) and `website.md`. Claude Code loads the ones that cover a file
   when you open it with Read, or with `cat` or `grep` alone. After `cd ... &&`, in a pipe or from a script it doesn't:
   a hook then names them once a session, and you read them yourself.
 - **`docs/project-log.md`** is what was done and found, by date, and why some sites can't be read. Read it for the history.
@@ -74,9 +74,9 @@ sites and Kush's own keys and data. In practice Claude Code:
   The HTTP client applies all of it itself (`_PoliteClient`), so a reader that calls `client().get(...)` can't skip it;
   `tests/test_site_rules.py` runs every reader in the source tables against a bot check and a 429.
 - **Won't try to get past** a CAPTCHA, Cloudflare or any other bot check, and won't write code that does.
-- **Won't scrape or automate** LinkedIn, Naukri, Indeed or Glassdoor (`NO_FETCH` in `backend/app/blocked_sites.py`,
-  the one list: the HTTP client in `sources/polite.py` refuses them, and so does form filling), or any site whose
-  terms forbid it.
+- **Won't scrape or automate** LinkedIn, Naukri, Indeed or Glassdoor (`NO_FETCH` in `backend/app/blocked_sites.py`), or any
+  site whose terms forbid it (`HANDS_OFF`, in the same place). The HTTP client in `sources/polite.py` refuses both; form filling
+  never opens the first, and opens the second for Kush without reading or pressing anything there.
 - **Won't submit an application** automatically. Form filling stops before Next and Submit.
 - **Won't open, print or rewrite `backend\.env`** (`.claude/settings.json` also blocks it), and won't overwrite or
   delete `backend\.env`, `backend\.venv`, `backend\jobtracker.db*`, `backend\data\` or `frontend\node_modules`.

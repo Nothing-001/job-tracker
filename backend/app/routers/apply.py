@@ -19,6 +19,19 @@ class AutofillIn(BaseModel):
     resume_id: int | None = None
 
 
+class AutofillOut(BaseModel):
+    """How a form filling is going (autofill/runner.py)."""
+
+    state: str  # none | looking (for the form) | waiting (for you, see note) | filled (so far) | ended (the window is closed)
+    note: str = ""  # what it's waiting for
+    filled: int = 0
+    needs_input: list[str] = []
+    left_alone: list[str] = []
+    posting_url: str | None = None  # the company's own posting, when the job's link led to a page that only lists it
+    open_url: str | None = None  # where the job leads, when that's a site it doesn't open: LinkedIn
+    error: str | None = None
+
+
 @router.get("/autofill/status")
 def autofill_status(db: Db, user: Me):
     return {
@@ -44,16 +57,10 @@ def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user
     limiter.check(f"autofill:{user.id}", 20, 3600)
     app = owned(db, user, Application, app_id)
     resume = owned(db, user, ResumeVersion, body.resume_id) if body.resume_id else app.resume_version
-    warnings = launch.start(db, user, app, resume)
-    return {
-        "started": True,
-        "message": "A browser window is opening at the application form. If the site asks you to sign in, do that "
-        "there: the form is filled once it shows, and each later step as you reach it. Complete anything outlined "
-        "in orange, click Next and Submit yourself, then mark this application as Applied.",
-        "warnings": warnings,
-    }
+    message, warnings = launch.start(db, user, app, resume)
+    return {"started": True, "message": message, "warnings": warnings}
 
 
-@router.get("/applications/{app_id}/autofill")
+@router.get("/applications/{app_id}/autofill", response_model=AutofillOut)
 def autofill_result(app_id: int, db: Db, user: Me):
     return launch.result(owned(db, user, Application, app_id))

@@ -1,6 +1,6 @@
 """Being a polite visitor: robots.txt, spacing requests per host, waiting when told to slow down, stopping at a bot
 check, and the HTTP client every source uses. The client keeps all of these rules itself (_PoliteClient), so a reader
-that just calls client().get(...) keeps them too, and it refuses the sites the app never reads (blocked_sites.NO_FETCH).
+that just calls client().get(...) keeps them too, and it refuses the sites the app never reads (blocked_sites.py).
 Its connections go only to public internet addresses (_PublicOnly)."""
 
 import ipaddress
@@ -36,7 +36,7 @@ from .base import (
     SlowDown,
     _json,
     _ok,
-    blocked_host,
+    never_read,
     parse_xml,
 )
 
@@ -447,7 +447,7 @@ def robots_rules(host: str, scheme: str = "https", port: int | None = None) -> R
 def _polite(request: httpx.Request) -> None:
     url = request.url
     host = url.host.lower()
-    if blocked_host(host):
+    if never_read(host):
         raise BlockedSite(host)
     key, delay, centre = _pace_key(host)
     if url.path != "/robots.txt":
@@ -587,6 +587,6 @@ def check_host(url: str) -> None:
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise DiscoveryError("Only http(s) links can be imported.")
     host = parts.hostname.lower()
-    if blocked_host(host):
+    if never_read(host):
         raise BlockedSite(host)
     _public_addresses(host)  # an early, clear answer; every connection checks again (_PublicOnly)

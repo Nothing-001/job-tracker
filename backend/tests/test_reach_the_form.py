@@ -29,6 +29,7 @@ COMMENT = box(2, "commentform Leave a Reply Post Comment", "Name *", "Email *", 
 CHECKER = box(3, "dialog Check Your Eligibility Analyse My Resume", "Click to upload your resume")
 APPLICATION = box(4, "application Submit application", "First name", "Last name", "Email", "Phone", "Resume/CV")
 CONTACT = box(5, "Contact us Send message", "Full name", "Email", "Phone", "Message")
+COMMUNITY = box(6, "Join our Talent Community Submit", "Full name", "Email", "Resume")
 
 
 def names(fields):
@@ -37,7 +38,7 @@ def names(fields):
 
 def test_other_peoples_boxes_are_never_the_application():
     for trusted in (False, True):
-        assert application(NEWSLETTER + COMMENT + CHECKER + CONTACT, BLOG, trusted, applied=False) == []
+        assert application(NEWSLETTER + COMMENT + CHECKER + CONTACT + COMMUNITY, BLOG, trusted, applied=False) == []
     assert application(NEWSLETTER + COMMENT, ACME, trusted=True, applied=True) == []
 
 
@@ -90,7 +91,9 @@ def test_sign_in_pages_are_known_before_they_ask_for_the_password():
 def test_a_check_whether_youre_a_person_is_told_from_a_page_that_mentions_one():
     assert is_bot_check(Gist("Just a moment...", text="Performing security verification", length=200))
     assert is_bot_check(Gist("Acme careers", text="Access is temporarily restricted. We detected unusual activity", length=300))
-    assert not is_bot_check(Gist("Security Engineer", text="You will build the security check at our gates. " * 40, length=9000))
+    assert is_bot_check(Gist("acme.com", frames=("https://geo.captcha-delivery.com/captcha/?initialCid=1",)))  # the question is in a frame
+    assert not is_bot_check(Gist("Security Engineer", text="You will build the security check at our gates. " * 40, length=9000,
+                                 frames=("https://challenges.cloudflare.com/turnstile",)))
 
 
 # ------------------------------------------------------------------ the next step (no browser)
@@ -141,6 +144,17 @@ def test_a_similar_title_is_another_job():
     own = click("Apply Now", "https://jobs.smartrecruiters.com/Acme/744000144285159", 9, look="apply-button", heading="Software Engineer")
     assert next_step([other, third, own], ACME, COMPANY, "Software Engineer") == Step("press", own)
     assert next_step([other, third], ACME, COMPANY, "Software Engineer") is None
+
+
+def test_a_listing_that_leads_no_further_than_the_careers_page_finds_the_job_there():
+    careers = "https://www.acme.test/careers"
+    home = click("Visit careers portal", careers, 1)
+    assert next_step([home], BLOG, COMPANY, ROLE) == Step("go", url=careers)
+    this, other = click("Software Engineer (Freshers) Noida", "https://www.acme.test/careers/se-1", 2), click("Senior Software Development Engineer", f"{careers}/x-2", 3)
+    assert next_step([this, other], careers, COMPANY, ROLE) == Step("go", url=this.url)
+    elsewhere = click("Software Engineer (Freshers)", "https://www.acme.test/careers/se-9", 4)
+    assert next_step([this, other, elsewhere], careers, COMPANY, ROLE) is None  # in two offices: which one is yours to say
+    assert next_step([this, other], ACME, COMPANY, ROLE) is None  # a job's own page lists others like it
 
 
 def test_a_listing_that_leads_to_linkedin_is_left_to_you():
@@ -290,6 +304,7 @@ def test_a_box_that_was_there_before_apply_is_not_the_application(helped):
     ("<h1>Software Engineer</h1><p>Sorry, this job has expired.</p><a href='/jobs/other'>Apply now</a>", "isn't open any more"),
     ("<title>Access Denied</title><p>You don't have permission to access this server.</p>", "refuses this browser window"),
     ("<h1>Software Engineer (Freshers)</h1><a href='http://127.0.0.1:1/form' target='_self'>Apply now</a>", "can't be reached"),
+    ("<h1>Software Engineer (Freshers)</h1><form action='/apply' method='post'><button>Apply now</button></form>", "Press “Apply now” yourself"),
     ("<h1>Software Engineer (Freshers)</h1><p>Write to us.</p>" + MAILING, "No Apply button"),
 ])
 def test_it_says_why_it_stops(helped, page, said):

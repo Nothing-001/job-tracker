@@ -37,7 +37,7 @@ def fill(db: Session, missing: Missing) -> list[JobPosting]:
     return done
 
 
-def read_now(db: Session, user: User, p: JobPosting, llm: LLM | None) -> None:
+def read_now(db: Session, user: User, p: JobPosting, llm: LLM | None, keep_review: bool = False) -> None:
     """The description of a job you've opened, from its own site (for a job from an alert email: the same job on the
     company's site), stored with it. If the AI had judged the job by its title, it reviews it again."""
     if p.description:
@@ -52,19 +52,33 @@ def read_now(db: Session, user: User, p: JobPosting, llm: LLM | None) -> None:
         if S.still_open(src, url, eid) is False:
             raise NoAnswer(f"{where} no longer has this job. Press Mark as closed to take it off your list.") from e
         raise NoAnswer(str(e) if isinstance(e, DiscoveryError) else f"{where} didn't answer. Try again, or open the job.") from e
-    if not fill_in(p, RawPosting(src, p.title, p.company or "", location=said.get("location"), description=said.get("description"))):
+    if not take(db, user, p, said, llm, keep_review):
         raise NoAnswer(f"{where} sent no description. Open the job to read it there.")
-    judged = p.ai_score is not None
-    forget_review(p)
+
+
+def take(db: Session, user: User, p: JobPosting, said: S.Details, llm: LLM | None, keep_review: bool = False) -> bool:
+    """Store what the job's own site says about it. Its description also takes the place of a shorter one, from a page that
+    only lists the job. If the AI had judged it by what was known before, it reviews it again, unless you want to keep that
+    (`keep_review`). Returns whether there was a new description."""
+    text = said.get("description") or ""
+    if len(text) > len(p.description or ""):
+        p.description = None
+    if not fill_in(p, RawPosting(p.source, p.title, p.company or "", location=said.get("location"), description=text)):
+        db.commit()
+        return False
+    judged = p.ai_score is not None and not keep_review
+    if not keep_review:
+        forget_review(p)
     score(db, user, preferences_of(db, user), [p])
     db.commit()  # before the AI is asked: its answer can take a while, and nothing else could be saved meanwhile
     if llm and judged:
         ai_rerank_one(db, user, llm, p)
         db.commit()
+    return True
 
 
 def try_now(db: Session, user: User, p: JobPosting) -> None:
     """The same, for something that can do without: a job you add to your pipeline is added either way, but tailoring
-    a resume for it needs the description."""
+    a resume for it needs the description. What the AI said about it goes along."""
     with suppress(Problem):
-        read_now(db, user, p, None)
+        read_now(db, user, p, None, keep_review=True)

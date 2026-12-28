@@ -1,12 +1,18 @@
 import { get, post } from './client'
 
 export interface AutofillResult {
-  status: 'none' | 'done'
-  ok?: boolean
-  filled?: number
-  needs_input?: string[]
-  left_alone?: string[]
-  error?: string | null
+  /** What the browser window is doing: finding the way to the form, waiting for you (note says for what), or filling each step as you
+   * reach it. 'none' until it has opened, 'ended' once it's closed. */
+  state: 'none' | 'looking' | 'waiting' | 'filled' | 'ended'
+  note: string
+  filled: number
+  needs_input: string[]
+  left_alone: string[]
+  /** The company's own posting, when the job's link led to a page that only lists it. */
+  posting_url: string | null
+  /** Where the job leads, when that's a site the window doesn't open: LinkedIn. */
+  open_url: string | null
+  error: string | null
 }
 export interface AutofillStatus {
   enabled: boolean

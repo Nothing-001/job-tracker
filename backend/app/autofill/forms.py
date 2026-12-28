@@ -21,6 +21,7 @@ _OTHER = re.compile(
 _SMALL_OTHER = re.compile(
     r"\balerts?\b|notif(?:y|ied)|similar jobs|(?:stay|keep|get) (?:in touch|connected|updated|informed|updates|matched)|search|filter|keyword"
     r"|\b(?:log|sign) ?(?:in|up)\b|consent|eligib", re.I)
+_NO_JOB = re.compile(r"talent (?:community|network|pool)|introduce yourself|refer (?:a|your) friend", re.I)  # an application, for nothing
 _NOT_ASKED = re.compile(r"^\W*(?:search|keywords?|find (?:a )?jobs?|job title or)\b|^\W*(?:what|where)\W*$|newsletter|subscribe", re.I)
 
 
@@ -43,7 +44,7 @@ def _is_whole(fields: list[FieldInfo], strict: bool) -> bool:
     if strict:
         return resume and bool(keys & _NAME) and bool(keys & _CONTACT) and not other
     if resume and keys & (_NAME | _CONTACT):
-        return True
+        return not _NO_JOB.search(fields[0].place if fields[0].box else "")
     return bool(keys & _NAME) and bool(keys & _CONTACT) and len(keys) >= 3 and not other
 
 
@@ -99,12 +100,15 @@ _CHECK = re.compile(
     r"|performing security verification|just a moment|checking (?:your browser|if the site connection)|security check|human verification"
     r"|access (?:is|has been) temporarily (?:restricted|blocked)|unusual (?:activity|traffic)|press (?:and|&) hold|are you a (?:robot|human)", re.I)
 _REFUSES = re.compile(r"^\W*(?:access denied|403\b|request blocked|sorry, you have been blocked|you have been blocked)", re.I)
+_CHECK_FRAME = re.compile(r"//(?:[\w-]+\.)*(?:captcha-delivery|challenges\.cloudflare|hcaptcha|arkoselabs|perimeterx|px-cloud)\.", re.I)
 SHORT = 1500  # such pages say little else, while a job's page or a form can have the same words somewhere in it
 
 
 def is_bot_check(gist: Gist) -> bool:
-    """A page that wants to know whether you're a person. Answering is yours: the helper waits, and never tries to get past."""
-    return gist.length < SHORT and bool(_CHECK.search(f"{gist.top} {gist.text}"))
+    """A page that wants to know whether you're a person. Answering is yours: the helper waits, and never tries to get past. The
+    question itself can be in a frame, on a page that's empty otherwise."""
+    return (gist.length < SHORT and bool(_CHECK.search(f"{gist.top} {gist.text}"))) or (
+        gist.length < 200 and any(_CHECK_FRAME.search(f) for f in gist.frames))
 
 
 def refuses(gist: Gist) -> bool:

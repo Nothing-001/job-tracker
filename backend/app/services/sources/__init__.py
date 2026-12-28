@@ -45,9 +45,9 @@ from .base import (
     RobotsUnavailable,
     SearchTerms,
     SlowDown,
-    blocked_host,
     is_indian,
     kind_of,
+    never_read,
 )
 from .boards import (
     fetch_adzuna,
@@ -60,7 +60,7 @@ from .boards import (
     google_lookup,
 )
 from .breezy import fetch_breezy
-from .describe import describable, describe
+from .describe import Details, describable, describe
 from .eightfold import eightfold_host, fetch_eightfold
 from .find import SEARCHABLE, find_by_title
 from .greenhouse import fetch_greenhouse

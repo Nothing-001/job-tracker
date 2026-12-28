@@ -14,7 +14,7 @@ import httpx
 
 from ...blocked_sites import BLOCKED_MESSAGE
 from ...blocked_sites import NO_FETCH as NO_FETCH  # re-exported: the one list lives in app/blocked_sites.py
-from ...blocked_sites import blocked_host as blocked_host
+from ...blocked_sites import never_read as never_read
 from ...textutil import html_to_text, parse_iso, strip_tags
 from ..pay import Pay
 
@@ -54,7 +54,7 @@ class DiscoveryError(RuntimeError):
 
 
 class BlockedSite(DiscoveryError):
-    """A request to a site the app never reads (blocked_sites.NO_FETCH). Raised by the HTTP client itself."""
+    """A request to a site the app never reads (blocked_sites.py). Raised by the HTTP client itself."""
 
     def __init__(self, host: str):
         self.host = host

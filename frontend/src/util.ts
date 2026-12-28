@@ -97,6 +97,9 @@ export const openExternal = (url: string | null | undefined) => {
   if (href) window.open(href, '_blank', 'noopener,noreferrer')
 }
 
+/** The site a link leads to: "careers.cisco.com". */
+export const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, '')
+
 /** The names this computer has for itself: the app opened on the laptop it runs on. */
 export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 export const onLaptop = () => LOCAL_HOSTS.includes(window.location.hostname)

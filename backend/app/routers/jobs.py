@@ -12,7 +12,7 @@ from ..models import JobPosting
 from ..owner import use_ai
 from ..ratelimit import limiter
 from ..schemas import ApplicationOut, Link
-from ..services import listing, pay_estimates, source_status, texts
+from ..services import listing, originals, pay_estimates, source_status, texts
 from ..services import sources as S
 from ..services.closing import check_now, set_closed
 from ..services.discovery import CHECKS, run_discovery, run_review
@@ -140,6 +140,16 @@ def read_description(posting_id: int, db: Db, user: Me, llm: AnyAI):
     return posting_out(p, preferences_of(db, user))
 
 
+@router.post("/{posting_id}/original", response_model=PostingOut)
+def find_original(posting_id: int, db: Db, user: Me, llm: AnyAI):
+    """The company's own posting of a job that was found on somebody else's page, looked for now that you've opened it: its
+    twin_url in the answer, when there is one."""
+    limiter.check(f"original:{user.id}", 120, 3600)
+    p = owned(db, user, JobPosting, posting_id)
+    originals.find(db, user, p, use_ai(db, user, llm))
+    return posting_out(p, preferences_of(db, user))
+
+
 @router.patch("/{posting_id}", response_model=PostingOut)
 def update_posting(posting_id: int, body: PostingUpdate, db: Db, user: Me):
     p = owned(db, user, JobPosting, posting_id)
@@ -213,6 +223,7 @@ def google_check(posting_id: int, db: Db, user: Me):
 @router.post("/{posting_id}/add", response_model=ApplicationOut)
 def add_to_pipeline(posting_id: int, db: Db, user: Me):
     p = owned(db, user, JobPosting, posting_id)
+    originals.find(db, user, p, keep_review=True)
     texts.try_now(db, user, p)
     return ApplicationOut.model_validate(add_to_board(db, p, preferences_of(db, user)))
 
