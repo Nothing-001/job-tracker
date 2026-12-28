@@ -35,6 +35,12 @@ def test_there_are_scripts_to_check():
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda s: s.name)
+def test_a_script_has_windows_line_endings(script):
+    """With others, a batch file can miss its own labels. Git keeps them as they are (.gitattributes), so GitHub's ZIP has them, too."""
+    assert b"\n" not in script.read_bytes().replace(b"\r\n", b"")
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda s: s.name)
 def test_every_file_a_script_names_is_there(script):
     for path in _paths(script, script.read_text(encoding="utf-8")):
         assert path.exists(), f"{script.name} points at {path}"

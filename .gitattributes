@@ -1,0 +1,3 @@
+# Windows runs these as they are: a batch file with Unix line endings can miss its own labels.
+*.cmd -text
+*.vbs -text
