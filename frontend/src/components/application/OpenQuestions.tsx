@@ -21,7 +21,8 @@ export function OpenQuestions({ questions, now, ended, onApprove, onAskAgain }: 
   const { run, isBusy, busy } = useAction()
   const [answers, setAnswers] = useState<Record<number, string>>({}) // as you've changed them; what the window reports never touches these
   const [sent, setSent] = useState<number[]>([]) // approved, and on their way into the form
-  const drafts = Object.fromEntries(now.drafts.map((d) => [d.id, d]))
+  const waiting = questions.filter((q) => ended || !q.coming) // the others are on their way into the form by themselves
+  const drafts = Object.fromEntries(now.drafts.filter((d) => waiting.some((q) => q.id === d.id)).map((d) => [d.id, d]))
   const rest = questions.filter((q) => !drafts[q.id])
   const writing = rest.filter((q) => !ended && (q.coming || (now.busy && !now.tried.includes(q.id))))
   const stuck = rest.filter((q) => !writing.includes(q))
@@ -81,19 +82,20 @@ function Answer({ question: q, draft, value, problem, ended, sent, busy, onChang
         {q.options.length > 0 ? (
           <select value={value} onChange={says}><Options of={q.options.map((o) => [o, o])} /></select>
         ) : q.long || value.length > 80 ? (
-          <textarea rows={5} value={value} onChange={says} maxLength={q.most || undefined} />
+          <textarea rows={5} value={value} onChange={says} />
         ) : (
-          <input value={value} onChange={says} maxLength={q.most || undefined} />
+          <input value={value} onChange={says} />
         )}
       </label>
       <span className="muted small-text">{draft.quote ? <>From your resume or facts: “{draft.quote}”</> : 'The company isn’t on your resume or in your facts.'}</span>
       {draft.unbacked.length > 0 && <div className="warn-box">Not on your resume or in your facts: {draft.unbacked.join(', ')}. Check it before you put it in.</div>}
       {draft.backup && <span className="small-text">A free backup wrote this, not Claude. Read it closely: they stretch a story now and then.</span>}
+      {q.most > 0 && value.length > q.most && <div className="warn-box">The form takes {q.most} characters here, and this has {value.length}. Shorten it first.</div>}
       {problem && <div className="error">{problem}</div>}
       {sent ? (
         <span className="muted small-text">{ended ? 'Kept. It goes in when you press Fill application again.' : 'On its way into the form…'}</span>
       ) : (
-        <button className="small primary" onClick={onPut} disabled={busy || !value.trim()}>
+        <button className="small primary" onClick={onPut} disabled={busy || !value.trim() || (q.most > 0 && value.length > q.most)}>
           {ended ? 'Keep for next time' : 'Put it in'}
         </button>
       )}

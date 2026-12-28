@@ -145,7 +145,8 @@ test('the AI writes the long answers into the form, and the others wait for you 
 
   now = { ...asked, busy: false, filled: 8, open: [why, python, rating], tried: [1, 2, 3, 4],
     written: [{ question: 'Describe a project', answer: 'I built a compiler in C++.', quote: 'Built a compiler in C++' }],
-    drafts: [{ id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'], backup: true }, { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [], backup: false }] }
+    drafts: [{ id: 4, answer: 'I built a compiler in C++.', quote: 'Built a compiler in C++', unbacked: [], backup: false },
+      { id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'], backup: true }, { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [], backup: false }] }
   await expect(card).toContainText('Written by the AI, from your resume and your facts, and in the form already (outlined in blue). Read it there before you submit:Describe a project')
   await expect(card).toContainText('I built a compiler in C++.')
   await expect(card).toContainText('Not on your resume or in your facts: Initech.')
@@ -155,6 +156,9 @@ test('the AI writes the long answers into the form, and the others wait for you 
   expect(approved).toEqual([]) // what waits for you goes in only once you've put it in
 
   const answer = card.getByLabel('Why do you want to work at Acme?')
+  await answer.fill('Compilers. '.repeat(30))
+  await expect(card).toContainText('The form takes 300 characters here, and this has 330. Shorten it first.')
+  await expect(card.locator('.open-question', { hasText: 'Acme' }).getByRole('button', { name: 'Put it in' })).toBeDisabled()
   await answer.fill('I like your compilers.')
   await page.waitForTimeout(2500) // the window reports every two seconds, and leaves what you're writing alone
   await expect(answer).toHaveValue('I like your compilers.')

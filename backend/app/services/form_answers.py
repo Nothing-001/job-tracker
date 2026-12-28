@@ -8,6 +8,7 @@ The window's process knows neither the AI nor the database. It says what's open 
 (autofill/launch.py). Here every open question is asked of the AI once, as soon as it shows, by a thread that ends with the window."""
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -60,6 +61,7 @@ class Applicant:
 
     told: str  # your resume and your facts, as the AI gets them
     claims: str  # of those, what says that you did or know something
+    not_yours: set[str]  # and the skills and tools that you say you don't have
     company: str
     role: str
     jd: str
@@ -68,7 +70,8 @@ class Applicant:
 # ------------------------------------------------------------------ writing
 def applicant(db: Session, user: User, app: Application) -> Applicant:
     resume, facts = (app.resume_version.content or "") if app.resume_version else "", drafts.for_an_answer(profile_of(db, user).about)
-    return Applicant(P.candidate(resume, facts), f"{resume}\n\n{drafts.what_you_claim(facts)}", app.company, app.role, app.jd_text or "")
+    not_yours = drafts.what_you_rule_out(facts)
+    return Applicant(P.candidate(resume, facts), f"{resume}\n\n{drafts.what_you_claim(facts)}", not_yours, app.company, app.role, app.jd_text or "")
 
 
 def write(llm: LLM, who: Applicant, questions: list[Open]) -> list[Draft]:
@@ -96,7 +99,7 @@ def _backed(llm: LLM, by: str, q: Open, a: M.FormAnswer, who: Applicant) -> Draf
         answer, cut = only_true(llm, by, answer, who.told, _the_job(who))
         if cut is None:
             return None
-    if drafts.leaves_a_gap(answer) or (q.most and len(answer) > q.most):
+    if drafts.leaves_a_gap(answer):
         return None
     return Draft(id=q.id, answer=answer, quote=a.quote.strip(), unbacked=[] if q.options else _not_said(q, answer, who), backup=by not in MAIN_PROVIDERS)
 
@@ -109,24 +112,32 @@ def _not_said(q: Open, answer: str, who: Applicant) -> list[str]:
     """Names and numbers in an answer that neither your resume nor your facts have. The question and the job's description don't back them: they say
     what's wanted, not what you did. A sentence on the job may name what the job is about, though not as something of yours."""
     yours, job = f"{who.claims}\n{who.role} at {who.company}", f"{_the_job(who)}\n{q.question}"
-    out: list[str] = []
+    out: dict[str, str] = {}
     for sentence in drafts.sentences(answer):
-        missing = unbacked(sentence, yours)
+        missing, of_you = unbacked(sentence, yours), sentence
         if drafts.is_on_the_job(sentence, who.company):
-            of_you, invented = unbacked(drafts.what_you_did(sentence), yours), unbacked(sentence, yours, job)
-            missing = [n for n in missing if n in of_you or n in invented]
-        out += missing
-    return list(dict.fromkeys(out))
+            of_you = drafts.what_you_did(sentence)
+            missing = [n for n in missing if n in unbacked(of_you, yours) or n in unbacked(sentence, yours, job)]
+        # `unbacked` looks at neither a sentence's first word nor small letters, so what you rule out is looked for by itself.
+        missing += [w for w in re.findall(r"[\w+#.]*[\w+#]", of_you) if w.lower() in who.not_yours]
+        out |= {n.lower(): n for n in missing if n.lower() not in out}
+    return list(out.values())
 
 
 def goes_in_by_itself(q: Open, d: Draft) -> bool:
-    """A long answer, when Claude wrote it and all that it names is yours. The free backups stretch a story now and then: asked for "a recent production
+    """A long answer, when Claude wrote it, all that it names is yours, and it fits. The free backups stretch a story now and then: asked for "a recent production
     issue", one had made one of an internship, with a feature that was "erratic" (29 Dec 2026)."""
-    return drafts.is_long(q.question, q.options) and not d.unbacked and not d.backup
+    return drafts.is_long(q.question, q.options) and not d.unbacked and not d.backup and (not q.most or len(d.answer) <= q.most)
 
 
 # ------------------------------------------------------------------ while the window is open
 _newest: dict[int, object] = {}  # by application, the last window opened for it: what's written for an older one isn't wanted any more
+_writing: set[int] = set()  # the applications whose questions the AI is answering this moment. Not in a file: after a restart nobody is at it
+
+
+def state(app: Application) -> dict:
+    """What the window is doing (launch.result), and whether the AI is at its questions."""
+    return launch.result(app) | {"busy": app.id in _writing}
 
 
 def follow(db: Session, user: User, app: Application, llm: LLM | None) -> None:
@@ -136,7 +147,9 @@ def follow(db: Session, user: User, app: Application, llm: LLM | None) -> None:
     if llm is None:
         return
     now = launch.result(app)
-    launch.note(app, busy=any(q["id"] not in now["tried"] for q in now.get("open", [])), trouble="")
+    launch.note(app, trouble="")
+    if any(q["id"] not in now["tried"] for q in now.get("open", [])):
+        _writing.add(ident)
     own = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
     threading.Thread(target=_while_open, args=(own, user.id, ident, llm, lambda: _newest.get(ident) is mine), name=f"form-answers-{ident}", daemon=True).start()
 
@@ -150,6 +163,8 @@ def _while_open(own: sessionmaker, user_id: int, app_id: int, llm: LLM, wanted: 
         except Exception:  # the application was deleted meanwhile, say
             log.exception("Couldn't follow the form of application %s", app_id)
             return
+        finally:
+            _writing.discard(app_id)
         if state == "ended" or (state == "none" and time.monotonic() - began > OPENING):
             return
 
@@ -164,17 +179,22 @@ def look(own: sessionmaker, user_id: int, app_id: int, llm: LLM, asked: set[int]
             return now["state"]
         who = applicant(db, must_get(db, User, user_id), app)
     asked |= {q.id for q in fresh}
-    launch.note(app, busy=True, trouble="")
-    made, trouble = _tried(llm, who, fresh)
+    launch.note(app, trouble="")
+    _writing.add(app_id)
+    try:
+        made, trouble = _tried(llm, who, fresh)
+    finally:
+        _writing.discard(app_id)
     if not wanted():
         return "ended"
+    # All of them are kept, also what goes in by itself: a form doesn't always take it, and then the application's page has it.
+    launch.note(app, trouble=trouble, tried=[*now["tried"], *([] if trouble else [q.id for q in fresh])], drafts=[*now["drafts"], *(d.model_dump() for d in made.values())])
     for q in fresh:
-        if q.coming and q.id in made and goes_in_by_itself(q, made[q.id]):
-            d = made.pop(q.id)
+        d = made.get(q.id)
+        if d and goes_in_by_itself(q, d):
             launch.send(app, q.id, q.question, d.answer, d.quote, by_itself=True)
-        elif q.coming or q.id in made:  # it's yours, and there may be an answer waiting for you on the application's page
-            launch.send(app, q.id, q.question, waits=q.id in made)
-    launch.note(app, busy=False, trouble=trouble, tried=[*now["tried"], *([] if trouble else [q.id for q in fresh])], drafts=[*now["drafts"], *(d.model_dump() for d in made.values())])
+        elif d or q.coming:  # it's yours, and there may be an answer waiting for you on the application's page
+            launch.send(app, q.id, q.question, waits=d is not None)
     return now["state"]
 
 
@@ -186,3 +206,6 @@ def _tried(llm: LLM, who: Applicant, questions: list[Open]) -> tuple[dict[int, D
     except (LLMError, Problem) as e:
         log.warning("The AI couldn't answer a form's questions: %s", e)
         return {}, str(e)
+    except Exception:
+        log.exception("Something unexpected happened while the AI answered a form's questions")
+        return {}, "something unexpected happened (the details are in the server log)."

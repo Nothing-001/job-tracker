@@ -21,6 +21,7 @@ from app.autofill.drafts import (
     the_no_among,
     what_you_claim,
     what_you_did,
+    what_you_rule_out,
     worked_here,
 )
 from app.autofill.page import fields
@@ -128,6 +129,9 @@ def test_what_your_facts_rule_out_backs_nothing():
         assert "Docker" not in what_you_claim(line), line
     for line in ("The published 3.0 never activated in my runs; 1.5 did.", "GTrXL did worse, so the adaptive version didn't beat the LSTM.", "Good to lead with for Docker roles."):
         assert what_you_claim(line) == line  # facts, whatever words they're told in
+    assert what_you_rule_out(facts) == {"docker", "kubernetes", "terraform"} and what_you_rule_out("I haven't used docker or helm. I know C++, not Rust.\n- Never claim Rust.") >= {"docker", "helm", "rust"}
+    assert what_you_rule_out("Don't claim that it did. I held no club positions, so don't suggest any. Languages: C++, Java. Never credit Java for it. Plain and honest, no hype.") == set()
+    assert what_you_rule_out("- Docker, Kubernetes: not yet") == {"docker", "kubernetes"}
     claims = what_you_claim(facts)
     assert all(x in claims for x in ("C++ and Java are my strongest.", "I like embedded work.", "Tuned motors at Globex.")) and not any(x in claims for x in ("Docker", "Terraform", "patent"))
 
@@ -193,7 +197,13 @@ def filling(client, h, popen, db):
         path.write_text(json.dumps({**runner.new_result("https://x"), "state": state, "open": questions}), encoding="utf-8")
         own, asked = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False), set()
         user = db.get(Application, a).user_id
-        return a, ai, path, lambda **kw: form_answers.look(own, user, a, ai, asked, **kw)
+
+        def look(wanted=lambda: True, anew=False):
+            if anew:
+                asked.clear()  # you've pressed "Let the AI try"
+            return form_answers.look(own, user, a, ai, asked, wanted)
+
+        return a, ai, path, look
     yield start
     app.dependency_overrides.pop(get_llm, None)
 
@@ -214,7 +224,7 @@ def test_a_long_answer_goes_into_the_form_by_itself_and_the_rest_waits_for_you(c
     assert sent(_path)[1] == {"question": "Describe a project you built", "answer": "I built a job board in FastAPI and React.", "quote": BOARD, "by_itself": True, "waits": False}
     assert {n: (s["answer"], s["waits"]) for n, s in sent(_path).items() if n != 1} == {2: ("", True), 3: ("", True), 4: ("", False)}  # yours: two with an answer on the application's page
     now = client.get(f"/api/applications/{a}/autofill", headers=h).json()
-    assert [d["id"] for d in now["drafts"]] == [2, 3] and now["drafts"][1]["unbacked"] == ["1200"] and (now["tried"], now["busy"], now["trouble"]) == ([1, 2, 3, 4], False, "")
+    assert [d["id"] for d in now["drafts"]] == [1, 2, 3] and now["drafts"][2]["unbacked"] == ["1200"] and (now["tried"], now["busy"], now["trouble"]) == ([1, 2, 3, 4], False, "")  # also the first: the form may not take it
     look()
     assert len(ai.calls) == 1 and db.query(AIOutput).count() == 0  # each question once, and nothing is kept that you haven't approved
 
@@ -230,8 +240,25 @@ def test_what_neither_your_resume_nor_your_facts_say_never_goes_in_by_itself(fil
     look()
     assert {n: bool(s["answer"]) for n, s in sent(path).items()} == {1: False, 2: False, 3: False, 4: True, 5: False, 6: False, 7: True}  # what the job is about may be named, not claimed
     assert {n: s["waits"] for n, s in sent(path).items() if not s["answer"]} == {1: True, 2: False, 3: True, 5: True, 6: True}  # which the window tells you
-    assert {d["id"]: d["unbacked"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]} == {1: ["Docker"], 3: ["Spark"], 5: ["Mercury"],
-                                                                                                                                         6: ["Spark"]}  # these you can check
+    waits = {d["id"]: d["unbacked"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"] if not sent(path)[d["id"]]["answer"]}
+    assert waits == {1: ["Docker"], 3: ["Spark"], 5: ["Mercury"], 6: ["Spark"]}  # these you can check
+
+
+def test_a_skill_you_rule_out_stops_an_answer_however_its_written(filling, client, h):
+    """The check on names looks at neither a sentence's first word nor small letters."""
+    says = {1: ("Docker was part of my work on a job board.", BOARD), 2: ("I built a job board, and used kubernetes.", BOARD), 3: ("I built a job board. Terraform too.", BOARD),
+            4: ("Your team runs Docker, and I'd bring my FastAPI.", BOARD), 5: ("I built a job board, and docker is on this role's list.", BOARD)}
+    a, _, path, look = filling([question(n, "Describe a project you built", coming=True) for n in says], says, about=FACTS, jd="Docker")
+    look()
+    assert {n: bool(s["answer"]) for n, s in sent(path).items()} == {1: False, 2: False, 3: False, 4: True, 5: False}
+    assert {d["id"]: d["unbacked"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"] if d["id"] != 4} == {1: ["Docker"], 2: ["kubernetes"], 3: ["Terraform"], 5: ["docker"]}
+
+
+def test_an_answer_that_is_too_long_for_its_box_waits_for_you_to_shorten_it(filling, client, h):
+    a, ai, path, look = filling([question(1, "Describe a project you built", most=30, coming=True)], {1: ("I built a job board in FastAPI and React.", BOARD)})
+    look()
+    assert (sent(path)[1]["answer"], sent(path)[1]["waits"]) == ("", True) and "At most 30 characters." in ai.calls[0]
+    assert [d["answer"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]] == ["I built a job board in FastAPI and React."]
 
 
 def test_what_a_free_backup_wrote_waits_for_you(filling, client, h, monkeypatch):
@@ -245,13 +272,13 @@ def test_what_a_free_backup_wrote_waits_for_you(filling, client, h, monkeypatch)
 
 def test_an_answer_is_shown_only_when_your_resume_or_your_facts_back_it(client, h, filling):
     a, ai, _, look = filling([question(2, "Do you have experience in Java?", "Yes", "No"), question(5, "Which frameworks have you used?", "Django", "FastAPI"), question(6, "Achievements"),
-                              question(7, "Describe your best project in short", most=20), question(8, "Do you have experience with Docker?", "Yes", "No"),
+                              question(8, "Do you have experience with Docker?", "Yes", "No"),
                               question(9, "Do you have experience with Kubernetes?", "Yes", "No"), question(10, "Do you have experience with Python?", "Yes", "No")],
-                             {2: ("Yes", "Languages: Python, C++, SQL"), 5: ("Flask", BOARD), 6: ("I cut costs by [X%].", BOARD), 7: ("A job board in FastAPI and React", BOARD), 8: ("No", BOARD),
+                             {2: ("Yes", "Languages: Python, C++, SQL"), 5: ("Flask", BOARD), 6: ("I cut costs by [X%].", BOARD), 8: ("No", BOARD),
                               9: ("No", "Never list these as my skills: Docker, Kubernetes"), 10: ("Yes", "Languages: Python, C++, SQL"), 11: ("Yes", BOARD)}, about=FACTS)
     look()
     assert [(d["id"], d["answer"]) for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]] == [(9, "No"), (10, "Yes")]
-    assert "Options: Yes | No" in ai.calls[0] and "At most 20 characters." in ai.calls[0] and "collapsed" not in ai.calls[0]
+    assert "Options: Yes | No" in ai.calls[0] and "collapsed" not in ai.calls[0]
 
 
 def test_whether_you_have_worked_there_is_read_off_your_resume(client, h, filling):
@@ -279,6 +306,22 @@ def test_when_the_ai_cant_answer_it_says_why_and_can_be_asked_again(client, h, f
     assert (now["trouble"], now["tried"], now["busy"], sent(path)[1]["answer"]) == ("Claude's limit is reached", [], False, "")
     now = client.post(f"/api/applications/{a}/autofill/drafts", headers=h).json()
     assert (now["busy"], now["trouble"]) == (True, "")
+    ai.says = {1: ("I built a job board.", BOARD)}
+    form_answers._writing.clear()  # the app was restarted meanwhile: nobody is at it any more, and the page offers to ask again
+    assert client.get(f"/api/applications/{a}/autofill", headers=h).json()["busy"] is False
+    path.write_text(json.dumps({**json.loads(path.read_text()), "open": [question(1, "Describe a project you built")]}))  # the window has said that it's yours by now
+    look(anew=True)
+    assert sent(path)[1]["answer"] == "I built a job board."  # it goes into the form all the same
+
+
+def test_a_fault_while_the_ai_answers_doesnt_leave_the_page_waiting(client, h, filling):
+    a, ai, path, look = filling([question(1, "Describe a project you built", coming=True)], RuntimeError("something nobody thought of"))
+    look()
+    now = client.get(f"/api/applications/{a}/autofill", headers=h).json()
+    assert (now["busy"], "server log" in now["trouble"], sent(path)[1]["answer"]) == (False, True, "")
+
+
+def test_with_no_text_to_answer_from_it_says_so(filling):
     _, _, path, look = filling([question(1, "Why Acme?", coming=True)], {1: ("x", "y z")}, content="")
     look()
     assert "no text yet" in form_answers.launch.handover.read(path.with_name(path.name.replace("result", "notes")))["trouble"]
@@ -363,6 +406,11 @@ ASKS = """<title>Apply | Acme</title><h1>Software Engineer (Freshers)</h1><dialo
 FILLED = "() => [why.value, python.value, was.checked, never.checked, docker.nextElementSibling.textContent, pay.value, all.open]"
 
 
+NOTE = "() => document.getElementById('jt-banner').innerText"
+LINES = "() => [why, proud, docker].map(el => el.style.outlineColor)"
+PROUD = '<label for="proud">Describe a project that you are proud of *</label><textarea id="proud"></textarea>'
+
+
 def asking(helped, also="", **more):
     return helped({**SITES, "careers.acme.test/apply/2016168": ASKS.replace("ALSO", also)}, ACME, **more)
 
@@ -417,6 +465,8 @@ IN_IT = "() => [why.value, letter.value, cv.files.length, python.value, first.va
 def test_nothing_that_the_ai_wrote_goes_in_where_they_have_a_rule_on_it(helped, also, job_says):
     _, ctx, _, result = helped({**SITES, "careers.acme.test/apply/2016168": ASKS.replace("ALSO", LETTER + also)}, ACME, **FROM_THE_AI, ai_rule=job_says)
     assert ctx.pages[-1].evaluate(IN_IT) == ["", "", 0, "Yes", "Asha"]  # your own answers do
+    note = ctx.pages[-1].evaluate(NOTE)
+    assert f"They have a rule about AI: “{result['ai_rule']}”" in note and "is in already" not in note
     assert "AI" in result["ai_rule"] and (result["open"], result["by_ai"]) == ([], []) and {"Why do you want to work at Acme? *", "Resume *"} <= set(result["needs_input"])
 
 
@@ -430,14 +480,11 @@ def test_what_the_ai_wrote_is_named_when_the_rule_shows_on_a_later_step(helped, 
     settle_again(helper, ctx)
     assert (result["ai_rule"], result["open"]) == ("I confirm that no AI wrote my application", [])
     assert sorted(result["by_ai"]) == ["Cover letter", "Resume *", "Why do you want to work at Acme? *"]
+    note = page.evaluate(NOTE)  # where you are about to confirm it
+    assert "They have a rule about AI" in note and all(x in note.split("is in already", 1)[1] for x in ("Cover letter", "Resume", "Why do you want to work at Acme?"))
     handover.write(tmp_path / f"answer-{approved['id']}.json", {"question": approved["question"], "answer": "No", "quote": "", "by_itself": False})  # nor what you approved a moment before
     settle_again(helper, ctx)
     assert "rule about AI" in result["put_in"][str(approved["id"])] and len(result["by_ai"]) == 3
-
-
-NOTE = "() => document.getElementById('jt-banner').innerText"
-LINES = "() => [why, proud, docker].map(el => el.style.outlineColor)"
-PROUD = '<label for="proud">Describe a project that you are proud of *</label><textarea id="proud"></textarea>'
 
 
 @in_a_browser
@@ -462,6 +509,40 @@ def test_long_answers_come_into_the_form_and_are_marked_as_the_ais(helped, tmp_p
     assert "For 1 of the rest, the AI has an answer on the application's page" in page.evaluate(NOTE) and page.evaluate(LINES)[2] == "rgb(245, 158, 11)"
     assert result["written"] == [{"question": "Why do you want to work at Acme?", "answer": text, "quote": "Built a compiler"}]
     assert "Describe a project that you are proud of *" in result["needs_input"] and web.sent == []
+
+
+@in_a_browser
+def test_in_a_form_that_stands_in_a_frame_it_is_said_and_marked_too(helped, tmp_path):
+    """Many careers sites show Greenhouse's form in a frame of their own page."""
+    job = "<title>Software Engineer (Freshers) | Acme</title><h1>Software Engineer (Freshers)</h1><iframe src='/form' width='900' height='900'></iframe>"
+    _, ctx, helper, result = helped({"careers.acme.test/job/ACME2016168/Software-Engineer": job, "careers.acme.test/form": ASKS.replace("ALSO", PROUD)}, ACME, writes=True)
+    page = ctx.pages[-1]
+    why = next(q["id"] for q in result["open"] if q["coming"])
+    answers(tmp_path, result, why, "I built a compiler, and I'd like to work on yours. " * 4, by_itself=True)
+    settle_again(helper, ctx)
+    assert "Read what the AI wrote before you submit: 1 answer(s)" in page.evaluate(NOTE)
+    assert page.frames[1].evaluate(LINES)[::2] == ["rgb(37, 99, 235)", "rgb(245, 158, 11)"] and page.frames[1].evaluate("() => why.scrollHeight <= why.clientHeight + 1")
+
+
+@in_a_browser
+def test_an_answer_that_the_form_doesnt_take_isnt_lost(helped, tmp_path, monkeypatch):
+    _, ctx, helper, result = asking(helped, writes=True)
+    monkeypatch.setattr(left_to_you.hands, "carry_out", lambda page, plan: (0, []))
+    why = next(q["id"] for q in result["open"] if q["coming"])
+    answers(tmp_path, result, why, "I built a compiler.", by_itself=True)
+    settle_again(helper, ctx)
+    assert "didn't take it" in result["put_in"][str(why)] and not any(q["coming"] for q in result["open"])
+    assert "For 1 of the rest, the AI has an answer on the application's page" in ctx.pages[-1].evaluate(NOTE)
+
+
+@in_a_browser
+def test_a_long_answer_in_a_box_of_one_line_is_to_be_read_on_the_page(helped, tmp_path):
+    _, ctx, helper, result = asking(helped, '<label for="proud">Achievements you are proud of *</label><input id="proud">', writes=True)
+    why, proud = (q["id"] for q in result["open"] if q["coming"])
+    answers(tmp_path, result, why, "", by_itself=True)
+    answers(tmp_path, result, proud, "I built a compiler. " * 9, by_itself=True)
+    settle_again(helper, ctx)
+    assert "easier to read on the application's page" in ctx.pages[-1].evaluate(NOTE)
 
 
 @in_a_browser

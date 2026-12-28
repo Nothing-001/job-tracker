@@ -120,16 +120,38 @@ def for_an_answer(about: str) -> str:
     return "\n\n".join("\n".join(line for line in p.splitlines() if not _KEEP_OUT.search(line)) for p in parts)
 
 
+def _sorted_out(facts: str) -> tuple[list[str], list[str]]:
+    """Your facts, sentence by sentence: what says that you did or know something, and what says that it isn't yours."""
+    yours, not_yours, in_a_list = [], [], False
+    for line in facts.splitlines():
+        if in_a_list and re.match(r"\s|[-*•]", line):  # "I haven't used:", and on the lines below it what that is
+            not_yours.append(f": {line.strip()}")
+            continue
+        in_a_list = line.rstrip().endswith(":") and bool(_NOT_YOURS.search(line))
+        said = re.split(r"(?<=[.!?])\s+", line)
+        yours.append(" ".join(s for s in said if not _NOT_YOURS.search(s)))
+        not_yours += [s for s in said if _NOT_YOURS.search(s)]
+    return [y for y in yours if y], not_yours
+
+
 def what_you_claim(facts: str) -> str:
     """Of your facts, what says that you did or know something. "Never list these as my skills: AWS, Docker" has those words in it as well, and
     until this was looked at, they backed "I've used Docker"."""
-    out, in_a_list = [], False
-    for line in facts.splitlines():
-        if in_a_list and re.match(r"\s|[-*•]", line):
-            continue  # "I haven't used:", and on the lines below it what that is
-        in_a_list = line.rstrip().endswith(":") and bool(_NOT_YOURS.search(line))
-        out.append(" ".join(s for s in re.split(r"(?<=[.!?])\s+", line) if not _NOT_YOURS.search(s)))
-    return "\n".join(filter(None, out))
+    return "\n".join(_sorted_out(facts)[0])
+
+
+_WHAT_IT_IS = re.compile(r":\s*(.+)|\b(?:used|tried|touched|learned|learnt|worked with|(?:experience|knowledge) (?:with|in|of))\s+(.+)", re.I)
+_A_NAME = re.compile(r"(?<!^)(?<!^\W)(?<!^\W\W)\b[A-Z][\w+#.]*[\w+#]|[A-Z][\w+#.]*[\w+#](?=\s*[,:;/&])")  # not the word a sentence begins with, unless it begins a list
+
+
+def what_you_rule_out(facts: str) -> set[str]:
+    """The skills and tools in what you say isn't yours, in small letters: "docker" and "kubernetes", of "Never list these as my skills: Docker,
+    Kubernetes". Not what you say elsewhere that you know."""
+    known, found = set(tokens(what_you_claim(facts))), set()
+    for sentence in _sorted_out(facts)[1]:
+        said = _WHAT_IT_IS.search(sentence)
+        found |= set(tokens(" ".join([*_A_NAME.findall(sentence), *(filter(None, said.groups()) if said else ())])))
+    return found - known - {"never", "don", "yet", "really"}
 
 
 # ------------------------------------------------------------------ what a sentence says of you, and what of the job

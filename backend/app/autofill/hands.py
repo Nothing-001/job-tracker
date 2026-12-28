@@ -223,19 +223,26 @@ _BANNER_JS = r"""
   x.onclick = () => d.remove();
   d.appendChild(x);
   document.body.appendChild(d);
-  for (const [marks, colour] of [[info.outline, '#f59e0b'], [info.written, '#2563eb']]) for (const mark of marks) {
-    const el = document.querySelector(mark);
-    if (!el) continue;
-    el.style.outline = '3px solid ' + colour; el.style.outlineOffset = '2px';
-    if (marks === info.written && el.tagName === 'TEXTAREA' && el.scrollHeight > el.clientHeight) el.style.height = el.scrollHeight + 6 + 'px';  // so that you can read it whole
-  }
 }
 """
+_OUTLINE_JS = """(els, [colour, grow]) => { for (const el of els) {
+  el.style.outline = '3px solid ' + colour; el.style.outlineOffset = '2px';
+  if (grow && el.tagName === 'TEXTAREA' && el.scrollHeight > el.clientHeight) el.style.height = el.scrollHeight + 6 + 'px';  // so that you can read it whole
+} }"""
+YOURS, THE_AIS = "#f59e0b", "#2563eb"  # orange, blue
+Mark = tuple[int, str]  # a frame of the page, and which element in it
 
 
-def say(page, title: str, note: str = "", needs: list[str] | None = None, outline: list[str] | None = None, written: list[str] | None = None) -> None:
+def _outline(page, marks: list[Mark], colour: str, grow: bool = False) -> None:
+    for n in {frame for frame, _ in marks}:
+        page.frames[n].locator(", ".join(m for frame, m in marks if frame == n)).evaluate_all(_OUTLINE_JS, [colour, grow])
+
+
+def say(page, title: str, note: str = "", needs: list[str] | None = None, outline: list[Mark] | None = None, written: list[Mark] | None = None) -> None:
     """Leave a note at the bottom of the page, an orange line around what's meant, and a blue one around what the AI has `written`."""
     try:
-        page.evaluate(_BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12], "outline": outline or [], "written": written or []})
+        page.evaluate(_BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12]})
+        _outline(page, outline or [], YOURS)
+        _outline(page, written or [], THE_AIS, grow=True)
     except Exception:
         pass  # the page went away, or takes no notes

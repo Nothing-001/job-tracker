@@ -35,7 +35,7 @@ from ..job_pages import (
 )
 from . import forms, handover, hands
 from .drafts import rule_on_ai
-from .left_to_you import LeftToYou
+from .left_to_you import LeftToYou, mark
 from .page import Click, Gist, clicks, fields, gist, words
 from .planner import FieldInfo, plan_fill
 from .questions import PLACEHOLDER_OPTION
@@ -115,7 +115,7 @@ class Helper:
         self.leftover = LeftToYou(self.company, result, save, _signature, payload.get("answer_files"), bool(payload.get("writes")))
 
     # -------------------------------------------------------------- telling you
-    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False,
+    def _tell(self, page, title: str, note: str = "", outline: list[hands.Mark] | None = None, open_url: str | None = None, asks: bool = False,
               needs: list[str] | None = None) -> None:
         """Say what it's waiting for, once per page, in the window and to the application's page. Again when something else came in
         between: a site can check twice. Only the tab where you go on has a say, not a sign-in that you've left open in another.
@@ -130,7 +130,7 @@ class Helper:
         if not blocked_host(host_of(page.url)):
             hands.say(page, title, note, needs, outline)
 
-    def _yours(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
+    def _yours(self, page, title: str, note: str = "", outline: list[hands.Mark] | None = None, open_url: str | None = None) -> None:
         """From here on it's your turn: it leads again once you've reached another page about this job."""
         self.leading, self.handed_over = False, True
         self._tell(page, title, note, outline, open_url)
@@ -240,6 +240,7 @@ class Helper:
         if tab.url != page.url:
             tab.sure = self._whose(tab, page.url)
             tab.url, tab.since, tab.planned, tab.said, tab.joining, tab.declined = page.url, time.monotonic(), "", set(), False, 0
+            tab.filled = 0
             if self.handed_over and not self.result["filled"]:
                 self.front, self.leading = id(page), self.steps < MOST_STEPS
             if self.front == id(page):
@@ -291,16 +292,21 @@ class Helper:
 
     def _sum_up(self, page, tab: _Tab, there: list[FieldInfo]) -> None:
         """The note on a part of the application: what was filled in, what the AI has written or is writing, and what's yours."""
-        s = self.leftover.on(page, there)
+        s, rule, in_it = self.leftover.on(page, there), self.result["ai_rule"], self.result["by_ai"]
         title, note = f"Job Tracker filled {tab.filled} field(s) here. Review everything, then continue or submit yourself.", "It fills each new step of the form as it appears."
         if s.written:
-            title = f"Read what the AI wrote before you submit: {len(s.written)} answer(s), outlined in blue."
+            title = f"Read what the AI wrote before you submit: {s.written} answer(s), outlined in blue."
             note = f"It's from your resume and your facts. Change what you like. Job Tracker filled {tab.filled} other field(s) here: review them, too."
+        if s.in_one_line:
+            note += " What's longer than its box is easier to read on the application's page in Job Tracker."
         if s.waiting:
             note += f" For {s.waiting} of the rest, the AI has an answer on the application's page in Job Tracker: read it there, then press Put it in."
         if s.coming:
             note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. Give it half a minute: they come in here by themselves."
-        hands.say(page, title, note, s.yours, s.marks, s.written)
+        if rule:
+            note = f"They have a rule about AI: “{rule}” So nothing goes in that the AI wrote." + (
+                f" From before it said so, this is in already: {', '.join(in_it)}. Put your own there." if in_it else "")
+        hands.say(page, title, note, s.yours, s.marks, s.written_marks)
 
     def _join(self, page, tab: _Tab, form: list[FieldInfo]) -> bool:
         """Fill in the form that makes you an account on their site. The password, the terms and the button are yours. It isn't the
@@ -320,7 +326,7 @@ class Helper:
         self.handed_over = True
         tab.since = time.monotonic()
 
-    def _put_in(self, page, asked: list[FieldInfo], seen: set[tuple]) -> tuple[int, list[str], list[str]] | None:
+    def _put_in(self, page, asked: list[FieldInfo], seen: set[tuple]) -> tuple[int, list[str], list[hands.Mark]] | None:
         """Fill in the fields it hasn't `seen` yet. Returns how many, what's left for you, and where on the page that is, or None when
         there was nothing new."""
         fresh = [f for f in asked if _signature(page, f) not in seen]
@@ -338,7 +344,7 @@ class Helper:
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
         r["by_ai"] += [a.label for a in plan.actions if a.label not in failed and (a.key in BY_AI or (a.key == "resume" and self.payload.get("tailored")))]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
-        return filled, needs, [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
+        return filled, needs, [mark(f) for f in fresh if f.label in needs]
 
     def _to_put_in(self, page, asked: list[FieldInfo]) -> tuple[list[dict], str | None, str | None]:
         """Your saved answers, your resume and the cover letter. When they have a rule on AI in applications, which stands in a question or beside
@@ -407,7 +413,7 @@ class Helper:
 
     def _point_at(self, page, c: Click) -> None:
         self._yours(page, f"Press “{c.text}” yourself (outlined in orange).", "The application form is filled in once it shows.",
-                    [f'[data-jt-way="{c.idx}"]'])
+                    [(c.frame, f'[data-jt-way="{c.idx}"]')])
 
     @staticmethod
     def _open(page, url: str) -> None:

@@ -94,7 +94,9 @@ def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user
 def go_on(app_id: int, request: Request, db: Db, user: Me):
     """The form that the window asks about is the company's, you say: it may be filled in."""
     _here(request, db, user)
-    return launch.go_on(owned(db, user, Application, app_id))
+    app = owned(db, user, Application, app_id)
+    launch.go_on(app)
+    return form_answers.state(app)
 
 
 @router.post("/applications/{app_id}/autofill/drafts", response_model=AutofillOut)
@@ -103,16 +105,18 @@ def answer_the_rest(app_id: int, request: Request, db: Db, user: Me, llm: MyAI):
     _here(request, db, user)
     app = owned(db, user, Application, app_id)
     form_answers.follow(db, user, app, llm)
-    return launch.result(app)
+    return form_answers.state(app)
 
 
 @router.post("/applications/{app_id}/autofill/answers", response_model=AutofillOut)
 def approve_answer(app_id: int, body: ApprovedIn, request: Request, db: Db, user: Me):
     """You've read this answer, and it may go into the form."""
     _here(request, db, user)
-    return launch.approve(db, owned(db, user, Application, app_id), body.id, body.answer)
+    app = owned(db, user, Application, app_id)
+    launch.approve(db, app, body.id, body.answer)
+    return form_answers.state(app)
 
 
 @router.get("/applications/{app_id}/autofill", response_model=AutofillOut)
 def autofill_result(app_id: int, db: Db, user: Me):
-    return launch.result(owned(db, user, Application, app_id))
+    return form_answers.state(owned(db, user, Application, app_id))

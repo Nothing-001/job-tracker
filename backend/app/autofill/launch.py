@@ -27,8 +27,8 @@ from . import drafts, handover
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 SILENT = 180.0  # seconds without a sign of life from the browser's process, which gives one every few seconds, or after a slow page
-# Whether the AI is at it, the questions it has been asked, what waits for you to approve it, and why it couldn't answer.
-NOTHING_WRITTEN: dict = {"busy": False, "tried": [], "drafts": [], "trouble": ""}
+# The questions that the AI has been asked, its answers, and why it couldn't answer.
+NOTHING_WRITTEN: dict = {"tried": [], "drafts": [], "trouble": ""}
 
 
 def _result_file(app: Application) -> Path:
@@ -209,7 +209,7 @@ def is_open(app: Application) -> bool:
     return result(app)["state"] not in ("none", "ended")
 
 
-def approve(db: Session, app: Application, number: int, answer: str) -> dict:
+def approve(db: Session, app: Application, number: int, answer: str) -> None:
     """You've read an answer to a question that the form still asks, and it may go in. It's kept with the application as well, so that
     it's there when you fill in the form again."""
     now = result(app)
@@ -228,16 +228,14 @@ def approve(db: Session, app: Application, number: int, answer: str) -> dict:
     db.commit()
     if now["state"] != "ended":
         send(app, number, asked["question"], answer)
-    return result(app)
 
 
 def _is_asking(now: dict) -> bool:
     return now["state"] == "waiting" and bool(now.get("asks"))
 
 
-def go_on(app: Application) -> dict:
+def go_on(app: Application) -> None:
     """You've looked at the form that the browser asks about, and it's the company's: it may be filled in."""
     if not _is_asking(result(app)):
         raise Invalid("The browser window isn't asking about a form right now.")
     _yes_file(app).touch()
-    return result(app)

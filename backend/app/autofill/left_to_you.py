@@ -39,9 +39,15 @@ class Standing:
 
     coming: int = 0  # answers that the AI is writing
     yours: list[str] = field(default_factory=list)  # the questions that are left to you
-    marks: list[str] = field(default_factory=list)  # and where on the page they are
-    written: list[str] = field(default_factory=list)  # where the AI's answers are that you haven't approved
+    marks: list[hands.Mark] = field(default_factory=list)  # and where on the page they are
     waiting: int = 0  # of what's yours, how many have an answer on the application's page
+    written: int = 0  # answers of the AI's that you haven't approved
+    written_marks: list[hands.Mark] = field(default_factory=list)
+    in_one_line: bool = False  # one of them is in a box of one line, where you can't read it whole
+
+
+def mark(f: FieldInfo) -> hands.Mark:
+    return f.frame, f'[data-jt-idx="{f.idx}"]'
 
 
 def is_empty(f: FieldInfo) -> bool:
@@ -118,11 +124,12 @@ class LeftToYou:
 
     def on(self, page, there: list[FieldInfo]) -> Standing:
         """How this page stands, of whose fields these are `there`."""
-        marks = {self.sign(page, f): f'[data-jt-idx="{f.idx}"]' for f in there if f.frame == 0}
+        shown = {self.sign(page, f): f for f in there}
         mine = [q for q in self.questions if q.page == id(page)]
         yours = [q for q in mine if not q.until]
-        return Standing(len(mine) - len(yours), list(dict.fromkeys(q.label for q in yours)), [marks[s] for q in yours for s in q.fields if s in marks],
-                        [marks[s] for at, fields in self.unread if at == id(page) for s in fields if s in marks], sum(q.waits for q in yours))
+        written = [shown[s] for at, fields in self.unread if at == id(page) for s in fields if s in shown]
+        return Standing(len(mine) - len(yours), list(dict.fromkeys(q.label for q in yours)), [mark(shown[s]) for q in yours for s in q.fields if s in shown], sum(q.waits for q in yours),
+                        len(written), [mark(f) for f in written], any(f.tag == "input" for f in written))
 
     # -------------------------------------------------------------- the answers that come
     def _waiting(self) -> set[int]:
@@ -150,6 +157,7 @@ class LeftToYou:
             return  # it's yours
         problem = self._put_in(page, q, fields, said["answer"], sure)
         if problem:
+            q.waits = True  # the application's page has it, with the reason
             return self._say(q.number, problem)
         self.questions.remove(q)
         self.result["by_ai"].append(q.label)
