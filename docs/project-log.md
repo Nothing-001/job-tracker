@@ -38,7 +38,8 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
   same facts stand elsewhere; forbidden, it kept quiet about his work at Texas Instruments, which is one of them. So of these it tells what the resume tells.
 - **On two real forms,** opened once each in an invisible window, with nothing typed or uploaded: Verista's, and Syndigo's, which stands in a frame of its own site. The long questions were
   recognised and marked in both. Rubrik's site refused such a window, and was left alone. Before this, nothing had been said or marked in a frame.
-- **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude. Two long answers were in the form after half a minute, three more once approved, and nothing was sent.
+- **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude. Two long answers were in the form after 32 seconds in one run and 56 in the other,
+  three short ones once approved, and nothing was sent.
 - **On the way:** "Needs you" had only ever grown; it gets shorter now as he fills things in. The card is there again after a reload while the window is
   open, which the app knows from a sign of life every ten seconds; on the phone it isn't, because its buttons work only on the laptop. A resume that he has
   attached himself isn't replaced any more. A resume without headings couldn't be made into a PDF. Groq's error texts named his account's number, in the log and on the screen.
