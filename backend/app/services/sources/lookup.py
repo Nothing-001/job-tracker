@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...clock import utcnow
+from ...job_pages import says_closed
 from ...textutil import parse_iso
 from .base import BAD_DATA, PAGE_HEADERS, DiscoveryError
 from .eightfold import eightfold_host
@@ -66,26 +67,14 @@ def _lever(site: str, url: str, external_id: str | None) -> bool | None:
     return _has(_get(f"https://{_lever_api(url)}/v0/postings/{site}/{pid}"), "id")
 
 
-_CLOSED_WORDS = re.compile(
-    r"no longer (?:accepting (?:any )?(?:applications|applicants|candidates|responses)|available|open|active|posted)"
-    r"|(?:job|position|role|vacancy|posting|requisition|opportunity) (?:has been|was|is) (?:filled|closed|removed|taken down)"
-    r"|(?:job|position|posting|requisition|listing) (?:has |is )?expired"
-    r"|(?:job|position|role|page) (?:was |is )?not found|page (?:you(?:'re| are) looking for )?(?:can(?:'|’)?t|cannot|could not) be found"
-    r"|applications? (?:for this (?:job|position|role) )?(?:are|is|have|has) (?:now )?closed",
-    re.I)
 _HEAD = re.compile(r"<(title|h1|h2)\b[^>]*>(.*?)</\1>", re.I | re.S)
 _TAGS = re.compile(r"<(script|style|noscript|svg)\b.*?</\1>|<[^>]+>", re.I | re.S)
 
 
 def closed_by_text(html: str) -> bool:
-    """A job page that says, in its title, headings or opening lines, that the job is closed: "This job is no longer
-    accepting applications", "Position has been filled", "Page not found". Sites often keep such a page up with a 200
-    answer. Only the top of the page counts, because a description further down may use the same words about
-    something else."""
-    top = " ".join(m.group(2) for m in _HEAD.finditer(html[:60000]))
-    body = _TAGS.sub(" ", html[:60000])
-    top += " " + " ".join(body.split())[:1200]
-    return bool(_CLOSED_WORDS.search(re.sub(r"<[^>]+>", " ", top)))
+    """A job page, answered with a 200, that says at its top that the job is closed (job_pages.says_closed)."""
+    headings = " ".join(m.group(2) for m in _HEAD.finditer(html[:60000]))
+    return says_closed(_TAGS.sub(" ", headings), " ".join(_TAGS.sub(" ", html[:60000]).split()))
 
 
 def _from_page(r: httpx.Response) -> bool | None:

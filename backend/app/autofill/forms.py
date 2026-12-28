@@ -1,0 +1,111 @@
+"""Which of a page's fields are the job's application, and what a page wants from you first. Pure functions: no browser needed.
+
+Pages about jobs are full of other boxes: a newsletter, a search, a comment, a chat, a sign-in, a "check my resume". Your
+details go into the application only. On 28 Dec 2026 the helper typed Kush's email address into a job blog's newsletter box,
+because it filled any box it knew something for."""
+
+import re
+from urllib.parse import urlsplit
+
+from ..job_pages import host_of, without_tracking
+from .page import Gist
+from .planner import FieldInfo, classify
+
+_NAME, _CONTACT = {"first_name", "last_name", "full_name"}, {"email", "phone"}
+# What the other boxes call themselves. The second list's words can also stand on a part of an application ("Already have an
+# account? Sign in"), so they count for a small box only.
+_OTHER = re.compile(
+    r"newsletter|subscri|job ?alerts?|talent (?:community|network|pool)|introduce yourself|\bcomment|leave a reply|contact us|enquir|inquir"
+    r"|feedback|call ?back|request a demo|send (?:us )?(?:a )?message|\bchat|cookie|\bats\b"
+    r"|(?:check|analy[sz]e|score|review|build) (?:my|your) (?:resume|cv|eligib)|resume (?:score|check|build)", re.I)
+_SMALL_OTHER = re.compile(
+    r"\balerts?\b|notif(?:y|ied)|similar jobs|(?:stay|keep|get) (?:in touch|connected|updated|informed|updates|matched)|search|filter|keyword"
+    r"|\b(?:log|sign) ?(?:in|up)\b|consent|eligib", re.I)
+_NOT_ASKED = re.compile(r"^\W*(?:search|keywords?|find (?:a )?jobs?|job title or)\b|^\W*(?:what|where)\W*$|newsletter|subscribe", re.I)
+
+
+def _is_other(fields: list[FieldInfo]) -> bool:
+    words = fields[0].place
+    small = sum(f.type not in ("checkbox", "radio") for f in fields) <= 2
+    return bool(_OTHER.search(words) or (small and _SMALL_OTHER.search(words)))
+
+
+def _keys(fields: list[FieldInfo]) -> set[str]:
+    return {k for f in fields if (k := classify(f.label, f.name, f.id)) and k != "sensitive"}
+
+
+def _is_whole(fields: list[FieldInfo], strict: bool) -> bool:
+    """A form that can only be an application: it asks who you are and how to reach you, and for more, mostly your resume.
+    On a page that's neither the company's nor its platform's (`strict`) it must ask for all three."""
+    keys = _keys(fields)
+    resume = any(f.type == "file" and classify(f.label, f.name, f.id) == "resume" for f in fields)
+    other = bool(fields[0].box) and _is_other(fields)
+    if strict:
+        return resume and bool(keys & _NAME) and bool(keys & _CONTACT) and not other
+    if resume and keys & (_NAME | _CONTACT):
+        return True
+    return bool(keys & _NAME) and bool(keys & _CONTACT) and len(keys) >= 3 and not other
+
+
+def _is_step(fields: list[FieldInfo]) -> bool:
+    """Part of an application, on a page where you're applying: "What's your email?", or five questions. A small box that calls
+    itself something else isn't."""
+    return not _is_other(fields) and (bool(_keys(fields)) or any(f.required for f in fields))
+
+
+def application(fields: list[FieldInfo], url: str, trusted: bool, applied: bool) -> list[FieldInfo]:
+    """The fields of the application form, or none when the page hasn't one. `trusted`: it's the company's own page, or its
+    hiring platform's. `applied`: Apply was pressed on the way here, or a part of the form was filled in: it can come in steps."""
+    asked = [f for f in fields if not _NOT_ASKED.search(f.label or f.name)]
+    boxes: dict[tuple[int, int], list[FieldInfo]] = {}
+    for f in asked:
+        boxes.setdefault((f.frame, f.box), []).append(f)
+    whole = {at for at, inside in boxes.items() if _is_whole(inside, strict=not trusted)}
+    if trusted and (applied or says_applying(url)):
+        # A box for nothing but an email address can be the first step, or somebody's mailing list: the address tells.
+        email = says_applying(url) and not whole
+        whole |= {at for at, inside in boxes.items() if _is_step(inside) and (email or _keys(inside) != {"email"})}
+    return [f for f in asked if (f.frame, f.box) in whole]
+
+
+_APPLYING = re.compile(
+    r"(?:^|[/?&#=_-])(?:apply|easy-apply|applymanually|application|applicant|jobapply|candidate|oneclick-ui|viewform)(?:$|[/?&#=_-])", re.I)
+
+
+def says_applying(url: str) -> bool:
+    """An address past the Apply button: /careers/apply?pid=12, /job/12/apply/email, /oneclick-ui/…"""
+    return bool(_APPLYING.search(without_tracking(url)))
+
+
+# ------------------------------------------------------------------ what a page wants first
+_SIGN_IN_SITES = ("accounts.google.com", "login.microsoftonline.com", "login.microsoft.com", "login.live.com", "appleid.apple.com",
+                  "auth0.com", "okta.com", "onelogin.com")
+_SIGN_IN = re.compile(r"/(?:[\w-]*(?:log-?in|sign-?in)|sign_in|sso|saml2?|oauth2?|authorize|authenticate)(?:[/.;]|$)", re.I)
+_SIGN_IN_WORDS = re.compile(r"^\W*(?:sign|log) ?(?:in|on)\b", re.I)
+
+
+def is_sign_in(url: str, gist: Gist, fields: list[FieldInfo]) -> bool:
+    """A sign-in or create-account page, which is yours alone. Some ask for your email address first, and for the password on
+    the next page: those are told by their address or their title."""
+    host = host_of(url)
+    if gist.password or any(host == s or host.endswith("." + s) for s in _SIGN_IN_SITES):
+        return True
+    says = _SIGN_IN.search(urlsplit(url).path) or any(_SIGN_IN_WORDS.search(t) for t in (gist.title, *gist.headings[:1]))
+    return bool(says) and 0 < sum(f.type not in ("checkbox", "radio", "file") for f in fields) <= 2
+
+
+_CHECK = re.compile(
+    r"verify(?:ing)? (?:that )?you(?:(?:'|’)re| are) (?:a |not a )?(?:human|person|robot|bot)|confirm (?:that )?you are (?:a )?human"
+    r"|performing security verification|just a moment|checking (?:your browser|if the site connection)|security check|human verification"
+    r"|access (?:is|has been) temporarily (?:restricted|blocked)|unusual (?:activity|traffic)|press (?:and|&) hold|are you a (?:robot|human)", re.I)
+_REFUSES = re.compile(r"^\W*(?:access denied|403\b|request blocked|sorry, you have been blocked|you have been blocked)", re.I)
+SHORT = 1500  # such pages say little else, while a job's page or a form can have the same words somewhere in it
+
+
+def is_bot_check(gist: Gist) -> bool:
+    """A page that wants to know whether you're a person. Answering is yours: the helper waits, and never tries to get past."""
+    return gist.length < SHORT and bool(_CHECK.search(f"{gist.top} {gist.text}"))
+
+
+def refuses(gist: Gist) -> bool:
+    return gist.length < SHORT and any(_REFUSES.search(t) for t in (gist.title, gist.text))

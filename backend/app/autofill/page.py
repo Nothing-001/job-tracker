@@ -1,0 +1,222 @@
+"""What's on a page: its opening words, its fields, and its links and buttons. Reading changes nothing on it but marks (data-jt-…)
+that let hands.py find an element again."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from ..job_pages import host_of, takes_applications
+from .planner import FieldInfo
+
+_HELPERS = r"""
+  const clean = t => (t || '').replace(/\s+/g, ' ').trim();
+  const textOf = el => el ? clean(el.innerText || el.textContent) : '';
+  const isVisible = el => {
+    const st = window.getComputedStyle(el);
+    return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && st.visibility !== 'hidden' && st.display !== 'none';
+  };
+  // All that match, in the page's order, also inside components that keep their parts to themselves (SmartRecruiters).
+  const every = css => {
+    const out = [];
+    const walk = root => { for (const el of root.querySelectorAll('*')) {
+      if (el.matches(css)) out.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    } };
+    walk(document);
+    return out;
+  };
+  const up = (el, css) => {
+    for (let at = el; at; at = at.getRootNode().host) { const hit = at.closest(css); if (hit) return hit; }
+    return null;
+  };
+  const says = el => clean(textOf(el) || el.value || el.getAttribute('aria-label') || el.title);
+"""
+
+GIST_JS = r"""
+() => {""" + _HELPERS + r"""
+  const text = clean(document.body ? document.body.innerText : '');
+  return {
+    title: clean(document.title).slice(0, 200),
+    headings: Array.from(document.querySelectorAll('h1, h2, [role="heading"]')).filter(isVisible).map(textOf).filter(Boolean).slice(0, 6)
+      .map(t => t.slice(0, 200)),
+    text: text.slice(0, 3000),
+    length: text.length,
+    password: every('input[type="password"]').some(isVisible),
+  };
+}
+"""
+
+FIELDS_JS = r"""
+() => {""" + _HELPERS + r"""
+  const out = [];
+  // The form or dialog a field is in, in the words that say what it's for: its name, its headings and its buttons.
+  const boxes = new Map();
+  const boxOf = el => {
+    const box = up(el, 'form, dialog, [role="dialog"], [aria-modal="true"]');
+    if (!box) return {n: 0, words: ''};
+    if (!boxes.has(box)) {
+      const parts = css => Array.from(box.querySelectorAll(css));
+      const lead = box.parentElement && textOf(box.parentElement).length < 600 ? textOf(box.parentElement).slice(0, 160) : '';
+      boxes.set(box, {n: boxes.size + 1, words: clean([box.id, box.getAttribute('class'), box.getAttribute('name'), box.getAttribute('action'),
+        box.getAttribute('role'), box.getAttribute('aria-label'), lead, ...parts('h1, h2, h3, h4, legend').slice(0, 4).map(textOf),
+        ...parts('button, input[type="submit"], [role="button"]').slice(0, 8).map(says)].join(' ')).slice(0, 600)});
+    }
+    return boxes.get(box);
+  };
+  // A little of the text around a field that's in no form: "Get jobs like this by email".
+  const around = el => {
+    for (let at = el.parentElement, n = 0; at && n < 6; at = at.parentElement, n++) {
+      const t = textOf(at);
+      if (t.length > 25) return t.slice(0, 200);
+    }
+    return '';
+  };
+  // Native fields, plus custom dropdowns: a button that opens a list (Workday) or a non-input combobox.
+  let i = 0;
+  for (const el of every('input, textarea, select, button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(textarea)')) {
+    if (up(el, '#jt-banner, [role="listbox"]')) continue;  // our banner; the options of an open list
+    const root = el.getRootNode();
+    const tag0 = el.tagName.toLowerCase();
+    const listbox = !['input', 'textarea', 'select'].includes(tag0);
+    const tag = listbox ? 'listbox' : tag0;
+    let type = listbox ? 'listbox' :
+      (el.getAttribute('type') || (tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : 'text')).toLowerCase();
+    if (['hidden', 'submit', 'button', 'reset', 'image', 'search', 'password'].includes(type)) continue;
+    if (tag === 'input' && ['text', ''].includes(type) && (el.getAttribute('role') === 'combobox' ||
+        ['list', 'both'].includes(el.getAttribute('aria-autocomplete')) || up(el, '[data-automation-id="multiSelectContainer"]')))
+      type = 'combobox';  // you type, then pick from the list it shows
+    if (!isVisible(el)) {
+      // An upload box is mostly hidden behind a button of the site's own. One in a part of the page that's hidden isn't asked for yet.
+      const parent = el.parentElement || root.host;
+      if (type !== 'file' || ![parent, parent && parent.parentElement].some(p => p && isVisible(p))) continue;
+    }
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    let label = '';
+    if (el.id) { const l = root.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = textOf(l); }
+    if (!label && el.getAttribute('aria-labelledby')) label = el.getAttribute('aria-labelledby').split(/\s+/).map(id => textOf(root.getElementById(id))).join(' ');
+    if (!label && !listbox) label = clean(el.getAttribute('aria-label'));
+    const wrap = up(el, 'label');
+    if (!label && wrap) label = textOf(wrap);
+    const part = up(el, '.application-question, .field, .form-group, .form-field, .question, fieldset, li, [data-automation-id^="formField"]');
+    let question = '';
+    if (part) { const q = part.querySelector('legend, .application-label, label, .label, .text'); if (q) question = textOf(q); }
+    if (!label && listbox) label = question || clean(el.getAttribute('aria-label'));
+    if (!label) label = question || clean(el.getAttribute('placeholder')) || clean(root.host && root.host.getAttribute('label'));
+    let optionLabel = '', group = null, options = [];
+    if (type === 'radio' || type === 'checkbox') {
+      optionLabel = label;
+      group = el.name || null;
+      const fs = up(el, 'fieldset');
+      const legend = fs ? textOf(fs.querySelector('legend')) : '';
+      label = legend || (question && question !== optionLabel ? question : label);
+    }
+    if (tag === 'select') options = Array.from(el.options).map(o => clean(o.text));
+    el.setAttribute('data-jt-idx', String(i));
+    const required = el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label);
+    let value;
+    if (type === 'checkbox' || type === 'radio') value = el.checked ? 'checked' : '';
+    else if (type === 'file') value = '';
+    else if (listbox) value = textOf(el);  // the chosen option's text, or a placeholder such as "Select One"
+    else value = el.value || '';
+    const box = boxOf(el);
+    out.push({idx: i, tag, type, name: el.name || '', id: el.id || '', label: label.slice(0, 300), required, options, group, option_label: optionLabel,
+              value, box: box.n, place: box.n ? box.words : around(el)});
+    i++;
+  }
+  return {at: location.href, all: out};
+}
+"""
+
+CLICKS_JS = r"""
+() => {""" + _HELPERS + r"""
+  const out = [];
+  let i = 0;
+  for (const el of every('a[href], button, [role="button"], [role="link"], input[type="submit"], input[type="button"]')) {
+    if (i >= 800) break;
+    if (up(el, '#jt-banner')) continue;
+    const text = says(el).slice(0, 200);
+    const url = el.tagName === 'A' && /^https?:/.test(el.href) ? el.href : '';
+    if (!text && !url) continue;
+    const block = up(el, 'tr, li, p, dd') || el.parentElement;
+    const line = textOf(block), at = text ? line.indexOf(text) : -1;
+    // The heading of the smallest part of the page that has one: the job's own title, or another job's in a list of them.
+    let heading = '';
+    for (let part = el.parentElement, n = 0; part && n < 8 && !heading; part = part.parentElement || part.getRootNode().host, n++) {
+      const h = part.querySelector && part.querySelector('h1, h2, h3, h4, [role="heading"]');
+      if (h && !el.contains(h)) heading = textOf(h).slice(0, 200);
+    }
+    const place = up(el, 'nav, [role="navigation"], header, footer');
+    el.setAttribute('data-jt-way', String(i));
+    out.push({idx: i, text, url, heading, near: at > 0 ? line.slice(Math.max(0, at - 80), at) : '', link: el.tagName === 'A' && !!url,
+      hint: clean([el.getAttribute('aria-label'), el.title].join(' ')).slice(0, 200), look: clean(el.getAttribute('class')).slice(0, 300),
+      visible: isVisible(el), menu: ['menu', 'true'].includes(el.getAttribute('aria-haspopup')) || !!up(el, '[role="menu"], [role="menubar"]'),
+      frame_part: place ? place.tagName.toLowerCase() : ''});
+    i++;
+  }
+  return {at: location.href, all: out};
+}
+"""
+
+
+@dataclass(frozen=True)
+class Gist:
+    """What a page is, at a glance."""
+
+    title: str = ""
+    headings: tuple[str, ...] = ()
+    text: str = ""  # its first 3,000 characters
+    length: int = 0  # and how much there is in all
+    password: bool = False  # it asks for one
+
+    @property
+    def top(self) -> str:
+        return " ".join((self.title, *self.headings))
+
+
+@dataclass(frozen=True)
+class Click:
+    """A link or a button."""
+
+    frame: int
+    idx: int
+    text: str
+    url: str = ""  # where a link goes; "" for a button
+    heading: str = ""  # of the part of the page it's in
+    near: str = ""  # the words just before it
+    hint: str = ""  # what it says to a screen reader, or when pointed at
+    look: str = ""  # its style: the buttons of a list all have the same
+    link: bool = False
+    visible: bool = True
+    menu: bool = False
+    frame_part: str = ""  # nav, header or footer
+
+
+def _read(page, script: str, company: str | None) -> list[tuple[int, dict[str, Any]]]:
+    """What a script finds in the page and in the frames that are its own or take its applications (Greenhouse's form, iCIMS). Not in
+    the rest, which are adverts. The address comes with the answer: a frame that's blank one moment can be an advert's the next."""
+    def ours(at: str) -> bool:
+        return at in ("", "about:blank", "about:srcdoc") or host_of(at) == host_of(page.url) or takes_applications(at, company)
+
+    out = []
+    for n, frame in enumerate(page.frames):
+        if n and not ours(frame.url):
+            continue
+        try:
+            found = frame.evaluate(script)
+        except Exception:
+            continue  # it went away, or can't be read
+        if not n or ours(found["at"]):
+            out += [(n, one) for one in found["all"]]
+    return out
+
+
+def gist(page) -> Gist:
+    raw = page.evaluate(GIST_JS)
+    return Gist(**{**raw, "headings": tuple(raw["headings"])})
+
+
+def fields(page, company: str | None = None) -> list[FieldInfo]:
+    return [FieldInfo(frame=n, **f) for n, f in _read(page, FIELDS_JS, company)]
+
+
+def clicks(page, company: str | None = None) -> list[Click]:
+    return [Click(frame=n, **c) for n, c in _read(page, CLICKS_JS, company)]

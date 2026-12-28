@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from app.autofill import runner
+from app import job_pages
+from app.autofill import hands, runner
+from app.autofill.page import fields as fields_of
 from app.autofill.planner import FieldInfo as F
 from app.autofill.planner import classify, match_answer, plan_fill
 from app.autofill.runner import run
@@ -137,12 +139,9 @@ def test_browser_fills_form_and_never_submits(form_server, tmp_path):
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
         page = browser.new_page()
-        runner._goto_form(page, f"{form_server}/job.html")  # follows the "Apply now" link, not the search form
-        assert page.url.endswith("/apply.html")
-        assert page.evaluate("() => window.__searched === true") is False
-        fields = runner.collect(page)
-        plan = plan_fill(fields, PROFILE, ANSWERS, str(pdf), None)
-        filled, failed = runner.apply_plan(page, plan)
+        page.goto(f"{form_server}/apply.html")
+        plan = plan_fill(fields_of(page), PROFILE, ANSWERS, str(pdf), None)
+        _, failed = hands.carry_out(page, plan)
         got = page.evaluate("""() => ({
             first: first_name.value, last: last_name.value, email: email.value, phone: phone.value, li: li.value,
             auth: auth.value, spon: document.querySelector('input[name=spon]:checked')?.parentElement.textContent.trim(),
@@ -158,7 +157,7 @@ def test_browser_fills_form_and_never_submits(form_server, tmp_path):
 
 
 @pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
-def test_multi_step_form_behind_apply_sign_in_and_custom_dropdowns(form_server, tmp_path):
+def test_multi_step_form_behind_apply_sign_in_and_custom_dropdowns(form_server, tmp_path, monkeypatch):
     """A Workday-shaped site: the Apply button appears late, then "Apply Manually", a sign-in step, and a form in
     steps whose dropdowns are buttons and type-to-search boxes. The test signs in and moves to the next step itself,
     as you would; the helper fills each step as it appears and never signs in, moves on or submits."""
@@ -167,27 +166,30 @@ def test_multi_step_form_behind_apply_sign_in_and_custom_dropdowns(form_server, 
 
     pdf = tmp_path / "cv.pdf"
     pdf.write_bytes(b"%PDF-1.4 fake")
-    payload = {"profile": {**PROFILE, "how_heard": "LinkedIn"}, "answers": ANSWERS, "resume_pdf": str(pdf), "cover_letter": None}
-    result = {"ok": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [], "url": "", "error": None}
+    monkeypatch.setattr(job_pages, "PLATFORMS", ("127.0.0.1",))  # the test server is the hiring platform here
+    payload = {"url": f"{form_server}/workday.html", "company": "Fiserv", "role": "Technology Analyst Trainee",
+               "profile": {**PROFILE, "how_heard": "LinkedIn"}, "answers": ANSWERS, "resume_pdf": str(pdf), "cover_letter": None}
+    result = runner.new_result(payload["url"])
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
-        page = runner._goto_form(browser.new_page(), f"{form_server}/workday.html")  # waits for Apply, then Apply Manually
-        assert runner.signing_in(page)
-        filler = runner.Filler(payload, result, lambda: None)
-        filler.settle(page)
+        ctx = browser.new_context()
+        page, helper = ctx.new_page(), runner.Helper(payload, result, lambda: None)
+        helper.start(page)
+        helper.settle(ctx)  # waits for Apply, then Apply Manually
         assert page.input_value("#user") == "" and result["filled"] == 0  # sign-in pages are yours
+        assert result["state"] == "waiting" and "Sign in" in result["note"]
 
         page.click("#signin")  # you sign in
-        filler.settle(page)
+        helper.settle(ctx)
         step1 = page.evaluate("() => ({first: first.value, last: last.value, country: country.textContent, "
                               "phone: document.getElementById('phone')?.value})")
         assert step1 == {"first": "Kush", "last": "Sharma", "country": "India", "phone": "+91 98765 43210"}  # phone appeared after the country
         page.fill("#phone", "")  # you clear a field: it stays cleared
-        filler.settle(page)
+        helper.settle(ctx)
         assert page.input_value("#phone") == ""
 
         page.click("#next")  # you click Save and Continue
-        filler.settle(page)
+        helper.settle(ctx)
         step2 = page.evaluate("() => ({spon: spon.textContent, heard: document.getElementById('heard-value').value, "
                               "files: cv.files.length, steps: window.__steps, submitted: window.__submitted})")
         browser.close()
@@ -204,13 +206,16 @@ def test_planner_chooses_from_custom_dropdowns_and_skips_unpicked_placeholders()
 
 
 @pytest.mark.skipif(not BROWSER, reason="set JT_TEST_BROWSER to a Chrome/Edge executable to run browser tests")
-def test_runner_end_to_end_writes_result(form_server, tmp_path):
-    payload = {"url": f"{form_server}/job.html", "profile": PROFILE, "answers": ANSWERS, "resume_pdf": None, "cover_letter": None,
+def test_runner_end_to_end_writes_result(form_server, tmp_path, monkeypatch):
+    monkeypatch.setattr(job_pages, "PLATFORMS", ("127.0.0.1",))
+    payload = {"url": f"{form_server}/job.html", "company": "Acme", "role": "Software Engineer", "profile": PROFILE, "answers": ANSWERS,
+               "resume_pdf": None, "cover_letter": None,
                "result_path": str(tmp_path / "result.json"), "profile_dir": str(tmp_path / "profile"), "headless": True,
                "executable_path": BROWSER, "browser_args": ["--no-sandbox"]}
     result = run(payload, wait_for_close=False)
     assert result["ok"] and result["filled"] >= 6 and "Resume/CV *" in result["needs_input"]
-    assert json.loads((tmp_path / "result.json").read_text())["filled"] == result["filled"]
+    assert result["url"].endswith("/apply.html")  # it followed the "Apply now" link, not the search form
+    assert json.loads((tmp_path / "result.json").read_text()) == result and result["state"] == "ended"
     blocked = run({**payload, "url": "https://www.linkedin.com/jobs/view/1"}, wait_for_close=False)
     assert not blocked["ok"] and "doesn't allow" in blocked["error"]
 
@@ -226,10 +231,10 @@ def test_search_box_inside_a_form_is_opened_without_submitting_it(form_server):
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
         page = browser.new_page()
         page.goto(f"{form_server}/search.html")
-        runner._choose(page.main_frame, page.locator("#heard"), "LinkedIn", "how_heard")
+        hands.choose(page.main_frame, page.locator("#heard"), "LinkedIn", "how_heard")
         got = page.evaluate("() => ({heard: document.getElementById('heard-value').value, submitted: window.__submitted})")
-        with pytest.raises(runner.WouldSubmit):  # its dropdown is a submit button: not clicked, left for you
-            runner._choose(page.main_frame, page.locator("#country"), "India", "country")
+        with pytest.raises(hands.WouldSubmit):  # its dropdown is a submit button: not clicked, left for you
+            hands.choose(page.main_frame, page.locator("#country"), "India", "country")
         still = page.evaluate("() => window.__submitted")
         browser.close()
     assert got == {"heard": "LinkedIn", "submitted": False} and still is False
@@ -245,5 +250,5 @@ def test_typed_text_never_carries_a_line_break():
     class Page:
         keyboard = Keyboard()
 
-    runner._type(Page(), "Line one\r\nLine two\n")
+    hands.type_text(Page(), "Line one\r\nLine two\n")
     assert typed == ["Line one Line two "]

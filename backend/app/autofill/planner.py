@@ -69,6 +69,8 @@ class FieldInfo:
     group: str | None = None
     option_label: str = ""
     value: str = ""
+    box: int = 0  # the form or dialog it's in, numbered as they come; 0 when it's in none
+    place: str = ""  # what that calls itself ("Subscribe to our newsletter"), or the text around a field that's in none
 
 
 @dataclass

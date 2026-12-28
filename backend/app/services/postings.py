@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from .. import ai_models as M
 from .. import prompts as P
 from ..clock import utcnow
+from ..job_pages import same_link
 from ..llm import LLM, LLMError
 from ..models import Application, JobPosting, StatedPay, Status, User
 from ..pipeline import guess_role_type, new_application
@@ -54,26 +55,6 @@ def url_key(url: str | None) -> str | None:
     ids = sorted(f"{k.lower()}={v}" for k, v in parse_qsl(query) if k.lower() in _JOB_ID_PARAMS and v)
     key = re.sub(r"^https?://(www\.)?", "", base).rstrip("/").lower()
     return ((key + "?" + "&".join(ids)) if ids else key)[:500] or None
-
-
-# Parts of a link that only say where you came from.
-_TRACKING = re.compile(
-    r"^(?:utm_\w+|gclid|fbclid|msclkid|mc_[ce]id|_hs\w+|trk\w*|tracking\w*|ref(?:id|errer)?|src|source|gh_src|lever-\w+)$", re.I)
-
-
-def _whole_link(url: str) -> tuple[str, list[tuple[str, str]], str]:
-    parts = urlsplit(url)
-    page = f"{(parts.hostname or '').removeprefix('www.')}{parts.path}".rstrip("/").lower()
-    query = sorted((k.lower(), v) for k, v in parse_qsl(parts.query) if not _TRACKING.match(k))
-    inside = parts.fragment if re.search(r"[/\d]", parts.fragment) else ""  # "#/jobs/12" is a page, "#apply" a spot on one
-    return page, query, inside
-
-
-def same_link(a: str | None, b: str | None) -> bool:
-    """Whether two links open the same page, whatever tracking they carry. For links you paste, which can come from any
-    site: url_key keeps only the job-id parameters it knows, so two jobs on a site that names them another way (Taleo's
-    ?job=, a page after the #) would look like one."""
-    return bool(a and b) and _whole_link(a or "") == _whole_link(b or "")
 
 
 def role_key(company: str | None, title: str | None) -> tuple[str, str]:
