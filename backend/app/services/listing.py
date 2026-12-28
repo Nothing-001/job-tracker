@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from typing import Literal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from ..models import JobPosting, User
 from ..user_settings import Preferences
 from .filters import fits_search, is_unverified, left_out, origin_of
 from .matching import awaits_review, display_score
 from .pay import yearly_inr
+from .same import COPY
 
 Row = tuple[JobPosting, float]  # a job and its score
 Origin = Literal["company", "alerts", "boards"]  # filters.origin_of
@@ -33,8 +34,9 @@ class Tab:
 def on_tab(db: Session, user: User, prefs: Preferences, status: str = "new", q: str | None = None) -> Tab:
     """Every job on a tab with its score, best match first. status: a stored status ("new", "saved", "added",
     "dismissed"), "closed" (taken down, wherever you'd put it, except ones you dismissed), "unverified" (new, but no
-    check has confirmed it lately) or "all"."""
-    stmt = select(JobPosting).where(JobPosting.user_id == user.id)
+    check has confirmed it lately) or "all". A job is there once, however many sites list it (same.py), and q finds it by what
+    any of them says."""
+    stmt = select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.status != COPY)
     if status == "closed":
         stmt = stmt.where(JobPosting.closed_at.is_not(None), JobPosting.status.not_in(("dismissed", "expired")))
     elif status != "all":
@@ -42,8 +44,9 @@ def on_tab(db: Session, user: User, prefs: Preferences, status: str = "new", q: 
         if status in ("new", "unverified"):
             stmt = stmt.where(JobPosting.closed_at.is_(None))
     if q and q.strip():
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(JobPosting.title.ilike(like) | JobPosting.company.ilike(like) | JobPosting.location.ilike(like))
+        like, copy = f"%{q.strip()}%", aliased(JobPosting)
+        found, elsewhere = (p.title.ilike(like) | p.company.ilike(like) | p.location.ilike(like) for p in (JobPosting, copy))
+        stmt = stmt.where(found | JobPosting.id.in_(select(copy.same_as).where(copy.status == COPY, elsewhere)))
     jobs = list(db.scalars(stmt))
     hidden: list[tuple[JobPosting, str]] = []
     if status in ("new", "unverified"):  # these follow your current settings: jobs that no longer fit them drop off

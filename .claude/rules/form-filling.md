@@ -1,0 +1,38 @@
+---
+paths:
+  - "backend/app/autofill/**"
+  - "backend/app/{job_pages,blocked_sites}.py"
+  - "backend/app/services/originals.py"
+  - "backend/tests/{made_up_web,test_apply,test_job_pages,test_reach_the_form}.py"
+---
+
+# From a job's link to its form
+
+What was measured, and what each site's terms say, is in `docs/project-log.md` (28 Dec 2026).
+
+- **Whose page it is decides everything** (`job_pages.py`): `takes_applications` is true for the company's own site, by the name
+  somebody had to register, and for the hiring platforms in `PLATFORMS`. Only there does the helper press buttons and fill a form in
+  steps. On any other page it opens links, points at buttons, and fills only a form that asks for name, contact and resume. A new
+  platform is one name in that list.
+- **Two lists of sites to stay off** (`blocked_sites.py`): `NO_FETCH` is never opened; `HANDS_OFF` is opened for Kush, and nothing is
+  read, pressed or filled there. Read a site's terms before the app reads its pages, and put it on the list if they say no. A job
+  board in `job_boards.py` must be on one of the two (`test_job_pages.py`).
+- **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
+  application? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks in a row agree. `_yours`
+  hands over to Kush; it leads again on another page that's about this job.
+- **Filling** (`forms.application`): fields are judged by the form or dialog they're in. Boxes that showed before Apply was pressed are
+  never the application. A frame's address is read together with its fields: one that's blank now can be an advert's a moment later.
+- **On the company's page Apply is pressed, not opened**: D. E. Shaw answers "session timed out" and HCLTech its home page when only the
+  address behind the button is opened. That address is the fallback, once a press did nothing and no page is on its way (Siemens
+  takes half a minute). On a listing it's the other way round: links are opened, which avoids adverts and new tabs.
+- **Where one press can be the whole application, it's Kush's**: "Easy apply" and "Quick apply", an Apply that belongs to a form, any
+  button on a listing, and Superset (his placement cell, where he's signed in; not known what its Apply does).
+- **Everything goes through `hands.py`**: it never presses something that would submit a form, and sends no real Enter. A cookie notice
+  gets a "no"; a bare "Decline" only when it stands in a small notice about cookies, because a job's privacy statement has one too.
+- **One window at a time** can use the browser profile he's signed in with. A second one ends with that reason, and the card shows it.
+- **What the app shows** is the result file: `state` (looking, waiting, filled, ended) and `note`, in words for Kush.
+- **The company's own posting** (`services/originals.py`) becomes the job's `twin_url`. Never loosen `way_to_posting` or
+  `closing._twin`: a wrong link sends Kush, and the checks that close jobs, to another job. When in doubt they answer None.
+- **Trying it on real sites:** replace `hands.carry_out`, so nothing is typed or uploaded, open each page once, and leave out Workday,
+  SmartRecruiters, Rippling and Himalayas: they answered a headless browser with a bot check on 28 Dec. Tests use a made-up web in
+  which every site has a name of its own (`tests/made_up_web.py`); a new trap goes in there first.

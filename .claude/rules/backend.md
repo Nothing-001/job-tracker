@@ -7,8 +7,8 @@ paths:
 
 # The server
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0013`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0013 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0014`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0014 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.

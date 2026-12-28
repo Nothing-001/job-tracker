@@ -41,6 +41,7 @@ from .background import Turns
 from .filters import canon_place, city_match, company_source
 from .fit import over_level, stated_years
 from .matching import capped, job_for_ai, pref_text, resume_text_for, role_token_sets
+from .same import COPY
 
 log = logging.getLogger("uvicorn.error")
 GOOD, MAYBE, NO = 2, 1, 0
@@ -339,7 +340,7 @@ def next_to_rate(db: Session, user: User, skip: set[int]) -> JobPosting | None:
     done = db.scalar(select(func.count()).where(JobPosting.user_id == user.id, JobPosting.label.is_not(None))) or 0
     score = func.coalesce(JobPosting.rank_score, JobPosting.keyword_score).label("score")  # a rank score of 0 counts
     rows = db.execute(select(JobPosting.id, score).where(
-        JobPosting.user_id == user.id, JobPosting.label.is_(None), JobPosting.status != "expired")).all()
+        JobPosting.user_id == user.id, JobPosting.label.is_(None), JobPosting.status.not_in(("expired", COPY)))).all()
     rows = [r for r in rows if r.id not in skip]
     if not rows:
         return None

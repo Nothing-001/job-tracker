@@ -23,8 +23,8 @@ from .base import (
     SearchTerms,
     SlowDown,
     _title,
-    blocked_host,
     kind_of,
+    never_read,
     site_host,
 )
 from .breezy import fetch_breezy
@@ -220,7 +220,7 @@ def _from_link(url: str) -> str:
     for kind, p in PLATFORMS.items():
         if (key := p.board(link)) is not None:
             return _token(kind, key)
-    if blocked_host(link.host):
+    if never_read(link.host):
         raise ValueError(f"{link.host} can't be read automatically; turn on its job-alert emails instead.")
     raise ValueError(
         f"Couldn't tell which hiring platform {link.host} uses. Open a job on that site and paste the link of the "
@@ -253,6 +253,14 @@ def parse_source(text: str) -> str:
     if not _SLUG.match(slug):
         raise ValueError(f"'{s}' isn't a careers link or company name.")
     return f"auto:{slug}"
+
+
+def site_of(url: str) -> str:
+    """The source a job's own page belongs to; "page" for a careers site the app has no reader for: the page itself is asked."""
+    try:
+        return parse_source(url)
+    except ValueError:
+        return "page"
 
 
 def board_label(token: str) -> str:

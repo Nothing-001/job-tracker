@@ -90,9 +90,12 @@ def ld_location(info: dict) -> str | None:
 def radancy_details(url: str) -> dict:
     with client() as c:
         r = c.get(url, headers=PAGE_HEADERS)
-    if r.status_code >= 300:
-        return {}
-    info = job_posting_ld(r.text) or {}
+    return ld_details(r.text) if r.status_code < 300 else {}
+
+
+def ld_details(html: str) -> dict:
+    """What a job's page says about it in that block."""
+    info = job_posting_ld(html) or {}
     return {
         "title": _text(info.get("title")) or None,
         "description": _text(info.get("description")),

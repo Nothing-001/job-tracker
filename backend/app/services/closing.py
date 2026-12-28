@@ -7,8 +7,9 @@ independent signals agree.
 - Full listings with no lookup (Ashby, Workable): missing from three listings in a row.
 - Sites the app searches (Workday, Oracle, Eightfold, SmartRecruiters), whose results can leave an open job out:
   missing from two listings, then "not found" from two lookups on different checks.
-- Jobs looked up on their own, whatever any listing shows: ones you imported from a link (on a site the app reads,
-  or any other careers page that states its jobs' details the way Google for Jobs reads them) and Himalayas'
+- Jobs looked up on their own, whatever any listing shows: ones you imported from a link, or that Google lists by the
+  company's own page (on a site the app reads, or any other careers page that states its jobs' details the way Google
+  for Jobs reads them), and Himalayas'
   remote jobs, whose search results change daily: two "not found" lookups on different checks.
 
 A site that can't be read (it failed, was cut short, or listed suspiciously little) shows nothing missing, but its
@@ -23,10 +24,11 @@ open" is never overruled, not even one you give while the check is asking. The r
 Lookups go where they can help. Only jobs you can see are looked up: a stored job your settings leave out waits until
 it fits them again. And a site whose lookups all came back unclear is asked about one job a check until it answers.
 
-Jobs from alert emails (LinkedIn and the like) are never looked up on those sites: the app finds the same job on the
-company's own careers site (its twin), first among what that site listed, then by asking the site's own search for
-the title, and follows the twin instead. LinkedIn, Naukri, Indeed and Glassdoor pages are never fetched. Any job can
-also be marked closed by hand, which, unlike Dismiss, says nothing about whether you'd like it.
+Jobs from alert emails (LinkedIn and the like), and ones that Google lists by the page of a job board or a job blog, are never
+looked up there: the app finds the same job on the company's own careers site (its twin), first among what that site listed,
+then by asking the site's own search for the title, and follows the twin instead. Opening such a job can find it too
+(originals.py). LinkedIn, Naukri, Indeed and Glassdoor pages are never fetched. Any job can also be marked closed by hand,
+which, unlike Dismiss, says nothing about whether you'd like it.
 """
 
 import logging
@@ -43,11 +45,12 @@ from sqlalchemy.orm import Session
 
 from ..clock import utcnow
 from ..config import get_settings
+from ..job_pages import takes_applications
 from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences, preferences_of
 from .fetching import SourceResult
-from .filters import fits_settings
+from .filters import cities_in, fits_settings, listed_on, origin_of
 from .postings import dedupe_key, url_key
 from .sources import (
     BAD_DATA,
@@ -56,13 +59,13 @@ from .sources import (
     SEARCHABLE,
     DiscoveryError,
     RawPosting,
-    blocked_host,
     find_by_title,
     in_lanes,
     kind_of,
     lookup_resting,
-    parse_source,
+    never_read,
     polite,
+    site_of,
     still_open,
 )
 
@@ -134,6 +137,9 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
     want = norm_text(p.title)
     if not want:
         return None
+    # Where both name their cities and share none, it's the same title in another office.
+    here = cities_in(p.location)
+    raws = [r for r in raws if not here or not (there := cities_in(r.location)) or here & there]
     same = [r for r in raws if norm_text(r.title) == want]
     if not same and len(want.split()) >= 6:
         w = set(want.split())
@@ -145,18 +151,20 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
     return same[0] if len(same) == 1 else None
 
 
+def _by_link(p: JobPosting) -> bool:
+    """Known by its link: a job you imported, or one that a search found on the company's own site."""
+    return p.source == "manual" or (origin_of(p.source) == "boards" and takes_applications(p.url, p.company))
+
+
 def where_to_ask(p: JobPosting) -> tuple[str, str | None, str | None] | None:
-    """Where a job's state is read: its twin, the site an imported link is on, or its own source."""
+    """Where a job's state is read: its twin, the site its link is on, or its own source."""
     if p.twin_url and p.twin_source:
         return p.twin_source, p.twin_url, None
-    if p.source == "manual":
+    if _by_link(p):
         host = (urlsplit(p.url or "").hostname or "").lower()
-        if not host or blocked_host(host):
+        if not host or never_read(host):
             return None
-        try:
-            token = parse_source(p.url or "")
-        except ValueError:
-            token = "page"  # a careers site the app has no reader for: the job's own page
+        token = site_of(p.url or "")
         return (token, p.url, None) if kind_of(token) in CHECKS or kind_of(token) in LISTED_ONLY else None
     return p.source, p.url, p.external_id
 
@@ -202,6 +210,11 @@ class _Ask:
     def site(self) -> str:
         return _site(self.url, self.src)
 
+    @property
+    def board(self) -> str:
+        """What the brake counts it with: the jobs of its source, or for a page that's looked up by itself, of its site."""
+        return self.site if self.src == "page" else self.src
+
 
 # ------------------------------------------------------------------ what this check's sources listed
 @dataclass
@@ -245,14 +258,16 @@ def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
     return out
 
 
-# ------------------------------------------------------------------ alert jobs: the same job on the company's own site
+# ------------------------------------------------------------------ jobs found elsewhere: the same job on the company's own site
 def _without_twin(db: Session, user: User) -> list[JobPosting]:
-    """Open jobs from alert emails that aren't matched to a job on their company's own site yet."""
+    """Open jobs from alert emails, and from pages that only list them, that aren't matched to a job on their company's own site
+    yet."""
     rows = db.scalars(select(JobPosting).where(
         JobPosting.user_id == user.id, JobPosting.status.in_(ACTIVE), JobPosting.closed_at.is_(None),
-        JobPosting.twin_url.is_(None), or_(JobPosting.source.startswith("alert:"), JobPosting.source == "email"),
+        JobPosting.twin_url.is_(None), or_(JobPosting.source.startswith("alert:"), JobPosting.source.not_like("%:%")),
     ))
-    return [p for p in rows if p.twin_url is None]  # one matched a moment ago isn't saved yet
+    # One matched a moment ago isn't saved yet.
+    return [p for p in rows if p.twin_url is None and (origin_of(p.source) == "alerts" or listed_on(p))]
 
 
 def _match_twins(db: Session, user: User, seen: _Listed, now: datetime, finder: Finder, progress: Progress | None) -> int:
@@ -301,8 +316,10 @@ def _judge(p: JobPosting, ask: _Ask, seen: _Listed, now: datetime) -> _Ask | Lit
         ask.confirm = True
         due = now - p.closed_at >= CONFIRM and (p.checked_at or p.closed_at) <= p.closed_at
         return ask if kind in CHECKS and due else None
-    on_its_own = p.source == "manual" or kind in LOOKUP_ONLY
-    if ask.src not in seen.keys and not on_its_own and ask.src not in seen.attempted:
+    elsewhere = ask.src not in seen.keys and ask.src not in seen.attempted
+    # Its twin can be on a site that isn't one of yours: found through a page that lists the job (originals.py).
+    on_its_own = _by_link(p) or kind in LOOKUP_ONLY or (elsewhere and p.twin_url is not None)
+    if elsewhere and not on_its_own:
         return None  # not one of this check's sources any more
     missing = seen.shows_missing(ask.src)
     if missing:
@@ -357,13 +374,13 @@ class _Tracker:
             ask = _Ask(p, *followed)
             self.sites.add(ask.site)
             if not p.closed_at:
-                self.active[ask.src] += 1
+                self.active[ask.board] += 1
             if self.seen.has(p, ask.src, ask.url):
                 self.reopened += _open(p, self.now)
                 continue
             verdict = _judge(p, ask, self.seen, self.now)
             if verdict == "close":
-                self.to_close.setdefault(ask.src, []).append(p)
+                self.to_close.setdefault(ask.board, []).append(p)
             elif verdict is not None:
                 asks.append(verdict)
         return asks
@@ -397,7 +414,7 @@ class _Tracker:
                 a.p.gone = (a.p.gone or 0) + 1
                 # a full listing already agreed it's missing; otherwise it takes a second "not found" another day
                 if a.agreed or a.p.gone >= GONE_TWICE:
-                    self.to_close.setdefault(a.src, []).append(a.p)
+                    self.to_close.setdefault(a.board, []).append(a.p)
         for kind, t in self.tally.items():
             if t.total() >= 5 and t["unclear"] == t.total():
                 log.warning("Closed-job check: none of %d lookups on %s gave a clear answer; the site may be refusing "

@@ -25,6 +25,16 @@ export interface GoogleCheck {
 /** Where a posting came from: a company's own careers site, a job-alert email, or a job board or feed. */
 export type Origin = 'company' | 'alerts' | 'boards'
 
+/** The same job on another site. */
+export interface OtherListing {
+  id: number
+  title: string
+  location: string | null
+  url: string | null
+  site: string // "shine.com"
+  pay: Pay | null // what it says the job pays, if it does
+}
+
 export interface Posting {
   id: number
   source: string
@@ -67,8 +77,16 @@ export interface Posting {
   unverified_days: number
   /** Tracking all of India: the job is in a place that isn't one of your cities, so it scores lower. */
   outside_cities: boolean
-  /** A job from an alert email (LinkedIn...): the same job on the company's own site, which the checks follow. */
+  /** A job from an alert email or a page that only lists it: the same job on the company's own site, which checks follow. */
   twin_url: string | null
+  /** The site of that page: "freshershunt.in". */
+  listed_on: string | null
+  /** The company's own posting isn't known, and that page may have the way there: api.findOriginal(id) reads it. */
+  can_find_own: boolean
+  /** Its own site answered that it isn't there. It's closed once that's the answer again on another day. */
+  said_gone: boolean
+  /** Where else it's listed: this is one card for them all. */
+  also_listed: OtherListing[]
 }
 
 /** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */
@@ -135,6 +153,9 @@ export const jobsApi = {
   posting: (id: number) => get<Posting>(`/api/jobs/${id}`),
   /** For a job stored without its description: read it from the job's own site, now that it's opened. */
   readDescription: (id: number) => post<Posting>(`/api/jobs/${id}/description`),
+  findOriginal: (id: number) => post<Posting>(`/api/jobs/${id}/original`),
+  /** One of a job's other listings is another job: it gets a card of its own, and keeps it. */
+  setApart: (listing: number) => post<Posting>(`/api/jobs/${listing}/apart`),
   refreshJobs: () => post<RefreshStatus>('/api/jobs/refresh'),
   refreshStatus: () => get<RefreshStatus>('/api/jobs/refresh'),
   reviewJobs: (limit = 12) => post<RefreshStatus>(`/api/jobs/review?limit=${limit}`),

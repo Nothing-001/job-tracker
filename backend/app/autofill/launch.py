@@ -1,21 +1,22 @@
 """Open the form-filling browser for an application, in a process of its own (python -m app.autofill), and read back
-what it did. The hand-over is a file: what to fill in goes one way, the result comes back the other."""
+how it's going. The hand-over is a file: what to fill in goes one way, the result comes back the other, written anew each
+time something changes."""
 
 import json
 import secrets
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import browser
-from ..blocked_sites import blocked_host
+from ..blocked_sites import blocked_host, hands_off
 from ..config import get_settings
 from ..errors import Invalid, Problem
-from ..models import AIOutput, Application, ResumeVersion, User
+from ..job_pages import host_of, takes_applications
+from ..models import AIOutput, Application, JobPosting, ResumeVersion, User
 from ..pipeline import log_event
 from ..services import files
 from ..user_settings import Profile, answers_of, profile_of
@@ -27,23 +28,45 @@ def _result_file(app: Application) -> Path:
     return files.folder(app.user_id, "autofill") / f"{app.id}-result.json"
 
 
-def start(db: Session, user: User, app: Application, resume: ResumeVersion | None) -> list[str]:
-    """Open the job's form and fill it in. Returns what's missing, so you know what you'll have to add yourself."""
+def _own_posting(db: Session, app: Application) -> str | None:
+    """The job on the company's own site, when its link leads to a page that only lists it and a check has found it since. A link
+    you've put there yourself is the one to open."""
+    if takes_applications(app.job_url, app.company):
+        return None
+    return db.scalar(select(JobPosting.twin_url).where(
+        JobPosting.application_id == app.id, JobPosting.url == app.job_url, JobPosting.twin_url.is_not(None)).limit(1))
+
+
+def start(db: Session, user: User, app: Application, resume: ResumeVersion | None) -> tuple[str, list[str]]:
+    """Open the job in a browser window that finds the way to its form and fills it in. Returns what to expect, and what's
+    missing, so you know what you'll have to add yourself."""
     if not app.job_url:
         raise Invalid("Add the job posting link to this application first (Edit → Job URL).")
-    if blocked_host(urlsplit(app.job_url).hostname):
+    url = _own_posting(db, app) or app.job_url
+    if blocked_host(host_of(url)):
         raise Invalid(
             "LinkedIn, Naukri, Indeed and Glassdoor don't allow automated form filling, and accounts that use it can "
-            "get restricted. Apply there yourself; the tracker still picks up their emails.")
+            "get restricted. Open the job there yourself. If its Apply button leads to the company's own site, put that link "
+            "here (Edit → Job URL), and that form can be filled.")
     if not browser.installed():
         raise Invalid("Playwright isn't installed: run  .venv\\Scripts\\python -m pip install playwright")
     pdf = files.pdf_to_send(resume) if resume else None
     profile = profile_of(db, user)
     _result_file(app).unlink(missing_ok=True)
-    _open_browser(app, _hand_over(db, user, app, profile, pdf))
-    log_event(app, "autofill", "Opened the application form in a browser and filled it in")
+    _open_browser(app, _hand_over(db, user, app, url, profile, pdf))
+    log_event(app, "autofill", f"Opened {host_of(url)} in a browser window to fill in the application form")
     db.commit()
-    return _missing(profile, pdf)
+    return _what_to_expect(url, app.company), _missing(profile, pdf)
+
+
+def _what_to_expect(url: str, company: str) -> str:
+    host = host_of(url)
+    if hands_off(host):
+        return (f"A browser window is opening at {host}. Its terms don't allow automated tools, so press Apply there yourself: "
+                f"the form is filled in once you're on {company}'s own site.")
+    if not takes_applications(url, company):
+        return f"A browser window is opening. {host} only lists this job, so Job Tracker goes on from there to {company}'s own page."
+    return "A browser window is opening. Job Tracker goes from the job's page to the application form there, and fills it in."
 
 
 def _missing(profile: Profile, pdf: Path | None) -> list[str]:
@@ -55,7 +78,7 @@ def _missing(profile: Profile, pdf: Path | None) -> list[str]:
     return out
 
 
-def _hand_over(db: Session, user: User, app: Application, profile: Profile, pdf: Path | None) -> dict:
+def _hand_over(db: Session, user: User, app: Application, url: str, profile: Profile, pdf: Path | None) -> dict:
     """Everything the browser needs: your profile, your saved answers and what the AI wrote for this application."""
     s = get_settings()
     written = db.scalars(select(AIOutput).where(AIOutput.application_id == app.id).order_by(AIOutput.id.desc())).all()
@@ -65,7 +88,9 @@ def _hand_over(db: Session, user: User, app: Application, profile: Profile, pdf:
         for o in written if o.kind == "screening_answer" and o.input.get("question") and o.output.get("answer")
     ]
     return {
-        "url": app.job_url,
+        "url": url,
+        "company": app.company,  # whose site is trusted with your details, and
+        "role": app.role,  # which of the jobs on a page is this one
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,
         "resume_pdf": str(pdf) if pdf else None,
@@ -95,8 +120,9 @@ def _open_browser(app: Application, payload: dict) -> None:
 
 
 def result(app: Application) -> dict:
-    """What the browser filled in and what it left for you, once it's done."""
+    """What the browser is doing, what it filled in and what it left for you: from when it opens until you close the window
+    ("ended"). "none" before that."""
     try:
-        return {"status": "done", **json.loads(_result_file(app).read_text(encoding="utf-8"))}
+        return json.loads(_result_file(app).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"status": "none"}
+        return {"state": "none"}

@@ -2,7 +2,7 @@
 paths:
   - "backend/app/services/sources/**"
   - "backend/app/services/{catalog,catalog_boards,catalog_yc,closing,discovery,fetching,filters,fit,google_match,job_boards}.py"
-  - "backend/app/services/{listing,posting_view,postings,ranking,registry,robots,source_labels,source_status,texts}.py"
+  - "backend/app/services/{listing,originals,posting_view,postings,ranking,registry,robots,same,source_labels,source_status,texts}.py"
   - "backend/app/{blocked_sites,check_sources}.py"
 ---
 
@@ -20,22 +20,35 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page, what its
   links look like, and its listing kind ("full" or "search"), which also sets the closing rules. A new platform is one
   row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
-- **One job, many sources** (`postings.PostingIndex`): a job is stored once, by link (job-id query parameters kept)
-  or company + title + place. Other sources that list it go in `also_on`; a closed job's same company + title coming
-  back sets `repost_of`.
+- **One job, many sources** (`postings.PostingIndex`): a posting is stored once, by link (job-id query parameters kept) or
+  company + title + place; where a search links to the company's own posting, the link counts as well (`key_of`). So of two
+  openings on a company's own list with the same title and place only one is stored: known, and older than #87. Other
+  sources that list it go in `also_on`; a closed job's same company + title coming back sets `repost_of`.
+- **One card for a job** (`services/same.py`, #87): listings that say the same job in other words are stored, and put under one of
+  them: status `copy`, `same_as` the card's id (its own id: Kush said it's another job). `put_together` works it all out anew after
+  every check, alert email and import, so a better rule mends old mistakes; `_give_back` first takes from a card what it had from
+  its copies (`taken`), or they'd prove themselves. A query on `status` must know that copies exist: they're on no tab, and never
+  reviewed, looked up or rated, but finding one again confirms it and its card (`seen_again`). **Rather one job twice than one job
+  less** is Kush's wish: title words, numbers, level and city must agree, a company's own list is taken at its word, a listing that
+  fits two of its openings stays alone, and the text only confirms or contradicts (Qualcomm's Engineer and Associate Engineer
+  share 99% of theirs). Never drop a listing as a duplicate before it's stored: nobody would see the mistake. Before changing a
+  rule, add the pair to `tests/test_one_card.py`, then run it over pairs of openings on one company's own list, which are
+  different by definition (`docs/project-log.md`, 28 Dec). A dismissed job hides what's found of it later, not what stood beside
+  it (`dismissed_at`), and a closed one hides nothing that the company goes on listing.
 - **Reading many things at once** goes through `in_lanes` (`sources/lanes.py`): each server gets up to 3 lanes of its own
   and keeps its own pace, so none stands in line behind another's. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Ashby and Workable: missing 3 times.
   Searched sites (Workday, Oracle, Eightfold, SmartRecruiters): missing twice, then "not found" on 2 different days.
-  Himalayas and imported links are looked up on a timer. A site that can't be read gets its jobs looked up once
+  Himalayas, imported links and jobs that Google lists by the company's own page (`closing._by_link`) are looked up on a timer. A
+  site that can't be read gets its jobs looked up once
   they've gone unseen for 3 days. Brakes: a listing under half its last size, or a check that would close over half
   of a source's jobs, closes nothing. A closed job is looked up again 2 days later. A job page that says "no longer
   accepting applications", "position filled" or "page not found" in its title, headings or opening lines counts as a
   "not found" answer (`closed_by_text` in `sources/lookup.py`). A job no check has confirmed for 10 days
   (`seen_at`, else `fetched_at`: `last_confirmed` in `services/filters.py`) leaves New for Discover's Unverified tab,
-  is tagged from 4 days, and expires at 30; a check that finds it again brings it back. Lookups (40 a check) go only to
+  is tagged from 4 days, and expires at 30; a check that finds it again brings it back (from expired only since #87). Lookups (40 a check) go only to
   jobs the settings show, skip a site that is in a bot-check wait or cool-down (`polite.resting`, each lookup's host in
   `sources/lookup.py` `CHECKS`), and ask a site that gave no clear answer about one job a check until it does (the
   report's `silent`). Per-job lookups live in
@@ -75,9 +88,12 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   (`tests/test_deadlines.py`; add a new one there first). Past it, `not_for_you` keeps the job at 35: Cognizant's drive had closed
   on 9 Dec and stood sixth on his list on the 26th with 80, because the AI isn't told the date. On a company's own list a job seen
   after its day has been given more time. `add_to_board` hands the day to the application's deadline.
-- The same job again (`postings._reworded`, #83): a search names a job's place its own way, so for those sources the same company
-  and title in the same city, or with no city named on one side, is one job. A company's own list is taken at its word, and
-  the opening there that an alert's job was matched to (`twin_url`) is that job, which gets its description from it.
+- A job on a page that only lists it (`filters.listed_on`; 200 of the 226 found through Google on 28 Dec): opening it, or adding it to
+  the pipeline, reads that page once and looks for the company's own posting (`services/originals.py`, `job_pages.way_to_posting`),
+  which becomes its `twin_url`, like an alert job's. A check matches such jobs to what their company's site lists, too
+  (`closing._without_twin`), and follows a twin on a site that isn't one of his by itself. 10 of the first 19 were gone from the
+  company's site while the blog still listed them: the row says "Probably gone" (`gone`), and a second "not found" on another day
+  closes it. Checks don't read those pages: whether they may, for the blogs whose terms allow it, is Kush's to say.
 - **"Still open?" on live sites:** every platform with jobs to compare was checked against the sites' own lists on
   23 Dec: Greenhouse (404 for a job that's gone), Lever (404) and Oracle (an empty list) were read rightly. Two
   weren't until #71, so closed jobs stayed on Kush's list. **Workday** answers a job that was taken down with 403 and

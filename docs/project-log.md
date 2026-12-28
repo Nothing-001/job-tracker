@@ -3,6 +3,75 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 28 Dec 2026: from a job's link to its form
+
+Kush: some listings link to a third-party page with a link to the true posting, and form filling "bugs out" there; it may not work
+either when the link doesn't open the form itself.
+
+- **What was wrong.** The old helper was run on 54 real job pages without filling anything: it reached the form on 11 (Greenhouse, Lever,
+  Ashby, one of four Eightfold sites, Oracle's first step). Causes: cookie notices over the Apply button; "Apply" wordings it
+  didn't know; it gave up after 15 s, also behind a check that Kush could have answered; and search, newsletter and sign-in boxes
+  counted as the form. On freshershunt.in it had typed his email address into the newsletter box, and on freshersbridge.in it
+  pressed another job's Apply.
+- **Now**, on the same pages without the ones that show a check: 19 forms reached, 6 sign-ins left to him (Google, Synopsys, Siemens,
+  HCLTech, Qualcomm, Tata Elxsi), 4 jobs recognised as closed, 3 that lead to iCIMS (its servers couldn't be found that morning).
+  The Cisco job on freshershunt.in ends at Cisco's own form. **Not tried in a real window:** Workday, SmartRecruiters, Rippling and
+  Himalayas, which answered the headless test browser with a check or "access is temporarily restricted".
+- **Where his jobs link to:** of 226 found through Google, 26 to the company or its platform, 105 to a listing that may be read, 78 to
+  one whose terms forbid it, 17 to LinkedIn and the like. Google's own lists of places to apply had no better link in five searches.
+- **The way to the company** was found on 24 of 73 saved pages, never a wrong one; on eight blogs for freshers, on 20 of 23. Of the 19
+  different postings behind them **10 were gone** (two sent on to an error page), 3 open and 6 unclear: Superset asks programs to
+  stay out, and Accenture sent on to its job search.
+- **One Google web search per job** (six tried) found the posting for two. Not built: it costs a search each.
+- **Searches used for this:** 9 on SerpApi and 2 on JSearch, which the app's own counters don't show.
+- **Terms read that day.** They forbid automated tools or scraping: shine.com ("deep-link, page-scrape, robot, spider"), iitjobs.com,
+  xyntara.in, joblaggayi.in, hiredoor.in, goodprofile.in, gravityer.com, olibr.com, jobs.aanasolutions.net, joinsaarthi.com, wantjob.in,
+  mailermen.com, nexisgrow.com. Nothing against it: freshershunt.in, freshersdunia.in, freshersbridge.in, talentd.in, yohire.in,
+  careergemfreshers.org, fresheroffcampus.com, myinternships.in, thejobcompany.co.in (its robots.txt closes /apply/), careersat.tech
+  (within its robots.txt). No terms found: jobinsider.in, techible.io, tradermath.org. robots.txt says no: offcampusjobs4u.com, jobrapido,
+  jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
+- **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
+
+## 28 Dec 2026, later: one row for one job
+
+Kush: "there are some duplicate job postings too, specially from the google search apis; is there any way to handle them while not
+losing actual different jobs".
+
+- **His list that morning:** 2,075 open jobs, 341 of them from Google, job boards and alerts. 255 pairs with at least one of those looked
+  alike; read one by one, about 17 were the same job. Qualcomm's campus jobs took seven rows; now they take four.
+- **What the old rule did** (`postings._reworded`, 26 Dec, gone now): with the same title, it dropped a listing before it was stored. That
+  missed most, because Google's sites word a title their own way ("2027 Campus Hire - Engineer, Software" for "2027 Campus
+  Hire_Engineer_SW"), and one says New Delhi and another Bengaluru of a job whose text names four cities. And it lost real jobs: of
+  the 7 listings on his list it would have dropped, 2 were another opening (Cisco's 2031250 and Barclays' "Software Engineer AI").
+- **Why the text can't decide:** different openings of one company share up to all of it (Qualcomm .99, Silicon Labs and Adobe 1.0), and
+  blogs that write a campus drive up themselves share under .1 with the company's.
+- **Not only Google:** NVIDIA, Micron and PayPal are read from two lists of their own, Workday's and Eightfold's (in case one refuses
+  the app), and Coupang from two Greenhouse boards: 14 of their jobs stood there twice.
+- **Now:** 28 listings under 26 cards on a copy of his list; New went from 769 to 756. None of 22 pairs known to be two jobs was put
+  together. Four pairs that are, or may be, one job stay apart: Barclays' "Software Engineer AI" (half the text differs), Flight
+  Centre and FCM Travel (two names), Fractal's Gen AI data scientist, and two write-ups of Capgemini's Exceller.
+- **Tested on jobs that are different by definition:** 26,394 pairs of openings on one company's own list, with one side as a job blog
+  would have it, without the company's link and number. 43 pairs looked the same with the company's text and 83 without it. (As
+  they are, none does, but only because their numbers differ, which comes before anything else.) A made-up blog page about one of
+  1,869 openings went to the right card 3,568 times of 3,738 and stayed alone the other 170 times. About an opening the app
+  doesn't have, it landed on one of the same name in up to 90 of 1,869 cases (52 with the text, but a check gives a blog's row the
+  company's opening of that title and city before the text is looked at: `closing._twin`). It's still there, under "1 more
+  listing", and can be taken out.
+- **Known, and left as it is:** two openings on a company's own list with the same title and the same place share one key
+  (`dedupe_key`), so only the first is stored. That's from before. A row for each would look like a duplicate, and a job whose address
+  changed would show twice. How many there are isn't known: none among the 18 of Ericsson's that fit his search, and Cisco's site
+  answered with a bot check.
+- **Nothing is dropped:** with all 335 open jobs from Google, boards and alerts taken off a copy, one check that found them again stored
+  334, 13 of them on another's card. The last is in San Francisco.
+- **Three checks in a row** on a copy, in which every site listed the same again: nothing new, and no card changed after the first.
+- **A review found two ways a job could still vanish**, which none of the measurements went through: that old rule, and a job that a
+  company's second list still has, behind the closed one of its first list. Both are tests now.
+- **Google's jobs that link straight to the company** (26 of 226) were never looked up, because a search can't be asked. Their link can.
+- **Found on the way:** a job that had expired stayed hidden when its site listed it again (Gartner's Business Analyst, 27 Dec).
+- **"Why does some of it work only on localhost?"** Only **Fill application** does, because its window opens on the laptop; the API docs
+  and sign-ups are closed through the link on purpose. The README still said so of connecting Gmail, which has worked
+  through the link since #2.
+
 ## 27 Dec 2026: how Claude Code is set up here
 
 Kush asked to learn harness engineering and to have it applied to his Claude Code. What was tried and measured, with Claude

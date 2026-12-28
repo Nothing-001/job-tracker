@@ -1,305 +1,70 @@
-"""Drive a real browser with Playwright: reach the application form, fill it per the plan, highlight what's left.
+"""Drive a real browser with Playwright: find the way to the application form, fill it in, and hand over to you.
 
-Many sites don't show the form on the job's own page. The helper waits for the page to finish drawing, clicks an
-"Apply" link or button (and Workday's "Apply Manually"), and follows a new tab if the site opens one. While the
-window is open it keeps watching: each time new fields appear (the next step of a multi-step form, a section that
-opens after you pick a country, the form after you sign in) it fills those, and only those. A field you cleared is
-never filled again.
+A job's link rarely opens its form. The helper goes there the way you would: past a cookie notice (it says no), through the
+page of a site that only lists the job to the company's own, on through Apply and Workday's Apply Manually, into another tab
+if one opens (way.py says what's next). It fills the application and nothing else (forms.py), each step as you reach it, and
+never a field you've cleared.
 
-Never clicks Next, Continue or Submit, and never touches a sign-in page: when a page asks for a password it waits for
-you to sign in or create the account. The only clicks it makes are on Apply / Apply Manually (never a form's submit
-button) and on the dropdowns it fills, and every click goes through _click_safely, which refuses anything that would
-submit a form (a plain <button> inside a form is a submit button). It never presses a real Enter either (see
-_press): in a text box a browser takes Enter as "submit this form". The browser stays open for you to review and
-submit; closing it ends the run.
-"""
+Where it can't or may not go on, it says so, in the window and on the application's page, and waits for you: at a sign-in, at a
+check whether you're a person, on a site whose terms forbid automated tools, or where no button is clearly this job's. Once
+you've taken that step it goes on by itself.
+
+It never presses Next, Continue or Submit; hands.py sees to that. The browser stays open for you to review and submit; closing it
+ends the run."""
 
 import json
-import re
+import os
 import time
+import traceback
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from ..blocked_sites import blocked_host
-from .planner import PLACEHOLDER_OPTION, FieldInfo, Plan, pick_option, plan_fill
+from ..blocked_sites import blocked_host, hands_off
+from ..job_pages import host_of, is_a_posting, likeness, posting_address, same_link, says_closed, takes_applications
+from . import forms, hands
+from .page import Click, Gist, clicks, fields, gist
+from .planner import PLACEHOLDER_OPTION, FieldInfo, plan_fill
+from .way import Step, next_step
 
-COLLECT_JS = r"""
-() => {
-  const out = [];
-  const clean = t => (t || '').replace(/\s+/g, ' ').trim();
-  const textOf = el => el ? clean(el.innerText || el.textContent) : '';
-  const isVisible = el => {
-    const st = window.getComputedStyle(el);
-    return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && st.visibility !== 'hidden' && st.display !== 'none';
-  };
-  // Native fields, plus custom dropdowns: a button that opens a list (Workday) or a non-input combobox.
-  const els = Array.from(document.querySelectorAll(
-    'input, textarea, select, button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(textarea)'));
-  let i = 0;
-  for (const el of els) {
-    if (el.closest('#jt-banner, [role="listbox"]')) continue;  // our banner; the options of an open list
-    const tag0 = el.tagName.toLowerCase();
-    const listbox = !['input', 'textarea', 'select'].includes(tag0);
-    const tag = listbox ? 'listbox' : tag0;
-    let type = listbox ? 'listbox' :
-      (el.getAttribute('type') || (tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : 'text')).toLowerCase();
-    if (['hidden', 'submit', 'button', 'reset', 'image', 'search', 'password'].includes(type)) continue;
-    if (tag === 'input' && ['text', ''].includes(type) && (el.getAttribute('role') === 'combobox' ||
-        ['list', 'both'].includes(el.getAttribute('aria-autocomplete')) || el.closest('[data-automation-id="multiSelectContainer"]')))
-      type = 'combobox';  // you type, then pick from the list it shows
-    if (!isVisible(el) && type !== 'file') continue;
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
-    let label = '';
-    if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = textOf(l); }
-    if (!label && el.getAttribute('aria-labelledby')) label = el.getAttribute('aria-labelledby').split(/\s+/).map(id => textOf(document.getElementById(id))).join(' ');
-    if (!label && !listbox) label = clean(el.getAttribute('aria-label'));
-    const wrap = el.closest('label');
-    if (!label && wrap) label = textOf(wrap);
-    const box = el.closest('.application-question, .field, .form-group, .form-field, .question, fieldset, li, [data-automation-id^="formField"]');
-    let question = '';
-    if (box) { const q = box.querySelector('legend, .application-label, label, .label, .text'); if (q) question = textOf(q); }
-    if (!label && listbox) label = question || clean(el.getAttribute('aria-label'));
-    if (!label) label = question || clean(el.getAttribute('placeholder'));
-    let optionLabel = '', group = null, options = [];
-    if (type === 'radio' || type === 'checkbox') {
-      optionLabel = label;
-      group = el.name || null;
-      const fs = el.closest('fieldset');
-      const legend = fs ? textOf(fs.querySelector('legend')) : '';
-      label = legend || (question && question !== optionLabel ? question : label);
-    }
-    if (tag === 'select') options = Array.from(el.options).map(o => clean(o.text));
-    el.setAttribute('data-jt-idx', String(i));
-    const required = el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label);
-    let value;
-    if (type === 'checkbox' || type === 'radio') value = el.checked ? 'checked' : '';
-    else if (type === 'file') value = '';
-    else if (listbox) value = textOf(el);  // the chosen option's text, or a placeholder such as "Select One"
-    else value = el.value || '';
-    out.push({idx: i, tag, type, name: el.name || '', id: el.id || '', label: label.slice(0, 300), required, options, group, option_label: optionLabel, value});
-    i++;
-  }
-  return out;
-}
-"""
+PATIENCE = 15.0  # how long a page gets to show its form or a way there: some draw it many seconds after loading
+MOST_STEPS = 8  # from the job's link to its form
+LEADING_EVERY, WATCHING_EVERY = 0.5, 1.5  # seconds between looks, on the way to the form and once it's reached
 
-SIGNING_IN_JS = "() => Array.from(document.querySelectorAll('input[type=password]')).some(e => e.offsetWidth || e.offsetHeight)"
-
-BANNER_JS = r"""
-(info) => {
-  const old = document.getElementById('jt-banner'); if (old) old.remove();
-  const d = document.createElement('div');
-  d.id = 'jt-banner';
-  d.style.cssText = 'position:fixed;z-index:2147483647;left:16px;right:16px;bottom:16px;background:#14161c;color:#fff;' +
-    'padding:14px 18px;border-radius:12px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)';
-  const title = document.createElement('div');
-  title.style.fontWeight = '600';
-  title.textContent = info.title;
-  d.appendChild(title);
-  if (info.note) {
-    const n = document.createElement('div');
-    n.style.marginTop = '4px';
-    n.textContent = info.note;
-    d.appendChild(n);
-  }
-  if (info.needs.length) {
-    const n = document.createElement('div');
-    n.style.marginTop = '4px';
-    n.textContent = 'Needs your input (outlined in orange): ' + info.needs.join(' · ');
-    d.appendChild(n);
-  }
-  const x = document.createElement('button');
-  x.textContent = '×'; x.type = 'button';
-  x.style.cssText = 'position:absolute;top:6px;right:10px;background:none;border:0;color:#fff;font-size:20px;cursor:pointer';
-  x.onclick = () => d.remove();
-  d.appendChild(x);
-  document.body.appendChild(d);
-  for (const idx of info.needIdx) {
-    const el = document.querySelector('[data-jt-idx="' + idx + '"]');
-    if (el) { el.style.outline = '3px solid #f59e0b'; el.style.outlineOffset = '2px'; }
-  }
-}
-"""
-
-# Links and buttons that lead to the form. Never one that submits a form (see _click).
-APPLY_TEXT = re.compile(
-    r"^\s*(apply|apply now|apply online|apply for this (job|position|role)( online)?|start (your |my )?application|"
-    r"i'?m interested)\s*$",
-    re.I,
-)
-# Workday asks how to apply: by hand, so the helper fills the form (not "Autofill with Resume" or "Use My Last
-# Application", which fill it from Workday's own copy).
-MANUAL_TEXT = re.compile(r"^\s*apply manually\s*$", re.I)
-OPTION = '[role="option"]:visible'
-FIND_FORM_SECS = 15.0  # how long to wait for a slow page to show its form or its Apply button
-WATCH_EVERY = 1.5  # seconds between looks for new fields while the window is open
+# What the helper is doing, for the application's page (frontend/src/api/autofill.ts).
+LOOKING, WAITING, FILLED, ENDED = "looking", "waiting", "filled", "ended"
 
 
-def collect(page) -> list[FieldInfo]:
-    fields: list[FieldInfo] = []
-    for fi, frame in enumerate(page.frames):
-        try:
-            raw = frame.evaluate(COLLECT_JS)
-        except Exception:
-            continue  # detached or inaccessible frame
-        fields += [FieldInfo(frame=fi, **f) for f in raw]
-    return fields
+def new_result(url: str) -> dict:
+    return {"ok": False, "state": LOOKING, "note": "", "filled": 0, "actions": [], "needs_input": [], "left_alone": [], "url": url,
+            "posting_url": None, "open_url": None, "error": None}
 
 
-def signing_in(page) -> bool:
-    """The page asks for a password: a sign-in or create-account step, which is yours alone."""
-    try:
-        return bool(page.evaluate(SIGNING_IN_JS))
-    except Exception:
-        return False
+@dataclass
+class _Tab:
+    """What the helper knows of one tab."""
+
+    url: str = ""
+    since: float = 0.0  # when it came to this page, or last did something there
+    planned: str = ""  # the step it saw on its last look: it's taken when it's still the one on the next
+    applied: bool = False  # it's past the Apply button
+    before: set[tuple] = field(default_factory=set)  # the fields that showed before that, and where: its search, its job alerts
+    declined: int = 0  # cookie notices on this page
+    said: set[str] = field(default_factory=set)  # about this page
 
 
-# ------------------------------------------------------------------ reaching the form
-def _form_ready(page) -> bool:
-    return signing_in(page) or len([f for f in collect(page) if f.type != "file"]) >= 3
+def _kind(f: FieldInfo) -> tuple:
+    return (f.tag, f.type, f.name, f.id, f.label, f.option_label)
 
 
-# ------------------------------------------------------------------ clicking
-# Whether clicking an element would submit (or reset) the form it belongs to: a submit or image input, or a <button>
-# with no type (a button's type is "submit" unless it says otherwise).
-WOULD_SUBMIT_JS = "el => !!el.form && ['submit', 'image', 'reset'].includes(el.type)"
-
-
-class WouldSubmit(LookupError):
-    """The element would submit its form, so it isn't clicked."""
-
-
-def _click_safely(loc, timeout: float = 5000) -> None:
-    """The one way this helper clicks: never on something that would submit a form."""
-    if loc.evaluate(WOULD_SUBMIT_JS):
-        raise WouldSubmit("it would submit the form")
-    loc.click(timeout=timeout)
-
-
-def _click(page, pattern: re.Pattern):
-    """Click the first visible link or button whose name matches, unless it would submit a form. Returns the page
-    the click leads to (a new tab, if it opened one), or None when nothing matched."""
-    ctx = page.context
-    before = list(ctx.pages)
-    for cand in page.get_by_role("link", name=pattern).all() + page.get_by_role("button", name=pattern).all():
-        try:
-            if not cand.is_visible():
-                continue
-            _click_safely(cand)
-        except Exception:  # WouldSubmit, or it went away: try the next one
-            continue
-        page.wait_for_timeout(1500)
-        opened = [p for p in ctx.pages if p not in before]
-        target = opened[-1] if opened else page
-        try:
-            target.wait_for_load_state("domcontentloaded", timeout=15000)
-        except Exception:
-            pass
-        return target
-    return None
-
-
-def _goto_form(page, url: str, wait: float = FIND_FORM_SECS):
-    """Open the job link and get to its application form, or to the sign-in step before it. Returns the page the
-    form is on (a new tab when the Apply link opened one)."""
-    page.goto(url, wait_until="domcontentloaded", timeout=45000)
-    deadline = time.monotonic() + wait
-    applied = manual = False
-    while not _form_ready(page) and time.monotonic() < deadline:
-        # Pages drawn by JavaScript (Workday, SuccessFactors...) show their Apply button a few seconds after loading.
-        nxt = None
-        if not manual and (nxt := _click(page, MANUAL_TEXT)):
-            manual = True
-        elif not applied and (nxt := _click(page, APPLY_TEXT)):
-            applied = True
-        if nxt is not None:
-            page = nxt
-        else:
-            page.wait_for_timeout(500)
-    return page
-
-
-# ------------------------------------------------------------------ the keyboard
-# Every key this helper sends goes through _press and _type. A real Enter in a text box submits the form the box is
-# in (the browser does it by itself), so Enter is only ever sent as a script event: the page's own handlers see it
-# (a search box that lists matches on Enter), but the browser takes no action of its own: it doesn't submit the form
-# (a page whose own script submits on Enter still could, which no helper can prevent).
-# Typed text loses its line breaks for the same reason.
-_SCRIPT_ENTER = """el => { for (const type of ['keydown', 'keypress', 'keyup'])
-  el.dispatchEvent(new KeyboardEvent(type, {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
-                                            cancelable: true})); }"""
-
-
-def _press(loc, key: str) -> None:
-    if key == "Enter":
-        loc.evaluate(_SCRIPT_ENTER)
-    else:
-        loc.press(key)
-
-
-def _type(page, text: str) -> None:
-    page.keyboard.type(re.sub(r"[\r\n]+", " ", text), delay=40)
-
-
-# ------------------------------------------------------------------ filling
-def _option_texts(options) -> list[str]:
-    try:
-        options.first.wait_for(state="visible", timeout=2500)
-    except Exception:
-        return []
-    return [re.sub(r"\s+", " ", t).strip() for t in options.all_inner_texts()]
-
-
-def _choose(frame, loc, value: str, key: str) -> None:
-    """Open a custom dropdown and click the option that matches `value`; close it untouched when none does."""
-    is_input = bool(loc.evaluate("el => el.tagName === 'INPUT'"))
-    _click_safely(loc)  # a dropdown drawn as a plain <button> inside a form would submit it: left for you
-    if is_input:
-        loc.fill(value, timeout=5000)
-    options = frame.locator(OPTION)
-    texts = _option_texts(options)
-    if not texts and is_input:
-        _press(loc, "Enter")  # search boxes that list matches only after Enter (Workday's "How did you hear")
-        texts = _option_texts(options)
-    choice = pick_option(texts, value, key)
-    if choice is None and texts and not is_input:
-        _type(frame.page, value[:30])  # long lists draw only some options: typing jumps to it
-        texts = _option_texts(options)
-        choice = pick_option(texts, value, key)
-    if choice is None:
-        _press(loc, "Escape")
-        if is_input:
-            loc.fill("")
-        raise LookupError(f"no option matching {value!r}")
-    _click_safely(options.nth(texts.index(choice)))
-
-
-def apply_plan(page, plan: Plan) -> tuple[int, list[str]]:
-    filled, failed = 0, []
-    for a in plan.actions:
-        try:
-            frame = page.frames[a.frame]
-            loc = frame.locator(f'[data-jt-idx="{a.idx}"]')
-            if a.op == "fill":
-                loc.fill(a.value, timeout=5000)
-            elif a.op == "select":
-                loc.select_option(label=a.value, timeout=5000)
-            elif a.op == "check":
-                loc.check(timeout=5000, force=True)
-            elif a.op == "upload":
-                loc.set_input_files(a.value, timeout=10000)
-            elif a.op == "choose":
-                _choose(frame, loc, a.value, a.key)
-            filled += 1
-        except Exception:
-            failed.append(a.label)
-    return filled, failed
+def _placed(f: FieldInfo) -> tuple:
+    """The same, with the form it's in: a job alert and the application can both have a box called Email."""
+    return (*_kind(f), f.place)
 
 
 def _signature(page, f: FieldInfo) -> tuple:
     """What makes a field the same field across looks: its page, frame, kind, name, id and question."""
-    return (id(page), f.frame, f.tag, f.type, f.name, f.id, f.label, f.option_label)
+    return (id(page), f.frame, *_kind(f))
 
 
 def _unpicked(f: FieldInfo) -> bool:
@@ -307,113 +72,331 @@ def _unpicked(f: FieldInfo) -> bool:
     return f.tag == "listbox" and bool(PLACEHOLDER_OPTION.match(f.value))
 
 
-class Filler:
-    """Fills each page's fields the first time they appear, and keeps the running result."""
+class Helper:
+    """Looks at the window's pages again and again: leads the way until the form is reached, and fills each part of it the first
+    time it shows."""
 
     def __init__(self, payload: dict, result: dict, save: Callable[[], None]):
         self.payload, self.result, self.save = payload, result, save
+        self.company, self.role = payload.get("company"), payload.get("role")
+        self.whose = self.company or "the company"
+        self.leading = True  # still on the way
+        self.handed_over = False  # it has been your turn: you may be anywhere since
+        self.steps = 0
+        self.heading_for = ""  # the site the last step leads to
+        self.tried: set[str] = set()
+        self.tabs: dict[int, _Tab] = {}
+        self.front: int | None = None  # the tab it leads in
         self.seen: set[tuple] = set()
-        self.told_sign_in: set[tuple[int, str]] = set()
 
-    def _banner(self, page, title: str, note: str = "", needs: list[str] | None = None, need_idx: list[int] | None = None) -> None:
-        try:
-            page.evaluate(BANNER_JS, {"title": title, "note": note, "needs": (needs or [])[:12], "needIdx": need_idx or []})
-        except Exception:
-            pass
+    # -------------------------------------------------------------- telling you
+    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
+        """Say what it's waiting for, once per page, in the window and to the application's page. Again when something else came in
+        between: a site can check twice. `open_url`: where you can go on without this window."""
+        tab = self.tabs[id(page)]
+        if title in tab.said and self.result["note"].startswith(title):
+            return
+        tab.said.add(title)
+        self.result.update(ok=True, state=WAITING, note=f"{title} {note}".strip(), url=page.url, open_url=open_url)
+        self.save()
+        if not blocked_host(host_of(page.url)):
+            hands.say(page, title, note, outline=outline)
 
+    def _yours(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
+        """From here on it's your turn: it leads again once you've reached another page about this job."""
+        self.leading, self.handed_over = False, True
+        self._tell(page, title, note, outline, open_url)
+
+    def _under_way(self, state: str, page) -> None:
+        """What it was waiting for is behind you."""
+        self.result.update(ok=True, state=state, note="", url=page.url, open_url=None, error=None)
+        self.save()
+
+    def _not_opened(self, page) -> None:
+        """The browser shows its own "can't reach this page"."""
+        self.leading, self.handed_over = False, True
+        self.result.update(ok=True, state=WAITING, url=page.url, note=f"{self.heading_for or 'The page it leads to'} can't be reached right now. "
+                           "Press Refresh in the window to try again, or come back to it later.")
+        self.save()
+
+    # -------------------------------------------------------------- one look
     def look(self, page) -> bool:
-        """One look at a page: fill the fields that weren't there before. Returns whether there were any."""
-        if page.is_closed() or blocked_host(urlsplit(page.url).hostname):
+        """One look at a page. Returns whether something was done there."""
+        if not page.is_closed() and page.url.startswith("chrome-error:") and self.front == id(page) and self.leading:
+            self._not_opened(page)
+        if page.is_closed() or not page.url.startswith(("http://", "https://")):
             return False
-        if signing_in(page):
-            where = (id(page), page.url.split("?")[0])
-            if where not in self.told_sign_in:
-                self.told_sign_in.add(where)
-                self._banner(page, "Sign in or create your account here.",
-                             "Job Tracker never fills sign-in pages. Once the application form shows, it fills each "
-                             "step as it appears.")
+        tab = self._tab_of(page)
+        host = host_of(page.url)
+        if blocked_host(host):
+            if self.front == id(page) and not self.result["filled"]:
+                self._yours(page, f"This leads to {host}, which doesn't allow automated tools.",
+                            "Open it in your own browser, not in this window.", open_url=page.url)
             return False
-        fields = collect(page)
-        fresh = [f for f in fields if _signature(page, f) not in self.seen]
+        if hands_off(host):
+            if self.front == id(page):
+                self._yours(page, f"Press Apply here yourself: {host}'s terms don't allow automated tools.",
+                            f"The form is filled in once you're on {self.whose}'s own site.")
+            return False
+        now = gist(page)
+        there = fields(page, self.company)
+        if forms.is_bot_check(now):
+            self._tell(page, f"{host} wants to know whether you're a person.",
+                       "Answer it yourself: Job Tracker goes on after that. If it keeps asking, apply in your own browser.", open_url=page.url)
+            tab.since = time.monotonic()
+            return False
+        if forms.is_sign_in(page.url, now, there):
+            self._tell(page, f"Sign in or create your account on {host} yourself.",
+                       "Job Tracker never fills in sign-in pages. Once the application form shows, it fills in each step as it appears.")
+            self.tried.clear()  # the site may send you back to the job, to press Apply again, or to a page of its own
+            self.handed_over = True
+            tab.since = time.monotonic()
+            return False
+        if self._fill(page, tab, there):
+            return True
+        return self.leading and self.front == id(page) and self._lead(page, tab, now)
+
+    def _tab_of(self, page) -> _Tab:
+        """The tab this page is in, brought up to date. It leads in the tab it began in, or that its Apply opened. Once it has been
+        your turn, it's the one where you go on: until then a new tab is an ad's."""
+        tab = self.tabs.setdefault(id(page), _Tab())
+        if self.front is None:
+            self.front = id(page)
+        if tab.url != page.url:
+            tab.url, tab.since, tab.planned, tab.said, tab.declined = page.url, time.monotonic(), "", set(), 0
+            if self.handed_over and not self.result["filled"]:
+                self.front, self.leading = id(page), self.steps < MOST_STEPS
+            if self.front == id(page):
+                self._note_the_posting(page.url)
+        return tab
+
+    def _note_the_posting(self, url: str) -> None:
+        """Keep the address of the company's own posting, when a page that only lists the job has led there."""
+        if self.result["posting_url"] is None and takes_applications(url, self.company) and is_a_posting(url, self.role, self.company) \
+                and not takes_applications(self.payload["url"], self.company):
+            self.result["posting_url"] = posting_address(url)
+            self.save()
+
+    # -------------------------------------------------------------- filling
+    def _fill(self, page, tab: _Tab, there: list[FieldInfo]) -> bool:
+        """Fill the application's fields that weren't there before. Returns whether there were any."""
+        new = [f for f in there if _placed(f) not in tab.before]
+        asked = forms.application(new or there, page.url, takes_applications(page.url, self.company), tab.applied and bool(new))
+        if not asked:
+            return False
+        tab.applied, self.leading = True, False
+        fresh = [f for f in asked if _signature(page, f) not in self.seen]
         if not fresh:
             return False
         self.seen.update(_signature(page, f) for f in fresh)
+        hands.decline_cookies(page)
         # Fields with something in them stay as they are; a custom list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
         p = self.payload
         plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"))
-        filled, failed = apply_plan(page, plan)
+        filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
         r = self.result
         r["filled"] += filled
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
         r["needs_input"] += [n for n in needs if n not in r["needs_input"]]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
-        r.update(ok=True, url=page.url)
-        self.save()
+        self._under_way(FILLED, page)
         if filled or needs:
-            need_idx = [f.idx for f in fresh if f.label in needs and f.frame == 0]
-            self._banner(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
-                         "It fills each new step of the form as it appears.", needs, need_idx)
+            outline = [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
+            hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
+                      "It fills each new step of the form as it appears.", needs, outline)
         return True
 
-    def settle(self, page, quiet: int = 2, limit: float = 10.0) -> None:
-        """Look until nothing new turns up `quiet` times in a row (fields that appear after a choice, a slow page)."""
+    # -------------------------------------------------------------- finding the way
+    def _lead(self, page, tab: _Tab, now: Gist) -> bool:
+        """Take the next step towards the form. Returns whether it did."""
+        if self.handed_over and not self._about_the_job(page.url, now):
+            return False  # you're looking at something else
+        if self.result["state"] != LOOKING or self.result["error"]:  # you've passed the check, or signed in
+            self._under_way(LOOKING, page)
+        if tab.declined < 3 and hands.decline_cookies(page):
+            tab.declined += 1
+            return True
+        host, waited = host_of(page.url), time.monotonic() - tab.since
+        if forms.refuses(now):
+            self._yours(page, f"{host} refuses this browser window.", "Open the job in your own browser instead.", open_url=page.url)
+            return False
+        if says_closed(now.top, now.text):
+            if waited > 1:  # not a page that says so while it loads
+                self._yours(page, f"{host} says this job isn't open any more.")
+            return False
+        step = next_step(clicks(page, self.company), page.url, self.company, self.role, self.tried)
+        if step is None or (step.do == "yours" and waited < PATIENCE / 3):  # a better way may still be drawn
+            if waited >= PATIENCE:
+                self._yours(page, f"No Apply button on {host} is clearly this job's.",
+                            "Go to the application form yourself, in this window: it's filled in once it shows.")
+            return False
+        if tab.planned != step.key:
+            tab.planned = step.key
+            return False
+        return self._take(page, tab, step)
+
+    def _about_the_job(self, url: str, now: Gist) -> bool:
+        return forms.says_applying(url) or max(likeness(t, self.role, self.company) for t in (now.top, url)) >= 0.6
+
+    def _take(self, page, tab: _Tab, step: Step) -> bool:
+        self.tried.add(step.key)
+        tab.planned = ""
+        if step.do == "yours":
+            if step.url:
+                self._yours(page, f"This listing leads to {host_of(step.url)}, which doesn't allow automated tools.",
+                            "Open it in your own browser, not in this window.", open_url=step.url)
+            elif step.click:
+                self._point_at(page, step.click)
+            return False
+        self.steps += 1
+        if self.steps > MOST_STEPS:
+            self._yours(page, "This is taking more steps than it should.", "Go to the application form yourself: it's filled in once it shows.")
+            return False
+        # Past the company's own Apply button, what comes next is the application.
+        tab.applied = tab.applied or (step.click is not None and takes_applications(page.url, self.company))
+        self.heading_for = host_of(step.url or (step.click.url if step.click else ""))
+        if step.do == "go":
+            self._open(page, step.url)
+        elif step.click:
+            self._press(page, step.click)
+        tab.since = time.monotonic()
+        return True
+
+    def _point_at(self, page, c: Click) -> None:
+        self._yours(page, f"Press “{c.text}” yourself (outlined in orange).", "The application form is filled in once it shows.",
+                    [f'[data-jt-way="{c.idx}"]'])
+
+    @staticmethod
+    def _open(page, url: str) -> None:
+        try:
+            page.goto(url, referer=page.url, wait_until="domcontentloaded", timeout=45000)
+        except Exception:
+            pass  # a page that's slow, or that sends you elsewhere meanwhile: the next look sees where it is
+
+    def _press(self, page, c: Click) -> None:
+        """Press Apply, and see what comes of it: a tab of its own, another page, something on this page, or nothing."""
+        before, was, shows = list(page.context.pages), page.url, hands.what_shows(page)
+        tab = self.tabs[id(page)]
+        tab.before |= {_placed(f) for f in fields(page, self.company)}
+        coming: list[str] = []
+
+        def note(request) -> None:
+            if request.is_navigation_request() and request.frame == page.main_frame:
+                coming.append(request.url)
+
+        page.on("request", note)
+        try:
+            pressed = hands.press_apply(page, c)
+            for _ in range(8 if pressed else 0):
+                page.wait_for_timeout(400)
+                opened = [p for p in page.context.pages if p not in before]
+                if opened:
+                    self.front = id(opened[-1])
+                    self.tabs[self.front] = _Tab(since=time.monotonic(), applied=True, before=set(tab.before))
+                    return
+                if coming:  # some take half a minute (Siemens)
+                    page.wait_for_load_state("domcontentloaded", timeout=45000)
+                    return
+                if page.url != was or hands.what_shows(page) != shows:
+                    return
+        except hands.WouldSubmit:
+            return self._point_at(page, c)
+        finally:
+            page.remove_listener("request", note)
+        if c.link and not same_link(c.url, was):  # a dead press: open where the link leads
+            self._open(page, c.url)
+
+    # -------------------------------------------------------------- the whole run
+    def start(self, page) -> None:
+        page.goto(self.payload["url"], wait_until="domcontentloaded", timeout=45000)
+
+    def look_around(self, ctx) -> bool:
+        """One look at every tab. Returns whether something was done in one of them."""
+        done = False
+        for page in list(ctx.pages):
+            try:
+                done = self.look(page) or done
+            except Exception as e:
+                # The page navigated or closed mid-look: the next look sees the new one. Anything else is a fault, for autofill.log.
+                if not type(e).__module__.startswith("playwright"):
+                    traceback.print_exc()
+        return done
+
+    def settle(self, ctx, limit: float = 60.0, quiet: int = 3) -> None:
+        """Look until the form is reached, or it's your turn, and nothing new turns up `quiet` times in a row (fields that appear
+        after a choice, a slow page)."""
         calm, end = 0, time.monotonic() + limit
-        while calm < quiet and time.monotonic() < end:
-            calm = 0 if self.look(page) else calm + 1
-            page.wait_for_timeout(int(WATCH_EVERY * 1000 / 3))
+        while ctx.pages and time.monotonic() < end and (calm < quiet or (self.leading and self.result["state"] != WAITING)):
+            calm = 0 if self.look_around(ctx) else calm + 1
+            time.sleep(LEADING_EVERY)
 
     def watch(self, ctx) -> None:
-        """Until you close the window: fill each new step, in every tab."""
+        """Until you close the window: lead and fill, in every tab."""
         while ctx.pages:
-            for page in list(ctx.pages):
-                try:
-                    self.look(page)
-                except Exception:
-                    pass  # the page navigated or closed mid-look: the next look sees the new one
-            time.sleep(WATCH_EVERY)
+            self.look_around(ctx)
+            time.sleep(LEADING_EVERY if self.leading else WATCHING_EVERY)
+
+
+def _saver(result: dict, path: Path) -> Callable[[], None]:
+    """Writes the result whole or not at all: the app reads it every few seconds."""
+    def save() -> None:
+        part = path.with_suffix(".part")
+        part.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        for _ in range(20):
+            try:
+                os.replace(part, path)
+                return
+            except PermissionError:  # Windows: it's being read this very moment
+                time.sleep(0.05)
+    return save
+
+
+def _browser(p, payload: dict):
+    kwargs: dict = {"headless": bool(payload.get("headless")), "no_viewport": True, "args": payload.get("browser_args") or []}
+    if payload.get("executable_path"):
+        kwargs["executable_path"] = payload["executable_path"]
+    elif payload.get("channel"):
+        kwargs["channel"] = payload["channel"]
+    return p.chromium.launch_persistent_context(payload["profile_dir"], **kwargs)
 
 
 def run(payload: dict, wait_for_close: bool = True) -> dict:
-    from playwright.sync_api import sync_playwright  # imported lazily: only needed on the machine that autofills
+    from playwright.sync_api import sync_playwright  # imported lazily: only needed on the machine that fills forms
 
-    result: dict = {"ok": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [], "url": payload["url"], "error": None}
-    result_path = Path(payload["result_path"])
-
-    def save() -> None:
-        result_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
-
-    if blocked_host(urlsplit(payload["url"]).hostname):
-        result["error"] = "This site doesn't allow automated form filling."
+    result = new_result(payload["url"])
+    save = _saver(result, Path(payload["result_path"]))
+    if blocked_host(host_of(payload["url"])):
+        result.update(state=ENDED, error="This site doesn't allow automated form filling.")
         save()
         return result
+    save()
     with sync_playwright() as p:
-        kwargs: dict = {"headless": bool(payload.get("headless")), "no_viewport": True, "args": payload.get("browser_args") or []}
-        if payload.get("executable_path"):
-            kwargs["executable_path"] = payload["executable_path"]
-        elif payload.get("channel"):
-            kwargs["channel"] = payload["channel"]
-        ctx = p.chromium.launch_persistent_context(payload["profile_dir"], **kwargs)
-        stay_open = wait_for_close and not payload.get("headless")
         try:
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page = _goto_form(page, payload["url"])
-            if blocked_host(urlsplit(page.url).hostname):
-                raise RuntimeError("The link redirected to a site that doesn't allow automated form filling.")
-            filler = Filler(payload, result, save)
-            filler.settle(page)
-            result.update(ok=True, url=page.url)
-            save()
-            if stay_open:
-                filler.watch(ctx)
+            ctx = _browser(p, payload)
         except Exception as e:
-            result["error"] = str(e)[:500]
+            traceback.print_exc()
+            # One window at a time can use the profile you're signed in with.
+            taken = "existing browser session" in str(e) or "already in use" in str(e)
+            result.update(state=ENDED, error="The window for another application is still open. Close it, then press Fill application again."
+                          if taken else f"The browser window didn't open: {str(e).splitlines()[0][:300]}")
             save()
-            if stay_open:
-                while ctx.pages:  # leave the window for you even if something went wrong
-                    time.sleep(1)
+            return result
+        helper = Helper(payload, result, save)
+        try:
+            try:
+                helper.start(ctx.pages[0] if ctx.pages else ctx.new_page())
+            except Exception as e:  # no connection, or a very slow site: the window stays, and you can go on in it
+                result.update(state=WAITING, error=f"The job's page didn't open: {str(e).splitlines()[0][:300]}")
+                save()
+            if wait_for_close and not payload.get("headless"):
+                helper.watch(ctx)
+            else:
+                helper.settle(ctx)
         finally:
+            result["state"] = ENDED
+            save()
             try:
                 ctx.close()
             except Exception:

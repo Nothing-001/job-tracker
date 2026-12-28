@@ -28,6 +28,8 @@ from app.db import SessionLocal, engine  # noqa: E402
 from app.migrate import run_migrations  # noqa: E402
 from app.models import Application, JobPosting, ResumeVersion, Status, User, utcnow  # noqa: E402
 from app.security import hash_password  # noqa: E402
+from app.services.same import put_together  # noqa: E402
+from app.user_settings import preferences_of  # noqa: E402
 
 run_migrations(engine)
 with SessionLocal() as db:
@@ -62,6 +64,12 @@ with SessionLocal() as db:
             location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=3), keyword_score=60,
             description=f"Build backend services. {asks} experience.",
         ))
+    # One job that a job board and the company's own site list, each in its own words.
+    for source, title, url in (("lever:twice", "Platform Engineer", "https://jobs.lever.co/twice/7b352691-118c-47ff-a4d2-14fe1b33617d"),
+                               ("serpapi", "Hiring: Platform Engineer (Noida)", "https://jobboard.example/platform-engineer")):
+        db.add(JobPosting(user_id=user.id, source=source, dedupe_key=f"e2e-{source}", title=title, company="Twice Labs", url=url,
+                          location="Noida, India", fetched_at=utcnow(), posted_at=utcnow() - timedelta(days=3), keyword_score=58))
+    put_together(db, user, preferences_of(db, user))
     db.commit()
 
 uvicorn.run("app.main:app", host="127.0.0.1", port=PORT, log_level="warning")

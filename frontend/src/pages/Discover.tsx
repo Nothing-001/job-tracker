@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import type { Posting, PostingQuery, RefreshStatus } from '../api'
+import type { OtherListing, Posting, PostingQuery, RefreshStatus } from '../api'
 import { CheckProgress } from '../components/discover/CheckProgress'
 import { ImportModal } from '../components/discover/ImportModal'
 import { NothingHere } from '../components/discover/NothingHere'
@@ -149,6 +149,13 @@ export default function Discover() {
     } else changes(updated)
   }
 
+  const setApart = (listing: OtherListing) =>
+    run(async () => {
+      await api.setApart(listing.id)
+      toast.success(`"${listing.title}" is a job of its own now, on New.`)
+      reload()
+    }, `move ${listing.id}`)
+
   const add = (p: Posting) =>
     run(async () => {
       const app = await api.addPosting(p.id)
@@ -168,7 +175,7 @@ export default function Discover() {
   ].filter(Boolean).join(' and ')
   const row = (p: Posting) => (
     <PostingRow key={p.id} p={p} view={view} aiReady={aiReady} googleReady={!!now?.google}
-      onAct={act} onClosed={markClosed} onChecked={checked} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
+      onAct={act} onClosed={markClosed} onChecked={checked} onApart={setApart} onAdd={add} onOpenApp={(id) => nav(`/applications/${id}`)} />
   )
 
   return (

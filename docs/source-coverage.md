@@ -30,7 +30,8 @@ application.
 | Wellfound | Alerts | Not read directly | Terms §III forbid automated harvesting. Many of its startups also post on Greenhouse, Lever or Ashby, which the app reads. |
 | Y Combinator: Work at a Startup | Company boards | Partly covered | Its terms forbid scraping, and it has no public jobs API. Instead, YC startups hiring in India are a catalog group read from their own boards (see below). |
 | foundit (Monster India) | Alerts | Not read directly | Its site refuses the app (HTTP 403). |
-| Internshala, Unstop, Peerlist, apna, Shine, TimesJobs | Alerts | Not read directly | No public API. |
+| Shine | Alerts | Not read directly | Its terms forbid any robot, spider, scraper or deep link (read 28 Dec 2026). |
+| Internshala, Unstop, Peerlist, apna, TimesJobs | Alerts | Not read directly | No public API. |
 
 ## Search APIs
 
@@ -101,7 +102,8 @@ is now also looked up on Recruitee, Breezy and Rippling.
 
 - **One job, many sources**: a job is stored once. It's matched by its link (job-id parameters such as Indeed's
   `jk=` are kept) or by company, title and place. Each other source that lists it is added to `also_on`, including
-  sources that list it in the same check. The registry counts these as "also listed here".
+  sources that list it in the same check. The registry counts these as "also listed here". Listings of one job that say
+  it in other words are stored too, under one card (`services/same.py`; see "One row for one job" in the README).
 - **Reposts**: a job put up again after it closed, with the same company and title, links to the earlier posting
   (`repost_of`).
 - **Expired jobs**: unchanged. Jobs close only when separate signals agree (see the README), and closed jobs stay in

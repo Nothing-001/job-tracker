@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
@@ -15,14 +15,15 @@ from sqlalchemy.orm import Session
 from .. import ai_models as M
 from .. import prompts as P
 from ..clock import utcnow
+from ..job_pages import is_a_posting, same_link, takes_applications
 from ..llm import LLM, LLMError
 from ..models import Application, JobPosting, StatedPay, Status, User
 from ..pipeline import guess_role_type, new_application
 from ..textutil import html_to_text, norm_company, norm_text
 from ..user_settings import Preferences, get_user_settings, preferences_of
-from . import pay_estimates
+from . import pay_estimates, same
 from . import sources as S
-from .filters import ENGINEERING_TITLE, cities_in, company_source, filter_reason, last_day, origin_of
+from .filters import ENGINEERING_TITLE, company_source, filter_reason, last_day, origin_of
 from .fit import non_tech, stated_years
 from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
 from .pay import parse_pay
@@ -56,40 +57,20 @@ def url_key(url: str | None) -> str | None:
     return ((key + "?" + "&".join(ids)) if ids else key)[:500] or None
 
 
-# Parts of a link that only say where you came from.
-_TRACKING = re.compile(
-    r"^(?:utm_\w+|gclid|fbclid|msclkid|mc_[ce]id|_hs\w+|trk\w*|tracking\w*|ref(?:id|errer)?|src|source|gh_src|lever-\w+)$", re.I)
-
-
-def _whole_link(url: str) -> tuple[str, list[tuple[str, str]], str]:
-    parts = urlsplit(url)
-    page = f"{(parts.hostname or '').removeprefix('www.')}{parts.path}".rstrip("/").lower()
-    query = sorted((k.lower(), v) for k, v in parse_qsl(parts.query) if not _TRACKING.match(k))
-    inside = parts.fragment if re.search(r"[/\d]", parts.fragment) else ""  # "#/jobs/12" is a page, "#apply" a spot on one
-    return page, query, inside
-
-
-def same_link(a: str | None, b: str | None) -> bool:
-    """Whether two links open the same page, whatever tracking they carry. For links you paste, which can come from any
-    site: url_key keeps only the job-id parameters it knows, so two jobs on a site that names them another way (Taleo's
-    ?job=, a page after the #) would look like one."""
-    return bool(a and b) and _whole_link(a or "") == _whole_link(b or "")
+def key_of(raw: RawPosting) -> str:
+    """What a posting is stored under: its company, title and place. A search that links to the company's own posting says which
+    opening it is, so the link counts too: another opening of that name isn't dropped, nor is the company's link of a job that
+    a blog had first."""
+    key = dedupe_key(raw.company, raw.title, raw.location, raw.url)
+    search = origin_of(raw.source) == "boards" and raw.source != "manual"
+    if search and raw.url and takes_applications(raw.url, raw.company) and is_a_posting(raw.url, raw.title, raw.company):
+        return f"{key[:250]}|{url_key(raw.url)}"[:400]
+    return key
 
 
 def role_key(company: str | None, title: str | None) -> tuple[str, str]:
     """Company and title alone: how a job put up again (often with a new link and date) is recognised."""
     return norm_company(company), norm_text(title)
-
-
-def _reworded[T: (int, str)](same_role: list[tuple[frozenset[str], T]], raw: RawPosting) -> T | None:
-    """The job among these, of the same company and title, that a search or a feed found again under its own wording of the
-    place: "Pune, Maharashtra" is the "Pune, India" of the company's site, and plain "India" or "Karnataka" can be any city in it.
-    A company's own list is taken at its word: there the same title in another place is another job."""
-    if origin_of(raw.source) != "boards" or company_source(raw.source) or not norm_company(raw.company):
-        return None
-    here = cities_in(raw.location)
-    return (next((job for there, job in same_role if here & there), None)
-            or next((job for there, job in same_role if not here or not there), None))
 
 
 UNSEEN = 25  # what a title counts for until the AI has looked at it: about the middle of those it has (JobPosting.title_score)
@@ -99,60 +80,59 @@ UNSEEN = 25  # what a title counts for until the AI has looked at it: about the 
 class PostingIndex:
     """What's already stored, loaded once per check: each posting by link and by dedupe key, which ones lack stated
     pay or, on your lists, a description, and closed postings by company and title (to spot reposts). Also collects
-    which other sources list a stored job, written in one go by `save_sightings`."""
+    which other sources list a stored job, written in one go by `save_sightings`. Whether two postings with other links and
+    words are one job is decided once they're stored (same.py)."""
 
     by_key: dict[str, int] = field(default_factory=dict)
     by_url: dict[str, int] = field(default_factory=dict)
+    copies: dict[str, int] = field(default_factory=dict)  # another listing of a job (same.py), by its link and its key
     payless: set[int] = field(default_factory=set)
     undescribed: dict[int, int] = field(default_factory=dict)  # and what the AI made of its title, 0-100
     closed: dict[tuple[str, str], int] = field(default_factory=dict)
-    # Open jobs by company and title, each with the cities it names (_reworded).
-    roles: dict[tuple[str, str], list[tuple[frozenset[str], int]]] = field(default_factory=dict)
     sightings: dict[int, set[str]] = field(default_factory=dict)
     # Postings picked to be stored in this check, not yet in the database: their dedupe key and link, each mapped
     # to the dedupe key they were picked under, and the other sources that listed them meanwhile.
     pending: dict[str, str] = field(default_factory=dict)
-    pending_roles: dict[tuple[str, str], list[tuple[frozenset[str], str]]] = field(default_factory=dict)
     pending_seen: dict[str, set[str]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, db: Session, user: User) -> "PostingIndex":
         ix = cls()
         rows = db.execute(
-            select(JobPosting.id, JobPosting.dedupe_key, JobPosting.url, JobPosting.twin_url, JobPosting.pay, JobPosting.closed_at,
-                   JobPosting.company, JobPosting.title, JobPosting.location, JobPosting.status, func.coalesce(JobPosting.description, "") == "",
-                   func.coalesce(JobPosting.ai_score, JobPosting.title_score, UNSEEN))
+            select(JobPosting.id, JobPosting.same_as, JobPosting.dedupe_key, JobPosting.url, JobPosting.twin_url, JobPosting.pay,
+                   JobPosting.closed_at, JobPosting.company, JobPosting.title, JobPosting.location, JobPosting.status,
+                   (func.coalesce(JobPosting.description, "") == "").label("no_text"),
+                   func.coalesce(JobPosting.ai_score, JobPosting.title_score, UNSEEN).label("by_title"))
             .where(JobPosting.user_id == user.id).order_by(JobPosting.id)
         )
-        for pid, key, url, twin_url, pay, closed_at, company, title, location, status, no_text, by_title in rows:
-            ix.by_key[key] = pid
-            if uk := url_key(url):
+        for row in rows:
+            copy = row.status == same.COPY
+            pid, uk = row.same_as if copy else row.id, url_key(row.url)
+            ix.by_key[row.dedupe_key] = pid
+            if uk:
                 ix.by_url[uk] = pid
-            if uk := url_key(twin_url):
-                ix.by_url.setdefault(uk, pid)  # an alert's job on the company's own site, unless that's on the list itself
-            if not pay or pay.get("source") == "ai":
-                ix.payless.add(pid)
-            if closed_at is not None:
-                ix.closed[role_key(company, title)] = pid  # the newest closed copy wins
+            if twin := url_key(row.twin_url):
+                ix.by_url.setdefault(twin, pid)  # an alert's job on the company's own site, unless that's on the list itself
+            if copy:
+                ix.copies |= {k: row.id for k in (row.dedupe_key, uk) if k}
                 continue
-            if status != "expired":
-                ix.roles.setdefault(role_key(company, title), []).append((cities_in(location), pid))
-            if no_text and status in LISTED:
-                ix.undescribed[pid] = by_title
+            if not row.pay or row.pay.get("source") == "ai":
+                ix.payless.add(pid)
+            if row.closed_at is not None:
+                ix.closed[role_key(row.company, row.title)] = pid  # the newest closed copy wins
+            elif row.no_text and row.status in LISTED:
+                ix.undescribed[pid] = row.by_title
         return ix
 
     def find(self, raw: RawPosting, key: str | None = None) -> int | None:
-        """The stored posting this one is (same link, else same company, title and place), if any."""
+        """The stored job this one is (same link, else same company, title and place), if any."""
         uk = url_key(raw.url)
-        key = key or dedupe_key(raw.company, raw.title, raw.location, raw.url)
-        return ((self.by_url.get(uk) if uk else None) or self.by_key.get(key)
-                or _reworded(self.roles.get(role_key(raw.company, raw.title), []), raw))
+        return (self.by_url.get(uk) if uk else None) or self.by_key.get(key or key_of(raw))
 
     def _picked(self, raw: RawPosting, key: str) -> str | None:
         """The key this job was picked under earlier in this check, if it was."""
         uk = url_key(raw.url)
-        return (self.pending.get(key) or (self.pending.get(uk) if uk else None)
-                or _reworded(self.pending_roles.get(role_key(raw.company, raw.title), []), raw))
+        return self.pending.get(key) or (self.pending.get(uk) if uk else None)
 
     def known(self, raw: RawPosting, key: str) -> bool:
         """Stored already, or picked to be stored earlier in this check."""
@@ -163,7 +143,6 @@ class PostingIndex:
         self.pending[key] = key
         if uk := url_key(raw.url):
             self.pending[uk] = key
-        self.pending_roles.setdefault(role_key(raw.company, raw.title), []).append((cities_in(raw.location), key))
 
     def also_for(self, raw: RawPosting, key: str) -> list[str] | None:
         """For a posting being stored: the other sources that listed it in this check."""
@@ -171,13 +150,18 @@ class PostingIndex:
         others = self.pending_seen.get(picked, set()) - {raw.source} if picked else set()
         return sorted(others) or None
 
-    def seen_again(self, db: Session, raw: RawPosting, key: str) -> None:
-        """A job listed again: note the source, and for a stored one take the pay its listing now states."""
+    def seen_again(self, db: Session, raw: RawPosting, key: str) -> int | None:
+        """A job listed again: note the source, and for a stored one take the pay its listing now states. Returns the stored job,
+        unless this is another listing of it: that and its card are confirmed, and what it says is its own."""
         pid = self.find(raw, key)
         if pid is None:
             if picked := self._picked(raw, key):
                 self.pending_seen.setdefault(picked, set()).add(raw.source)
-            return
+            return None
+        if copy := self.copies.get(url_key(raw.url) or "") or self.copies.get(key):
+            self.sightings.setdefault(copy, set())
+            self.sightings.setdefault(pid, set())
+            return None
         self.sightings.setdefault(pid, set()).add(raw.source)
         if raw.pay and pid in self.payless:
             jp = db.get(JobPosting, pid)
@@ -185,6 +169,7 @@ class PostingIndex:
                 jp.pay = raw.pay.as_dict()
                 if raw.pay.source == "posting":
                     self.payless.discard(pid)
+        return pid
 
     def repost_of(self, raw: RawPosting) -> int | None:
         return self.closed.get(role_key(raw.company, raw.title))
@@ -192,11 +177,13 @@ class PostingIndex:
 
 def save_sightings(db: Session, ix: PostingIndex) -> None:
     """Add the sources a check found stored jobs on to each job's also_on list (its own source left out). Being listed there
-    confirms the job, also when its own site can't be read."""
+    confirms the job, also when its own site can't be read, and brings back one that had expired."""
     if not ix.sightings:
         return
     for jp in db.scalars(select(JobPosting).where(JobPosting.id.in_(list(ix.sightings)))):
         jp.seen_at = utcnow()
+        if jp.status == "expired":
+            jp.status = "new"
         have = set(jp.also_on or [])
         add = ix.sightings[jp.id] - have - {jp.source}
         if add:
@@ -272,7 +259,8 @@ def keep_stated_pay(db: Session, user: User, raws: Iterable[RawPosting], roles: 
 
 # ------------------------------------------------------------------ job-alert emails
 def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Preferences | None = None) -> list[JobPosting]:
-    """Store new postings from job-alert emails (skipping duplicates and ones that fail your filters)."""
+    """Store new postings from job-alert emails (skipping duplicates and ones that fail your filters). Returns the jobs you didn't
+    have."""
     prefs = prefs or preferences_of(db, user)
     ix = PostingIndex.load(db, user)
     new: list[JobPosting] = []
@@ -281,7 +269,7 @@ def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Prefere
         # Alerts are already the searches you set up, so only seniority/keyword/age filters apply to them.
         if filter_reason(raw, prefs, company, check_location=company):
             continue
-        key = dedupe_key(raw.company, raw.title, raw.location, raw.url)
+        key = key_of(raw)
         if ix.known(raw, key):
             ix.seen_again(db, raw, key)
             continue
@@ -289,8 +277,7 @@ def add_postings(db: Session, user: User, raws: list[RawPosting], prefs: Prefere
         new.append(store(db, user, raw, key, ix))
     save_sightings(db, ix)
     score(db, user, prefs, new)
-    db.flush()
-    return new
+    return same.put_together(db, user, prefs, new)
 
 
 # ------------------------------------------------------------------ links and text you import
@@ -302,14 +289,14 @@ def safe_fetch(url: str, max_bytes: int = 2_000_000) -> tuple[str, str]:
 
 def _have_already(db: Session, user: User, raw: RawPosting, key: str) -> JobPosting | None:
     """The stored job an import is another copy of: the same link (or, for a job from an alert email, the same link on
-    the company's own site), else the same company, title and place."""
+    the company's own site), else the same company, title and place. Of another listing of a job, the job's card."""
     links = db.execute(select(JobPosting.id, JobPosting.url, JobPosting.twin_url).where(
         JobPosting.user_id == user.id, or_(JobPosting.url.is_not(None), JobPosting.twin_url.is_not(None))
     ).order_by(JobPosting.id.desc())) if raw.url else ()
-    for pid, url, twin in links:
-        if same_link(url, raw.url) or same_link(twin, raw.url):
-            return db.get(JobPosting, pid)
-    return db.scalar(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.dedupe_key == key))
+    found = next((pid for pid, url, twin in links if same_link(url, raw.url) or same_link(twin, raw.url)), None)
+    jp = db.scalar(select(JobPosting).where(JobPosting.user_id == user.id,
+                                            JobPosting.dedupe_key == key if found is None else JobPosting.id == found))
+    return jp and same.card_of(db, jp)
 
 
 def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
@@ -375,7 +362,9 @@ def import_posting(
             db.commit()
             return jp
         forget_review(jp)
-    score(db, user, preferences_of(db, user), [jp])
+    prefs = preferences_of(db, user)
+    score(db, user, prefs, [jp])
+    same.put_together(db, user, prefs)
     db.commit()  # stored before the AI is asked: its answer can take a while, and nothing else could be saved meanwhile
     if llm:
         _review_import(db, user, llm, jp)
@@ -408,7 +397,7 @@ def add_to_board(db: Session, p: JobPosting, prefs: Preferences) -> Application:
         role_type=guess_role_type(p.title),
         location=p.location,
         source=_board_source(p.source),
-        job_url=p.url,
+        job_url=p.twin_url or p.url,  # the company's own page, where the form is
         jd_text=p.description,
         deadline=day if day and day >= date.today() else None,
         status=Status.wishlist,

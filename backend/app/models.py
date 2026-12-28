@@ -287,7 +287,7 @@ class JobPosting(Base):
     ai_gaps: Mapped[list] = mapped_column(default=list)
     # {min, max, currency, period, source: posting|you|adzuna|ai, confidence: low|medium|high, note} (services/pay.py)
     pay: Mapped[dict | None]
-    status: Mapped[str] = mapped_column(String(20), default="new")  # new | saved | dismissed | added
+    status: Mapped[str] = mapped_column(String(20), default="new")  # new | saved | dismissed | added | expired | copy (same_as)
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id", ondelete="SET NULL"))
     # Your own rating on Discover's Rate tab: 2 good, 1 maybe, 0 no. Used to measure and train the ranking.
     label: Mapped[int | None] = mapped_column(SmallInteger)
@@ -319,6 +319,12 @@ class JobPosting(Base):
     also_on: Mapped[list | None]
     # A job put up again: the id of the earlier, closed posting with the same company and title.
     repost_of: Mapped[int | None]
+    # Another listing of a job that has a card already (services/same.py): the card's id, with the status "copy". Its own id: you
+    # said that it's a job of its own.
+    same_as: Mapped[int | None]
+    # What a card has from another listing of its job, having had none itself: {"twin_url": that listing's id, "description": ...}.
+    taken: Mapped[dict | None]
+    dismissed_at: Mapped[datetime | None]  # a listing of the same job that was there by then, and that you left, stays
 
 
 class StatedPay(Base):
