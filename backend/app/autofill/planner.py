@@ -36,6 +36,7 @@ _LEAVE_EMPTY = re.compile(r"\brobots? only\b|\bif you(?:'|’)?(?:re| are) (?:a 
 # A line of your CV: "Job title, Company, Location, From, To". That location is the employer's or the school's, not where you live.
 _CV_LINE = re.compile(r"^\W*(?:(?:job )?title|position|company|employer|organi[sz]ation|school|college|university|institution|degree|major|field of study)\W*$", re.I)
 _LOCATION = re.compile(r"^\W*location\W*$", re.I)
+_SAYS_NOT = re.compile(r"\b(?:not|never|no)\b|n['’]t\b", re.I)
 _A_CITY = re.compile(r"^\W*(?:city|town)\b", re.I)
 _SINCE_WHEN = re.compile(r"^\W*(?:from|to|start|end)\b|\b(?:start|end)\s*(?:date|month|year)\b", re.I)
 
@@ -81,10 +82,20 @@ def _is_a_list(f: FieldInfo) -> bool:
     return f.tag in ("select", "listbox") or f.type in ("radio", "combobox")
 
 
+def _choice(f: FieldInfo) -> tuple[int, str] | None:
+    """The group of options that a field is one of: radio buttons, or two boxes that say Yes and No."""
+    if f.type == "radio":
+        return f.frame, f.group or f"#{f.idx}"
+    two_boxes = f.type == "checkbox" and f.option_label != f.label and f.option_label.strip().lower() in ("yes", "no")
+    return (f.frame, f"= {f.label}") if two_boxes else None
+
+
 def profile_value(key: str, profile: dict) -> str | None:
     if key == "full_name":
         v = f"{profile.get('first_name', '')} {profile.get('last_name', '')}".strip()
         return v or None
+    if key == "free_to_work":  # "authorized to work without sponsorship"
+        return "Yes" if profile.get("work_authorized") and profile.get("needs_sponsorship") is False else None
     raw = profile.get(key)
     if key in YES_NO_KEYS:
         return None if raw is None else ("Yes" if raw else "No")
@@ -108,11 +119,11 @@ class _Planner:
                  cover_letter: str | None, at_home: bool):
         self.profile, self.answers, self.resume_pdf, self.cover_letter, self.at_home = profile, answers, resume_pdf, cover_letter, at_home
         self.plan = Plan()
-        self._radios: dict[tuple[int, str], list[FieldInfo]] = {}
+        self._choices: dict[tuple[int, str], list[FieldInfo]] = {}
         for f in fields:
-            if f.type == "radio" and f.group:
-                self._radios.setdefault((f.frame, f.group), []).append(f)
-        self._answered: set[tuple[int, str]] = set()  # radio groups already dealt with
+            if group := _choice(f):
+                self._choices.setdefault(group, []).append(f)
+        self._answered: set[tuple[int, str]] = set()  # the groups already dealt with
         self._in_cv = False  # among the fields of a line of your CV
         self._with_dates = self._lines_with_dates(fields)
         self._in_parts = any(classify(f.label) in ("state", "postal_code") or _A_CITY.search(f.label) for f in fields)  # your address
@@ -144,8 +155,8 @@ class _Planner:
             self._leave(f)
         elif f.type == "file":
             self._file(f, key)
-        elif f.type == "radio":
-            self._radio(f, key)
+        elif group := _choice(f):
+            self._one_of(group, f, key)
         elif f.type == "checkbox":
             self._checkbox(f, key)
         elif not f.value.strip():  # one that's filled already (by the site or by you) is left alone
@@ -191,9 +202,8 @@ class _Planner:
         else:
             self._leave(f)
 
-    def _radio(self, f: FieldInfo, key: str | None) -> None:
-        name = (f.frame, f.group or f"#{f.idx}")
-        group = self._radios.get(name, [f])
+    def _one_of(self, name: tuple[int, str], f: FieldInfo, key: str | None) -> None:
+        group = self._choices[name]
         if name in self._answered or any(g.value for g in group):
             return
         self._answered.add(name)
@@ -205,10 +215,10 @@ class _Planner:
             self._leave(f)
 
     def _checkbox(self, f: FieldInfo, key: str | None) -> None:
-        """Only explicit yes/no profile answers; consent and terms boxes stay with you."""
+        """Only what your yes-or-no details say is true ("I am authorized to work in India"); consent and terms boxes stay with you."""
         if f.value:
             return
-        if key in YES_NO_KEYS and profile_value(key, self.profile) == "Yes":
+        if key in YES_NO_KEYS and not _SAYS_NOT.search(f.label) and self._mine(f, key) == "Yes":
             self._do(f, "check", "Yes", key)
         else:
             self._leave(f)
@@ -242,7 +252,8 @@ class _Planner:
     def _details_for(f: FieldInfo, key: str | None) -> tuple[str, ...]:
         if not key or (len(f.label) > A_LOT_TO_READ and not _is_a_list(f)):
             return ()
-        return ("city", "state", "country") if key == "city" and _is_a_list(f) else (key,)  # "Where are you located?", with countries to choose from
+        where = key == "city" and _is_a_list(f) and re.search(r"\bwhere\b", f.label, re.I)  # "Where are you located?" can have countries to choose from
+        return ("city", "state", "country") if where else (key,)
 
     def _mine(self, f: FieldInfo, key: str) -> str | None:
         """Your detail for a field, in the form it takes, if it's true there."""
@@ -255,9 +266,11 @@ class _Planner:
             return None
         if key in YES_NO_KEYS:
             india = not ABROAD.search(f.label) and (self.at_home or re.search(r"\bindia\b", f.label, re.I))
-            return value if (india or key not in WHERE_YOU_MAY_WORK) and (_is_a_list(f) or asks_you(f.label)) else None
+            return value if (india or key not in WHERE_YOU_MAY_WORK) and (_is_a_list(f) or f.type == "checkbox" or asks_you(f.label)) else None
         if key == "experience_years" and (f.tag == "textarea" or (about_a_skill(f.label) and value != "0")):
             return None  # all your years aren't your years with Java, unless there are none
+        if key == "city" and _is_a_list(f):
+            return ", ".join(filter(None, (profile_value(k, self.profile) for k in ("city", "state", "country"))))  # there can be two of that name
         if key == "birth_date":
             return date_as(value, f.type, f.hint, f.label)
         if key == "street" and not self._in_parts and not re.search(r"street|1", f.label, re.I):  # one box for all of it

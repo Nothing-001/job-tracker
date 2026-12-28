@@ -72,7 +72,8 @@ def test_classify_labels():
             "Do you have a non-compete agreement with your current employer? *", "May we contact your current employer?", "Do you have overall 8 years of experience? *",
             "Have you interviewed with Acme or any of its portfolio companies? *", "Have you added your full legal name and surname? *",
             "What is the second highest academic qualification you have received? *", "What is your current CTC and expected CTC, in Lakhs Per Annum? *",
-            "Would you need to relocate to work regularly from one of these offices? *", "Do you need relocation assistance?")),
+            "Would you need to relocate to work regularly from one of these offices? *", "Do you need relocation assistance?",
+            "Describe your current role *", "Why do you want to leave your current company?", "How long have you been in your current position?", "Reason for leaving your current job title")),
 ])
 def test_what_a_label_asks_for(key, labels):
     assert {label: classify(label) for label in labels} == dict.fromkeys(labels, key)
@@ -91,6 +92,47 @@ def test_where_you_may_work_is_said_of_india_only(label, at_home, says):
     field = F(0, 0, "select", "select", label=label, options=["Yes", "No"], required=True)
     plan = plan_fill([field], PROFILE, [], None, None, at_home)
     assert [a.value for a in plan.actions] == ([says] if says else []) and plan.needs_input == ([] if says else [label])
+
+
+@pytest.mark.parametrize(("label", "details", "says"), [
+    ("Are you legally authorized to work in India without sponsorship? *", {}, "Yes"),
+    ("Do you have the right to work in India without the need for visa sponsorship? *", {}, "Yes"),
+    ("Are you legally authorized to work in India without sponsorship? *", {"needs_sponsorship": True}, None),
+    ("Are you legally authorized to work in India without sponsorship? *", {"needs_sponsorship": None}, None),
+    ("Are you authorized to work in India, and will you ever need sponsorship? *", {}, None),  # which of the two does a Yes answer?
+    ("Will you need sponsorship to be authorized to work in India? *", {}, "No"),
+    ("Do you have any restrictions on your right to work in India? *", {}, None)])
+def test_a_question_about_both_is_answered_only_when_one_answer_is_true_of_both(label, details, says):
+    field = F(0, 0, "select", "select", label=label, options=["Yes", "No"], required=True)
+    plan = plan_fill([field], {**PROFILE, **details}, [], None, None, at_home=True)
+    assert [a.value for a in plan.actions] == ([says] if says else [])
+
+
+def test_boxes_to_tick_say_what_is_true_and_only_that():
+    def ticked(label, *options, **details):
+        boxes = [F(0, i, "input", "checkbox", label=label, option_label=o, name=f"b{i}", required=True) for i, o in enumerate(options or [label])]
+        plan = plan_fill(boxes, {**PROFILE, **details}, [], None, None, at_home=True)
+        return [boxes[a.idx].option_label for a in plan.actions], plan.needs_input
+
+    india, states = "I am authorized to work in India *", "I am authorized to work in the United States *"
+    assert ticked(india) == ([india], []) and ticked(states) == ([], [states])
+    assert ticked(india, work_authorized=False) == ([], [india])
+    asked = "Are you authorized to work in India? *"
+    assert ticked(asked, "Yes", "No") == (["Yes"], []) and ticked(asked, "Yes", "No", work_authorized=False) == (["No"], [])
+    assert ticked(asked, "Yes", "No", work_authorized=None) == ([], [asked])
+
+
+def test_a_city_is_picked_by_its_name_and_never_becomes_a_country():
+    towns = ["Greater Noida, Uttar Pradesh, India", "Noida, Uttar Pradesh, India", "Noida, Haryana, India", "India"]
+
+    def picked(label, options, **details):
+        plan = plan_fill([F(0, 0, "select", "select", label=label, options=options, required=True)], {**KNOWN, **details}, [], None, None)
+        return plan.actions[0].value if plan.actions else None
+
+    assert picked("City *", towns) == "Noida, Uttar Pradesh, India" and picked("Location (City) *", towns, state="") is None
+    assert picked("City *", ["Greater Noida", "Delhi", "India"]) is None and picked("Current Location *", ["Delhi", "Noida"]) == "Noida"
+    assert picked("City *", ["Delhi", "Mumbai"], city="New Delhi") == "Delhi"
+    assert picked("Where are you currently located? *", ["Nepal", "India"]) == "India" and picked("Location *", ["Pune, India", "Remote, India"]) is None
 
 
 def test_a_detail_goes_only_where_its_the_whole_answer():

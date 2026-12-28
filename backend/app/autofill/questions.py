@@ -41,15 +41,19 @@ PERSONAL_KEYS = {"citizenship", "gender", "birth_date", "sensitive"}
 ONLY_WHERE_IT_INSISTS = PERSONAL_KEYS - {"citizenship"}
 
 # ------------------------------------------------------------------ yes or no
-YES_NO: list[tuple[str, re.Pattern]] = [  # sponsorship first: "sponsor you to obtain work authorization" is about that
-    ("needs_sponsorship", _any(r"\bsponsor|\brequire\b.*\b(?:visa|work permit)\b")),
-    ("work_authorized", _any(r"\b(?:authori[sz]ed|allowed|eligible|entitled|permitted) to work\b|\bwork authori[sz]ation\b|\bright to work\b")),
+_MAY_WORK = r"(?:\b(?:authori[sz]ed|allowed|eligible|entitled|permitted) to work\b|\bwork authori[sz]ation\b|\bright to work\b)"
+YES_NO: list[tuple[str, re.Pattern]] = [
+    ("free_to_work", _any(rf"{_MAY_WORK}.*\bwithout\b.*\b(?:sponsor|visa|work permit)")),
+    # Goes by what's named first: "sponsor you to obtain work authorization". "Authorized to work, and will you need sponsorship?" asks two things.
+    ("needs_sponsorship", _any(rf"^(?!.*{_MAY_WORK}.*\bsponsor).*(?:\bsponsor|\brequire\b.*\b(?:visa|work permit)\b)")),
+    ("work_authorized", _any(rf"^(?!.*\b(?:sponsor|restrict)).*{_MAY_WORK}")),
     ("willing_to_relocate", _any(r"^(?!.*(?:\bneed to relocat|\brelocation (?:assist|support|package|allowance)|\bsupport\b.*\brelocat)).*\brelocat")),
 ]
 YES_NO_KEYS = {key for key, _ in YES_NO}
-WHERE_YOU_MAY_WORK = {"needs_sponsorship", "work_authorized"}  # true in one country, and not in another
+WHERE_YOU_MAY_WORK = {"free_to_work", "needs_sponsorship", "work_authorized"}  # true in one country, and not in another
 _A_YES_OR_NO = re.compile(r"^\W*(?:are|do|does|did|have|has|had|is|was|were|will|would|can|could|may|should)\b", re.I)
 _ASKS_YOU = re.compile(r"\b(?:are|do|have|will|would|can) you\b", re.I)
+_IN_YOUR_WORDS = re.compile(r"^\W*(?:please )?(?:why|how long|describe|explain|tell|reasons?)\b", re.I)  # "Describe your current role"
 _ABOUT_ANOTHER_ANSWER = re.compile(r"^\W*(?:if|in case)\b", re.I)  # "If yes, please provide the details"
 ABROAD = re.compile(
     r"\b(?:united states|(?-i:USA?|U\.S\.(?:A\.)?|UK|U\.K\.|EU|UAE|EEA)|america|united kingdom|britain|england|scotland|ireland|germany|france|netherlands|spain|italy|poland|portugal|"
@@ -126,7 +130,8 @@ def classify(label: str, name: str = "", id_: str = "") -> str | None:
     yes_no = _first(YES_NO, said)
     if yes_no or _A_YES_OR_NO.search(label):
         return yes_no  # "Do you have an agreement with your current employer?" doesn't ask who that is
-    return _first(DETAILS, said) or _first(DETAILS, text)
+    detail = _first(DETAILS, said) or _first(DETAILS, text)
+    return None if detail in ("current_title", "current_company") and _IN_YOUR_WORDS.search(label) else detail
 
 
 def asks_you(label: str) -> bool:
@@ -144,6 +149,8 @@ _DATE_AS = re.compile(r"\b(d{1,2}|m{1,2}|y{4})([/. -])(d{1,2}|m{1,2}|y{4})\2(d{1
 PLACEHOLDER_OPTION = re.compile(r"^\s*(select|choose|--|please)", re.I)
 # Other words for the same answer, as a whole option.
 _ALSO = {"male": ("man", "m"), "female": ("woman", "f"), "india": ("indian",),
+         "delhi": ("new delhi", "delhi ncr"), "new delhi": ("delhi", "delhi ncr"), "bengaluru": ("bangalore",), "bangalore": ("bengaluru",),
+         "gurugram": ("gurgaon",), "gurgaon": ("gurugram",),
          "company website": ("website", "careers page", "careers website", "careers site", "career site", "company careers page", "company career site", "corporate website")}
 
 
@@ -179,11 +186,31 @@ def match_answer(label: str, answers: list[dict], least: float = 0.5) -> str | N
     return best if best_score >= least else None
 
 
+def _pick_city(opts: list[str], value: str) -> str | None:
+    """The option for your city, which is given as "Noida, Uttar Pradesh, India". Greater Noida is another one; of two Noidas, it's the one in
+    your state."""
+    city, *around = (p.strip().lower() for p in value.split(","))
+    names = {city, *_ALSO.get(city, ())}
+    parts = {o: [p.strip().lower() for p in re.split(r"[,/()|–-]", o) if p.strip()] for o in opts}
+    fits = [o for o in opts if names.intersection(parts[o][:1])] or [o for o in opts if names.intersection(parts[o])]
+    for place in around:
+        if len(fits) > 1:
+            fits = [o for o in fits if place in parts[o]] or fits
+    return fits[0] if len(fits) == 1 else None
+
+
+def to_search_for(value: str, key: str) -> str:
+    """What to type into a list that you search in."""
+    return value.split(",")[0] if key == "city" else value
+
+
 def pick_option(options: list[str], value: str, key: str) -> str | None:
     """The option that says `value`, if there's one that clearly does: with "Yes, by a current employee" and "Yes, by a former one", a
     "Yes" says neither. For a saved answer, and for your gender, it has to say just that: "No" isn't what a long answer with a "no" in
     it means, and "Male" stands in "Female"."""
     opts = list(dict.fromkeys(o for o in options if o and not PLACEHOLDER_OPTION.match(o)))
+    if key == "city":
+        return _pick_city(opts, value)
     v = value.strip().lower()
 
     def only(fits: list[str]) -> str | None:

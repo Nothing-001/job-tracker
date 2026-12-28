@@ -6,7 +6,7 @@ import re
 
 from .page import Click
 from .planner import Plan
-from .questions import pick_option
+from .questions import pick_option, to_search_for
 
 # ------------------------------------------------------------------ pressing
 # Whether pressing an element would submit (or reset) the form it belongs to: a submit or image input, or a <button> with no
@@ -140,9 +140,9 @@ def choose(frame, loc, says: list[tuple[str, str]]) -> None:
         return
     for value, key in says:  # a box that you search in, or a long list that draws only some of its options
         if is_input:
-            loc.fill(value, timeout=5000)
+            loc.fill(to_search_for(value, key), timeout=5000)
         else:
-            type_text(frame.page, value[:30])
+            type_text(frame.page, to_search_for(value, key)[:30])
         texts = _option_texts(options)
         if not texts and is_input:
             press_key(loc, "Enter")  # some list matches only after Enter (Workday's "How did you hear")

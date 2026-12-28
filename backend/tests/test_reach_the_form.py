@@ -344,7 +344,8 @@ LISTS = """<title>Apply | Acme</title><h1>Software Engineer (Freshers)</h1><form
   list('where', 'Where are you currently located? *', ['Afghanistan', 'British Indian Ocean Territory', 'India']);
   list('who', 'Gender *', ['Woman', 'Man']);
   list('degree', 'Degree *', ["Bachelor's", "Master's"]);
-  list('town', 'City *', ['Noida, Uttar Pradesh, India', 'Nagpur, Maharashtra, India'], true);
+  list('town', 'City *', ['Greater Noida, Uttar Pradesh, India', 'Noida, Uttar Pradesh, India', 'Nagpur, Maharashtra, India'], true);
+  list('home', 'Location (City) *', ['Faridabad, Haryana, India', 'India'], true);
   list('sent', 'Were you referred to us? *', ['No', 'Yes, by a current employee', 'Yes, by a former employee']);
 </script>"""
 
@@ -356,8 +357,8 @@ def test_a_list_that_the_site_draws_is_read_before_anything_is_typed_into_it(hel
     answers = [{"question": "Degree", "answer": "Bachelor's"}, {"question": "Were you referred to us?", "answer": "Yes"}]
     web, ctx, _, result = helped({**SITES, "careers.acme.test/apply/2016168": LISTS}, ACME, profile=details, answers=answers)
     chosen = ctx.pages[-1].evaluate("() => Object.fromEntries([...document.querySelectorAll('.field')].map(f => [f.children[1].id, f.children[2].textContent]))")
-    assert chosen == {"heard": "Careers Site", "where": "India", "who": "Man", "degree": "Bachelor's", "town": "Noida, Uttar Pradesh, India", "sent": ""}
-    assert result["needs_input"] == ["Were you referred to us? *"] and web.sent == []  # which of the two, it can't know
+    assert chosen == {"heard": "Careers Site", "where": "India", "who": "Man", "degree": "Bachelor's", "town": "Noida, Uttar Pradesh, India", "home": "", "sent": ""}
+    assert sorted(result["needs_input"]) == ["Location (City) *", "Were you referred to us? *"] and web.sent == []  # which of the two, it can't know
     assert ctx.pages[-1].evaluate("() => [...document.querySelectorAll('[role=combobox], [aria-hidden]')].map(e => e.value).join('')") == ""
 
 
