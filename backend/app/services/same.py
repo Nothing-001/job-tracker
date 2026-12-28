@@ -8,7 +8,8 @@ Two listings are the same job when the company, the title and the place say so a
 its level and "software" or "hardware" count: "Data Scientist (1-3 Years)" isn't the one for 1-5 years, and Qualcomm's Associate
 Engineer isn't its Engineer, though both have the same description. The text can only confirm or contradict: the openings of one
 company share whole paragraphs. A company's own list is taken at its word: two openings on it are two jobs, and a listing that
-fits both is left alone. When in doubt you see one job twice, rather than one job less.
+fits both is left alone. (Some companies have two lists, on Workday and on Eightfold, with the same jobs on both.) When in doubt
+you see one job twice, rather than one job less.
 
 Tried on 28 Dec 2026 on the 255 pairs of open jobs that looked alike, and on 26,000 pairs of openings that companies list
 themselves, which are different by definition (docs/project-log.md)."""
@@ -222,21 +223,30 @@ def _over(x: Listing) -> bool:
 
 def _is_news(new: Listing, old: Listing) -> bool:
     """Whether a listing stays on your lists beside one of the same job that is over: closed, or dismissed by you."""
-    p = old.p
-    if new.card == old.card or not _over(old) or _over(new):
+    p, found, seen = old.p, new.p.fetched_at, last_confirmed(new.p) or new.p.fetched_at
+    if not _over(old) or _over(new):
         return False
-    if p.status == "dismissed" and (p.dismissed_at is None or new.p.fetched_at <= p.dismissed_at):
+    if p.closed_at and new.by_company and seen > p.closed_at:
+        return True  # the company itself goes on listing it
+    if new.card == old.card:
+        return False
+    if p.status == "dismissed" and (p.dismissed_at is None or found <= p.dismissed_at):
         return True  # it stood beside the one you dismissed, and you left it there
-    if new.p.fetched_at > (p.closed_at or last_confirmed(p) or new.p.fetched_at) + LINGERS:
+    if found > (p.closed_at or last_confirmed(p) or found) + LINGERS:
         return True  # the next opening of that name
     return bool(p.closed_at or new.by_company) and not _proven(new, old)
 
 
+def _two_openings(a: Listing, b: Listing) -> bool:
+    """Whether the company itself lists them as two: on one list of its own, or on two of them that don't prove to have the same."""
+    return a.by_company and b.by_company and (a.p.source == b.p.source or not _proven(a, b))
+
+
 def _home(x: Listing, jobs: list[Job]) -> Job | None:
-    """The job a listing belongs to: it goes with every listing of it, and none has two openings of the company's own list. One that
-    fits several openings is on none of them, unless one is proven."""
-    fits = [job for job in jobs if not (x.by_company and any(o.by_company for o in job))
-            and all(same_job(x, o) and not _is_news(x, o) and not _is_news(o, x) for o in job)]
+    """The job a listing belongs to: it goes with every listing of it. An open job comes before one that's over. One that fits
+    several openings of the company is on none of them, unless one is proven."""
+    fits = [job for job in jobs if all(same_job(x, o) and not _two_openings(x, o) and not _is_news(x, o) and not _is_news(o, x) for o in job)]
+    fits = [job for job in fits if not any(_over(o) for o in job)] or fits
     proven = [job for job in fits if any(_proven(x, o) for o in job)]
     from_boards = [job for job in fits if not any(o.by_company for o in job)]
     return next((some[0] for some in (proven, fits, from_boards) if len(some) == 1), None)
@@ -287,7 +297,8 @@ def _take_over(card: JobPosting, x: Listing) -> None:
     mustn't sink because its card wasn't reviewed yet) and the pay you typed. Seen there, the job is up."""
     p = x.p
     if x.own and not card.twin_url and not takes_applications(card.url, card.company):
-        card.twin_url, card.twin_source = x.own[:1000], p.twin_source or (p.source if x.by_company else site_of(x.own))
+        card.twin_url, card.twin_from = x.own[:1000], p.id
+        card.twin_source = p.twin_source or (p.source if x.by_company else site_of(x.own))
     if card.ai_score is None and p.ai_score is not None:
         for name in _REVIEW:
             setattr(card, name, getattr(p, name))
@@ -298,8 +309,8 @@ def _take_over(card: JobPosting, x: Listing) -> None:
 
 def _give_back(card: JobPosting, p: JobPosting) -> None:
     """The reverse, so that a card is judged by what it says itself, and keeps nothing of a listing that is another job."""
-    if card.twin_url and card.twin_url in (p.twin_url, p.url):
-        card.twin_url = card.twin_source = None
+    if card.twin_from == p.id:
+        card.twin_url = card.twin_source = card.twin_from = None
     if p.ai_score is not None and (card.ai_score, card.ai_summary) == (p.ai_score, p.ai_summary):
         for name in _REVIEW:
             setattr(card, name, [] if name in ("ai_reasons", "ai_gaps") else None)
@@ -318,7 +329,7 @@ def put_together(db: Session, user: User, prefs: Preferences, found: Iterable[Jo
     for p in rows:
         if p.status == COPY and p.same_as in by_id:
             _give_back(by_id[p.same_as], p)
-    for job in cards([Listing(p) for p in rows], prefs):
+    for job in list(cards([Listing(p) for p in rows], prefs)):
         first, ids = job[0].p, {x.p.id for x in job}
         if first.status == COPY:
             first.status = "new"

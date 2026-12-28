@@ -44,13 +44,15 @@ losing actual different jobs".
   New Delhi and another Bengaluru of a job whose text names four cities.
 - **Why the text can't decide:** different openings of one company share up to all of it (Qualcomm .99, Silicon Labs and Adobe 1.0), and
   blogs that write a campus drive up themselves share under .1 with the company's.
-- **Now:** 14 listings under 12 cards on a copy of his list; New went from 769 to 762. None of 22 pairs known to be two jobs was put
+- **Not only Google:** NVIDIA, Micron and PayPal are read from two lists of their own, Workday's and Eightfold's (in case one refuses
+  the app), and Coupang from two Greenhouse boards: 14 of their jobs stood there twice.
+- **Now:** 28 listings under 26 cards on a copy of his list; New went from 769 to 756. None of 22 pairs known to be two jobs was put
   together. Four pairs that are, or may be, one job stay apart: Barclays' "Software Engineer AI" (half the text differs), Flight
   Centre and FCM Travel (two names), Fractal's Gen AI data scientist, and two write-ups of Capgemini's Exceller.
 - **Tested on jobs that are different by definition:** two openings on one company's own list. Of 26,394 such pairs none was called the
-  same. A made-up blog page about one of 1,869 openings, with and without the company's text, went to the right card 3,569 times of
-  3,738, stayed alone 169 times and was never wrong. About an opening the app doesn't have, it landed on another of the same
-  name 51 (with the text) or 88 times (without) of 1,869: NVIDIA lists "GPU Core Pipeline IP Verification Engineer" twice.
+  same. A made-up blog page about one of 1,869 openings, with and without the company's text, went to the right card 3,572 times of
+  3,738, stayed alone 165 times and was wrong once: that opening had closed, and an open one has the same name. About an opening
+  the app doesn't have, it landed on another of the same name 50 (with the text) or 88 times (without) of 1,869: NVIDIA lists "GPU Core Pipeline IP Verification Engineer" twice.
 - **Three checks in a row** on a copy, in which every site listed the same again: nothing new, and no card changed after the first.
 - **Found on the way:** a job that had expired stayed hidden when its site listed it again (Gartner's Business Analyst, 27 Dec).
 - **"Why does some of it work only on localhost?"** Only **Fill application** does, because its window opens on the laptop; the API docs

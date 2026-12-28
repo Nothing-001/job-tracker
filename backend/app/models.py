@@ -322,6 +322,7 @@ class JobPosting(Base):
     # Another listing of a job that has a card already (services/same.py): the card's id, with the status "copy". Its own id: you
     # said that it's a job of its own.
     same_as: Mapped[int | None]
+    twin_from: Mapped[int | None]  # the other listing its twin_url came from, if it did
     dismissed_at: Mapped[datetime | None]  # a listing of the same job that was there by then, and that you left, stays
 
 

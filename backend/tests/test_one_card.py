@@ -169,6 +169,18 @@ def test_the_company_s_own_opening_is_the_card(db, me, stored):
     assert own.status == "new" and blog.same_as == own.id
 
 
+def test_a_company_with_two_lists_has_the_same_jobs_on_both(db, me, stored):
+    """Micron's and NVIDIA's are read from Workday and from Eightfold, each with numbers of its own."""
+    second = {"source": "eightfold:acme.com", "url": "https://careers.acme.com/careers/job/893398948059"}
+    one, other = stored(**_own(100200, text=ADVERT)), stored(**_own(100300, text=HALF))
+    _put_together(db, me)
+    assert one.status == other.status == "new"
+    also, unclear = stored(text=ADVERT, **second), stored("Data Analyst", **{**second, "url": second["url"] + "1"})
+    analyst = stored("Data Analyst", source="workday:acme.wd5/External", url=WD + "Data-Analyst_R100400")
+    _put_together(db, me)
+    assert (also.same_as, unclear.same_as, analyst.same_as) == (one.id, None, None)  # with the same text, that is
+
+
 def test_a_listing_that_fits_two_openings_of_the_company_is_on_neither(db, me, stored):
     openings = [stored(**_own(100200)), stored(**_own(100300)), stored(status="saved")]
     blog = stored()
@@ -213,11 +225,14 @@ def test_a_dismissed_job_stays_away_but_takes_nothing_with_it_that_you_left(db, 
     _put_together(db, me)
     assert beside.status == "new" and beside.same_as is None
     beside.status, beside.dismissed_at = "dismissed", utcnow() - timedelta(days=2)
-    later, own = stored(days=1), stored(**_own(100200, days=1))
-    assert _put_together(db, me, later, own) == [own]  # the company's own opening could be another one: it needs proof
-    assert later.status == "copy" and later.same_as in (dismissed.id, beside.id)
+    later = stored(days=1)
+    assert _put_together(db, me, later) == [] and later.same_as in (dismissed.id, beside.id)
+    own = stored(**_own(100200, days=1))
+    _put_together(db, me)
+    assert own.status == "new"  # the company's own opening could be another one: it needs proof
     own.description = later.description = dismissed.description = ADVERT
-    assert _put_together(db, me, own) == [] and own.same_as == dismissed.id
+    _put_together(db, me)
+    assert own.same_as == dismissed.id
 
 
 def test_a_job_dismissed_before_the_app_noted_when_takes_nothing_with_it(db, me, stored):
@@ -247,6 +262,21 @@ def test_a_closed_job_keeps_the_listings_that_outlive_it(db, me, stored):
     assert again.status == "new" and other.same_as == again.id  # after a month it's open again
 
 
+def test_what_the_company_goes_on_listing_isn_t_hidden_by_a_closed_job(db, me, stored):
+    """One of its two lists dropped the job, or a check erred: the other still has it."""
+    closed = stored(source="eightfold:acme.com", url="https://careers.acme.com/careers/job/893398948059", text=ADVERT)
+    own, blog = stored(**_own(100200, text=ADVERT)), stored(text=ADVERT)
+    _put_together(db, me)
+    assert [p.status for p in (closed, own, blog)].count("copy") == 2
+    closed.status, closed.same_as, closed.closed_at = "new", None, utcnow() - timedelta(days=2)
+    own.seen_at = utcnow() - timedelta(days=3)
+    _put_together(db, me)
+    assert own.same_as == blog.same_as == closed.id  # it hasn't been seen since
+    own.seen_at = utcnow()
+    _put_together(db, me)
+    assert own.status == "new" and blog.same_as == own.id
+
+
 def test_you_say_that_a_listing_is_a_job_of_its_own(db, me, stored):
     card = stored(**_own(100200, seen_at=utcnow()))
     other, third = stored(ai_score=88, ai_summary="Fits", days=20), stored()
@@ -266,6 +296,15 @@ def test_a_description_that_comes_in_later_takes_two_jobs_apart(db, me, stored):
     other.description = HALF
     _put_together(db, me)
     assert (other.status, other.same_as, saved.twin_url, saved.twin_source) == ("new", None, None, None)
+
+
+def test_a_card_that_found_the_company_s_posting_itself_keeps_it(db, me, stored):
+    """The page of a listing led there (originals.py), so the two are one job, though their titles differ."""
+    own = stored(**_own(100200))
+    listed = stored("Acme is hiring freshers", status="saved", twin_url=own.url, twin_source=own.source)
+    for _ in range(2):
+        _put_together(db, me)
+        assert (own.same_as, listed.twin_url, listed.twin_source) == (listed.id, own.url, own.source)
 
 
 def test_only_jobs_you_did_not_have_are_news(db, me, stored):
