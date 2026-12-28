@@ -3,6 +3,7 @@
 from app.services import catalog
 from app.services import sources as S
 from app.services.catalog_boards import BOARDS
+from app.services.sources.tokens import PLATFORMS
 
 
 def test_the_group_exists_and_comes_before_the_no_feed_group():
@@ -19,7 +20,7 @@ def test_every_board_is_a_valid_source_that_no_other_company_already_reads():
     assert len(set(ids)) == len(ids), "an id appears twice"
     assert len(set(tokens)) == len(tokens), "a board appears twice"
     for _, name, token in BOARDS:
-        assert name.strip() and token.split(":")[0] in ("greenhouse", "lever", "ashby"), token
+        assert name.strip() and S.kind_of(token) in PLATFORMS, token
         assert S.parse_source(token) == token, token
         assert token not in hand_listed, f"{token} is already in the hand-made list"
 

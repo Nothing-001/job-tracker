@@ -28,11 +28,13 @@ for (const [size, viewport] of Object.entries({ 'a laptop': { width: 1280, heigh
   test(`on ${size}, the lowest pay leaves out jobs that pay less, says how many, and is there when you come back`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await logIn(page)
-    const { items } = await api(page, 'GET', '/api/jobs?q=Machine Learning Engineer')
-    const known: [{ id: number }, string][] = [[items[0], '8 LPA'], [items[1], '7-14 LPA']] // nobody knows what the others pay
-    for (const [job, text] of known) await api(page, 'PUT', `/api/jobs/${job.id}/pay`, { text })
+    const { items } = await api(page, 'GET', '/api/jobs?q=Paged 10') // 11 jobs, and nobody knows what they pay
+    const pays = (company: string, text: string) =>
+      api(page, 'PUT', `/api/jobs/${items.find((p: { company: string }) => p.company === company).id}/pay`, { text })
+    await pays('Paged 101', '8 LPA')
+    await pays('Paged 102', '7-14 LPA')
     await page.goto('/discover')
-    await page.getByPlaceholder('Search title, company, location').fill('Machine Learning Engineer')
+    await page.getByPlaceholder('Search title, company, location').fill('Paged 10')
     const filters = page.getByRole('button', { name: 'Filters' })
     if (viewport.width < 640) await filters.click()
     const [jobs, slider] = [rows(page), page.getByRole('slider', { name: 'Min pay' })]
@@ -41,16 +43,17 @@ for (const [size, viewport] of Object.entries({ 'a laptop': { width: 1280, heigh
     await slider.fill('10')
     await expect(page.getByText('1 more job pays less than ₹10 LPA. Lower the minimum pay to see it.')).toBeVisible()
     await expect(jobs).toHaveCount(items.length - 1) // the one that may pay 14 stays, and so do those whose pay isn't known
-    await expect(jobs.filter({ hasText: items[0].company })).toHaveCount(0)
+    await expect(jobs.filter({ hasText: 'Paged 101' })).toHaveCount(0)
     if (viewport.width < 640) await expect(filters).toHaveText('Filters (1)')
 
     await page.getByRole('link', { name: 'Upcoming' }).first().click()
     await page.goBack()
     await expect(jobs).toHaveCount(items.length - 1)
-    await page.getByPlaceholder('Search title, company, location').fill(items[0].title)
+    await page.getByPlaceholder('Search title, company, location').fill('Paged 101')
     await expect(page.getByText('Nothing that pays this much')).toBeVisible()
     await page.getByRole('tab', { name: 'Saved', exact: true }).click()
     await expect(slider).toHaveCount(0) // it's for New, like the score
-    for (const [job] of known) await api(page, 'PUT', `/api/jobs/${job.id}/pay`, { text: '' })
+    await pays('Paged 101', '')
+    await pays('Paged 102', '')
   })
 }
