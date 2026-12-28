@@ -50,6 +50,12 @@ paths:
   it named (gpt-oss named six in a resume and gave it back unchanged, so it isn't the checker). In two resumes, a letter and an
   answer, Claude then found no invented duty left. Replacing only the quoted words in code broke sentences in letters.
 
+- Drafts for a form's open questions (`assistant.draft_answers`, `prompts.form_prompt`, #97): one request for all of them, an answer and the words
+  that back it for each, or nothing. The checks are in code, because the backups need them: on 13 real forms Claude answered 8 of 25 questions
+  about his work and left the rest, all of it true; the backups' drafts that nothing backed were thrown out (5 were left, all true). To check a
+  change, run real questions through both and read every draft beside his resume. `test_the_ai_never_sees_where_you_live_or_what_you_are`
+  covers this request, too.
+
 ## Moving to a newer Claude model
 
 Anthropic's migration guides (platform.claude.com/docs/en/about-claude/models/migration-guide) decide what a request may

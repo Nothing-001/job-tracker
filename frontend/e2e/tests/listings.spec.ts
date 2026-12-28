@@ -116,7 +116,7 @@ test('the AI drafts what a form still asks, and what you have read and changed g
   const why = { id: 1, question: 'Why do you want to work at Acme?', options: [], long: true, most: 300 }
   const python = { id: 2, question: 'Do you have experience with Python?', options: ['Yes', 'No'], long: false, most: 0 }
   const rating = { id: 3, question: 'Codeforces rating', options: [], long: false, most: 0 }
-  let now: object = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Codeforces rating *'], open: [why, python, rating] }
+  let now: object = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Codeforces rating *', 'I confirm that this is true *'], open: [why, python, rating] }
   const approved: unknown[] = []
   await page.route(`**/api/applications/${id}`, async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), filling: true } }))
   await page.route(`**/api/applications/${id}/autofill`, (route) => route.fulfill({ json: now }))
@@ -131,10 +131,12 @@ test('the AI drafts what a form still asks, and what you have read and changed g
   await page.goto(`/applications/${id}`) // the window is still open, so the card is there without pressing anything
   const card = page.locator('.autofill-card')
   await expect(card).toContainText('Filled 7 fields so far')
+  await expect(card.getByText('Codeforces rating')).toHaveCount(1) // each question is in one place only
+  await expect(card.getByText('I confirm that this is true *')).toHaveCount(1)
   await card.getByRole('button', { name: 'Draft 3 answers' }).click()
   await expect(card).toContainText('From your resume or facts: “Built a compiler in C++”')
   await expect(card).toContainText('Not on your resume or in your facts: Initech.')
-  await expect(card).toContainText('For the others, neither your resume nor your facts say an answer.')
+  await expect(card).toContainText('Neither your resume nor your facts say an answer to:Codeforces rating')
   await expect(card.getByRole('button', { name: /^Draft/ })).toHaveCount(0)
   expect(approved).toEqual([]) // nothing goes in by itself
 

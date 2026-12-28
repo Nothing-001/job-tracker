@@ -3,6 +3,24 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026, before dawn: drafts for what a form still asks
+
+After #96, Kush was asked whether the AI should draft the answers that forms still leave to him, for his approval: "Yes, build it" (#97).
+
+- **How it goes:** the form filler tells the app what's still open. On the application's page, "Draft answers" sends those questions to the AI, with
+  his resume, his facts and the job description. Each draft shows the words that back it. "Put it in" sends that one answer to the window.
+- **What never goes to the AI:** of the 140 things that 41 real forms had left open, 34 are about his work or his reasons. The other 106 are
+  promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised. One of the 41 forms (KKR's) has him confirm that no
+  AI wrote or edited his answers. For such a form nothing is drafted.
+- **Tried on 13 of those forms** with his resume and facts, 25 questions: Claude drafted 8 and left 17, where nothing on the resume says an answer (most
+  of these jobs want years of experience). The free backups drafted fewer, and the checks threw out what wasn't backed. One of theirs taught
+  a rule: "automated reports with Python" had backed a Yes to "Python or Shell for test automation". Of seven questions that freshers often get (why us,
+  a project, a language), Claude drafted four, all true to the resume.
+- **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude, approval. Four approved answers went in, and the rest stayed.
+- **On the way:** "Needs you" had only ever grown; it gets shorter now as he fills things in. The card is there again after a reload while the window is
+  open, which the app knows from a sign of life every ten seconds. A resume that he has attached himself isn't replaced any more.
+- **Not tried:** a real employer's form.
+
 ## 29 Dec 2026, early morning: everything a form insists on
 
 Kush had tried Siemens' form: "it worked but i want you to fill everything necessary except the passwords" (#96). Nine boxes had been filled

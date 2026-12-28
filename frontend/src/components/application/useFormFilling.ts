@@ -4,6 +4,7 @@ import type { ApplicationDetail, AutofillResult } from '../../api'
 import { useAction, useLoad, usePolling } from '../../hooks'
 
 const OPENING = 60_000 // how long the browser window gets to open
+const STILL_OPEN: FillState = { message: '', warnings: [], now: null, lost: false }
 
 export interface FillState {
   message: string
@@ -19,25 +20,23 @@ export interface FillState {
 export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | 'resume_version_id' | 'filling'> | null, onStarted: () => void) {
   const { run, isBusy } = useAction()
   const { data: autofill } = useLoad(api.autofillStatus, 'quiet')
-  const [fill, setFill] = useState<FillState | null>(null)
+  const [started, setFill] = useState<FillState | null>(null)
+  const [closed, setClosed] = useState(false) // you've closed the card
   const [openingSince, setOpeningSince] = useState(0)
+  const isOpen = app?.filling ?? false // the window is still open, and you've come back to the page or loaded it again
+  const fill = started ?? (isOpen && !closed ? STILL_OPEN : null)
   const watch = usePolling({
     ask: () => api.autofillResult(app!.id),
     every: 2000,
     settled: (r) => {
       const lost = r.state === 'none' && Date.now() - openingSince > OPENING
-      setFill((f) => f && { ...f, now: r.state === 'none' ? null : r, lost })
+      setFill(fill && { ...fill, now: r.state === 'none' ? null : r, lost })
       return lost || r.state === 'ended'
     },
-    failed: () => setFill((f) => f && { ...f, lost: true }),
+    failed: () => setFill(fill && { ...fill, lost: true }),
   })
-
-  // You've come back to the page, or loaded it again, and the window is still open.
-  const isOpen = app?.filling ?? false
   useEffect(() => {
-    if (!isOpen) return
-    setFill((f) => f ?? { message: '', warnings: [], now: null, lost: false })
-    watch()
+    if (isOpen) watch()
   }, [isOpen, watch])
 
   const blocked = !autofill
@@ -58,6 +57,7 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
       const r = await api.autofill(app.id, app.resume_version_id)
       setFill({ message: r.message, warnings: r.warnings, now: null, lost: false })
       setOpeningSince(Date.now())
+      setClosed(false)
       onStarted()
       watch()
     }, 'fill')
@@ -70,11 +70,16 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
       setFill((f) => f && { ...f, now })
     }, 'go on')
 
+  const close = () => {
+    setFill(null)
+    setClosed(true)
+  }
+
   /** An answer to one of the form's questions that you've read: it goes into the form. */
   const approve = async (id: number, answer: string) => {
     const now = await api.approveAnswer(app!.id, id, answer)
     setFill((f) => f && { ...f, now })
   }
 
-  return { fill, start, goOn, draft: () => api.draftAnswers(app!.id), approve, blocked, busy: isBusy('fill'), close: () => setFill(null) }
+  return { fill, start, goOn, draft: () => api.draftAnswers(app!.id), approve, blocked, busy: isBusy('fill'), close }
 }

@@ -3,7 +3,7 @@ paths:
   - "backend/app/autofill/**"
   - "backend/app/{job_pages,blocked_sites}.py"
   - "backend/app/services/originals.py"
-  - "backend/tests/{made_up_web,test_apply,test_job_pages,test_reach_the_form}.py"
+  - "backend/tests/{made_up_web,test_apply,test_drafts,test_job_pages,test_new_account,test_reach_the_form}.py"
 ---
 
 # From a job's link to its form
@@ -44,6 +44,16 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   sends, terms and passwords never do (Kush, 29 Dec: "fill everything necessary except the passwords").
 - **Lists that a site draws itself** are read before anything is typed into them, because typing hides options (`hands.choose`). Greenhouse
   puts an `aria-hidden` box beside each list, for the browser to insist on: `page.py` skips those.
+- **Drafts for what's still open** (#97, Kush: "Yes, build it"). `left_to_you.py` follows the fields that the helper left, from look to look,
+  and tells the app the ones that a draft could answer, with their options. The app asks the AI only when he presses the button
+  (`assistant.draft_answers`), never from the poll. Nothing is typed without his approval of that one answer: it comes as a file
+  (`approved`), and goes in only where the question still stands empty on a page that's known to be theirs. Don't keep a draft as a
+  `screening_answer`: those go into the next form by themselves, so only what he approved is one. Don't show a draft in the window:
+  the site's scripts could read it.
+- **What the AI may see of a form** is `drafts.may_be_drafted`, and it says no unless a question is clearly about his work or his reasons. A
+  promise, his family, an agreement, pay, places and hours never go there. `rules_out_ai`: a form that wants to be told that no AI wrote
+  the answers gets no draft at all. A draft has to quote words that are really on his resume or in his facts (`is_quoted`), and a Yes has to be
+  about what was asked (`is_about`). Of 140 questions that 41 real forms left open, 34 pass the gate.
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
   in a row agree. So a way on to the company's own page comes before the question about a stranger's form, and Apply before a sign-up

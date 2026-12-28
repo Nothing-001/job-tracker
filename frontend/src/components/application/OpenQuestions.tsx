@@ -23,7 +23,8 @@ export function OpenQuestions({ questions, putIn, ended, onDraft, onApprove }: P
   const [answers, setAnswers] = useState<Record<number, string>>({}) // as you've changed them; what the window reports never touches these
   const [asked, setAsked] = useState<number[]>([])
   const [sent, setSent] = useState<number[]>([]) // approved, and on their way into the form
-  const fresh = questions.filter((q) => !asked.includes(q.id))
+  const undrafted = questions.filter((q) => !drafts[q.id])
+  const fresh = undrafted.filter((q) => !asked.includes(q.id))
 
   const draft = () =>
     run(async () => {
@@ -44,8 +45,11 @@ export function OpenQuestions({ questions, putIn, ended, onDraft, onApprove }: P
           ended={ended} sent={sent.includes(q.id) && !putIn[q.id]} busy={isBusy(`put ${q.id}`)} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
           onPut={() => put(q.id, answers[q.id] ?? drafts[q.id].answer)} />
       ))}
-      {questions.some((q) => asked.includes(q.id) && !drafts[q.id]) && (
-        <p className="muted small-text">For the others, neither your resume nor your facts say an answer.</p>
+      {undrafted.length > 0 && (
+        <div>
+          {fresh.length > 0 ? 'The AI can draft an answer, if your resume or your facts have one:' : 'Neither your resume nor your facts say an answer to:'}
+          <ul className="plain">{undrafted.map((q) => <li key={q.id}>{q.question}</li>)}</ul>
+        </div>
       )}
       {fresh.length > 0 && (
         <button className="small" onClick={draft} disabled={busy}>

@@ -24,6 +24,8 @@ interface Props {
 export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove, onSubmitted, onOwnLink }: Props) {
   const { now } = fill
   const ended = now?.state === 'ended'
+  const open = now?.no_ai ? [] : (now?.open ?? []) // these have a place of their own, below the rest
+  const needs = now?.needs_input.filter((n) => !open.some((q) => q.question === n.replace(/^[ *]+|[ *]+$/g, ''))) ?? []
   return (
     <div className="card autofill-card" role="status">
       <div className="section-head">
@@ -67,11 +69,11 @@ export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove,
             </div>
           )}
           {ended && !now.filled && !now.error && <div className="muted">The window is closed. The application wasn't filled in.</div>}
-          {now.needs_input.length > 0 && (
+          {needs.length > 0 && (
             <div>
               <b>Needs you</b> (outlined in orange):
               <ul className="plain">
-                {now.needs_input.map((n) => (
+                {needs.map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
@@ -81,11 +83,8 @@ export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove,
               </span>
             </div>
           )}
-          {now.no_ai ? (
-            <div className="info-box">This form wants to be told that no AI wrote your answers, so Job Tracker drafts none here.</div>
-          ) : (
-            now.open.length > 0 && <OpenQuestions questions={now.open} putIn={now.put_in} ended={ended} onDraft={onDraft} onApprove={onApprove} />
-          )}
+          {now.no_ai && <div className="info-box">This form wants to be told that no AI wrote your answers, so Job Tracker drafts none here.</div>}
+          {open.length > 0 && <OpenQuestions questions={open} putIn={now.put_in} ended={ended} onDraft={onDraft} onApprove={onApprove} />}
           {now.left_alone.length > 0 && (
             <div className="muted small-text">
               <Icon name="shield" size={13} /> Left for you on purpose: {now.left_alone.join(', ')}
