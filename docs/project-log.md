@@ -3,6 +3,24 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026: Fill application at the phone link's address
+
+Kush: "also the localhost only features are they fixed", then "Yes, build it" (#93).
+
+- **Only one was left.** On a copy of his data, 23 of 24 addresses answered alike at localhost and through the link. The
+  other is the API docs, closed on purpose. Fill application, with "It's theirs, fill it in", was refused at the link's
+  address, also when he opened that on the laptop.
+- **The README was wrong about it:** it said the app can't tell when the link is opened on the laptop itself. The
+  laptop's `.ts.net` name leads straight to its own Tailscale address (Edge, Brave and Chrome, each with a fresh
+  profile), and Tailscale's proxy names the sender.
+- **A visitor can't pass for the laptop.** Tailscale 1.106.6, the version he has, writes `X-Forwarded-For` itself
+  (`addProxyForwardedHeaders` in its `serve.go`), and uvicorn takes the last address in it. One counts only if it's in
+  Tailscale's ranges and a socket can be bound to it: that took both addresses of the laptop, and none of the 25 of other
+  devices.
+- **From the phone it's still refused:** the window opens on the laptop, where he signs in and presses Submit.
+- **Not seen yet:** a real request through the link. That takes the new version, running, and a sign-in. And with a VPN,
+  WARP or a browser's own secure DNS, it may go out to a public relay and back: then it's refused, as before.
+
 ## 28 Dec 2026, late: a form that only a listing leads to
 
 Kush: "Yes, build it", to a warning for forms that only a job blog links to (#92).

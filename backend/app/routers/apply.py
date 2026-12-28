@@ -10,7 +10,7 @@ from ..config import get_settings
 from ..models import Application, ResumeVersion
 from ..owner import is_owner, require_owner
 from ..ratelimit import limiter
-from ..security import is_local
+from ..security import on_this_computer
 
 router = APIRouter(prefix="/api", tags=["apply"])
 
@@ -47,8 +47,8 @@ def _here(request: Request, db: Db, user: Me) -> None:
     """Only you, and only on this computer."""
     if not get_settings().autofill_enabled:
         raise HTTPException(403, "Form autofill is turned off on this server (AUTOFILL_ENABLED=false).")
-    if not is_local(request):
-        # Through the public link the browser window would open on the laptop, out of reach of whoever asked.
+    if not on_this_computer(request):
+        # From your phone the browser window would open on the laptop, out of your reach.
         raise HTTPException(
             409,
             "Form filling opens its browser window on the computer that runs Job Tracker, so start it there "
