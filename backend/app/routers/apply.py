@@ -28,7 +28,7 @@ class AutofillOut(BaseModel):
     needs_input: list[str] = []
     left_alone: list[str] = []
     posting_url: str | None = None  # the company's own posting, when the job's link led to a page that only lists it
-    open_url: str | None = None  # where the job leads, when that's a site it doesn't open: LinkedIn
+    open_url: str | None = None  # where you can go on in your own browser: a site it doesn't open (LinkedIn), or that doesn't let it in
     error: str | None = None
 
 

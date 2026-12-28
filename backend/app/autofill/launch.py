@@ -29,11 +29,12 @@ def _result_file(app: Application) -> Path:
 
 
 def _own_posting(db: Session, app: Application) -> str | None:
-    """The job on the company's own site, when its link leads to a page that only lists it and a check, or opening the job in
-    Discover, has found it since."""
+    """The job on the company's own site, when its link leads to a page that only lists it and a check has found it since. A link
+    you've put there yourself is the one to open."""
     if takes_applications(app.job_url, app.company):
         return None
-    return db.scalar(select(JobPosting.twin_url).where(JobPosting.application_id == app.id, JobPosting.twin_url.is_not(None)).limit(1))
+    return db.scalar(select(JobPosting.twin_url).where(
+        JobPosting.application_id == app.id, JobPosting.url == app.job_url, JobPosting.twin_url.is_not(None)).limit(1))
 
 
 def start(db: Session, user: User, app: Application, resume: ResumeVersion | None) -> tuple[str, list[str]]:

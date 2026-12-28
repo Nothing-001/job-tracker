@@ -118,6 +118,10 @@ def test_where_it_starts_and_what_it_says(client, db, popen, monkeypatch, url, t
         db.commit()
     started = client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=h).json()
     assert says in started["message"] and json.loads(Path(popen[0][0][3]).read_text())["url"] == opens
+    yours = "https://apply.example/the-link-you-put-there"
+    client.patch(f"/api/applications/{a['id']}", json={"job_url": yours}, headers=h)
+    client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=h)
+    assert json.loads(Path(popen[1][0][3]).read_text())["url"] == yours
 
 
 def test_autofill_guards(client, popen, monkeypatch, settings):

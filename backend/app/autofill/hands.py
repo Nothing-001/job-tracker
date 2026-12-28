@@ -49,25 +49,29 @@ def what_shows(page) -> int | None:
         return None  # it's on its way to another page
 
 
-# The "no" of a cookie notice: "Reject all", "Decline", "Only necessary", "Continue without accepting". Never the "yes".
-_NO_COOKIES = (
-    r"^\W*(?:reject|decline|deny|refuse|disagree)(?: (?:all|optional|non[- ]?essential|additional))?(?: cookies?)?\W*$"
+# The "no" of a cookie notice, never the "yes". Some words are said of cookies only: "Reject all", "Only necessary", "Continue
+# without accepting". A bare "Decline" can also be the answer to a job's own privacy statement, inside its form.
+_OF_COOKIES = (
+    r"^\W*(?:reject|decline|deny|refuse) (?:(?:all|optional|non[- ]?essential|additional)(?: cookies?)?|cookies?)\W*$"
     r"|^\W*(?:accept |use |allow )?(?:only )?(?:strictly )?(?:necessary|essential|required)(?: cookies| technologies)?(?: only)?\W*$"
-    r"|^\W*continue without (?:accepting|agreeing|consent)\W*$|^\W*(?:tout )?refuser(?: tout)?\W*$|^\W*continuer sans accepter\W*$"
-    r"|^\W*(?:alle(?:s)? )?ablehnen\W*$|^\W*nur (?:notwendige|erforderliche)\b.{0,20}$")
+    r"|^\W*continue without (?:accepting|agreeing|consent)\W*$|^\W*tout refuser\W*$|^\W*continuer sans accepter\W*$"
+    r"|^\W*alles? ablehnen\W*$|^\W*nur (?:notwendige|erforderliche)\b.{0,20}$")
+_BARE_NO = r"^\W*(?:reject|decline|deny|refuse|disagree|refuser|ablehnen)\W*$"
 _FIND_NO_JS = r"""
-(no) => {
-  const re = new RegExp(no, 'i');
+([ofCookies, bareNo]) => {
+  const sure = new RegExp(ofCookies, 'i'), bare = new RegExp(bareNo, 'i');
   const walk = root => { for (const el of root.querySelectorAll('*')) {
     if (el.shadowRoot && walk(el.shadowRoot)) return true;
     if (!el.matches('button, a, [role="button"], input[type="button"]') || el.hasAttribute('data-jt-no')) continue;
-    if (!re.test((el.innerText || el.value || el.getAttribute('aria-label') || '').trim())) continue;
+    const says = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
+    if (!sure.test(says) && !bare.test(says)) continue;
     if (!(el.offsetWidth || el.getClientRects().length) || getComputedStyle(el).visibility === 'hidden') continue;
-    // Only inside a small part of the page that speaks of cookies: "Decline" can be the answer to something else.
+    // In a part of the page that speaks of cookies; for a bare "Decline" a small one, that's neither the page nor a form.
     for (let at = el.parentElement || root.host, n = 0; at && n < 10; at = at.parentElement || at.getRootNode().host, n++) {
       const text = at.innerText || '';
-      if (text.length > 3000) break;
-      if (/cookie|consent|einwilligung|traceurs?/i.test(text)) { el.setAttribute('data-jt-no', '1'); return true; }
+      if (text.length > (sure.test(says) ? 3000 : 1500)) break;
+      if (!sure.test(says) && at.matches('html, body, main, form, [role="main"]')) break;
+      if ((sure.test(says) ? /cookie|consent|einwilligung|traceurs?/i : /cookie/i).test(text)) { el.setAttribute('data-jt-no', '1'); return true; }
     }
   } return false; };
   return walk(document);
@@ -78,7 +82,7 @@ _FIND_NO_JS = r"""
 def decline_cookies(page) -> bool:
     """Say no to a cookie notice, which covers the Apply button on many careers sites. Returns whether there was one."""
     try:
-        if not page.evaluate(_FIND_NO_JS, _NO_COOKIES):
+        if not page.evaluate(_FIND_NO_JS, [_OF_COOKIES, _BARE_NO]):
             return False
         click_safely(page.locator('[data-jt-no="1"]').last, timeout=2000)
         return True

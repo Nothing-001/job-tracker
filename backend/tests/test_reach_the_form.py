@@ -137,6 +137,12 @@ def test_on_the_companys_page_a_button_is_pressed_and_a_link_is_opened():
     assert next_step([menu, away], ACME, COMPANY, ROLE, tried={Step("press", away).key}) is None
 
 
+def test_where_one_press_can_be_the_whole_application_the_button_is_yours():
+    easy, apply = click("Easy Apply", idx=1), click("Apply", idx=2)
+    assert next_step([easy], ACME, COMPANY, ROLE) == Step("yours", easy)
+    assert next_step([apply], "https://app.joinsuperset.com/students/jobs/1", COMPANY, ROLE) == Step("yours", apply)
+
+
 def test_a_similar_title_is_another_job():
     """Hitachi's page for one job lists others with the same Apply button, one of them the "Senior Software Development Engineer"."""
     other = click("Apply Now", "https://careers.acme.test/senior-software-development-engineer/job/R152", 1, look="b", heading="Senior Software Development Engineer")
@@ -271,9 +277,10 @@ def test_a_check_whether_youre_a_person_is_waited_out(helped):
     pages = {**SITES, "careers.acme.test/job/ACME2016168/Software-Engineer": gate, "careers.acme.test/job/ACME2016168/open": JOB}
     _, ctx, helper, result = helped(pages, ACME)
     assert result["state"] == "waiting" and "whether you're a person" in result["note"] and ctx.pages[0].url == ACME
+    assert result["open_url"] == ACME  # a site can keep asking: then your own browser is the way
     ctx.pages[0].click("#me")  # you answer it
     settle_again(helper, ctx)
-    assert filled_in(ctx.pages[-1]) == ALL_OF_IT and result["state"] == "filled"
+    assert filled_in(ctx.pages[-1]) == ALL_OF_IT and (result["state"], result["open_url"]) == ("filled", None)
 
 
 @in_a_browser
@@ -286,6 +293,61 @@ def test_sign_in_is_yours_even_when_it_asks_for_the_email_first(helped):
     ctx.pages[0].click("button")
     settle_again(helper, ctx)
     assert filled_in(ctx.pages[0]) == ALL_OF_IT
+
+
+@in_a_browser
+def test_after_a_sign_in_it_presses_only_what_is_about_this_job(helped):
+    """Many sites send you to a page of their own first, with other jobs on it."""
+    pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": "<h1>Software Engineer (Freshers)</h1><a href='/login'>Apply now</a>",
+             "careers.acme.test/login": "<title>Sign in</title><label>Password<input type='password'></label><button type='button' onclick=\"location='/home'\">Sign in</button>",
+             "careers.acme.test/home": "<h1>Welcome back</h1><h2>Data Analyst</h2><button type='button' onclick='window.pressed = 1'>Apply now</button>"}
+    _, ctx, helper, result = helped(pages, ACME)
+    ctx.pages[0].click("button")
+    settle_again(helper, ctx)
+    assert ctx.pages[0].url.endswith("/home") and ctx.pages[0].evaluate("() => window.pressed") is None
+
+
+@in_a_browser
+def test_the_no_of_a_privacy_statement_is_not_a_cookie_notice(helped):
+    form = """<h1>Apply: Software Engineer (Freshers)</h1><div><p>Data privacy consent: may we keep your data?</p><button type="button" onclick="window.said = 'yes'">Accept</button>
+      <button type="button" onclick="window.said = 'no'">Decline</button></div><label>First name<input id="first"></label><label>Email<input id="email"></label>
+      <label>Resume<input id="cv" type="file"></label><footer><a href="/cookies">Cookie policy</a></footer>"""
+    _, ctx, _, result = helped({"careers.acme.test/job/ACME2016168/Software-Engineer": form}, ACME)
+    assert result["filled"] == 3 and ctx.pages[0].evaluate("() => window.said") is None
+
+
+@in_a_browser
+def test_the_forms_email_is_filled_though_the_job_alert_has_one_just_like_it(helped):
+    alert = "<form class='alert'><h3>Job alerts</h3><label for='email'>Email</label><input id='email' type='email'><button>Send me jobs</button></form>"
+    pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": f"<h1>Software Engineer (Freshers)</h1>{alert}<a href='/apply/2016168'>Apply now</a>",
+             "careers.acme.test/apply/2016168": "<h1>Apply</h1><form><label for='first'>First name</label><input id='first'><label for='email'>Email</label><input id='email' type='email'></form>"}
+    _, ctx, _, result = helped(pages, ACME)
+    assert ctx.pages[0].evaluate("() => [first.value, email.value]") == ["Asha", "asha@example.com"]
+
+
+@in_a_browser
+def test_a_way_that_ends_at_linkedin_says_so_and_touches_nothing(helped, monkeypatch):
+    monkeypatch.setattr(blocked_sites, "NO_FETCH", ("linked.test",))
+    pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": "<h1>Software Engineer (Freshers)</h1><a href='/go'>Apply now</a>",
+             "careers.acme.test/go": "-> http://www.linked.test/jobs/view/1", "www.linked.test/jobs/view/1": FORM}
+    _, ctx, _, result = helped(pages, ACME)
+    assert result["state"] == "waiting" and "doesn't allow automated tools" in result["note"]
+    assert result["open_url"] == "http://www.linked.test/jobs/view/1"
+    assert ctx.pages[0].evaluate("() => [first.value, !!document.getElementById('jt-banner')]") == ["", False]
+
+
+@in_a_browser
+def test_a_window_that_cant_open_says_so(tmp_path, monkeypatch):
+    payload = {"url": ACME, "company": COMPANY, "role": ROLE, "result_path": str(tmp_path / "r.json"), "profile_dir": str(tmp_path / "p"), "headless": True,
+               "executable_path": str(tmp_path / "no-browser-here.exe")}
+    result = runner.run(payload, wait_for_close=False)
+    assert result["state"] == "ended" and "didn't open" in result["error"] and result["filled"] == 0
+
+    def taken(p, payload):  # Edge's own words, when the last window is still open
+        raise RuntimeError("BrowserType.launch_persistent_context: Opening in existing browser session.")
+
+    monkeypatch.setattr(runner, "_browser", taken)
+    assert "still open. Close it" in runner.run(payload, wait_for_close=False)["error"]
 
 
 @in_a_browser

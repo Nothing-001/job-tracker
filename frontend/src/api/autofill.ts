@@ -10,7 +10,7 @@ export interface AutofillResult {
   left_alone: string[]
   /** The company's own posting, when the job's link led to a page that only lists it. */
   posting_url: string | null
-  /** Where the job leads, when that's a site the window doesn't open: LinkedIn. */
+  /** Where you can go on in your own browser: a site the window doesn't open (LinkedIn), or that doesn't let it in. */
   open_url: string | null
   error: string | null
 }

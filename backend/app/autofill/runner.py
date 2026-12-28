@@ -48,13 +48,18 @@ class _Tab:
     since: float = 0.0  # when it came to this page, or last did something there
     planned: str = ""  # the step it saw on its last look: it's taken when it's still the one on the next
     applied: bool = False  # it's past the Apply button
-    before: set[tuple] = field(default_factory=set)  # the fields that showed before that: the site's search, its job alerts
+    before: set[tuple] = field(default_factory=set)  # the fields that showed before that, and where: its search, its job alerts
     declined: int = 0  # cookie notices on this page
     said: set[str] = field(default_factory=set)  # about this page
 
 
 def _kind(f: FieldInfo) -> tuple:
     return (f.tag, f.type, f.name, f.id, f.label, f.option_label)
+
+
+def _placed(f: FieldInfo) -> tuple:
+    """The same, with the form it's in: a job alert and the application can both have a box called Email."""
+    return (*_kind(f), f.place)
 
 
 def _signature(page, f: FieldInfo) -> tuple:
@@ -85,21 +90,27 @@ class Helper:
         self.seen: set[tuple] = set()
 
     # -------------------------------------------------------------- telling you
-    def _tell(self, page, state: str, title: str, note: str = "", outline: list[str] | None = None) -> None:
-        """Say something once per page, in the window and to the application's page. Again when something else came in between: a
-        site can check twice."""
+    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
+        """Say what it's waiting for, once per page, in the window and to the application's page. Again when something else came in
+        between: a site can check twice. `open_url`: where you can go on without this window."""
         tab = self.tabs[id(page)]
         if title in tab.said and self.result["note"].startswith(title):
             return
         tab.said.add(title)
-        self.result.update(ok=True, state=state, note=f"{title} {note}".strip(), url=page.url)
+        self.result.update(ok=True, state=WAITING, note=f"{title} {note}".strip(), url=page.url, open_url=open_url)
         self.save()
-        hands.say(page, title, note, outline=outline)
+        if not blocked_host(host_of(page.url)):
+            hands.say(page, title, note, outline=outline)
 
-    def _yours(self, page, title: str, note: str = "", outline: list[str] | None = None) -> None:
+    def _yours(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
         """From here on it's your turn: it leads again once you've reached another page about this job."""
         self.leading, self.handed_over = False, True
-        self._tell(page, WAITING, title, note, outline)
+        self._tell(page, title, note, outline, open_url)
+
+    def _under_way(self, state: str, page) -> None:
+        """What it was waiting for is behind you."""
+        self.result.update(ok=True, state=state, note="", url=page.url, open_url=None, error=None)
+        self.save()
 
     def _not_opened(self, page) -> None:
         """The browser shows its own "can't reach this page"."""
@@ -113,10 +124,15 @@ class Helper:
         """One look at a page. Returns whether something was done there."""
         if not page.is_closed() and page.url.startswith("chrome-error:") and self.front == id(page) and self.leading:
             self._not_opened(page)
-        if page.is_closed() or not page.url.startswith(("http://", "https://")) or blocked_host(host_of(page.url)):
+        if page.is_closed() or not page.url.startswith(("http://", "https://")):
             return False
         tab = self._tab_of(page)
         host = host_of(page.url)
+        if blocked_host(host):
+            if self.front == id(page) and not self.result["filled"]:
+                self._yours(page, f"This leads to {host}, which doesn't allow automated tools.",
+                            "Open it in your own browser, not in this window.", open_url=page.url)
+            return False
         if hands_off(host):
             if self.front == id(page):
                 self._yours(page, f"Press Apply here yourself: {host}'s terms don't allow automated tools.",
@@ -125,13 +141,15 @@ class Helper:
         now = gist(page)
         there = fields(page, self.company)
         if forms.is_bot_check(now):
-            self._tell(page, WAITING, f"{host} wants to know whether you're a person.", "Answer it yourself: Job Tracker goes on after that.")
+            self._tell(page, f"{host} wants to know whether you're a person.",
+                       "Answer it yourself: Job Tracker goes on after that. If it keeps asking, apply in your own browser.", open_url=page.url)
             tab.since = time.monotonic()
             return False
         if forms.is_sign_in(page.url, now, there):
-            self._tell(page, WAITING, f"Sign in or create your account on {host} yourself.",
+            self._tell(page, f"Sign in or create your account on {host} yourself.",
                        "Job Tracker never fills in sign-in pages. Once the application form shows, it fills in each step as it appears.")
-            self.tried.clear()  # the site may send you back to the job, to press Apply again
+            self.tried.clear()  # the site may send you back to the job, to press Apply again, or to a page of its own
+            self.handed_over = True
             tab.since = time.monotonic()
             return False
         if self._fill(page, tab, there):
@@ -162,7 +180,7 @@ class Helper:
     # -------------------------------------------------------------- filling
     def _fill(self, page, tab: _Tab, there: list[FieldInfo]) -> bool:
         """Fill the application's fields that weren't there before. Returns whether there were any."""
-        new = [f for f in there if _kind(f) not in tab.before]
+        new = [f for f in there if _placed(f) not in tab.before]
         asked = forms.application(new or there, page.url, takes_applications(page.url, self.company), tab.applied and bool(new))
         if not asked:
             return False
@@ -183,8 +201,7 @@ class Helper:
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
         r["needs_input"] += [n for n in needs if n not in r["needs_input"]]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
-        r.update(ok=True, state=FILLED, note="", url=page.url)
-        self.save()
+        self._under_way(FILLED, page)
         if filled or needs:
             outline = [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
             hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
@@ -196,15 +213,14 @@ class Helper:
         """Take the next step towards the form. Returns whether it did."""
         if self.handed_over and not self._about_the_job(page.url, now):
             return False  # you're looking at something else
-        if self.result["state"] != LOOKING:  # you've passed the check, or signed in
-            self.result.update(state=LOOKING, note="", url=page.url)
-            self.save()
+        if self.result["state"] != LOOKING or self.result["error"]:  # you've passed the check, or signed in
+            self._under_way(LOOKING, page)
         if tab.declined < 3 and hands.decline_cookies(page):
             tab.declined += 1
             return True
         host, waited = host_of(page.url), time.monotonic() - tab.since
         if forms.refuses(now):
-            self._yours(page, f"{host} refuses this browser window.", "Open the job in your own browser instead.")
+            self._yours(page, f"{host} refuses this browser window.", "Open the job in your own browser instead.", open_url=page.url)
             return False
         if says_closed(now.top, now.text):
             if waited > 1:  # not a page that says so while it loads
@@ -229,9 +245,8 @@ class Helper:
         tab.planned = ""
         if step.do == "yours":
             if step.url:
-                self.result["open_url"] = step.url
                 self._yours(page, f"This listing leads to {host_of(step.url)}, which doesn't allow automated tools.",
-                            "Open it in your own browser, not in this window.")
+                            "Open it in your own browser, not in this window.", open_url=step.url)
             elif step.click:
                 self._point_at(page, step.click)
             return False
@@ -264,7 +279,7 @@ class Helper:
         """Press Apply, and see what comes of it: a tab of its own, another page, something on this page, or nothing."""
         before, was, shows = list(page.context.pages), page.url, hands.what_shows(page)
         tab = self.tabs[id(page)]
-        tab.before |= {_kind(f) for f in fields(page, self.company)}
+        tab.before |= {_placed(f) for f in fields(page, self.company)}
         coming: list[str] = []
 
         def note(request) -> None:
@@ -358,7 +373,16 @@ def run(payload: dict, wait_for_close: bool = True) -> dict:
         return result
     save()
     with sync_playwright() as p:
-        ctx = _browser(p, payload)
+        try:
+            ctx = _browser(p, payload)
+        except Exception as e:
+            traceback.print_exc()
+            # One window at a time can use the profile you're signed in with.
+            taken = "existing browser session" in str(e) or "already in use" in str(e)
+            result.update(state=ENDED, error="The window for another application is still open. Close it, then press Fill application again."
+                          if taken else f"The browser window didn't open: {str(e).splitlines()[0][:300]}")
+            save()
+            return result
         helper = Helper(payload, result, save)
         try:
             try:

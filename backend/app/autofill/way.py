@@ -36,6 +36,8 @@ _NOT_APPLY = re.compile(
     r"|changes|(?:1|one)[- ]click|status|withdraw|internal|employee|refer|similar|other|multiple|all jobs|notify|before you|tips", re.I)
 _CLEARLY = re.compile(r"\b(?:now|here|online|manually|for (?:this|the)|to this|on|via|at|application|jetzt)\b", re.I)
 _INTERESTED = re.compile(r"^\W*i(?:'|’)?m interested\W*$", re.I)  # SmartRecruiters' Apply. Elsewhere it can be a chat, or an answer.
+_AT_ONCE = re.compile(r"^\W*(?:easy|quick|express) apply\b", re.I)  # when you're signed in, one press can be the whole application
+_CAMPUS = ("joinsuperset.com",)  # Kush's placement cell: signed in, and not known what its Apply does on the press
 _MANUALLY = re.compile(r"^\W*apply manually\W*$", re.I)  # Workday's: not "Autofill with Resume", which takes its own reading of it
 _CAREERS = re.compile(r"career|jobs?\b|join[-_ ]us|work[-_ ]with[-_ ]us|hiring|portal", re.I)
 
@@ -88,7 +90,8 @@ def _best(options: list[Click], company: str | None, role: str | None) -> Click 
 def _on_their_page(options: list[Click], links: list[Link], here: str, company: str | None, role: str | None) -> Step | None:
     best = _best([c for c in options if c.visible], company, role)
     if best is not None:
-        return Step("press", best)
+        campus = any(host_of(here).endswith(site) for site in _CAMPUS)
+        return Step("yours" if campus or _AT_ONCE.search(best.text) else "press", best)
     onward = way_to_posting(links, here, company, role) or _in_its_list(links, here, company, role)
     return Step("go", url=onward) if onward else None
 
