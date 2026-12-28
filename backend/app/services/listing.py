@@ -1,7 +1,7 @@
 """What Discover lists: which stored jobs are on each tab, in what order, and the numbers around them.
 
 The website asks for one page at a time. Everything that needs the whole tab therefore happens here: sorting, the "where
-from" filter, the minimum score and the counts. The sidebar's badge counts the same rows, so the two always agree.
+from" filter, the minimum score and pay, and the counts. The sidebar's badge counts the same rows, so the two always agree.
 """
 
 from collections import Counter
@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session, aliased
 from ..models import JobPosting, User
 from ..user_settings import Preferences
 from .filters import fits_search, is_unverified, left_out, origin_of
+from .fit import is_internship
 from .matching import awaits_review, display_score
-from .pay import yearly_inr
+from .pay import at_most, surely_at_most, yearly_inr
 from .same import COPY
 
 Row = tuple[JobPosting, float]  # a job and its score
@@ -64,17 +65,28 @@ class Page:
     waiting: int  # below the minimum score, and the AI hasn't reviewed them yet
     reviewed_below: int  # below it for good: reviewed, or asking for more experience than your level
     hidden: dict[str, int]  # not listed at all, because you leave them out: how many, by why
+    pays_less: int  # reaching the minimum score, but not the minimum pay
+    by_estimate: int  # how many of those by an estimate alone
 
 
-def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, group: Group = "matches",
+def _pays_less(p: JobPosting, least: float) -> bool:
+    """Whether a job pays less than so many lakhs a year, even at the top of its range, as far as anybody says: one whose pay isn't
+    known doesn't. Nor does an internship, whose stipend isn't a year's pay."""
+    top = at_most(p.pay)
+    return top is not None and top < least and not is_internship(p.title)
+
+
+def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: float = 0, group: Group = "matches",
             origin: Origin | None = None, sort: Sort = "match", offset: int = 0, limit: int = 50) -> Page:
-    """One page of a tab."""
+    """One page of a tab. min_pay is in lakhs of rupees a year."""
     rows, hidden = tab.rows, tab.hidden
     by_origin = Counter(origin_of(p.source) for p, _ in rows)
     counts = {"all": len(rows), **{o: by_origin[o] for o in ("company", "alerts", "boards")}}
     if origin:
         rows = [row for row in rows if origin_of(row[0].source) == origin]
         hidden = [(p, why) for p, why in hidden if origin_of(p.source) == origin]
+    less = [p for p, score in rows if score >= min_score and _pays_less(p, min_pay)]
+    rows = [row for row in rows if not _pays_less(row[0], min_pay)]
     below = [row for row in rows if row[1] < min_score]
     waiting = [row for row in below if awaits_review(row[0], prefs)]
     chosen = {"matches": [row for row in rows if row[1] >= min_score], "waiting": waiting, "below": below}[group]
@@ -84,4 +96,5 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, group: Group 
     elif sort == "newest":
         chosen = sorted(chosen, key=lambda row: row[0].posted_at or row[0].fetched_at, reverse=True)
     return Page(rows=chosen[offset : offset + limit], total=len(chosen), counts=counts, waiting=len(waiting),
-                reviewed_below=len(below) - len(waiting), hidden=dict(Counter(why for _, why in hidden)))
+                reviewed_below=len(below) - len(waiting), hidden=dict(Counter(why for _, why in hidden)),
+                pays_less=len(less), by_estimate=sum(surely_at_most(p.pay) is None for p in less))

@@ -84,10 +84,14 @@ def yearly_inr(pay: dict | None) -> float:
     return float(middle) * _IN_A_YEAR.get(pay.get("period") or "", 1) * _RUPEES.get(pay.get("currency") or "", 0)
 
 
+def at_most(pay: dict | None) -> float | None:
+    """The most a job pays a year, in lakhs of rupees, stated or estimated. None when that isn't known."""
+    return yearly_inr({**pay, "min": None}) / LAKH or None if pay else None
+
+
 def surely_at_most(pay: dict | None) -> float | None:
-    """The most a job pays a year, in lakhs of rupees, when that's certain: its posting states it, or you typed it. None for an
-    estimate, whoever made it."""
-    return yearly_inr({**pay, "min": None}) / LAKH or None if pay and pay["confidence"] == "high" else None
+    """The same when it's certain: its posting states it, or you typed it. None for an estimate, whoever made it."""
+    return at_most(pay) if pay and pay["confidence"] == "high" else None
 
 
 def period_from(text: str | None) -> str | None:

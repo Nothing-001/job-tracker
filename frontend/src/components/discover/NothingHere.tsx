@@ -10,6 +10,8 @@ interface Props {
   minScore: number | null
   /** jobs below the minimum score for good */
   reviewedBelow: number
+  /** what the minimum pay leaves out (paysLessText) */
+  paysLess: string
 }
 
 const WHY: Partial<Record<View, string>> = {
@@ -18,7 +20,7 @@ const WHY: Partial<Record<View, string>> = {
 }
 
 /** What an empty tab says: why, and what to do about it. */
-export function NothingHere({ view, noSources, minScore, reviewedBelow }: Props) {
+export function NothingHere({ view, noSources, minScore, reviewedBelow, paysLess }: Props) {
   const nav = useNavigate()
   if (view !== 'new') return <EmptyState icon="compass" title="Nothing here">{WHY[view] ?? ''}</EmptyState>
   if (noSources)
@@ -28,11 +30,10 @@ export function NothingHere({ view, noSources, minScore, reviewedBelow }: Props)
         others also land here once Gmail is connected.
       </EmptyState>
     )
+  const scoredLess = reviewedBelow > 0 && `${plural(reviewedBelow, 'posting')} scored below ${minScore}. Lower the minimum score to see them.`
   return (
-    <EmptyState icon="compass" title="Nothing new right now">
-      {reviewedBelow > 0
-        ? `${plural(reviewedBelow, 'posting')} scored below ${minScore}. Lower the minimum score to see them.`
-        : 'Press Check now, or import a job you found yourself.'}
+    <EmptyState icon="compass" title={paysLess ? 'Nothing that pays this much' : 'Nothing new right now'}>
+      {paysLess || scoredLess || 'Press Check now, or import a job you found yourself.'}
     </EmptyState>
   )
 }

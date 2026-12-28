@@ -3,17 +3,18 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { OtherListing, Posting, PostingQuery, RefreshStatus } from '../api'
 import { CheckProgress } from '../components/discover/CheckProgress'
+import { Filters } from '../components/discover/Filters'
 import { ImportModal } from '../components/discover/ImportModal'
 import { NothingHere } from '../components/discover/NothingHere'
 import { PostingRow } from '../components/discover/PostingRow'
 import { RateJobs } from '../components/discover/RateJobs'
 import { ShowMore } from '../components/discover/ShowMore'
 import { SourcesView } from '../components/discover/SourcesView'
-import type { From, View } from '../components/discover/types'
+import { NOTHING_CHOSEN, paysLessText } from '../components/discover/types'
+import type { View } from '../components/discover/types'
 import { movingOff, useJobPages } from '../components/discover/useJobPages'
 import { WaitingGroup } from '../components/discover/WaitingGroup'
 import { useToast } from '../components/Feedback'
-import { Options } from '../components/form'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton, Spinner, Tabs } from '../components/ui'
 import { useAction, useLoad, usePolling, useRest, useSettled } from '../hooks'
@@ -33,8 +34,6 @@ const VIEWS: { k: View; label: string }[] = [
 ]
 
 const FIRST = 12 // rows drawn with the page: more than a screen holds
-const SORTS = [['match', 'Best match first'], ['pay', 'Highest pay first'], ['newest', 'Newest first']] as const
-const FROM = [['all', 'All sources'], ['company', 'Company careers sites'], ['alerts', 'Job-alert emails'], ['boards', 'Job boards & feeds']] as const
 
 /** The numbers at the top, and whether the last check was over a day ago: Job Tracker wasn't running. */
 const topOfPage = kept('discover', async () => {
@@ -50,23 +49,21 @@ export default function Discover() {
   const [view, setView] = useHere<View>('view', VIEWS.find((v) => v.k === params.get('view'))?.k ?? 'new')
   const { data: now, reload: loadTop } = useLoad(topOfPage())
   const aiReady = now?.ai ?? false
-  const [chosenMin, setMinScore] = useHere<number | null>('min', null) // null: your own, from Settings
-  const minScore = chosenMin ?? now?.min_score ?? null
-  const [q, setQ] = useHere('q', '')
-  const [from, setFrom] = useHere<From>('from', 'all')
+  const [chosen, setChosen] = useHere('filters', NOTHING_CHOSEN)
+  const { from, sort } = chosen
+  const minScore = chosen.min ?? now?.min_score ?? null
   const { run } = useAction()
   const [check, setCheck] = useState<RefreshStatus | null>(null)
   const [checksSeen, setChecksSeen] = useState(0)
   const [importing, setImporting] = useState(false)
-  const [sort, setSort] = useHere<PostingQuery['sort']>('sort', 'match')
   const [showWaiting, setShowWaiting] = useHere('waiting', false)
-  const [filtering, setFiltering] = useState(false) // on a phone, where the filters wait behind a button
 
   // ---- what's listed. The server sorts, filters and counts, so it's over every job on the tab, not one page of them.
-  const search = useSettled(q)
-  const min = useSettled(chosenMin)
+  const search = useSettled(chosen.q)
+  const min = useSettled(chosen.min)
+  const pay = useSettled(chosen.pay)
   const query: PostingQuery | null = view === 'sources' || view === 'rate' ? null
-    : { status: view, q: search, origin: from === 'all' ? undefined : from, sort, min_score: view === 'new' ? (min ?? 'yours') : undefined }
+    : { status: view, q: search, origin: from === 'all' ? undefined : from, sort, ...(view === 'new' && { min_score: min ?? 'yours', min_pay: pay || undefined }) }
   // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
   // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
   // more experience than your level when Settings shows them (the AI doesn't review those: their score is capped).
@@ -163,12 +160,12 @@ export default function Discover() {
       nav(`/applications/${app.id}`)
     }, `add ${p.id}`)
 
-  const filtersOn = [from !== 'all', sort !== 'match', view === 'new' && chosenMin !== null].filter(Boolean).length
   const running = check?.state === 'running'
   const lastRan = now?.last_checked ?? null
   const page = matches.page
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
+  const paysLess = page ? paysLessText(page, pay) : ''
   const leftOut = [
     page?.hidden.level && `${plural(page.hidden.level, 'job')} asking for 3 or more years of experience`,
     page?.hidden.internship && plural(page.hidden.internship, 'internship'),
@@ -212,36 +209,16 @@ export default function Discover() {
         <SourcesView key={checksSeen} onManage={() => nav('/settings?tab=companies')} />
       ) : (
         <>
-          <div className={`toolbar folds ${filtering ? 'open' : ''}`}>
-            <div className="input-icon">
-              <Icon name="search" />
-              <input placeholder="Search title, company, location" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            <button className="filters" onClick={() => setFiltering(!filtering)} aria-expanded={filtering}>
-              Filters{filtersOn > 0 && ` (${filtersOn})`}
-            </button>
-            <select value={from} onChange={(e) => setFrom(e.target.value as From)} aria-label="Where from">
-              <Options of={FROM.map(([k, name]) => [k, page ? `${name} (${page.counts[k]})` : name])} />
-            </select>
-            <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort">
-              <Options of={SORTS} />
-            </select>
-            {view === 'new' && (
-              <label className="check">
-                Min score
-                <input type="range" min={0} max={100} step={5} value={minScore ?? 0} onChange={(e) => setMinScore(Number(e.target.value))} style={{ width: 140 }} />
-                <b style={{ width: 28 }}>{minScore ?? 0}</b>
-              </label>
-            )}
-          </div>
+          <Filters view={view} chosen={chosen} minScore={minScore} counts={page?.counts} onChange={(some) => setChosen({ ...chosen, ...some })} />
           {page === null ? (
             <Skeleton rows={4} />
           ) : page.items.length === 0 && inWaiting === 0 ? (
-            <NothingHere view={view} noSources={now?.planned === 0} minScore={minScore} reviewedBelow={reviewedBelow} />
+            <NothingHere view={view} noSources={now?.planned === 0} minScore={minScore} reviewedBelow={reviewedBelow} paysLess={paysLess} />
           ) : (
             <>
               {page.items.length > 0 && <div className="list" ref={glides}>{(rest ? page.items : page.items.slice(0, FIRST)).map(row)}</div>}
               <ShowMore list={matches} />
+              {paysLess && <p className="muted small-text">{paysLess}</p>}
               {page.items.length > 0 && reviewedBelow > 0 && (
                 <p className="muted small-text">
                   {plural(reviewedBelow, 'more posting')} scored below {minScore}. Lower the minimum score to see them.

@@ -4,6 +4,8 @@ Google finds the same opening on a job blog, a job board and the company's own s
 the place. The copies are put under one of them, the job's card: they leave your lists but stay stored, and the card links to
 each. You can say that one is a job of its own.
 
+A listing made from a template is no job's (mark_templates): it's on a card of its own, says so, and scores low.
+
 Two listings are the same job when the company, the title and the place say so and nothing speaks against it. A title's numbers,
 its level and "software" or "hardware" count: "Data Scientist (1-3 Years)" isn't the one for 1-5 years, and Qualcomm's Associate
 Engineer isn't its Engineer, though both have the same description. The text can only confirm or contradict: the openings of one
@@ -30,7 +32,7 @@ from ..job_pages import host_of, is_a_posting, is_form, same_link, takes_applica
 from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences
-from .filters import NCR, canon_place, cities_in, last_confirmed, only_the_country, origin_of, outside_cities
+from .filters import NCR, canon_place, cities_in, last_confirmed, listed_on, only_the_country, origin_of, outside_cities
 from .matching import worth_keeping
 from .sources import site_of
 
@@ -48,15 +50,21 @@ _NOISE = {"and", "of", "for", "the", "to", "in", "on", "at", "a", "an", "with", 
           "onsite", "wfo", "work", "office", "career", "careers"}
 _CAMPUS = {"campus", "graduate", "fresher", "trainee", "intern", "apprentice", "class", "batch"}  # such a title names a year or leaves it out
 _YEAR = re.compile(r"20[2-4]\d")
+_PARTS = re.compile(r"[,;|:()\[\]–—]| - |\bat\b")
+# What a company's full name adds to it, as a part of a title: "Software Developer, ION Group, India". No more than this: the
+# "Acme HR" of "Intern, Acme HR" is a department, and a "Group Product Manager" isn't a Product Manager.
+_IN_FULL = r"(?: (?:group|ltd|limited|pvt|private|inc|llc|corp|corporation|plc|gmbh|co))+"
 
 
 def _title(title: str | None, company: str | None, location: str | None) -> tuple[frozenset[str], frozenset[str]]:
     """The words of a title that say which job it is, and the years in it."""
-    split = re.sub(r"(?<=[a-z])(?=[A-Z][a-z])|[_/\-]", " ", title or "")
+    firm = norm_company(company)
+    said = " ".join(part for part in _PARTS.split(title or "") if not (firm and re.fullmatch(re.escape(firm) + _IN_FULL, norm_text(part))))
+    split = re.sub(r"(?<=[a-z])(?=[A-Z][a-z])|[_/\-]", " ", said)
     places = {w for city in cities_in(f"{title} {location}") for w in city.split()}
     words = {part for w in norm_text(split).split() for part in _SPELLED.get(w, w).split()}
     years = frozenset(w for w in words if _YEAR.fullmatch(w))
-    return frozenset(words - years - _NOISE - set(norm_company(company).split()) - places), years
+    return frozenset(words - years - _NOISE - set(firm.split()) - places), years
 
 
 # ------------------------------------------------------------------ one listing
@@ -220,6 +228,31 @@ def _proven(a: Listing, b: Listing) -> bool:
     return bool(_one_posting(a, b)) or bool(a.number and a.number == b.number) or _texts(a, b) == "agree"
 
 
+# ------------------------------------------------------------------ one text for many companies
+COMPANIES, ONE_TEXT = 3, 0.6
+
+
+def mark_templates(listings: Iterable[Listing]) -> None:
+    """Note which listings are made from a template (same_text): their site shows the same text for three companies or more, with
+    the names changed. On 28 Dec 2026 myinternships.in had one page like that for each of seven companies on Kush's list, and
+    Apply led to the company's general careers page. They shared 69 to 81% of their text, and no two others on one site more than
+    37%. An alert email is never one: a placement cell writes all of its emails alike."""
+    on_site: dict[str, list[Listing]] = defaultdict(list)
+    for x in listings:
+        x.p.same_text = None
+        site = listed_on(x.p) if x.firm and origin_of(x.p.source) == "boards" else None
+        if site and len(x.text) >= ENOUGH:
+            on_site[site].append(x)
+    for some in on_site.values():
+        for x in some:
+            firms = [x]
+            for y in some:
+                if len(x.text & y.text) >= ONE_TEXT * min(len(x.text), len(y.text)) and all(_firms(y, f) is None for f in firms):
+                    firms.append(y)
+            if len(firms) >= COMPANIES:
+                x.p.same_text = len(firms)
+
+
 # ------------------------------------------------------------------ all of them: which belong together
 Job = list[Listing]
 LINGERS = timedelta(days=30)  # how long other sites go on listing a job that is over
@@ -278,7 +311,8 @@ def cards(listings: Iterable[Listing], prefs: Preferences) -> Iterator[Job]:
     """The jobs behind these listings, each with all of its listings, the one that is its card first."""
     by_firm: dict[str, list[Listing]] = defaultdict(list)
     for x in listings:
-        if not x.firm or x.p.same_as == x.p.id:  # nobody to compare it with, or you said that it's a job of its own
+        # Nobody to compare it with, no opening to speak for, or you said that it's a job of its own.
+        if not x.firm or x.p.same_text or x.p.same_as == x.p.id:
             yield [x]
         else:
             by_firm[x.firm.replace(" ", "")[:4]].append(x)
@@ -343,13 +377,15 @@ def put_together(db: Session, user: User, prefs: Preferences, found: Iterable[Jo
     later, also gives a listing that is another job its own card. Saving is the caller's. Returns which of `found`, stored
     just now, are jobs you didn't have."""
     db.flush()
-    rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.status != "expired")
+    rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id)
                       .execution_options(populate_existing=True)).all()  # what you did during a check counts
-    by_id, just_now, news = {p.id: p for p in rows}, {p.id for p in found}, []
-    for p in rows:
+    by_id, just_now, news = {p.id: p for p in rows if p.status != "expired"}, {p.id for p in found}, []
+    for p in by_id.values():
         if p.status == COPY and p.same_as in by_id:
             _give_back(by_id[p.same_as], p)
-    for job in list(cards([Listing(p) for p in rows], prefs)):
+    listings = [Listing(p) for p in rows]
+    mark_templates(listings)  # by the expired ones too: they say how many companies had the text
+    for job in list(cards([x for x in listings if x.p.id in by_id], prefs)):
         first, ids = job[0].p, {x.p.id for x in job}
         if first.status == COPY:
             first.status = "new"

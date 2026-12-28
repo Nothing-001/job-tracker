@@ -61,7 +61,7 @@ export interface Posting {
   experience_years: number | null
   graduates: string | null // who it's for, when it says: "2026 graduates", "graduates up to 2027"
   deadline: string | null // until when it takes applications, when it says: "apply by 26 Dec", "applications closed 9 Dec"
-  not_for_you: string | null // why, when it isn't: its deadline, too much experience, other graduation years, or certain to pay too little. The AI skips it
+  not_for_you: string | null // why, when it isn't: made from a template, its deadline, too much experience, other graduation years, or certain to pay too little. The AI skips it
   /** False when description is only its opening (lists send that); api.posting(id) has the whole text. */
   description_full: boolean
   /** Your rating on the Rate tab: 2 good, 1 maybe, 0 no. */
@@ -83,6 +83,8 @@ export interface Posting {
   listed_on: string | null
   /** The company's own posting isn't known, and that page may have the way there: api.findOriginal(id) reads it. */
   can_find_own: boolean
+  /** That site shows this very text for so many companies: it's made from a template, and there may be no opening behind it. */
+  same_text: number | null
   /** Its own site answered that it isn't there. It's closed once that's the answer again on another day. */
   said_gone: boolean
   /** Where else it's listed: this is one card for them all. */
@@ -107,6 +109,7 @@ export interface PostingQuery {
   origin?: Origin
   sort?: 'match' | 'pay' | 'newest'
   min_score?: number | 'yours' // your own, from Settings
+  min_pay?: number // lakhs of rupees a year; a job whose pay isn't known stays
   /** the jobs reaching min_score (the default), the ones below it the AI hasn't reviewed yet, or all the ones below it */
   group?: 'matches' | 'waiting' | 'below'
   offset?: number
@@ -124,6 +127,9 @@ export interface PostingPage {
   reviewed_below: number
   /** not listed at all, because you leave them out in Settings: how many, by why */
   hidden: { level?: number; internship?: number }
+  /** reaching min_score but not min_pay, and how many of those only by an estimate */
+  pays_less: number
+  by_estimate: number
 }
 /** What a check found. */
 export interface CheckResult {

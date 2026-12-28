@@ -239,6 +239,16 @@ def test_a_job_that_is_gone_costs_no_review_and_tells_nobody(db, me, stored, web
     assert gone.closed_by == "check"  # its site says so again on another day
 
 
+def test_a_listing_made_from_a_template_costs_no_review_and_its_page_isnt_read(db, me, web, check):
+    calls, ai = web({}), JobsAI()
+    text = " ".join(f"word{i}" for i in range(120))
+    result = check(*(RawPosting("serpapi", "Software Engineer (Freshers)", company, "Noida", url=f"{BLOG}{company}", description=f"{company}: {text}")
+                     for company in ("PhonePe", "Testbook", "GirnarSoft")), llm=ai)
+    made = db.scalars(select(JobPosting)).all()
+    assert {p.same_text for p in made} == {3} and not any(originals.can_look(p) for p in made)
+    assert calls == ai.asked == [] and notify.strong_new_matches(db, me, result.new_ids) == []
+
+
 def test_two_listings_that_lead_to_one_posting_are_one_new_job(db, stored, web, check):
     web({BLOG: LISTING, BLOG2: LISTING, OWN: POSTING})
     assert check(_google(BLOG), _google(BLOG2, "Acme Off Campus Drive 2027 for Software Engineer")).added == 1

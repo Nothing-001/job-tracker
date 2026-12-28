@@ -69,6 +69,7 @@ class PostingOut(BaseModel):
     twin_url: str | None = None
     listed_on: str | None = None  # the site of that page: "freshershunt.in"
     can_find_own: bool = False  # the company's own posting isn't known, and that page may be read to find it (originals.py)
+    same_text: int | None = None  # that site shows this very text for so many companies: it's made from a template
     said_gone: bool = False  # its own site answered "not found": it's closed once that's the answer again on another day
     also_listed: list[OtherListing] = []  # this is one card for them all
 

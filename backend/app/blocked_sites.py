@@ -23,10 +23,11 @@ HANDS_OFF = (
 )
 
 # The other way round: job blogs whose terms were read that day and don't forbid it. A check reads their pages by itself, a few at a
-# time (services/originals.py). Any other page that only lists a job is read when you open the job.
+# time (services/originals.py). Any other page that only lists a job is read when you open the job. Not myinternships.in: its Apply
+# buttons lead to the companies' general careers pages.
 MAY_READ = (
     "freshershunt.in", "freshersdunia.in", "freshersbridge.in", "talentd.in", "yohire.in", "careergemfreshers.org", "fresheroffcampus.com",
-    "myinternships.in", "thejobcompany.co.in", "careersat.tech",
+    "thejobcompany.co.in", "careersat.tech",
 )
 
 BLOCKED_MESSAGE = (

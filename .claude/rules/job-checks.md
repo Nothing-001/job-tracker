@@ -34,7 +34,18 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   share 99% of theirs). Never drop a listing as a duplicate before it's stored: nobody would see the mistake. Before changing a
   rule, add the pair to `tests/test_one_card.py`, then run it over pairs of openings on one company's own list, which are
   different by definition (`docs/project-log.md`, 28 Dec). A dismissed job hides what's found of it later, not what stood beside
-  it (`dismissed_at`), and a closed one hides nothing that the company goes on listing.
+  it (`dismissed_at`), and a closed one hides nothing that the company goes on listing. A part of a title that is only the company's
+  full name ("ION Group") doesn't count; a department after its name ("Acme HR") does.
+- **One text for many companies** (`same.mark_templates`, #91): a site can make a page for each company from one template. On 28 Dec
+  myinternships.in had seven on Kush's list with 61 to 80, and the first check that read blogs by itself spent 4 of its 10 pages on
+  them: their Apply leads to the companies' general careers pages. When one site has the same text for 3 companies that have nothing
+  to do with each other, `same_text` says for how many, worked out anew in `put_together`, by the expired ones too. The limit is 60%
+  of the runs of four words: those seven shared 69 to 81%, and no other two on one site more than 37%. Such a listing has a card
+  of its own (its long text would make it the card of a real job), a tag, 35 at most (`not_for_you`), and no review or page read. It's
+  shown, not hidden, and only for job boards and blogs: a placement cell writes all of its emails alike.
+- **Alert emails** read by rule (`mail.alert_postings_rules`): `html_anchors` keeps the lines of a link, because LinkedIn's
+  "jobs-noreply" emails have a whole job in one, the title and then "Company · City". Until #91 they were run together, and none of
+  the 9 jobs from those emails had a company.
 - **Reading many things at once** goes through `in_lanes` (`sources/lanes.py`): each server gets up to 3 lanes of its own
   and keeps its own pace, so none stands in line behind another's. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.

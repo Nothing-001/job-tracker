@@ -13,6 +13,7 @@ from app.ratelimit import limiter
 from app.services import email_sync
 from app.services import gmail as G
 from app.services.gmail import Gmail
+from app.services.mail import alert_postings_rules, parse_gmail_message
 
 from .conftest import FakeLLM, connect_gmail, gmail_message, register
 
@@ -274,6 +275,23 @@ def test_job_alert_digest_without_ai_feeds_discover(client, h, google, db):
     assert got["Software Engineer"].source == "alert:linkedin"
     job = next(j for j in client.get("/api/jobs", headers=h).json()["items"] if j["title"] == "Software Engineer")
     assert job["source_label"] == "LinkedIn alert"
+
+
+def test_a_job_whose_whole_card_is_one_link_has_its_company():
+    """LinkedIn's "jobs-noreply" emails are built like this. Until 28 Dec 2026 the 9 jobs from them had the company in their title."""
+    def card(number: int, *rows: str) -> str:
+        inside = "".join(f"<tr><td>{row}</td></tr>" for row in rows)
+        return (f'<a href="https://www.linkedin.com/comm/jobs/view/{number}/?trk=eml"><table><tbody><tr><td><table><tbody><tr><td><img alt=""></td>'
+                f"<td><table><tbody>{inside}</tbody></table></td></tr></tbody></table></td></tr></tbody></table></a>")
+
+    html = (card(4101, "<div> Verification &amp;\n Test Engineer </div>", "<p> Acme Robotics &middot; Noida </p>")
+            + card(4102, "<div>Embedded Engineer (Gurugram)</div>", "<p>Beta Pvt. Ltd. &middot; Gurugram (On-site)</p>", "<table><tr><td>Easy Apply</td></tr></table>")
+            # a site that puts something else on the second line: which of them is the title, nobody knows
+            + '<a href="https://www.naukri.com/job-listings-1"><div>Data Analyst</div><div>0-2 Yrs</div></a><p>Gamma</p>')
+    email = parse_gmail_message(gmail_message("al", "LinkedIn <jobs-noreply@linkedin.com>", "Jobs for you", "New jobs", html=html))
+    assert [(j["title"], j["company"], j["location"]) for j in alert_postings_rules(email)] == [
+        ("Verification & Test Engineer", "Acme Robotics", "Noida"), ("Embedded Engineer (Gurugram)", "Beta Pvt. Ltd.", "Gurugram (On-site)"),
+        ("Data Analyst 0-2 Yrs", "Gamma", "")]
 
 
 def test_indeed_alert_jobs_keep_their_own_links(client, h, google, db):

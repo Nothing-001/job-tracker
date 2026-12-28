@@ -14,8 +14,9 @@ paths:
   settings is `useSaved` with a `SaveBar` (`components/settings/`): it sends only what changed, shows Save once something has,
   and asks before you leave it unsaved. Its place in the menu is a line of `MENU` in `pages/Settings.tsx`. On or off is a
   `Switch`, several things in one box a `ListBox`. Discover's lists are sorted, filtered and counted
-  on the server (`services/listing.py`), a page at a time. What takes a job off its tab goes through `movingOff`
-  (`useJobPages.ts`): a list that was asked for before still has the job, and put it back when its answer came late.
+  on the server (`services/listing.py`), a page at a time; what narrows them is one object (`Chosen` in `types.ts`), drawn by
+  `Filters.tsx`. What takes a job off its tab goes through `movingOff` (`useJobPages.ts`): a list that was asked for before still has
+  the job, and put it back when its answer came late.
 - **Pages stay short** (Kush, 24 Dec: long pages full of boxes are messy). A long part is a `Fold` (`ui.tsx`): one line that
   says what it holds, made only when it's opened. What you press stays where it is when something opens. What a phone shows
   differently is in the `max-width: 640px` block of `index.css`; its menu is a bar with the first `IN_BAR` pages (`Sidebar.tsx`).

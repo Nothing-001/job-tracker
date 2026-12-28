@@ -3,6 +3,34 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 28 Dec 2026, evening: what the first check that read job blogs found
+
+Kush: "the check is done", then "Yes, fix them", and "also can we add a pay slider on discover page" (#91).
+
+- **The check** (20:21, 774 sources, 394 s): 704 of 707 that have a feed were read, and all 67 Workday sites answered,
+  57 of which had answered with a bot check that morning. AMD and Schneider Electric have never answered from this
+  network. Enterpret had moved from Greenhouse to Rippling (12 jobs there, two of them internships in Bengaluru). 31
+  new jobs, 40 reviews, 12 jobs closed. 4 closed ones came back: each had been missing from 5 or 6 checks and "not
+  found" on two days, and its company lists it again.
+- **10 pages of job blogs read by itself.** Cisco's own description came in (its review went from 92 to 86). Stripe's
+  job is gone, and its board says so too. HCLTech's page was found but gives the app no text. IndiaMART's is a Google
+  form that answered 401. Six led nowhere: one site answered 503, one page names only HCLTech's portal for freshers,
+  and four were made from a template.
+- **One text under seven companies' names,** all from myinternships.in: "Graduate Software Engineer (Entry Level)" at
+  Boston Scientific, PhonePe, Philips and others. The page of the first is dated 20 June 2026, and its Apply leads to
+  the general careers page. The AI had given them 71 to 83. Of 2,177 stored texts this was the only such group. Of the
+  1,323 pairs of unrelated companies' listings on one site, these 27 share 69 to 81% of their text, and no other pair
+  more than 37%. The site's Thoughtworks listing has a text of its own, so it isn't marked.
+- **ION's job was 2nd and 4th on his list,** because one title ends in ", ION Group, India" and "group" counted as a
+  word of the job's name. With the rule changed, 27,140 pairs of openings from companies' own lists gave the same
+  answers as before.
+- **LinkedIn has two kinds of alert email.** "jobalerts-noreply" links the title and puts the company after it.
+  "jobs-noreply" puts the whole job in one link, and the app ran its lines together: 9 of 9 jobs without a company,
+  since the rules began to read them on 14 Dec. One such email was read, with his permission, to see how it's built.
+- **The pay slider.** All 131 jobs he saw had a pay, 116 of them only by an estimate, which he doesn't trust. So it
+  goes by the top of the range, starts at "Any", keeps jobs whose pay isn't known, and says how many it leaves out and
+  how many of those by an estimate: from 12 lakhs a year, 64 of 123, and 52 of those by an estimate.
+
 ## 28 Dec 2026: the documents checked against the code
 
 Kush: "review the docs thoroughly please". Everything was read from start to end: the README, the rules, this log, the source

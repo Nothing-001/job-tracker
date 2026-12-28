@@ -171,7 +171,7 @@ BOARDS: list[tuple[str, str, str]] = [
     ("energyrecovery", "Energyrecovery", "lever:energyrecovery"),
     ("etec", "energytec.ai", "greenhouse:etec"),
     ("ensono", "Ensono", "greenhouse:ensono"),
-    ("enterpret", "Enterpret", "greenhouse:enterpret"),
+    ("enterpret", "Enterpret", "rippling:enterpret-careers"),
     ("entrata", "Entrata", "lever:entrata"),
     ("epickids", "Epic Kids Inc.", "greenhouse:epickids"),
     ("episodesix", "Episode Six", "greenhouse:episodesix"),

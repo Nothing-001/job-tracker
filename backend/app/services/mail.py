@@ -82,7 +82,7 @@ class ParsedEmail:
     snippet: str
     text: str
     links: list[str] = field(default_factory=list)
-    anchors: list[tuple[str, str, str]] = field(default_factory=list)  # (href, text, text after the link)
+    anchors: list[tuple[str, str, str]] = field(default_factory=list)  # (href, text, text after the link), with their lines
 
     @property
     def domain(self) -> str:
@@ -346,8 +346,8 @@ _NOT_A_TITLE = re.compile(
 
 
 def alert_postings_rules(e: ParsedEmail) -> list[dict]:
-    """Pull job links out of a job-alert email: the link text is the title; company and city follow it. An opening from
-    your placement cell is one job, and the email is its description."""
+    """Pull job links out of a job-alert email: the link text is the title; company and city follow it, after the link or on
+    its second line. An opening from your placement cell is one job, and the email is its description."""
     if campus := _CAMPUS_OPENING.search(e.subject):
         link = next((x for x in e.links if "joinsuperset.com/students/jobprofiles" in x), None)
         return [{"title": campus["role"], "company": campus["company"], "location": "", "url": link, "description": e.text}]
@@ -356,7 +356,10 @@ def alert_postings_rules(e: ParsedEmail) -> list[dict]:
     for href, text, tail in e.anchors:
         if not _JOB_LINK.search(href):
             continue
-        title = text.strip(" -|·•")
+        said = text.splitlines()
+        if len(said) < 2 or " · " not in said[1]:  # LinkedIn's "jobs-noreply" emails have all of a job in its link: title, "Company · City"
+            said = [" ".join(said)]
+        title = said[0].strip(" -|·•")
         if not (4 <= len(title) <= 120) or _NOT_A_TITLE.match(title) or not re.search(r"[A-Za-z]{3}", title):
             continue
         # The same job often appears twice (logo and title) with different tracking parameters. LinkedIn and Naukri
@@ -368,7 +371,7 @@ def alert_postings_rules(e: ParsedEmail) -> list[dict]:
         seen.add(key)
         if re.search(r"(?:^|\.)linkedin\.com$", parts.netloc, re.I) and re.search(r"/jobs/view/\d+", parts.path):
             href = f"https://www.linkedin.com{parts.path}"  # the job itself, without the tracking that ties it to you
-        lines = [ln.strip(" -|·•") for ln in tail.splitlines() if ln.strip(" -|·•")]
+        lines = [ln.strip(" -|·•") for ln in (*said[1:], *tail.splitlines()) if ln.strip(" -|·•")]
         company, location = "", ""
         if lines:
             first = re.split(r"\s+[·•|]\s+", lines[0], maxsplit=1)

@@ -55,6 +55,12 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
               Probably gone
             </span>
           )}
+          {p.same_text && (
+            <span className="tag exp-tag"
+              title={`${p.listed_on} shows this same text for ${p.same_text} companies, with only the names changed. There may be no opening behind it, so it scores 35 at most and the AI skips it. Look on the company's own site.`}>
+              Same text for {p.same_text} companies
+            </span>
+          )}
           {p.closed_at && (
             <span className="tag closed-tag"
               title={p.closed_by === 'you' ? `You marked it closed (${fmtUtc(p.closed_at)})`

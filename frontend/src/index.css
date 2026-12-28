@@ -266,6 +266,9 @@ main { padding: 36px 44px 64px; max-width: 1440px; width: 100%; margin-inline: a
 .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
 .toolbar select { width: auto; }
 .toolbar .filters { display: none; }
+.sliders { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.sliders input { width: 140px; }
+.sliders b { min-width: 28px; white-space: nowrap; }
 .input-icon { position: relative; flex: 1 1 260px; min-width: 200px; max-width: 360px; }
 .input-icon .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .input-icon input { padding-left: 34px; }
@@ -603,10 +606,12 @@ a.tag:hover { text-decoration: none; border-color: var(--accent); }
   .roomy { display: none; }
   .toolbar .input-icon { flex: 1 1 200px; max-width: none; }
   .toolbar select { flex: 1 1 140px; min-width: 0; }
-  .toolbar label.check:has(input[type='range']) { flex: 1 1 100%; }
-  .toolbar label.check input[type='range'] { flex: 1; width: auto !important; }
+  .sliders, .sliders label { flex: 1 1 100%; }
+  .sliders input { flex: 1; width: auto; }
+  .sliders span { min-width: 62px; } /* so that one slider stands right under the other */
+  .sliders b { min-width: 56px; }
   .toolbar .filters { display: inline-flex; }
-  .toolbar.folds:not(.open) > :is(select, label) { display: none; }
+  .toolbar.folds:not(.open) > :is(select, .sliders) { display: none; }
   .summary .card { padding: 10px 12px; }
   .summary-v { font-size: 22px; }
   .card { padding: 16px; }
