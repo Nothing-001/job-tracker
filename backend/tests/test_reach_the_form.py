@@ -327,6 +327,40 @@ def test_a_button_on_a_listing_is_yours_and_then_it_goes_on(helped):
     assert filled_in(ctx.pages[-1]) == ALL_OF_IT and result["state"] == "filled" and web.sent == []
 
 
+# Lists as Greenhouse draws them: a box to search in, whose options show once it's pressed, and fewer of them as you type.
+LISTS = """<title>Apply | Acme</title><h1>Software Engineer (Freshers)</h1><form method="post" action="/send"><label>First name <input id="first"></label>
+  <label>Email <input id="email" type="email"></label><label for="cv">Resume</label><input id="cv" type="file"><div id="lists"></div><button>Submit application</button></form><script>
+  const list = (id, label, options, onlyTyped) => {
+    const part = document.createElement('div'); part.className = 'field';
+    part.innerHTML = `<label for="${id}">${label}</label><input id="${id}" role="combobox" aria-autocomplete="list"><b></b><div role="listbox"></div><input required aria-hidden="true" tabindex="-1" style="opacity:0">`;
+    const [box, chosen, shown] = [part.children[1], part.children[2], part.children[3]];
+    const show = () => shown.replaceChildren(...(onlyTyped && !box.value ? [] : options).filter(o => o.toLowerCase().includes(box.value.toLowerCase())).map(o => {
+      const line = document.createElement('div'); line.setAttribute('role', 'option'); line.textContent = o;
+      line.onclick = () => { chosen.textContent = o; box.value = ''; shown.replaceChildren(); }; return line; }));
+    box.onclick = show; box.oninput = show; box.onkeydown = e => { if (e.key === 'Escape') shown.replaceChildren(); };
+    document.getElementById('lists').append(part);
+  };
+  list('heard', 'How did you hear about this job? *', ['LinkedIn', 'Careers Site', 'Google']);
+  list('where', 'Where are you currently located? *', ['Afghanistan', 'British Indian Ocean Territory', 'India']);
+  list('who', 'Gender *', ['Woman', 'Man']);
+  list('degree', 'Degree *', ["Bachelor's", "Master's"]);
+  list('town', 'City *', ['Noida, Uttar Pradesh, India', 'Nagpur, Maharashtra, India'], true);
+  list('sent', 'Were you referred to us? *', ['No', 'Yes, by a current employee', 'Yes, by a former employee']);
+</script>"""
+
+
+@in_a_browser
+def test_a_list_that_the_site_draws_is_read_before_anything_is_typed_into_it(helped):
+    details = {"first_name": "Asha", "email": "asha@example.com", "how_heard": "Company website", "city": "Noida", "state": "Uttar Pradesh", "country": "India", "gender": "Male",
+               "degree": "B.E. Computer Science"}
+    answers = [{"question": "Degree", "answer": "Bachelor's"}, {"question": "Were you referred to us?", "answer": "Yes"}]
+    web, ctx, _, result = helped({**SITES, "careers.acme.test/apply/2016168": LISTS}, ACME, profile=details, answers=answers)
+    chosen = ctx.pages[-1].evaluate("() => Object.fromEntries([...document.querySelectorAll('.field')].map(f => [f.children[1].id, f.children[2].textContent]))")
+    assert chosen == {"heard": "Careers Site", "where": "India", "who": "Man", "degree": "Bachelor's", "town": "Noida, Uttar Pradesh, India", "sent": ""}
+    assert result["needs_input"] == ["Were you referred to us? *"] and web.sent == []  # which of the two, it can't know
+    assert ctx.pages[-1].evaluate("() => [...document.querySelectorAll('[role=combobox], [aria-hidden]')].map(e => e.value).join('')") == ""
+
+
 @in_a_browser
 def test_a_site_that_forbids_automated_tools_is_opened_and_left_alone(helped, monkeypatch):
     monkeypatch.setattr(blocked_sites, "HANDS_OFF", ("jobsforfreshers.test",))

@@ -78,18 +78,18 @@ def test_what_a_label_asks_for(key, labels):
     assert {label: classify(label) for label in labels} == dict.fromkeys(labels, key)
 
 
-@pytest.mark.parametrize(("label", "abroad", "says"), [
-    ("Are you legally authorized to work in India? *", False, "Yes"), ("Are you legally authorized to work in India? *", True, "Yes"),
-    ("Are you legally authorized to work in the country where this role is located? *", False, "Yes"),
-    ("Are you legally authorized to work in the country where this role is located? *", True, None),  # the job is in Berlin, say
-    ("Are you legally authorized to work in the United States? *", False, None), ("Are you authorized to work in the US? *", False, None),
-    ("Will you now or in the future require sponsorship to work in the UK? *", False, None),
-    ("Will you now or in the future require sponsorship for employment visa status? *", False, "No"),
-    ("Will you now or in the future require sponsorship for employment visa status? *", True, None)])
-def test_where_you_may_work_is_said_of_india_only(label, abroad, says):
+@pytest.mark.parametrize(("label", "at_home", "says"), [
+    ("Are you legally authorized to work in India? *", True, "Yes"), ("Are you legally authorized to work in India? *", False, "Yes"),
+    ("Are you legally authorized to work in the country where this role is located? *", True, "Yes"),
+    ("Are you legally authorized to work in the country where this role is located? *", False, None),  # in Berlin, or nobody knows where
+    ("Are you legally authorized to work in the United States? *", True, None), ("Are you authorized to work in the US? *", True, None),
+    ("Will you now or in the future require sponsorship to work in the UK? *", True, None),
+    ("Will you now or in the future require sponsorship for employment visa status? *", True, "No"),
+    ("Will you now or in the future require sponsorship for employment visa status? *", False, None)])
+def test_where_you_may_work_is_said_of_india_only(label, at_home, says):
     """A legal question: on 29 Dec 2026 the helper would have said that Kush may work in the United States."""
     field = F(0, 0, "select", "select", label=label, options=["Yes", "No"], required=True)
-    plan = plan_fill([field], PROFILE, [], None, None, abroad)
+    plan = plan_fill([field], PROFILE, [], None, None, at_home)
     assert [a.value for a in plan.actions] == ([says] if says else []) and plan.needs_input == ([] if says else [label])
 
 
@@ -223,6 +223,23 @@ def test_an_option_is_matched_by_whole_words():
     assert pick_option(["American", "Indian"], "India", "citizenship") == "Indian"
     assert pick_option(["Female (F)", "Male (M)"], "Male", "gender") == "Male (M)" and pick_option(["Woman", "Man"], "Male", "gender") == "Man"
     assert pick_option(["Female", "Other"], "Male", "gender") is None
+    # More than one that could be meant is none.
+    assert pick_option(["No", "Yes, by a current employee", "Yes, by a former employee"], "Yes", "answer") is None
+    assert pick_option(["Yes, as a citizen", "Yes, with a visa", "No"], "Yes", "work_authorized") is None
+    assert pick_option(["Science", "Computer Science"], "B.E. Computer Science", "major") == "Computer Science"
+
+
+def test_your_marks_at_school_are_never_mixed_up():
+    """Until 29 Dec 2026 a box for the 12th class's percentage got the CGPA, or the marks of the 10th: the digits weren't looked at."""
+    marks = [{"question": "Class XII (12th) percentage / marks", "answer": "91"}, {"question": "Class X (10th) percentage / marks", "answer": "82"}]
+
+    def goes_in(label):
+        return planned([F(0, 0, "input", "text", label=label, required=True)], {**KNOWN, "cgpa": "8.1", "graduation_year": "2027", "college": "Example University"}, marks)[0].get(label)
+
+    assert {goes_in(q) for q in ("12th Percentage *", "12th marks (%)", "XII Percentage", "HSC percentage *", "Class 12 marks", "Higher Secondary marks *", "Intermediate Percentage")} == {"91"}
+    assert {goes_in(q) for q in ("10th Percentage *", "Class X marks", "SSC Percentage *", "10th marks (%)")} == {"82"}
+    assert {goes_in(q) for q in ("12th passing year *", "Class 12 school name", "10th board", "HSC college", "Percentage *", "10th and 12th percentage", "Diploma percentage")} == {None}
+    assert (goes_in("CGPA / Percentage *"), goes_in("Year of passing *"), goes_in("College *")) == ("8.1", "2027", "Example University")
 
 
 def test_yes_no_only_when_profile_says_so():
@@ -271,7 +288,7 @@ def test_autofill_endpoint_builds_payload(client, popen, monkeypatch):
     assert args[1:3] == ["-m", "app.autofill"] and kw["cwd"].endswith("backend")
     payload = json.loads(Path(args[3]).read_text())
     assert payload["url"].startswith("https://boards.greenhouse.io") and payload["profile"]["phone"] == "+91 1"
-    assert (payload["company"], payload["role"]) == ("Acme", "SWE")  # whose site to trust, and which job
+    assert (payload["company"], payload["role"], payload["at_home"]) == ("Acme", "SWE", False)  # whose site to trust, which job, and is it in India
     assert "For the AI" not in json.dumps(payload)
     assert Path(payload["resume_pdf"]).name == "Resume.pdf" and Path(payload["resume_pdf"]).read_bytes() == b"%PDF-1.4 test"
     assert {"question": "Why Acme?", "answer": "Because"} in payload["answers"]
@@ -310,8 +327,9 @@ def test_your_newest_resume_goes_along_when_none_is_chosen(client, db, popen, mo
     version("Only a link", pdf=False)
     text, said, kept = went_along(one)
     assert (text, kept) == ("December", "December") and said["message"].endswith("It attaches December.") and "resume" not in " ".join(said["warnings"])
-    client.patch(f"/api/applications/{two}", json={"resume_version_id": old}, headers=h)
+    client.patch(f"/api/applications/{two}", json={"resume_version_id": old, "location": "Bengaluru, India"}, headers=h)
     assert went_along(two)[0] == "November"  # the one you chose
+    assert json.loads(Path(popen[-1][0][3]).read_text())["at_home"] is True
 
 
 @pytest.mark.parametrize(("url", "twin", "opens", "says"), [
@@ -441,7 +459,7 @@ def test_browser_fills_form_and_never_submits(form_server, tmp_path):
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
         page = browser.new_page()
         page.goto(f"{form_server}/apply.html")
-        plan = plan_fill(fields_of(page), PROFILE, ANSWERS, str(pdf), None)
+        plan = plan_fill(fields_of(page), PROFILE, ANSWERS, str(pdf), None, at_home=True)
         _, failed = hands.carry_out(page, plan)
         got = page.evaluate("""() => ({
             first: first_name.value, last: last_name.value, email: email.value, phone: phone.value, li: li.value,
@@ -469,7 +487,7 @@ def test_multi_step_form_behind_apply_sign_in_and_custom_dropdowns(form_server, 
     pdf.write_bytes(b"%PDF-1.4 fake")
     monkeypatch.setattr(job_pages, "PLATFORMS", ("127.0.0.1",))  # the test server is the hiring platform here
     payload = {"url": f"{form_server}/workday.html", "company": "Fiserv", "role": "Technology Analyst Trainee",
-               "profile": {**PROFILE, "how_heard": "LinkedIn"}, "answers": ANSWERS, "resume_pdf": str(pdf), "cover_letter": None}
+               "profile": {**PROFILE, "how_heard": "LinkedIn"}, "answers": ANSWERS, "resume_pdf": str(pdf), "cover_letter": None, "at_home": True}
     result = runner.new_result(payload["url"])
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
@@ -532,10 +550,10 @@ def test_search_box_inside_a_form_is_opened_without_submitting_it(form_server):
         browser = p.chromium.launch(executable_path=BROWSER, headless=True, args=["--no-sandbox"])
         page = browser.new_page()
         page.goto(f"{form_server}/search.html")
-        hands.choose(page.main_frame, page.locator("#heard"), "LinkedIn", "how_heard")
+        hands.choose(page.main_frame, page.locator("#heard"), [("LinkedIn", "how_heard")])
         got = page.evaluate("() => ({heard: document.getElementById('heard-value').value, submitted: window.__submitted})")
         with pytest.raises(hands.WouldSubmit):  # its dropdown is a submit button: not clicked, left for you
-            hands.choose(page.main_frame, page.locator("#country"), "India", "country")
+            hands.choose(page.main_frame, page.locator("#country"), [("India", "country")])
         still = page.evaluate("() => window.__submitted")
         browser.close()
     assert got == {"heard": "LinkedIn", "submitted": False} and still is False

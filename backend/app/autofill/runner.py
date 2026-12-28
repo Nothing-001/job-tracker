@@ -303,7 +303,7 @@ class Helper:
         # Fields with something in them stay as they are; a list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
         p = self.payload
-        plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"), bool(p.get("abroad")))
+        plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"), bool(p.get("at_home")))
         filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
         r = self.result

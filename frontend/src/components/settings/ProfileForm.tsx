@@ -23,15 +23,13 @@ export function ProfileForm({ saved, onSaved }: { saved: Profile; onSaved: (p: P
         {text('last_name', 'Last name')}
         {text('email', 'Email for applications', '', 'email')}
         {text('phone', 'Phone', '+91 …', 'tel')}
-        {text('citizenship', 'Citizenship', 'India')}
-        <span />
-        <h3>Address</h3>
+        <h3>Address and citizenship</h3>
         {text('street', 'Street address', 'House, street, area')}
         {text('city', 'City', 'New Delhi')}
         {text('state', 'State', 'Delhi')}
         {text('postal_code', 'Postal code', '110001')}
         {text('country', 'Country')}
-        <span />
+        {text('citizenship', 'Citizenship', 'India')}
         <h3>Links</h3>
         {text('linkedin_url', 'LinkedIn', 'https://linkedin.com/in/…', 'url')}
         {text('github_url', 'GitHub', 'https://github.com/…', 'url')}

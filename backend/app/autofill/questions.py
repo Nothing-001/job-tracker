@@ -56,6 +56,19 @@ ABROAD = re.compile(
     r"sweden|norway|denmark|finland|switzerland|austria|belgium|romania|czech\w*|hungary|europe(?:an)?|schengen|canada|mexico|brazil|australia|new zealand|singapore|"
     r"malaysia|indonesia|philippines|thailand|vietnam|japan|china|hong kong|taiwan|korea|israel|emirates|dubai|saudi|qatar|egypt|south africa)\b", re.I)
 
+# ------------------------------------------------------------------ school: the 10th and the 12th class
+_IN = r"(?:class|grade|std\.?|standard)\s*"
+_CLASS_10 = rf"\b(?:{_IN}(?:10(?:th)?|xth|x)|10th|xth|ssc|sslc|matriculation|(?<!higher )(?<!senior )(?<!post )(?<!post-)secondary school)\b"
+_CLASS_12 = (rf"\b(?:{_IN}(?:12(?:th)?|xii(?:th)?)|12th|xii(?:th)?|hsc|puc|(?:higher|senior) secondary|10\s*\+\s*2"
+             r"|intermediate(?=\W+(?:percent|mark|board|college|year|score)))\b")
+_CLASSES = re.compile(f"{_CLASS_10}|{_CLASS_12}", re.I)
+
+
+def school_class(text: str) -> tuple[bool, bool]:
+    """Whether a question is about your 10th class, and whether it's about your 12th. Your degree's marks, year and college answer neither."""
+    return bool(re.search(_CLASS_10, text, re.I)), bool(re.search(_CLASS_12, text, re.I))
+
+
 # ------------------------------------------------------------------ your details
 _NOW = r"\b(?:current|present|most recent|latest)\b[\s(/]*(?:(?:or|and|&)\s*)?(?:(?:most recent|last|latest|previous)[\s)]*)?"
 _PAY = r"(?:ctc|salary|compensation|package|pay|remuneration)\b"
@@ -80,7 +93,7 @@ DETAILS: list[tuple[str, re.Pattern]] = [
     ("major", _any(r"^(?!.*\bsecond\b).*(?:\bmajor\b|discipline|field of study|\bbranch\b|speciali[sz]ation|\bstream\b)")),
     ("degree", _any(r"^(?!.*\bsecond\b).*(?:\bdegree\b|qualification)")),
     ("graduation_year", _any(r"graduat\w*\s*(?:year|date)|year of (?:graduation|passing)|passing year|\bbatch\b|expected graduation")),
-    ("cgpa", _any(r"\bc?gpa\b|cumulative grade|grade point|percentage")),
+    ("cgpa", _any(r"\bc?gpa\b|cumulative grade|grade point")),
     ("current_ctc", _any(rf"^(?!.*\b(?:expect|desire)).*\b(?:current|present)\b[^?.]{{0,30}}\b{_PAY}")),
     ("expected_ctc", _any(rf"^(?!.*\bcurrent\b).*(?:\b(?:expected|desired)\b[^?.]{{0,30}}\b{_PAY}|(?:salary|ctc|compensation|pay)\s*expectation)")),
     ("current_company", _any(_NOW + r"(?:payroll\s+)?(?:company|employer|organi[sz]ation)|^\s*company\s*\*?\s*$|^\s*organi[sz]ation\s*\*?\s*$")),
@@ -108,7 +121,7 @@ def classify(label: str, name: str = "", id_: str = "") -> str | None:
         return "yours"
     if about_you := _first(PERSONAL, said) or ("sensitive" if SENSITIVE.search(said) else None):
         return about_you
-    if _ABOUT_ANOTHER_ANSWER.search(label):
+    if _ABOUT_ANOTHER_ANSWER.search(label) or any(school_class(said)):
         return None
     yes_no = _first(YES_NO, said)
     if yes_no or _A_YES_OR_NO.search(label):
@@ -148,15 +161,15 @@ def date_as(iso: str, kind: str, *says: str) -> str | None:
 
 def match_answer(label: str, answers: list[dict], least: float = 0.5) -> str | None:
     """Best saved answer for a question: same words, or the saved question contained in the label. `least`: how alike they have to be, 1 for
-    the very same words."""
-    lt = set(tokens(label))
+    the very same words. Your 10th class never answers for your 12th."""
+    lt = set(tokens(_CLASSES.sub(" ", label)))
     if not lt:
         return None
     best, best_score = None, 0.0
     for a in answers:
         q = a.get("question", "")
-        qt = set(tokens(q))
-        if not qt:
+        qt = set(tokens(_CLASSES.sub(" ", q)))
+        if not qt or school_class(q) != school_class(label):
             continue
         score = len(lt & qt) / len(lt | qt)
         if q.strip().lower() in label.lower() and score < 1:
@@ -167,28 +180,27 @@ def match_answer(label: str, answers: list[dict], least: float = 0.5) -> str | N
 
 
 def pick_option(options: list[str], value: str, key: str) -> str | None:
-    """The option that says `value`. For a saved answer, and for your gender, it has to say just that: "No" isn't what a long answer
-    with a "no" in it means, and "Male" stands in "Female"."""
-    opts = [o for o in options if o and not PLACEHOLDER_OPTION.match(o)]
+    """The option that says `value`, if there's one that clearly does: with "Yes, by a current employee" and "Yes, by a former one", a
+    "Yes" says neither. For a saved answer, and for your gender, it has to say just that: "No" isn't what a long answer with a "no" in
+    it means, and "Male" stands in "Female"."""
+    opts = list(dict.fromkeys(o for o in options if o and not PLACEHOLDER_OPTION.match(o)))
     v = value.strip().lower()
-    if key in YES_NO_KEYS:
-        for o in opts:
-            if o.strip().lower().startswith(v):  # "Yes" / "Yes, I am authorised…"
-                return o
-        return None
+
+    def only(fits: list[str]) -> str | None:
+        return fits[0] if len(fits) == 1 else None
+
+    def is_said_in(words: str, text: str) -> bool:
+        return bool(words) and re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text) is not None
+
     for said in (v, *_ALSO.get(v, ())):
-        for o in opts:
-            if o.strip().lower() == said:
-                return o
-    whole = re.compile(rf"(?<!\w){re.escape(v)}(?!\w)")
-    for o in opts:  # "India (IND)", not "British Indian Ocean Territory (IOT)"
-        if v and whole.search(o.lower()):
-            return o
-    if key in ("answer", "gender"):
-        return None
-    for o in opts:
-        ol = o.strip().lower()
-        # An option inside the value must be a word of its own: "No" isn't what "Technology Intern" says.
-        if v and len(ol) > 1 and (v in ol or re.search(rf"(?<!\w){re.escape(ol)}(?!\w)", v)):
-            return o
-    return None
+        if same := [o for o in opts if o.strip().lower() == said]:
+            return same[0]
+    if key in YES_NO_KEYS:
+        return only([o for o in opts if re.match(rf"\W*{re.escape(v)}\b", o, re.I)])  # "Yes, I am authorised…"
+    fits = [o for o in opts if is_said_in(v, o.lower())]  # "India (IND)", not "British Indian Ocean Territory (IOT)"
+    if fits or key in ("answer", "gender"):
+        return only(fits)
+    # An option inside the value must be a word of its own: "No" isn't what "Technology Intern" says. The longest says the most.
+    if inside := [o for o in opts if len(o.strip()) > 1 and is_said_in(o.strip().lower(), v)]:
+        return max(inside, key=len)
+    return only([o for o in opts if v and v in o.lower()])  # "Bachelors Degree" for "Bachelor"

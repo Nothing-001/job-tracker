@@ -125,7 +125,7 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "url": url,
         "company": app.company,  # whose site is trusted with your details, and
         "role": app.role,  # which of the jobs on a page is this one
-        "abroad": bool(app.location) and not is_indian(app.location),  # your details say where you may work: in India
+        "at_home": is_indian(app.location),  # your details say that you may work in India, not elsewhere
         "yours": not _by_a_listing(db, app, url) and not only_lists(url),  # so whose page the link opens is known
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,

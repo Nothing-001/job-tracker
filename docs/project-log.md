@@ -3,6 +3,26 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026, early morning: everything a form insists on
+
+Kush had tried Siemens' form: "it worked but i want you to fill everything necessary except the passwords" (#96). Nine boxes had been filled
+in and nine left to him, two of them passwords, and his citizenship left out on purpose.
+
+- **The resume was one of the nine.** A job added from Discover has no version chosen, and the helper then took none. Now the newest one goes
+  along, and the application says which.
+- **No place for it:** street, state, postal code, citizenship, gender and date of birth have boxes in Your details now. Saved answers went
+  into text boxes only; now also into lists and choices, when the form asks the same question. The language for notifications is English.
+- **What employers insist on** was measured: Greenhouse publishes the questions of its forms (`?questions=true`), so 41 of them were read, for
+  jobs on his list. With every detail given, the app had filled in 315 of the 489 things they insist on, and now 349. 12 forms are complete.
+- **Wrong answers came to light,** which is worse than missing ones. "Are you authorized to work in the United States?" got Yes, from what's
+  true in India. "Will you require us to sponsor you to obtain work authorization?" got Yes as well. "If yes, please provide your employment details"
+  got a country. A box for the 12th class's percentage got the CGPA, or the marks of the 10th, because the digits weren't looked at.
+- **What's left,** 140 of the 489: privacy notices (13 of 36 companies), where one would work (13), whether one has worked there before (8), skills
+  (6), non-competes (4), relatives there (4), answers in one's own words (3), and single questions. Nearly every wording appears once.
+- **Seen on one real Greenhouse form** (reading only): its lists are boxes to search in, whose options show once they're pressed. The helper
+  used to type before it looked, which hid "Careers Site" from "Company website".
+- **Not tried:** the upload and the list of countries on the real Siemens page. A copy of its first step is in the tests.
+
 ## 29 Dec 2026, night: words that are true now, and a repository somebody else can use
 
 Kush: "also go through the frontend texts and remove outdated things and not necessary things too / also if i share the repo with

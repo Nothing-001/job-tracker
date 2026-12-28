@@ -72,8 +72,8 @@ export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnL
                 ))}
               </ul>
               <span className="muted small-text">
-                Fill them in on the form. What other forms will ask, too, save in <Link to="/settings?tab=profile">Your details</Link> or{' '}
-                <Link to="/settings?tab=answers">Saved answers</Link>: then the app does it next time.
+                Fill these in on the form. To have it done next time, save it in <Link to="/settings?tab=profile">Your details</Link>, or in{' '}
+                <Link to="/settings?tab=answers">Saved answers</Link> in the words the form asks it.
               </span>
             </div>
           )}

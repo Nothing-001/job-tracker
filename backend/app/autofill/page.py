@@ -104,6 +104,7 @@ FIELDS_JS = r"""
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
     const typed = tag === 'textarea' || (tag === 'input' && !['file', 'checkbox', 'radio'].includes(type));
     if (typed && el.getBoundingClientRect().right + window.scrollX <= 0) continue;  // off the page: what you can't see, you can't check
+    if (typed && el.getAttribute('aria-hidden') === 'true') continue;  // not for you: Greenhouse has one beside each list, for the browser to insist on
     let label = '';
     if (el.id) { const l = root.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = textOf(l); }
     if (!label && el.getAttribute('aria-labelledby')) label = el.getAttribute('aria-labelledby').split(/\s+/).map(id => textOf(root.getElementById(id))).join(' ');

@@ -42,7 +42,8 @@ Day = Annotated[str, AfterValidator(lambda v: v and date.fromisoformat(v).isofor
 
 
 class Profile(BaseModel):
-    """What application forms ask for: used to fill them, and never sent anywhere else. Only `about` is for the AI."""
+    """What application forms ask for, and used to fill them. The AI gets `about`, and for an email that it drafts your name, college,
+    degree, phone and LinkedIn (outreach.write). The rest it never sees (tests/test_settings.py)."""
 
     first_name: str = Short
     last_name: str = Short

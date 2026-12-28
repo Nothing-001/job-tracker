@@ -67,6 +67,7 @@ class Action:
     value: str
     key: str
     label: str
+    others: list[tuple[str, str]] = field(default_factory=list)  # what else would do, and whose it is, where the options show only once it's open
 
 
 @dataclass
@@ -94,9 +95,9 @@ def profile_value(key: str, profile: dict) -> str | None:
 
 
 def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None, cover_letter: str | None,
-              abroad: bool = False) -> Plan:
-    """`abroad`: the job isn't in the country that your details on working there are about."""
-    planner = _Planner(fields, profile, answers, resume_pdf, cover_letter, abroad)
+              at_home: bool = False) -> Plan:
+    """`at_home`: the job is known to be in the country that your details on working are about, India."""
+    planner = _Planner(fields, profile, answers, resume_pdf, cover_letter, at_home)
     for f in fields:
         planner.look_at(f)
     return planner.plan
@@ -104,8 +105,8 @@ def plan_fill(fields: list[FieldInfo], profile: dict, answers: list[dict], resum
 
 class _Planner:
     def __init__(self, fields: list[FieldInfo], profile: dict, answers: list[dict], resume_pdf: str | None,
-                 cover_letter: str | None, abroad: bool):
-        self.profile, self.answers, self.resume_pdf, self.cover_letter, self.abroad = profile, answers, resume_pdf, cover_letter, abroad
+                 cover_letter: str | None, at_home: bool):
+        self.profile, self.answers, self.resume_pdf, self.cover_letter, self.at_home = profile, answers, resume_pdf, cover_letter, at_home
         self.plan = Plan()
         self._radios: dict[tuple[int, str], list[FieldInfo]] = {}
         for f in fields:
@@ -165,8 +166,8 @@ class _Planner:
     def _label(f: FieldInfo) -> str:
         return f.label or f.name or f.id or "(unlabelled field)"
 
-    def _do(self, f: FieldInfo, op: str, value: str, key: str | None, asked: FieldInfo | None = None) -> None:
-        self.plan.actions.append(Action(f.frame, f.idx, op, value, key or "", self._label(asked or f)))
+    def _do(self, f: FieldInfo, op: str, value: str, key: str | None, asked: FieldInfo | None = None, others: list[tuple[str, str]] | None = None) -> None:
+        self.plan.actions.append(Action(f.frame, f.idx, op, value, key or "", self._label(asked or f), others or []))
 
     def _leave(self, f: FieldInfo) -> None:
         """Yours to fill in: it's pointed out when the form insists on it."""
@@ -220,10 +221,10 @@ class _Planner:
             said = [(choice, said_by)] if choice else []
         if not said:
             return self._leave(f)
-        value, said_by = said[0]
-        # The options of a list that isn't the browser's own show only once it's open: hands.choose picks the one that says `value`.
+        (value, said_by), *others = said
+        # The options of a list that isn't the browser's own show only once it's open: hands.choose picks the one that says any of it.
         op = "select" if f.tag == "select" else "choose" if _is_a_list(f) else "fill"
-        self._do(f, op, value, said_by)
+        self._do(f, op, value, said_by, others=others if op == "choose" else None)
 
     def _option(self, options: list[str], f: FieldInfo, key: str | None) -> tuple[str | None, str]:
         """The option that says what your details say, or else your saved answer, and which of them it was."""
@@ -253,8 +254,8 @@ class _Planner:
         if not value:
             return None
         if key in YES_NO_KEYS:
-            there = ABROAD.search(f.label) or (self.abroad and not re.search(r"\bindia\b", f.label, re.I))
-            return None if (key in WHERE_YOU_MAY_WORK and there) or not (_is_a_list(f) or asks_you(f.label)) else value
+            india = not ABROAD.search(f.label) and (self.at_home or re.search(r"\bindia\b", f.label, re.I))
+            return value if (india or key not in WHERE_YOU_MAY_WORK) and (_is_a_list(f) or asks_you(f.label)) else None
         if key == "experience_years" and (f.tag == "textarea" or (about_a_skill(f.label) and value != "0")):
             return None  # all your years aren't your years with Java, unless there are none
         if key == "birth_date":

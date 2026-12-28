@@ -115,36 +115,44 @@ def type_text(page, text: str) -> None:
 _OPTION = '[role="option"]:visible'
 
 
-def _option_texts(options) -> list[str]:
+def _option_texts(options, timeout: float = 2500) -> list[str]:
     try:
-        options.first.wait_for(state="visible", timeout=2500)
+        options.first.wait_for(state="visible", timeout=timeout)
     except Exception:
         return []
     return [re.sub(r"\s+", " ", t).strip() for t in options.all_inner_texts()]
 
 
-def choose(frame, loc, value: str, key: str) -> None:
-    """Open a custom dropdown and press the option that matches `value`; close it untouched when none does."""
+def choose(frame, loc, says: list[tuple[str, str]]) -> None:
+    """Open a custom dropdown and press the option that says one of these answers (each with whose it is, for pick_option), the first
+    that one does. Close it untouched when none does."""
     is_input = bool(loc.evaluate("el => el.tagName === 'INPUT'"))
-    click_safely(loc)  # a dropdown drawn as a plain <button> inside a form would submit it: left for you
-    if is_input:
-        loc.fill(value, timeout=5000)
     options = frame.locator(_OPTION)
-    texts = _option_texts(options)
-    if not texts and is_input:
-        press_key(loc, "Enter")  # search boxes that list matches only after Enter (Workday's "How did you hear")
-        texts = _option_texts(options)
-    choice = pick_option(texts, value, key)
-    if choice is None and texts and not is_input:
-        type_text(frame.page, value[:30])  # long lists draw only some options: typing jumps to it
-        texts = _option_texts(options)
-        choice = pick_option(texts, value, key)
-    if choice is None:
-        press_key(loc, "Escape")
+
+    def pressed(answers: list[tuple[str, str]], texts: list[str]) -> bool:
+        choice = next((o for value, key in answers if (o := pick_option(texts, value, key))), None)
+        if choice is not None:
+            click_safely(options.nth(texts.index(choice)))
+        return choice is not None
+
+    click_safely(loc)  # a dropdown drawn as a plain <button> inside a form would submit it: left for you
+    if pressed(says, _option_texts(options, 1000 if is_input else 2500)):  # before typing, which hides "Careers site" from "Company website"
+        return
+    for value, key in says:  # a box that you search in, or a long list that draws only some of its options
         if is_input:
-            loc.fill("")
-        raise LookupError(f"no option matching {value!r}")
-    click_safely(options.nth(texts.index(choice)))
+            loc.fill(value, timeout=5000)
+        else:
+            type_text(frame.page, value[:30])
+        texts = _option_texts(options)
+        if not texts and is_input:
+            press_key(loc, "Enter")  # some list matches only after Enter (Workday's "How did you hear")
+            texts = _option_texts(options)
+        if pressed([(value, key)], texts):
+            return
+    press_key(loc, "Escape")
+    if is_input:
+        loc.fill("")
+    raise LookupError(f"no option says {says[0][0]!r}")
 
 
 def carry_out(page, plan: Plan) -> tuple[int, list[str]]:
@@ -165,7 +173,7 @@ def carry_out(page, plan: Plan) -> tuple[int, list[str]]:
             elif a.op == "upload":
                 loc.set_input_files(a.value, timeout=10000)
             elif a.op == "choose":
-                choose(frame, loc, a.value, a.key)
+                choose(frame, loc, [(a.value, a.key), *a.others])
             filled += 1
         except Exception:
             failed.append(a.label)
