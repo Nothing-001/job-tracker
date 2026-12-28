@@ -121,6 +121,11 @@ def test_what_your_facts_rule_out_backs_nothing():
     """Found on 29 Dec 2026: "Never list these as my skills: Docker" had backed "I've used Docker"."""
     facts = for_an_answer(FACTS)
     assert "collapsed" not in facts and "Never list" in facts  # the AI is told what not to claim, and not told what's for interviews
+    for line in ("Never list these as my skills: Docker.", "- Docker, Kubernetes: not yet", "I haven't used Docker.", "Don't claim Docker.", "I've never touched Docker.", "My Docker isn't good.",
+                 "I have no accuracy figure for Docker.", "No experience with Docker", "I'm good at Python, but not Docker."):
+        assert "Docker" not in what_you_claim(line), line
+    for line in ("The published 3.0 never activated in my runs; 1.5 did.", "GTrXL did worse, so the adaptive version didn't beat the LSTM.", "Good to lead with for Docker roles."):
+        assert what_you_claim(line) == line  # facts, whatever words they're told in
     claims = what_you_claim(facts)
     assert all(x in claims for x in ("C++ and Java are my strongest.", "I like embedded work.", "Tuned motors at Globex.")) and not any(x in claims for x in ("Docker", "Terraform", "patent"))
 
@@ -439,17 +444,19 @@ def test_long_answers_come_into_the_form_and_are_marked_as_the_ais(helped, tmp_p
                                                                     "Do you have hands-on experience with Docker?": False, "Describe a project that you are proud of": True}
     assert "The AI is writing 2 long answer(s)" in page.evaluate(NOTE) and "Why do you want" not in page.evaluate(NOTE) and page.evaluate(LINES) == ["", "", "rgb(245, 158, 11)"]
     why, proud = (q["id"] for q in result["open"] if q["coming"])
-    answers(tmp_path, result, why, "I built a compiler, and I'd like to work on yours.", by_itself=True)
+    text = "I built a compiler, and I'd like to work on yours. " * 4
+    answers(tmp_path, result, why, text, by_itself=True)
     answers(tmp_path, result, proud, "", by_itself=True)  # the AI had nothing to go by
     settle_again(helper, ctx)
-    assert page.input_value("#why") == "I built a compiler, and I'd like to work on yours." and page.input_value("#proud") == ""
+    assert page.input_value("#why") == text and page.input_value("#proud") == ""
     assert page.evaluate(LINES) == ["rgb(37, 99, 235)", "rgb(245, 158, 11)", "rgb(245, 158, 11)"]  # blue is the AI's, orange is yours
+    assert page.evaluate("() => why.scrollHeight <= why.clientHeight + 1")  # you can read it whole
     assert "Read what the AI wrote before you submit: 1 answer(s)" in page.evaluate(NOTE) and "Describe a project" in page.evaluate(NOTE) and "application's page" not in page.evaluate(NOTE)
     docker = next(q for q in result["open"] if "Docker" in q["question"])
     handover.write(tmp_path / f"answer-{docker['id']}.json", {"question": docker["question"], "answer": "", "quote": "", "by_itself": False, "waits": True})
     settle_again(helper, ctx)
-    assert "The AI has an answer to 1 of the others: read it on the application's page" in page.evaluate(NOTE) and page.evaluate(LINES)[2] == "rgb(245, 158, 11)"
-    assert result["written"] == [{"question": "Why do you want to work at Acme?", "answer": "I built a compiler, and I'd like to work on yours.", "quote": "Built a compiler"}]
+    assert "For 1 of the rest, the AI has an answer on the application's page" in page.evaluate(NOTE) and page.evaluate(LINES)[2] == "rgb(245, 158, 11)"
+    assert result["written"] == [{"question": "Why do you want to work at Acme?", "answer": text, "quote": "Built a compiler"}]
     assert "Describe a project that you are proud of *" in result["needs_input"] and web.sent == []
 
 

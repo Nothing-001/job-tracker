@@ -297,7 +297,7 @@ class Helper:
             title = f"Read what the AI wrote before you submit: {len(s.written)} answer(s), outlined in blue."
             note = f"It's from your resume and your facts. Change what you like. Job Tracker filled {tab.filled} other field(s) here: review them, too."
         if s.waiting:
-            note += f" The AI has an answer to {s.waiting} of the others: read it on the application's page in Job Tracker, and put it in from there."
+            note += f" For {s.waiting} of the rest, the AI has an answer on the application's page in Job Tracker: read it there, then press Put it in."
         if s.coming:
             note = f"The AI is writing {s.coming} long answer(s) from your resume and your facts. Give it half a minute: they come in here by themselves."
         hands.say(page, title, note, s.yours, s.marks, s.written)

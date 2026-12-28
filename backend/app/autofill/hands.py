@@ -225,7 +225,9 @@ _BANNER_JS = r"""
   document.body.appendChild(d);
   for (const [marks, colour] of [[info.outline, '#f59e0b'], [info.written, '#2563eb']]) for (const mark of marks) {
     const el = document.querySelector(mark);
-    if (el) { el.style.outline = '3px solid ' + colour; el.style.outlineOffset = '2px'; }
+    if (!el) continue;
+    el.style.outline = '3px solid ' + colour; el.style.outlineOffset = '2px';
+    if (marks === info.written && el.tagName === 'TEXTAREA' && el.scrollHeight > el.clientHeight) el.style.height = el.scrollHeight + 6 + 'px';  // so that you can read it whole
   }
 }
 """

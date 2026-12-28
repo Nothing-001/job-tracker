@@ -107,7 +107,10 @@ def is_long(question: str, options: list[str]) -> bool:
 
 
 # ------------------------------------------------------------------ what of your facts an answer may use
-_SAYS_NOT = _any(r"\b(?:never|not|no|none|cannot)\b", r"n['’]t\b")
+# What you say isn't yours: "Never list Docker", "I haven't used Go", "Kubernetes: not yet". "The published 3.0 never activated in my runs" is a fact.
+_NOT_YOURS = _any(
+    r"^\W*(?:never|not|no|none|without|avoid|cannot|\w+n['’]t)\b", r"[:;,]\s*(?:so |but |and )?(?:never|not|no|don['’]t)\b", r"\bI(?:['’]ve| have| had| held| do| did| am| was| can| could)? (?:never|not|no)\b",
+    r"\bI \w+n['’]t\b", r"\bmy\b[^.]*\b(?:isn|aren)['’]t\b", r"\bnever (?:used|tried|worked|touched|learned|learnt|done|had)\b", r"\bno (?:\w+ )?(?:experience|knowledge)\b")
 _KEEP_OUT = _any(r"(?:\b(?:never|not)\b|n['’]t\b).*\banswers?\b")  # "STORIES FOR INTERVIEW PREP (never put these in a resume, letter or answer)"
 
 
@@ -124,8 +127,8 @@ def what_you_claim(facts: str) -> str:
     for line in facts.splitlines():
         if in_a_list and re.match(r"\s|[-*•]", line):
             continue  # "I haven't used:", and on the lines below it what that is
-        in_a_list = line.rstrip().endswith(":") and bool(_SAYS_NOT.search(line))
-        out.append(" ".join(s for s in re.split(r"(?<=[.!?])\s+", line) if not _SAYS_NOT.search(s)))
+        in_a_list = line.rstrip().endswith(":") and bool(_NOT_YOURS.search(line))
+        out.append(" ".join(s for s in re.split(r"(?<=[.!?])\s+", line) if not _NOT_YOURS.search(s)))
     return "\n".join(filter(None, out))
 
 
