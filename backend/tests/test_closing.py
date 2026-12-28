@@ -88,6 +88,16 @@ def test_a_job_google_lists_by_the_company_s_own_page_is_looked_up_there(db, use
     assert set(ask.asked) == {p.url} and r["closed"] == 1 and p.closed_by == "check" and blog.closed_at is None
 
 
+@pytest.mark.parametrize("sites", [1, 7])
+def test_jobs_on_pages_of_their_own_are_held_back_by_site(db, user, sites):
+    """Half of the postings that job blogs led to were gone. Were they counted as one source, the brake would keep them all."""
+    jobs = [_posting(db, user, "serpapi", f"https://careers{n % sites}.acme.com/job/{n}", title=f"Firmware Engineer, Team {chr(65 + n)}", gone=1)
+            for n in range(7)]
+    r = _run(db, user, lookup=lambda *_: False)
+    assert (r["closed"], len(r["held"])) == ((0, 1) if sites == 1 else (7, 0))
+    assert all(bool(p.closed_at) == (sites > 1) for p in jobs)
+
+
 def test_a_full_board_with_unclear_lookups_closes_after_four_misses(db, user):
     p = _posting(db, user, GH, GH_URL.format(1))
     unclear = Answers()  # always None

@@ -210,6 +210,11 @@ class _Ask:
     def site(self) -> str:
         return _site(self.url, self.src)
 
+    @property
+    def board(self) -> str:
+        """What the brake counts it with: the jobs of its source, or for a page that's looked up by itself, of its site."""
+        return self.site if self.src == "page" else self.src
+
 
 # ------------------------------------------------------------------ what this check's sources listed
 @dataclass
@@ -369,13 +374,13 @@ class _Tracker:
             ask = _Ask(p, *followed)
             self.sites.add(ask.site)
             if not p.closed_at:
-                self.active[ask.src] += 1
+                self.active[ask.board] += 1
             if self.seen.has(p, ask.src, ask.url):
                 self.reopened += _open(p, self.now)
                 continue
             verdict = _judge(p, ask, self.seen, self.now)
             if verdict == "close":
-                self.to_close.setdefault(ask.src, []).append(p)
+                self.to_close.setdefault(ask.board, []).append(p)
             elif verdict is not None:
                 asks.append(verdict)
         return asks
@@ -409,7 +414,7 @@ class _Tracker:
                 a.p.gone = (a.p.gone or 0) + 1
                 # a full listing already agreed it's missing; otherwise it takes a second "not found" another day
                 if a.agreed or a.p.gone >= GONE_TWICE:
-                    self.to_close.setdefault(a.src, []).append(a.p)
+                    self.to_close.setdefault(a.board, []).append(a.p)
         for kind, t in self.tally.items():
             if t.total() >= 5 and t["unclear"] == t.total():
                 log.warning("Closed-job check: none of %d lookups on %s gave a clear answer; the site may be refusing "
