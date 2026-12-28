@@ -71,6 +71,16 @@ FIELDS_JS = r"""
     }
     return '';
   };
+  // An upload button often says no more than "Upload from PC" (Phenom), or nothing (Workable): what it's for stands above it.
+  const isResume = t => /\bresume\b|\br[ée]sum[ée]|\bcv\b|curriculum vitae/i.test(t);
+  const forResume = el => {
+    for (let at = el.parentElement || el.getRootNode().host, n = 0; at && n < 8; at = at.parentElement || at.getRootNode().host, n++) {
+      const t = textOf(at);
+      if (t.length > 500) return false;
+      if (isResume(t)) return !/cover letter|transcript|photo|certificate|portfolio|passport/i.test(t);
+    }
+    return false;
+  };
   // Native fields, plus custom dropdowns: a button that opens a list (Workday) or a non-input combobox.
   let i = 0;
   for (const el of every('input, textarea, select, button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(textarea)')) {
@@ -102,6 +112,7 @@ FIELDS_JS = r"""
     if (part) { const q = part.querySelector('legend, .application-label, label, .label, .text'); if (q) question = textOf(q); }
     if (!label && listbox) label = question || clean(el.getAttribute('aria-label'));
     if (!label) label = question || clean(el.getAttribute('placeholder')) || clean(root.host && root.host.getAttribute('label'));
+    if (type === 'file' && !isResume(`${label} ${el.name} ${el.id}`.replace(/_/g, ' ')) && forResume(el)) label = 'Resume';
     let optionLabel = '', group = null, options = [];
     if (type === 'radio' || type === 'checkbox') {
       optionLabel = label;

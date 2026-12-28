@@ -326,6 +326,17 @@ def test_the_forms_email_is_filled_though_the_job_alert_has_one_just_like_it(hel
 
 
 @in_a_browser
+def test_an_upload_button_is_known_by_the_words_above_it(helped):
+    """Cisco's says only "Upload from PC", and Workable's nothing at all. Another one, for a cover letter, isn't for the resume."""
+    form = """<h1>Apply: Software Engineer (Freshers)</h1><form><section><p>Make it easier by uploading your resume or CV.</p><p>DOC, DOCX, PDF or TXT</p>
+      <div><button type="button">Dropbox</button><label>Upload from PC<input id="cv" type="file" style="display:none"></label></div></section>
+      <section><p>Cover letter</p><label>Upload from PC<input id="letter" type="file" style="display:none"></label></section>
+      <label>First name<input id="first"></label><label>Email<input id="email"></label></form>"""
+    _, ctx, _, result = helped({"careers.acme.test/job/ACME2016168/Software-Engineer": form}, ACME)
+    assert ctx.pages[0].evaluate("() => [cv.files.length, letter.files.length, first.value, email.value]") == [1, 0, "Asha", "asha@example.com"]
+
+
+@in_a_browser
 def test_a_way_that_ends_at_linkedin_says_so_and_touches_nothing(helped, monkeypatch):
     monkeypatch.setattr(blocked_sites, "NO_FETCH", ("linked.test",))
     pages = {"careers.acme.test/job/ACME2016168/Software-Engineer": "<h1>Software Engineer (Freshers)</h1><a href='/go'>Apply now</a>",
