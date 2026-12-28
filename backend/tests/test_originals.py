@@ -15,8 +15,9 @@ from app.main import app
 from app.models import Application, JobPosting, User, utcnow
 from app.services import closing, discovery, notify, originals
 from app.services.fetching import SourceResult
+from app.services.matching import about_you, resume_text_for
 from app.services.sources import RawPosting, polite
-from app.user_settings import Preferences
+from app.user_settings import Preferences, preferences_of
 
 from .conftest import JobsAI
 from .test_discovery import MatchAI, _mock, _prefs
@@ -215,9 +216,10 @@ def test_the_ai_reads_the_companys_words_in_the_same_check(db, stored, web, chec
 
 
 @pytest.mark.parametrize("score", [90, 7])
-def test_the_ai_reads_them_too_when_the_review_came_from_another_listing(db, stored, web, check, score):
+def test_the_ai_reads_them_too_when_the_review_came_from_another_listing(db, me, stored, web, check, score):
     web({BLOG: LISTING, OWN: POSTING})
-    stored("https://www.shine.com/jobs/acme/1", "jsearch", ai_score=score, ai_summary="From the other", ai_by="anthropic_api", ai_basis="then")
+    today = about_you(resume_text_for(db, me), preferences_of(db, me))  # so nothing but the text is a reason to read it again
+    stored("https://www.shine.com/jobs/acme/1", "jsearch", ai_score=score, ai_summary="From the other", ai_by="anthropic_api", ai_basis=today)
     behind, ai = stored(), JobsAI()
     check(llm=ai)
     assert ("review", [behind.id]) in ai.asked and (behind.status, behind.ai_summary) == ("new", "fits")

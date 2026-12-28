@@ -16,6 +16,9 @@ changing the app are in `CLAUDE.md` and `.claude/rules/`.
 - **Tried on five of them,** through the app's own reader, on a copy (15 s): three led to the company, none was gone. Cisco's description
   went from 185 characters to 8,838. IndiaMART's is a Google form, HCLTech's its own page. No two jobs were put together
   because of it. That can happen now, when two listings lead to one posting.
+- **A browser test that failed once** (deleting a job from the pipeline, then dismissing it) had found an old bug: a list asked for
+  just before Dismiss came in just after it, and put the job back until the next reload. The order of requests in Playwright's
+  trace showed it, 16 ms apart. A test now holds the answer back on purpose.
 
 ## 28 Dec 2026: from a job's link to its form
 
