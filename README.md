@@ -1,20 +1,20 @@
 # Job Tracker
 
-A job-search manager with an AI assistant, for jobs in India. It finds openings that fit your resume across company careers sites, job boards and job-alert emails. It also fills application forms for you to review and submit, reads your inbox to keep every application's status current, and drafts the follow-up emails you send. It runs on your own computer, for free, and your data stays there.
+A job-search manager with an AI assistant, for jobs in India. It finds openings that fit your resume across company careers sites, job boards and job-alert emails. It also fills application forms for you to review and submit, reads your inbox to keep every application's status current, and drafts the follow-up emails you send. It runs on your own computer, for free, and keeps your data there. What the AI reads (your resume, jobs and job emails) goes to the AI you connect, and a daily backup goes to your OneDrive too, if Windows has one.
 
 ## Start here
 
 **You need** a Windows computer with:
 
-- [Python 3.14](https://www.python.org/downloads/)
+- [Python 3.14](https://www.python.org/downloads/latest/python3.14/), the version it's tested with: the 64-bit installer
 - [Node.js](https://nodejs.org), the LTS version
-- for the AI, now or later: [Claude Code](https://code.claude.com/docs/en/overview), signed in, or a [free key](#free-ai-backups) from Groq or Cloudflare. Without either, jobs are scored by keywords, and the rest works.
+- for the AI, now or later: [Claude Code](https://code.claude.com/docs/en/overview), signed in, or a [free key](#free-ai-backups) from Groq or Cloudflare. Without one, jobs are scored by keywords, emails are sorted by rules, and nothing is written for you. Keyword scores are low: set **Min score** in Discover to about 20.
 
 **Set it up** (once):
 
-1. On GitHub, press **Code → Download ZIP** and unpack it, or clone the repository.
+1. On GitHub, press **Code → Download ZIP** and unpack it into a folder that OneDrive doesn't sync, or clone the repository.
 2. Double-click **Install Job Tracker.cmd** in that folder. It takes a few minutes, then opens http://localhost:8000. If Windows warns about a file from the internet, choose **More info → Run anyway**.
-3. Create your account. The first one owns this copy of the app, and everybody runs a copy of their own.
+3. Create your account. The first one owns this copy of the app. Everybody else runs a copy of their own.
 
 **Tell it about you** (about ten minutes):
 

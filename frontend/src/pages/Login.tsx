@@ -42,7 +42,7 @@ export default function Login() {
         <form className="card auth" onSubmit={submit(enter)}>
           <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
           <p className="muted" style={{ margin: 0 }}>
-            {mode === 'login' ? 'Log in to continue.' : options?.first ? 'It stays on this computer, and makes this copy of the app yours.' : 'Your data is kept apart from other accounts.'}
+            {mode === 'login' ? 'Log in to continue.' : options?.first ? 'The first account owns this copy of the app. Sign-ups close after it.' : 'Your data is kept apart from other accounts.'}
           </p>
           {mode === 'register' && <Box label="Name" {...field('name')} autoComplete="name" required />}
           <Box label="Email" type="email" {...field('email')} autoComplete="email" required autoFocus />

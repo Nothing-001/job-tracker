@@ -142,9 +142,9 @@ def main(argv: list[str]) -> int:
     if "--if-stale" in argv and not stale():
         return 0
     print("Building the website (once after each update, about a minute)...")
-    ok = build()
-    print("Website ready." if ok else "")
-    return 0  # the API starts either way
+    if build(FRONTEND):
+        print("Website ready.")
+    return 0 if (FRONTEND / "dist" / "index.html").is_file() else 1  # the last one that worked will do
 
 
 if __name__ == "__main__":

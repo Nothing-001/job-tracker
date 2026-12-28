@@ -10,7 +10,7 @@ start "" wscript.exe "%~dp0Start in background.vbs"
 set tries=0
 :wait
 timeout /t 3 /nobreak >nul
-curl.exe -s -o nul -m 2 http://127.0.0.1:8000/api/health
+curl.exe -sf -o nul -m 2 http://127.0.0.1:8000/api/health
 if not errorlevel 1 goto up
 set /a tries+=1
 if %tries% lss 100 goto wait
