@@ -15,12 +15,13 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   steps. On any other page it opens links, points at buttons, and takes only a form that asks for name, contact and resume for an
   application. A new platform is one name in that list.
 - **It types only where it's known whose page it is** (`runner._whose`, kept for each tab as `sure`, #92): the company's own
-  (`_theirs`), what that leads to with the steps after it, and the link Kush gave (`yours` in the payload). A sign-in on the way
-  changes nothing. Any other form, he's asked about (`_ask`, `asks` in the result), and his yes is a file (`yes_path`) that the
-  app writes and the helper looks for: a button in the page could be pressed by the page. Anybody can make a Google form
-  (`job_pages.anybodys_form`; Superset, his placement cell, isn't one). Ask that before `is_companys`: for a job at Google,
-  docs.google.com is the company's own site. In Discover and on the application, `unproven_form` says it in words, because a
-  phone shows no tooltips.
+  (`_theirs`), what that leads to with the steps after it, and the link Kush gave (`yours` in the payload). It's about the address,
+  not the job: a form that a check found on a blog he imported isn't his link (`filters.by_a_listing`), and a blog's own page is
+  nobody's proof, whoever gave it (`only_lists`). A sign-in on the way changes nothing, and is asked about first: for a job at
+  Google, accounts.google.com and docs.google.com are the company's own site by their name. So ask `anybodys_form` before
+  `is_companys`, too (Superset, his placement cell, isn't one). Any other form, he's asked about (`_ask`, `asks` in the result), and
+  his yes is a file (`yes_path`) that the app writes and the helper looks for: a button in the page could be pressed by the page. In
+  Discover and on the application, `unproven_form` says it in words, because a phone shows no tooltips.
 - **Two lists of sites to stay off** (`blocked_sites.py`): `NO_FETCH` is never opened; `HANDS_OFF` is opened for Kush, and nothing is
   read, pressed or filled there. Read a site's terms before the app reads its pages, and put it on the list if they say no. A job
   board in `job_boards.py` must be on one of the two (`test_job_pages.py`). `MAY_READ`, beside them, is for checks (`job-checks.md`).

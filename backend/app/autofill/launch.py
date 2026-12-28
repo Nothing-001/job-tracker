@@ -15,7 +15,7 @@ from .. import browser
 from ..blocked_sites import blocked_host, hands_off
 from ..config import get_settings
 from ..errors import Invalid, Problem
-from ..job_pages import anybodys_form, host_of, same_link, takes_applications
+from ..job_pages import anybodys_form, host_of, only_lists, takes_applications
 from ..models import AIOutput, Application, JobPosting, ResumeVersion, User
 from ..pipeline import log_event
 from ..services import files
@@ -44,9 +44,9 @@ def _what_opens(db: Session, app: Application) -> str | None:
 
 
 def _by_a_listing(db: Session, app: Application, url: str | None) -> bool:
-    """Whether a search or an alert email gave this link. You didn't put it there, and it isn't from the company's own list."""
+    """Whether the job this application was made from has the address from a listing (filters.by_a_listing). You put it there otherwise."""
     p = db.scalar(select(JobPosting).where(JobPosting.application_id == app.id).limit(1))
-    return p is not None and by_a_listing(p) and (same_link(url, p.url) or same_link(url, p.twin_url))
+    return p is not None and by_a_listing(p, url)
 
 
 def unproven_form(db: Session, app: Application) -> bool:
@@ -113,7 +113,7 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "url": url,
         "company": app.company,  # whose site is trusted with your details, and
         "role": app.role,  # which of the jobs on a page is this one
-        "yours": not _by_a_listing(db, app, url),  # so whose page the link opens is known
+        "yours": not _by_a_listing(db, app, url) and not only_lists(url),  # so whose page the link opens is known
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,
         "resume_pdf": str(pdf) if pdf else None,
@@ -150,15 +150,18 @@ def result(app: Application) -> dict:
         now = json.loads(_result_file(app).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"state": "none"}
-    if now.get("asks") and _yes_file(app).exists():  # you've answered, and it goes on at its next look
+    if _is_asking(now) and _yes_file(app).exists():  # you've answered, and it goes on at its next look
         now.update(state="looking", note="", asks=False)
     return now
 
 
+def _is_asking(now: dict) -> bool:
+    return now["state"] == "waiting" and bool(now.get("asks"))
+
+
 def go_on(app: Application) -> dict:
     """You've looked at the form that the browser asks about, and it's the company's: it may be filled in."""
-    now = result(app)
-    if not (now.get("asks") and now["state"] == "waiting"):
+    if not _is_asking(result(app)):
         raise Invalid("The browser window isn't asking about a form right now.")
     _yes_file(app).touch()
     return result(app)

@@ -17,8 +17,10 @@ Kush: "Yes, build it", to a warning for forms that only a job blog links to (#92
 - **On his data that evening:** one job of 2,340 leads to such a form (IndiaMART's), and none of his 19 applications.
   The real form was never opened by program: it was tried on made-up sites in a real browser, with a sign-in on the
   way, a form in a frame of the blog, and an answer left over from another form.
-- **Found on the way:** docs.google.com counts as Google's own site by its name, so a form for "Google" would have
-  passed. And a form in a frame of a blog has the blog's address, not the form's.
+- **Found on the way:** docs.google.com, sites.google.com and accounts.google.com count as Google's own site by their
+  name, so a form for "Google" would have passed, and one after a sign-in as well. A form in a frame of a blog has the
+  blog's address, not the form's. And a form that a check found on a blog page Kush had imported himself is no link of
+  his. A second look at the finished work found the last two ways in, each with a test now.
 
 ## 28 Dec 2026, evening: what the first check that read job blogs found
 

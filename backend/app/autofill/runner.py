@@ -142,10 +142,12 @@ class Helper:
 
     def _whose(self, tab: _Tab, url: str) -> bool:
         """Whether it's known whose page a tab has come to. The company's own is, and so is the one it leads to, with the steps
-        after that. What a listing leads to isn't. A sign-in on the way changes nothing."""
+        after that. What a listing leads to isn't. A sign-in on the way changes nothing, not even Google's for a job at Google."""
+        if forms.signs_you_in(url):
+            return tab.sure
         if self._theirs(url):
             return True
-        if not tab.url or host_of(tab.url) == host_of(url) or forms.signs_you_in(url) or forms.signs_you_in(tab.url):
+        if not tab.url or host_of(tab.url) == host_of(url) or forms.signs_you_in(tab.url):
             return tab.sure
         return self._theirs(tab.url)
 

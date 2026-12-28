@@ -315,13 +315,16 @@ def test_a_form_that_the_company_or_you_lead_to_is_filled_in_at_once(helped, any
 
 
 @in_a_browser
-@pytest.mark.parametrize(("start", "asks"), [(BLOG, True), (ACME, False)])
-def test_a_sign_in_on_the_way_to_a_form_changes_nothing_about_whose_it_is(helped, anyform, monkeypatch, start, asks):
-    monkeypatch.setattr(forms, "_SIGN_IN_SITES", ("accounts.test",))
-    door = "http://accounts.test/signin"
+@pytest.mark.parametrize(("start", "site", "asks"), [
+    (BLOG, "accounts.test", True), (ACME, "accounts.test", False),
+    (BLOG, "accounts.acme.test", True),  # as accounts.google.com is, for a job at Google
+])
+def test_a_sign_in_on_the_way_to_a_form_changes_nothing_about_whose_it_is(helped, anyform, monkeypatch, start, site, asks):
+    monkeypatch.setattr(forms, "_SIGN_IN_SITES", (site,))
+    door = f"http://{site}/signin"
     lead = f"<h1>Software Engineer (Freshers)</h1><a href='{ANYFORM}'>Apply now</a>"
     pages = {"jobsforfreshers.test/acme-2027/": lead, "careers.acme.test/job/ACME2016168/Software-Engineer": lead,
-             ANYFORM.removeprefix("http://"): f"-> {door}", "accounts.test/signin": "<title>Sign in</title><label>Email<input id='email' type='email'></label>",
+             ANYFORM.removeprefix("http://"): f"-> {door}", f"{site}/signin": "<title>Sign in</title><label>Email<input id='email' type='email'></label>",
              "anyform.test/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/open": FORM}
     _, ctx, helper, result = helped(pages, start)
     assert "Sign in or create your account" in result["note"] and ctx.pages[-1].input_value("#email") == ""
