@@ -3,12 +3,15 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
-## 29 Dec 2026, before dawn: drafts for what a form still asks
+## 29 Dec 2026, before dawn: the AI answers what a form still asks
 
 After #96, Kush was asked whether the AI should draft the answers that forms still leave to him, for his approval: "Yes, build it" (#97).
 
-- **How it goes:** the form filler tells the app what's still open. On the application's page, "Draft answers" sends those questions to the AI, with
-  his resume, his facts and the job description. Each draft shows the words that back it. "Put it in" sends that one answer to the window.
+- **How it went:** first as drafts on the application's page, each put in by a press. While that was being tried, a test's window came up on his screen by mistake,
+  with a made-up company's form. He filled in the short questions, and wrote: "the example u gave i want you to fill the long answers based on what u know
+  about me and my resume". He had seen the window and not the page, so that's where the answers belong.
+- **How it goes now:** while the window is open, the server has the AI answer what's left. Long answers by Claude go straight into the form, outlined in blue, with a note to read
+  them before submitting. A yes or no, a choice, a number, and what names something that isn't his wait on the application's page.
 - **An employer's rule on AI.** The first version looked for one in the questions only, and only kept drafts away. A review of it asked: and the AI's
   cover letter, which goes in by itself? So the forms of 87 more companies were read (Greenhouse publishes them, one request each). Of 128 forms,
   four have a rule: KKR, KnowBe4, Samsara and Anthropic. The first version knew one of them, and took IMC's and Coinbase's notes on their own use of
@@ -23,10 +26,15 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
 - **Tried with Claude** on 66 of them, on 31 forms, with his resume and facts: 16 drafts, all true to them; 5 thrown out by the checks; 45 left to him, mostly because
   these jobs want experience that he doesn't have. The free backups, on 19 of the 66: 1 draft, 2 thrown out. Of seven questions that freshers often get (why us, a
   project, a language), Claude drafted four and the backups three.
+- **The long ones, which nobody reads before they're typed:** 19 from 13 real forms and 19 that freshers usually get, for three jobs on his list. Claude wrote 28 and left 10 to
+  him (a time he failed, his final-year project, a production issue: none of that is written down). Each was read beside his resume, and all were true. The free backups made an
+  internship into "a recent production issue", so theirs wait for him to read.
+- **What had backed a claim that isn't true:** his own list of skills never to claim ("Docker" stood in it), and the job's description. Neither does any more. His facts also
+  have stories marked "never put these in a resume, letter or answer": the AI doesn't get them here.
 - **The whole way, once,** on a copy, with a made-up form: server, form filler, Claude, approval. Four approved answers went in, and the rest stayed.
 - **On the way:** "Needs you" had only ever grown; it gets shorter now as he fills things in. The card is there again after a reload while the window is
   open, which the app knows from a sign of life every ten seconds; on the phone it isn't, because its buttons work only on the laptop. A resume that he has
-  attached himself isn't replaced any more. A resume without headings couldn't be made into a PDF.
+  attached himself isn't replaced any more. A resume without headings couldn't be made into a PDF. Groq's error texts named his account's number, in the log and on the screen.
 - **Not tried:** a real employer's form.
 
 ## 29 Dec 2026, early morning: everything a form insists on

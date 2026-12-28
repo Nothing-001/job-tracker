@@ -10,16 +10,17 @@ from sqlalchemy.orm import sessionmaker
 
 from app.autofill import handover, launch, left_to_you, runner
 from app.autofill.drafts import (
-    about_you,
     backs,
     for_an_answer,
     is_about,
     is_long,
+    is_on_the_job,
     is_quoted,
     may_be_drafted,
     rule_on_ai,
     the_no_among,
     what_you_claim,
+    what_you_did,
     worked_here,
 )
 from app.autofill.questions import match_answer
@@ -39,7 +40,8 @@ def test_the_ai_may_draft_what_your_resume_can_answer():
     for label in ("Do you have experience in React.js? *", "Achievements/Accomplishments you are proud of *", "Codeforces Rating *", "Past Internship *", "Why do you want to work at Acme? *",
                   "Describe a situation where you used logs, SQL, or monitoring tools to troubleshoot an issue. *", "Which programming languages are you most proficient in?",
                   "Can you give an example of an issue where the infrastructure was healthy, but the application was failing? *", "Have you previously worked at or consulted for Acme? *",
-                  "Do you have hands-on experience with Claude Code/Similar AI tools? Please share examples of how you've used it in your work. *"):
+                  "Do you have hands-on experience with Claude Code/Similar AI tools? Please share examples of how you've used it in your work. *", "Introduce yourself in a few lines *",
+                  "Why should we hire you? *", "What are your strengths? *", "How would you contribute to our team? *", "What is the hardest problem you have solved? *", "Personal statement *"):
         assert may_be_drafted(label, "Acme"), label
 
 
@@ -50,7 +52,8 @@ def test_the_rest_stays_with_you():
                   "What is your expected CTC, given your experience? *", "Are you comfortable working from the office? *", "Are you currently based in Bangalore? *", "Are you willing to work night shifts? *",
                   "Will you be available for an internship from January to May 2027? *", "Have you previously applied to work at Acme? *", "If yes, please describe the project *",
                   "How many E's are in 17? *", "What is the one word that comes to your mind when you think of Acme? *", "Gender *", "Do you have a disability that affects your work? *", "Aadhaar number *",
-                  "Are you authorized to work in India? *", "Total years of experience *", "Some question nobody has thought of *", "Do you have a valid driver's license? *",
+                  "Are you authorized to work in India? *", "Total years of experience *", "Some question nobody has thought of *", "Do you have a valid driver's license? *", "What are your strengths and weaknesses? *", "Where do you see yourself in 5 years? *", "What are your career goals? *",
+                  "Why did you leave your last job? *", "Explain any gap in your education *",
                   "How would you rate yourself in Java and Python? *", "Which of the following have you worked with? Select all that apply. *",
                   "Are you currently employed by a client, partner, or competitor of Acme? *",
                   "Do you have any contractual restrictions (e.g. a non-compete clause) that would keep you from being employed by Acme? *"):
@@ -131,9 +134,10 @@ def test_which_questions_you_answer_in_your_own_words():
     assert not is_long("Which of these do you know best?", ["Java", "Python"])
 
 
-def test_what_an_answer_says_about_you():
-    assert about_you("Acme's MotorX fits what I've done: I tuned motors at Globex, and I'd like to work on Mercury.") == ["I've done: I tuned motors at Globex, "]
-    assert about_you("I want to work on MotorX. My project used PyTorch.") == ["My project used PyTorch."]
+def test_what_a_sentence_says_of_you_and_what_of_the_job():
+    assert what_you_did("Acme's MotorX fits what I've done: I tuned motors at Globex, and I'd like to work on Mercury.") == "I've done: I tuned motors at Globex, "
+    assert what_you_did("I want to work on MotorX.") == "" and what_you_did("Hands-on experience with Spark, which this role needs.").startswith("Hands-on experience with Spark")
+    assert is_on_the_job("Acme's MotorX is new.", "Acme Technologies") and is_on_the_job("This role covers Spark.", "Acme") and not is_on_the_job("Built a job board with Spark.", "Acme")
 
 
 def test_an_answer_you_approved_is_for_that_question_only():
@@ -200,8 +204,8 @@ def test_a_long_answer_goes_into_the_form_by_itself_and_the_rest_waits_for_you(c
                                   question(4, "Describe a hard bug you fixed", coming=True)],
                                  {1: ("I built a job board in FastAPI and React.", BOARD), 2: ("Yes", "Languages: Python, C++, SQL"), 3: ("1200", "Languages: Python, C++, SQL"), 4: ("I fixed a race.", "fixed a race")})
     look()
-    assert sent(_path)[1] == {"question": "Describe a project you built", "answer": "I built a job board in FastAPI and React.", "quote": BOARD, "by_itself": True}
-    assert sent(_path)[4]["answer"] == "" and set(sent(_path)) == {1, 4}  # it had nothing to go by, so the window says that it's yours
+    assert sent(_path)[1] == {"question": "Describe a project you built", "answer": "I built a job board in FastAPI and React.", "quote": BOARD, "by_itself": True, "waits": False}
+    assert {n: (s["answer"], s["waits"]) for n, s in sent(_path).items() if n != 1} == {2: ("", True), 3: ("", True), 4: ("", False)}  # yours: two with an answer on the application's page
     now = client.get(f"/api/applications/{a}/autofill", headers=h).json()
     assert [d["id"] for d in now["drafts"]] == [2, 3] and now["drafts"][1]["unbacked"] == ["1200"] and (now["tried"], now["busy"], now["trouble"]) == ([1, 2, 3, 4], False, "")
     look()
@@ -210,13 +214,26 @@ def test_a_long_answer_goes_into_the_form_by_itself_and_the_rest_waits_for_you(c
 
 def test_what_neither_your_resume_nor_your_facts_say_never_goes_in_by_itself(filling, client, h):
     """Nobody reads a long answer before it's typed. So a skill that your facts rule out, and one that only the job's description or the question names, stop it."""
-    asked = [question(n, q, coming=True) for n, q in enumerate(("Describe a project you built", "Describe your work with tools", "Describe how you'd use Spark", "Why Acme?", "Why this role?"), 1)]
+    asked = [question(n, q, coming=True) for n, q in enumerate(("Describe a project you built", "Describe your work with tools", "Describe how you'd use Spark", "Why Acme?", "Why this role?",
+                                                                "Why should we hire you?", "How would you contribute to our team?"), 1)]
     a, _, path, look = filling(asked, {1: ("I built a job board and ran it in Docker.", BOARD), 2: ("I used Kubernetes.", "Never list these as my skills: Docker, Kubernetes"),
                                        3: ("I built a job board, and used Spark for it.", BOARD), 4: ("Acme's Mercury engine fits what I've done: I built a job board in FastAPI.", BOARD),
-                                       5: ("I've worked on Mercury before.", BOARD)}, about=FACTS, jd="You'll work on Mercury, in Docker and Spark.")
+                                       5: ("I've worked on Mercury before.", BOARD), 6: ("Experience with Spark, which this role needs.", BOARD),
+                                       7: ("Your team works on Mercury in Spark, and I'd bring my FastAPI.", BOARD)}, about=FACTS, jd="You'll work on Mercury, in Docker and Spark.")
     look()
-    assert {n: bool(s["answer"]) for n, s in sent(path).items()} == {1: False, 2: False, 3: False, 4: True, 5: False}  # what the job is about may be named, not claimed
-    assert {d["id"]: d["unbacked"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]} == {1: ["Docker"], 3: ["Spark"], 5: ["Mercury"]}  # these you can check
+    assert {n: bool(s["answer"]) for n, s in sent(path).items()} == {1: False, 2: False, 3: False, 4: True, 5: False, 6: False, 7: True}  # what the job is about may be named, not claimed
+    assert {n: s["waits"] for n, s in sent(path).items() if not s["answer"]} == {1: True, 2: False, 3: True, 5: True, 6: True}  # which the window tells you
+    assert {d["id"]: d["unbacked"] for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]} == {1: ["Docker"], 3: ["Spark"], 5: ["Mercury"],
+                                                                                                                                         6: ["Spark"]}  # these you can check
+
+
+def test_what_a_free_backup_wrote_waits_for_you(filling, client, h, monkeypatch):
+    """Claude keeps to the facts. A backup made a "production issue" of an internship, and called what it was about "erratic" (29 Dec 2026)."""
+    a, ai, path, look = filling([question(1, "Describe a project you built", coming=True)], {1: ("I built a job board.", BOARD)})
+    monkeypatch.setattr(form_answers, "MAIN_PROVIDERS", ("claude_code",))
+    look()
+    assert (sent(path)[1]["answer"], sent(path)[1]["waits"]) == ("", True)
+    assert [(d["answer"], d["backup"]) for d in client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"]] == [("I built a job board.", True)]
 
 
 def test_an_answer_is_shown_only_when_your_resume_or_your_facts_back_it(client, h, filling):
@@ -234,7 +251,7 @@ def test_whether_you_have_worked_there_is_read_off_your_resume(client, h, fillin
     asked = question(1, "Have you previously worked for Acme?", "Yes, I have", "No, never")
     a, ai, _, look = filling([asked])
     look()
-    assert client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"] == [{"id": 1, "answer": "No, never", "quote": "", "unbacked": []}] and ai.calls == []
+    assert client.get(f"/api/applications/{a}/autofill", headers=h).json()["drafts"] == [{"id": 1, "answer": "No, never", "quote": "", "unbacked": [], "backup": False}] and ai.calls == []
     b, _, _, look = filling([asked], about="In 2025 I was a campus ambassador for Acme.")
     look()
     assert client.get(f"/api/applications/{b}/autofill", headers=h).json()["drafts"] == []  # what that counts as is yours to say
@@ -285,7 +302,7 @@ def test_an_answer_goes_on_its_way_only_once_you_approve_it(client, h, filling, 
         assert r.status_code == 422 and why in r.json()["detail"], r.text
     assert sent(path) == {} and db.query(AIOutput).count() == 0
     assert approve(1, "  I like your work on compilers. ").status_code == 200
-    assert sent(path) == {1: {"question": "Why Acme?", "answer": "I like your work on compilers.", "quote": "", "by_itself": False}}
+    assert sent(path) == {1: {"question": "Why Acme?", "answer": "I like your work on compilers.", "quote": "", "by_itself": False, "waits": False}}
     client.post(f"/api/applications/{a}/autofill", json={}, headers=h)  # the next time, it's there from the start, and nothing old is waiting
     assert {"question": "Why Acme?", "answer": "I like your work on compilers.", "by_ai": True, "only_there": True} in json.loads(Path(popen[-1][0][3]).read_text())["answers"]
     assert sent(path) == {}
@@ -427,7 +444,11 @@ def test_long_answers_come_into_the_form_and_are_marked_as_the_ais(helped, tmp_p
     settle_again(helper, ctx)
     assert page.input_value("#why") == "I built a compiler, and I'd like to work on yours." and page.input_value("#proud") == ""
     assert page.evaluate(LINES) == ["rgb(37, 99, 235)", "rgb(245, 158, 11)", "rgb(245, 158, 11)"]  # blue is the AI's, orange is yours
-    assert "Read what the AI wrote before you submit: 1 answer(s)" in page.evaluate(NOTE) and "Describe a project" in page.evaluate(NOTE)
+    assert "Read what the AI wrote before you submit: 1 answer(s)" in page.evaluate(NOTE) and "Describe a project" in page.evaluate(NOTE) and "application's page" not in page.evaluate(NOTE)
+    docker = next(q for q in result["open"] if "Docker" in q["question"])
+    handover.write(tmp_path / f"answer-{docker['id']}.json", {"question": docker["question"], "answer": "", "quote": "", "by_itself": False, "waits": True})
+    settle_again(helper, ctx)
+    assert "The AI has an answer to 1 of the others: read it on the application's page" in page.evaluate(NOTE) and page.evaluate(LINES)[2] == "rgb(245, 158, 11)"
     assert result["written"] == [{"question": "Why do you want to work at Acme?", "answer": "I built a compiler, and I'd like to work on yours.", "quote": "Built a compiler"}]
     assert "Describe a project that you are proud of *" in result["needs_input"] and web.sent == []
 

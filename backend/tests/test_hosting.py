@@ -11,6 +11,7 @@ from app import security
 from app.autofill import launch
 from app.config import DEV_SECRET, get_settings
 from app.main import app
+from app.services import form_answers
 
 from .conftest import register
 
@@ -57,7 +58,8 @@ def test_public_requests_refused_with_the_development_secret(client, monkeypatch
 @pytest.mark.parametrize("then", ["", "/go-on"])
 def test_form_filling_starts_only_on_the_laptop(client, link, monkeypatch, then):
     """At localhost, and at the phone link's address when it's opened on the laptop. Another device can't pass for it."""
-    monkeypatch.setattr(launch, "start", lambda *a: ("It opens here.", []))
+    monkeypatch.setattr(launch, "start", lambda *a, **kw: ("It opens here.", []))
+    monkeypatch.setattr(form_answers, "follow", lambda *a: None)
     monkeypatch.setattr(launch, "go_on", lambda a: {"state": "looking"})
     h = register(client)
     a = client.post("/api/applications", json={"company": "Acme", "role": "SWE", "job_url": "https://boards.greenhouse.io/acme/jobs/1"},

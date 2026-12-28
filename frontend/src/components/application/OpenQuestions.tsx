@@ -88,6 +88,7 @@ function Answer({ question: q, draft, value, problem, ended, sent, busy, onChang
       </label>
       <span className="muted small-text">{draft.quote ? <>From your resume or facts: “{draft.quote}”</> : 'The company isn’t on your resume or in your facts.'}</span>
       {draft.unbacked.length > 0 && <div className="warn-box">Not on your resume or in your facts: {draft.unbacked.join(', ')}. Check it before you put it in.</div>}
+      {draft.backup && <span className="small-text">A free backup wrote this, not Claude. Read it closely: they stretch a story now and then.</span>}
       {problem && <div className="error">{problem}</div>}
       {sent ? (
         <span className="muted small-text">{ended ? 'Kept. It goes in when you press Fill application again.' : 'On its way into the form…'}</span>

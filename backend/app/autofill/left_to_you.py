@@ -29,6 +29,7 @@ class _Question:
     label: str
     told: dict | None  # what the app is told of it, when the AI may answer it
     until: float = 0.0  # when the AI's answer should be here; 0 when none is coming by itself
+    waits: bool = False  # there's one on the application's page, for you to read and put in
     missing: int = 0  # looks in a row that didn't find it
 
 
@@ -40,6 +41,7 @@ class Standing:
     yours: list[str] = field(default_factory=list)  # the questions that are left to you
     marks: list[str] = field(default_factory=list)  # and where on the page they are
     written: list[str] = field(default_factory=list)  # where the AI's answers are that you haven't approved
+    waiting: int = 0  # of what's yours, how many have an answer on the application's page
 
 
 def is_empty(f: FieldInfo) -> bool:
@@ -120,7 +122,7 @@ class LeftToYou:
         mine = [q for q in self.questions if q.page == id(page)]
         yours = [q for q in mine if not q.until]
         return Standing(len(mine) - len(yours), list(dict.fromkeys(q.label for q in yours)), [marks[s] for q in yours for s in q.fields if s in marks],
-                        [marks[s] for at, fields in self.unread if at == id(page) for s in fields if s in marks])
+                        [marks[s] for at, fields in self.unread if at == id(page) for s in fields if s in marks], sum(q.waits for q in yours))
 
     # -------------------------------------------------------------- the answers that come
     def _waiting(self) -> set[int]:
@@ -143,9 +145,9 @@ class LeftToYou:
         self.save()
 
     def _take(self, page, q: _Question, fields: list[FieldInfo], said: dict, sure: bool) -> None:
-        q.until = 0.0
+        q.until, q.waits = 0.0, bool(said.get("waits"))
         if not said["answer"]:
-            return  # the AI had nothing to go by, so it's yours after all
+            return  # it's yours
         problem = self._put_in(page, q, fields, said["answer"], sure)
         if problem:
             return self._say(q.number, problem)

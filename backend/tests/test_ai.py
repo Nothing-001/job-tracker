@@ -5,10 +5,14 @@ import subprocess as sp
 import sys
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 from app import ai_models as M
+from app.autofill import launch
 from app.llm import ClaudeCodeLLM, LLMError, get_llm
 from app.main import app
+from app.models import Application
+from app.services import form_answers
 
 from .conftest import FakeLLM, register
 
@@ -57,7 +61,7 @@ def test_ai_flow(client, h, fake_llm):
     assert left[tailored["id"]]["application_id"] is None
 
 
-def test_the_ai_never_sees_where_you_live_or_what_you_are(client, h, fake_llm, monkeypatch):
+def test_the_ai_never_sees_where_you_live_or_what_you_are(client, h, db, fake_llm, monkeypatch):
     """Those details are for application forms, on your laptop. The AI gets your facts, and for an email your name and how to reach you."""
     private = {"street": "12 Quiet Lane", "state": "Zembla", "postal_code": "987654", "citizenship": "Ruritania", "birth_date": "1999-12-31"}
     client.put("/api/settings/profile", json={**private, "gender": "Other", "first_name": "Asha", "about": "I built a tuning tool."}, headers=h)
@@ -65,14 +69,16 @@ def test_the_ai_never_sees_where_you_live_or_what_you_are(client, h, fake_llm, m
     job = client.post("/api/applications", json={"company": "Adobe", "role": "MTS", "jd_text": "Python", "resume_version_id": resume}, headers=h).json()["id"]
     asked = [(f"/api/resumes/{resume}/review", {}), (f"/api/applications/{job}/tailor", {"resume_id": resume}), (f"/api/applications/{job}/cover-letter", {}),
              (f"/api/applications/{job}/answer", {"question": "Why Adobe?"}), (f"/api/applications/{job}/prep", {}),
-             ("/api/outreach/drafts", {"to_email": "hr@acme.io", "application_id": job, "kind": "follow_up", "generate": True}),
-             (f"/api/applications/{job}/autofill/drafts", {})]
-    monkeypatch.setattr("app.autofill.launch.result", lambda app: {"state": "filled", "open": [{"id": 1, "question": "Why Adobe?"}]})
+             ("/api/outreach/drafts", {"to_email": "hr@acme.io", "application_id": job, "kind": "follow_up", "generate": True})]
     for path, body in asked:
         r = client.post(path, json=body, headers=h)
         assert r.status_code in (200, 201), f"{path}: {r.text}"
+    # What a form still asks, it's asked while the window is open.
+    monkeypatch.setattr(launch, "result", lambda app: {**launch.NOTHING_WRITTEN, "state": "filled", "open": [{"id": 1, "question": "What draws you to Adobe?"}]})
+    form_answers.look(sessionmaker(bind=db.get_bind(), expire_on_commit=False), db.get(Application, job).user_id, job, fake_llm, set())
+    assert "What draws you to Adobe?" in fake_llm.calls[-1] and "I built a tuning tool." in fake_llm.calls[-1]
     prompts = "\n".join(fake_llm.calls)
-    assert "I built a tuning tool." in prompts and "Asha" in prompts and len(fake_llm.calls) >= len(asked)
+    assert "I built a tuning tool." in prompts and "Asha" in prompts and len(fake_llm.calls) > len(asked)
     assert [v for v in private.values() if v in prompts] == [] and "gender" not in prompts.lower()
 
 

@@ -196,10 +196,12 @@ def note(app: Application, **news: object) -> None:
     handover.write(_notes_file(app), (handover.read(_notes_file(app)) or {}) | news)
 
 
-def send(app: Application, number: int, question: str, answer: str, quote: str = "", by_itself: bool = False) -> None:
+def send(app: Application, number: int, question: str, answer: str = "", quote: str = "", by_itself: bool = False, waits: bool = False) -> None:
     """An answer for the window, to one of its questions. It goes with the question's own words, so that one that's late can't land in another
-    form's. `by_itself`: the AI wrote it and you haven't read it yet, which the window tells you. An empty one says that it's yours after all."""
-    handover.write(_answer_files(app).with_name(f"{_answer_files(app).name}{number}.json"), {"question": question, "answer": answer, "quote": quote, "by_itself": by_itself})
+    form's. `by_itself`: the AI wrote it and you haven't read it yet, which the window tells you. Without an answer it says that the question is
+    yours, and whether something for it `waits` for you on the application's page."""
+    said = {"question": question, "answer": answer, "quote": quote, "by_itself": by_itself, "waits": waits}
+    handover.write(_answer_files(app).with_name(f"{_answer_files(app).name}{number}.json"), said)
 
 
 def is_open(app: Application) -> bool:

@@ -410,12 +410,13 @@ def _retry_after(r: httpx.Response) -> float | None:
 
 
 def _error_text(r: httpx.Response) -> str:
+    """What went wrong, in the provider's words, for the log and the screen: without the number of your account there, which Groq puts in."""
     try:
         err = r.json().get("error")
-        msg = err.get("message") if isinstance(err, dict) else err
-        return str(msg or r.text)[:300]
+        msg = str((err.get("message") if isinstance(err, dict) else err) or r.text)
     except ValueError:
-        return (r.text or "")[:300]
+        msg = r.text or ""
+    return re.sub(r"(?: in organization)? `?\borg_\w+`?", "", msg)[:300]
 
 
 # Judging: jobs, emails, and whether a text keeps to your facts. A free model that writes well can still judge badly, so the

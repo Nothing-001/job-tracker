@@ -21,9 +21,10 @@ _ABOUT_YOUR_WORK = _any(
     r"\b(?:programming|coding|frameworks?|technolog\w+|tech stack)\b", r"\b(?:projects?|internships?|achievements?|accomplishments?|awards?|publications?|research)\b",
     r"\b(?:built|developed|designed|implemented|maintained|tested|automated|deployed)\b", r"\b(?:codeforces|codechef|leetcode|hackerrank|kaggle)\b")
 _IN_YOUR_WORDS = _any(
-    r"^\W*(?:please )?(?:describe|explain|tell (?:us|me)|walk (?:us|me)|share|give (?:us|me|an example)|summari[sz]e)\b", r"\bwhy (?:do|are|did|would|should|this|us|you)\b",
+    r"^\W*(?:please )?(?:describe|explain|tell (?:us|me)|walk (?:us|me)|share|give (?:us|me|an example)|summari[sz]e|introduce)\b", r"\bwhy (?:do|are|did|would|should|this|us|you)\b",
     r"^\W*why\b", r"\bwhat (?:interests|motivates|excites|attracts|inspires|makes you)\b", r"\bcan you give an example\b", r"\btell us (?:about|why|what)\b", r"\babout (?:you|yourself)\b",
-    r"\binterested in (?:this|the|our|working)\b")
+    r"\binterested in (?:this|the|our|working)\b", r"\byour (?:\w+ )?strengths?\b", r"\b(?:can|would|will|could) you (?:bring|contribute|offer|add)\b", r"\bstatement of purpose\b|\bpersonal statement\b",
+    r"\b(?:hardest|toughest|biggest|most (?:difficult|challenging|complex|interesting)) (?:\w+ )?(?:problem|challenge|bug|task|thing)\b", r"\bmessage to (?:the|our) hiring\b")
 # Nothing that you've written says these, and an answer can bind you.
 _YOURS_TO_SAY = _any(
     r"\bi (?:hereby )?(?:confirm|certify|agree|acknowledge|consent|declare|understand|accept|have read)\b", r"\bconsent", r"privacy|\bgdpr\b|\bpolicy\b|\bnda\b|confidential|non-?disclosure",
@@ -32,6 +33,7 @@ _YOURS_TO_SAY = _any(
     r"non-?compete|non-?solicit|garden leave|agreements?\b|restrict|bound by|conflict of|government|politic|\bboard\b|director\b|outside your|other (?:employment|jobs?|roles?)|these roles",
     r"lawsuit|litigation|\blegal|military|export|discrepanc|abscond|terminated|dismissed|disciplin", r"\bctc\b|salar|compensation|bonus|\boffers?\b|incentive|payroll|\bpay\b",
     r"\blocations?\b|\bbased in\b|\blocated\b|\boffices?\b|on-?site|hybrid|\bremote|\bshifts?\b|\broster|24x7|time-?zone|relocat|travel|commut|\breside|residence",
+    r"weakness|\bgaps?\b|\bleft\b|\bleav(?:e|ing)\b|\bcareer (?:goal|objective|aspiration|plan)|\bsee yourself\b",  # what you haven't written down
     r"available|availability|\bwilling|comfortable (?:with|working)|\bready to|\bnotice\b|start date|last working day|how soon|currently working",
     r"\blicen[cs]e\b|\brate (?:your|yourself)\b|\bon a scale\b", r"identify as|\bhealth (?:condition|issue)|medical|vaccin", r"\binterviewed\b|\bapplied\b|before our reach", r"second highest")
 _TO_CATCH_PROGRAMS = _any(r"\bhow many [\w'’]+ (?:are|is) (?:in|there)\b", r"\bwhat is \d", r"\b(?:type|write|enter) the (?:word|number|letter)", r"\bone word\b|\bin a word\b")
@@ -94,7 +96,6 @@ def worked_here(label: str, company: str | None) -> bool:
 # ------------------------------------------------------------------ in your own words
 _A_NUMBER = _any(r"^\W*how (?:many|much|long|often)\b", r"\b(?:ratings?|scores?)\b")
 _ASKS_FOR_A_STORY = _any(r"^\W*(?:can|could|would|will) you (?:please |briefly )*(?:give|describe|explain|tell|share|walk|provide)\b")
-_ASKS_WHY = _any(r"\bwhy\b", r"\bwhat (?:interests|motivates|excites|attracts|draws|inspires|makes you)\b", r"\binterested in\b", r"\bmotivat")
 
 
 def is_long(question: str, options: list[str]) -> bool:
@@ -103,10 +104,6 @@ def is_long(question: str, options: list[str]) -> bool:
     if options or _A_NUMBER.search(question):
         return False
     return not A_YES_OR_NO.search(question) or bool(_ASKS_FOR_A_STORY.search(question))
-
-
-def asks_why(question: str) -> bool:
-    return bool(_ASKS_WHY.search(question))
 
 
 # ------------------------------------------------------------------ what of your facts an answer may use
@@ -132,18 +129,27 @@ def what_you_claim(facts: str) -> str:
     return "\n".join(filter(None, out))
 
 
-_YOU_DID = re.compile(r"\bI (?!want|would|hope|wish|look|like|love|enjoy|see|find|believe|think|plan|aim|admire|am (?:interested|drawn|excited|keen))\w+|\bI['’]ve\b|\b[Mm]y\b")
+# ------------------------------------------------------------------ what a sentence says of you, and what of the job
+_OF_THE_JOB = _any(r"\b(?:this|the|your) (?:role|position|job|team|company)\b", r"\byou(?:r|['’]re|['’]ve)?\b", r"\bI(?:['’]d| would) like\b|\bI (?:want|hope)\b")
+_YOU_DID = re.compile(
+    r"\bI (?!want|would|hope|wish|look|like|love|enjoy|see|find|believe|think|plan|aim|admire|am (?:interested|drawn|excited|keen))\w+|\bI['’]ve\b|\b[Mm]y\b"
+    r"|^\W*(?:(?:[Ss]trong|[Ss]olid|[Hh]ands-on|[Dd]eep|[Pp]roven) )?(?:[Ee]xperienced?|[Ss]killed|[Pp]roficient|[Ff]amiliar|[Kk]nowledge|[Bb]uilt|[Dd]eveloped|[Ww]orked|[Uu]sed|[Dd]esigned|[Ii]mplemented|[Ll]ed)\b")
 _A_WISH = re.compile(r"\b(?:and|so|but|because|which is why|that['’]s why)\s+(?:I\s+|I['’]d\s+)?(?:want|would|hope|like|look|am (?:interested|drawn|excited|keen))\b")
 
 
-def about_you(answer: str) -> list[str]:
-    """The parts of an answer that say what you did, know or have. "Acme's MotorX fits what I've done: I tuned motors, and I'd like to work on it"
+def sentences(answer: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?;])\s+", answer) if s]
+
+
+def is_on_the_job(sentence: str, company: str) -> bool:
+    return bool(_OF_THE_JOB.search(sentence)) or names_them(sentence, company)
+
+
+def what_you_did(sentence: str) -> str:
+    """The part of a sentence that says what you did, know or have. "Acme's MotorX fits what I've done: I tuned motors, and I'd like to work on it"
     says of you that you tuned motors, not that you worked on MotorX."""
-    found = []
-    for sentence in re.split(r"(?<=[.!?;])\s+", answer):
-        if did := _YOU_DID.search(sentence):
-            found.append(_A_WISH.split(sentence[did.start():], maxsplit=1)[0])
-    return found
+    did = _YOU_DID.search(sentence)
+    return _A_WISH.split(sentence[did.start():], maxsplit=1)[0] if did else ""
 
 
 # ------------------------------------------------------------------ what a draft has to show

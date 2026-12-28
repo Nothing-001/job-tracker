@@ -77,7 +77,7 @@ export function FillCard({ fill, company, onClose, onTheirs, onApprove, onAskAga
               {now.written.map((w) => (
                 <div key={w.question} className="open-question">
                   <b>{w.question}</b>
-                  <div className="pre">{w.answer}</div>
+                  <div className="letter">{w.answer}</div>
                   <span className="muted small-text">From your resume or facts: “{w.quote}”</span>
                 </div>
               ))}
@@ -99,7 +99,7 @@ export function FillCard({ fill, company, onClose, onTheirs, onApprove, onAskAga
           )}
           {now.ai_rule && (
             <div className="warn-box" style={{ margin: 0 }}>
-              <b>{company} has a rule about AI:</b> “{now.ai_rule}” So nothing goes in that the AI wrote: no drafts, no cover letter, no tailored resume.
+              <b>{company} has a rule about AI:</b> “{now.ai_rule}” So nothing goes in that the AI wrote: no answers, no cover letter, no tailored resume.
               {now.by_ai.length > 0 && <> <b>From before it said so, this is in:</b> {now.by_ai.join(', ')}. Put your own there.</>}
             </div>
           )}

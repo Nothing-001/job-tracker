@@ -72,7 +72,8 @@ test('a job that two sites list is one row, until you say that they are two jobs
 })
 
 const NOTHING_YET = {
-  state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], open: [], ai_rule: '', by_ai: [], put_in: {}, posting_url: null, open_url: null, error: null,
+  state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], open: [], busy: false, tried: [], drafts: [], trouble: '', written: [],
+  ai_rule: '', by_ai: [], put_in: {}, posting_url: null, open_url: null, error: null,
 }
 
 /** An application whose form can be filled in, as on the laptop. Returns its id. */
@@ -110,20 +111,22 @@ test('a form that only a listing leads to says so, and is filled in once you say
   await expect(card.getByRole('button', { name: "It's theirs, fill it in" })).toHaveCount(0)
 })
 
-test('the AI drafts what a form still asks, and what you have read and changed goes in', async ({ page }) => {
+test('the AI writes the long answers into the form, and the others wait for you to read, change and put in', async ({ page }) => {
   await logIn(page)
   const id = await fillable(page, LISTING)
-  const why = { id: 1, question: 'Why do you want to work at Acme?', options: [], long: true, most: 300 }
-  const python = { id: 2, question: 'Do you have experience with Python?', options: ['Yes', 'No'], long: false, most: 0 }
-  const rating = { id: 3, question: 'Codeforces rating', options: [], long: false, most: 0 }
-  let now: object = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Codeforces rating *', 'I confirm that this is true *'], open: [why, python, rating] }
+  const project = { id: 4, question: 'Describe a project', options: [], long: true, most: 0, coming: true }
+  const why = { id: 1, question: 'Why do you want to work at Acme?', options: [], long: true, most: 300, coming: false }
+  const python = { id: 2, question: 'Do you have experience with Python?', options: ['Yes', 'No'], long: false, most: 0, coming: false }
+  const rating = { id: 3, question: 'Codeforces rating', options: [], long: false, most: 0, coming: false }
+  const asked = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Codeforces rating *', 'I confirm that this is true *'], open: [project, why, python, rating], busy: true }
+  let now: object = asked
   const approved: unknown[] = []
   await page.route(`**/api/applications/${id}`, async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), filling: true } }))
   await page.route(`**/api/applications/${id}/autofill`, (route) => route.fulfill({ json: now }))
-  await page.route(`**/api/applications/${id}/autofill/drafts`, (route) => route.fulfill({ json: [
-    { id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'] },
-    { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [] },
-  ] }))
+  await page.route(`**/api/applications/${id}/autofill/drafts`, (route) => {
+    now = asked
+    return route.fulfill({ json: now })
+  })
   await page.route(`**/api/applications/${id}/autofill/answers`, (route) => {
     approved.push(route.request().postDataJSON())
     return route.fulfill({ json: now })
@@ -133,12 +136,23 @@ test('the AI drafts what a form still asks, and what you have read and changed g
   await expect(card).toContainText('Filled 7 fields so far')
   await expect(card.getByText('Codeforces rating')).toHaveCount(1) // each question is in one place only
   await expect(card.getByText('I confirm that this is true *')).toHaveCount(1)
-  await card.getByRole('button', { name: 'Draft 3 answers' }).click()
-  await expect(card).toContainText('From your resume or facts: “Built a compiler in C++”')
+  await expect(card).toContainText('The AI is writing answers. Long ones go into the form by themselves:Describe a project')
+
+  now = { ...asked, busy: false, trouble: "Claude's limit is reached", open: [{ ...project, coming: false }, why, python, rating] }
+  await expect(card).toContainText("The AI couldn't answer: Claude's limit is reached")
+  await card.getByRole('button', { name: 'Let the AI try' }).click()
+  await expect(card).toContainText('The AI is writing answers.')
+
+  now = { ...asked, busy: false, filled: 8, open: [why, python, rating], tried: [1, 2, 3, 4],
+    written: [{ question: 'Describe a project', answer: 'I built a compiler in C++.', quote: 'Built a compiler in C++' }],
+    drafts: [{ id: 1, answer: 'I like your compilers, as at Initech.', quote: 'Built a compiler in C++', unbacked: ['Initech'], backup: true }, { id: 2, answer: 'Yes', quote: 'Languages: Python, C++', unbacked: [], backup: false }] }
+  await expect(card).toContainText('Written by the AI, from your resume and your facts, and in the form already (outlined in blue). Read it there before you submit:Describe a project')
+  await expect(card).toContainText('I built a compiler in C++.')
   await expect(card).toContainText('Not on your resume or in your facts: Initech.')
+  await expect(card.getByText('A free backup wrote this, not Claude.')).toHaveCount(1)
   await expect(card).toContainText('Neither your resume nor your facts say an answer to:Codeforces rating')
-  await expect(card.getByRole('button', { name: /^Draft/ })).toHaveCount(0)
-  expect(approved).toEqual([]) // nothing goes in by itself
+  await expect(card.getByRole('button', { name: 'Let the AI try' })).toHaveCount(0)
+  expect(approved).toEqual([]) // what waits for you goes in only once you've put it in
 
   const answer = card.getByLabel('Why do you want to work at Acme?')
   await answer.fill('I like your compilers.')
@@ -157,7 +171,7 @@ test('the AI drafts what a form still asks, and what you have read and changed g
   now = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Why Acme? *'], ai_rule: 'Please do not use AI tools in your application.' }
   await expect(card).toContainText('Acme has a rule about AI: “Please do not use AI tools in your application.” So nothing goes in that the AI wrote')
   await expect(card).not.toContainText('From before it said so')
-  await expect(card.getByRole('button', { name: /^Draft|^Put/ })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: /^Put|^Let/ })).toHaveCount(0)
   now = { ...now, by_ai: ['Cover letter', 'Resume *'] } // on an earlier page, which didn't say so
   await expect(card).toContainText('From before it said so, this is in: Cover letter, Resume *. Put your own there.')
 })

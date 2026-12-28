@@ -21,7 +21,7 @@ from .. import prompts as P
 from ..autofill import drafts, launch
 from ..db import must_get
 from ..errors import Problem
-from ..llm import LLM, LLMError
+from ..llm import LLM, MAIN_PROVIDERS, LLMError
 from ..models import Application, User
 from ..user_settings import profile_of
 from .claims import only_true, unbacked
@@ -51,6 +51,7 @@ class Draft(BaseModel):
     answer: str
     quote: str = ""  # the words on your resume or in your facts that back it; empty when it's that they don't name the company
     unbacked: list[str] = []  # names and numbers in it that neither of them has
+    backup: bool = False  # one of the free backups wrote it, not Claude
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,7 @@ def _backed(llm: LLM, by: str, q: Open, a: M.FormAnswer, who: Applicant) -> Draf
             return None
     if drafts.leaves_a_gap(answer) or (q.most and len(answer) > q.most):
         return None
-    return Draft(id=q.id, answer=answer, quote=a.quote.strip(), unbacked=[] if q.options else _not_said(q, answer, who))
+    return Draft(id=q.id, answer=answer, quote=a.quote.strip(), unbacked=[] if q.options else _not_said(q, answer, who), backup=by not in MAIN_PROVIDERS)
 
 
 def _the_job(who: Applicant) -> str:
@@ -106,15 +107,22 @@ def _the_job(who: Applicant) -> str:
 
 def _not_said(q: Open, answer: str, who: Applicant) -> list[str]:
     """Names and numbers in an answer that neither your resume nor your facts have. The question and the job's description don't back them: they say
-    what's wanted, not what you did. An answer to "Why us?" may name what the job is about, though not as something of yours."""
-    yours = f"{who.claims}\n{who.role} at {who.company}"
-    if not drafts.asks_why(q.question):
-        return unbacked(answer, yours)
-    return list(dict.fromkeys([*unbacked(answer, yours, _the_job(who), q.question), *(n for part in drafts.about_you(answer) for n in unbacked(part, yours))]))
+    what's wanted, not what you did. A sentence on the job may name what the job is about, though not as something of yours."""
+    yours, job = f"{who.claims}\n{who.role} at {who.company}", f"{_the_job(who)}\n{q.question}"
+    out: list[str] = []
+    for sentence in drafts.sentences(answer):
+        missing = unbacked(sentence, yours)
+        if drafts.is_on_the_job(sentence, who.company):
+            of_you, invented = unbacked(drafts.what_you_did(sentence), yours), unbacked(sentence, yours, job)
+            missing = [n for n in missing if n in of_you or n in invented]
+        out += missing
+    return list(dict.fromkeys(out))
 
 
 def goes_in_by_itself(q: Open, d: Draft) -> bool:
-    return drafts.is_long(q.question, q.options) and not d.unbacked
+    """A long answer, when Claude wrote it and all that it names is yours. The free backups stretch a story now and then: asked for "a recent production
+    issue", one had made one of an internship, with a feature that was "erratic" (29 Dec 2026)."""
+    return drafts.is_long(q.question, q.options) and not d.unbacked and not d.backup
 
 
 # ------------------------------------------------------------------ while the window is open
@@ -161,9 +169,11 @@ def look(own: sessionmaker, user_id: int, app_id: int, llm: LLM, asked: set[int]
     if not wanted():
         return "ended"
     for q in fresh:
-        if q.coming:
-            d = made.pop(q.id) if q.id in made and goes_in_by_itself(q, made[q.id]) else None
-            launch.send(app, q.id, q.question, d.answer if d else "", d.quote if d else "", by_itself=True)  # an empty one says that it's yours after all
+        if q.coming and q.id in made and goes_in_by_itself(q, made[q.id]):
+            d = made.pop(q.id)
+            launch.send(app, q.id, q.question, d.answer, d.quote, by_itself=True)
+        elif q.coming or q.id in made:  # it's yours, and there may be an answer waiting for you on the application's page
+            launch.send(app, q.id, q.question, waits=q.id in made)
     launch.note(app, busy=False, trouble=trouble, tried=[*now["tried"], *([] if trouble else [q.id for q in fresh])], drafts=[*now["drafts"], *(d.model_dump() for d in made.values())])
     return now["state"]
 
