@@ -25,10 +25,19 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
 - **Two lists of sites to stay off** (`blocked_sites.py`): `NO_FETCH` is never opened; `HANDS_OFF` is opened for Kush, and nothing is
   read, pressed or filled there. Read a site's terms before the app reads its pages, and put it on the list if they say no. A job
   board in `job_boards.py` must be on one of the two (`test_job_pages.py`). `MAY_READ`, beside them, is for checks (`job-checks.md`).
+- **A password doesn't make a page a sign-in** (#94): each form is judged by itself. With a resume to hand in, it's the application, passwords
+  and all (Siemens' first step). With your name, or the password asked twice, it makes an account (`forms.sign_up`): it's filled in where
+  it's known whose page it is, and the way goes on afterwards (`_join`). It isn't counted in `filled`, because once a part of the
+  application is filled in, nothing is pressed any more: a script's "Apply" on its last step would hand it in. One password and no
+  name is a sign-in, and stays his. A page tells of a password only whether there's one (`'set'`), and `hands.py` types into no
+  password box.
+- **What a box says about itself counts:** one "for robots only" is left empty, "Location" in a line of the CV is the employer's or the
+  school's, and an option inside the value must be a word of its own ("No" isn't in "Technology").
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
-  in a row agree. So a way on to the company's own page comes before the question about a stranger's form. `_yours` hands over
-  to Kush; it leads again on another page that's about this job.
+  in a row agree. So a way on to the company's own page comes before the question about a stranger's form, and Apply before a sign-up
+  on the job's own page. `_yours` hands over to Kush; it leads again on another page that's about this job. Only the tab it leads in
+  (`front`) has a say: a sign-in left open in another once kept the card on "your turn".
 - **Filling** (`forms.application`): fields are judged by the form or dialog they're in. Boxes that showed before Apply was pressed are
   never the application. A frame's address is read together with its fields: one that's blank now can be an advert's a moment later.
 - **On the company's page Apply is pressed, not opened**: D. E. Shaw answers "session timed out" and HCLTech its home page when only the

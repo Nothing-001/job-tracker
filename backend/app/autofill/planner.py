@@ -5,7 +5,8 @@ Rules:
 - Demographic / identity questions (gender, ethnicity, disability, date of birth, ID numbers...) are never touched.
 - Yes/no questions are answered only when the corresponding profile flag is set.
 - Fields that already contain something are left alone.
-- Consent / terms checkboxes are left for you.
+- Consent / terms checkboxes are left for you, and so is every password.
+- A box that says it's to be left empty is ("This input is for robots only").
 """
 
 import re
@@ -20,6 +21,7 @@ SENSITIVE = re.compile(
     re.I,
 )
 
+_CURRENT = r"current\s*(?:(?:/|or|and|&)\s*(?:last|latest|previous|most\s*recent)\s*)?"
 RULES: list[tuple[str, re.Pattern]] = [
     ("resume", re.compile(r"resume|\bcv\b|curriculum vitae", re.I)),
     ("cover_letter", re.compile(r"cover\s*letter", re.I)),
@@ -38,8 +40,8 @@ RULES: list[tuple[str, re.Pattern]] = [
     ("major", re.compile(r"\bmajor\b|discipline|field of study|\bbranch\b|speciali[sz]ation|\bstream\b", re.I)),
     ("graduation_year", re.compile(r"graduat\w*\s*(?:year|date)|year of (?:graduation|passing)|passing year|\bbatch\b|expected graduation", re.I)),
     ("cgpa", re.compile(r"\bc?gpa\b|cumulative grade|grade point|percentage", re.I)),
-    ("current_company", re.compile(r"current\s*(?:company|employer|organi[sz]ation)|^\s*company\s*\*?\s*$|^\s*organi[sz]ation\s*\*?\s*$", re.I)),
-    ("current_title", re.compile(r"current\s*(?:title|role|designation|position)|^\s*job title", re.I)),
+    ("current_company", re.compile(_CURRENT + r"(?:company|employer|organi[sz]ation)|^\s*company\s*\*?\s*$|^\s*organi[sz]ation\s*\*?\s*$", re.I)),
+    ("current_title", re.compile(_CURRENT + r"(?:job\s*)?(?:title|role|designation|position)|^\s*job title", re.I)),
     ("experience_years", re.compile(r"years?\s*of\s*(?:total\s*|relevant\s*|professional\s*|work\s*)?experience|total\s*experience", re.I)),
     ("notice_period", re.compile(r"notice\s*period|when can you (?:start|join)|earliest\s*(?:start|joining)|available to (?:start|join)|joining date", re.I)),
     ("current_ctc", re.compile(r"current\s*(?:ctc|salary|compensation|package|pay)", re.I)),
@@ -53,6 +55,12 @@ YES_NO_KEYS = {"work_authorized", "needs_sponsorship", "willing_to_relocate"}
 # Fields a saved answer can go in: typed ones, and custom lists (the answer picks the option).
 TEXT_TYPES = {"text", "email", "tel", "url", "number", "textarea", "combobox", "listbox", ""}
 PLACEHOLDER_OPTION = re.compile(r"^\s*(select|choose|--|please)", re.I)
+# "Leave this field blank", but not "LinkedIn URL (leave blank if you don't have one)".
+_LEAVE_EMPTY = re.compile(r"\brobots? only\b|\bif you(?:'|’)?(?:re| are) (?:a )?human\b"
+                          r"|^(?!.*\b(?:if|unless|when)\b).*\b(?:leave|keep) (?:(?:this|the) )?(?:field |box |input )?(?:blank|empty)\b", re.I)
+# A line of your CV: "Job title, Company, Location, From, To". That location is the employer's or the school's, not where you live.
+_CV_LINE = re.compile(r"^\W*(?:(?:job )?title|position|company|employer|organi[sz]ation|school|college|university|institution|degree|major|field of study)\W*$", re.I)
+_LOCATION = re.compile(r"^\W*location\W*$", re.I)
 
 
 @dataclass
@@ -149,7 +157,8 @@ def pick_option(options: list[str], value: str, key: str) -> str | None:
             return o
     for o in opts:
         ol = o.strip().lower()
-        if v and (v in ol or ol in v) and len(ol) > 1:
+        # An option inside the value must be a word of its own: "No" isn't what "Technology Intern" says.
+        if v and len(ol) > 1 and (v in ol or re.search(rf"(?<!\w){re.escape(ol)}(?!\w)", v)):
             return o
     return None
 
@@ -171,10 +180,17 @@ class _Planner:
             if f.type == "radio" and f.group:
                 self._radios.setdefault((f.frame, f.group), []).append(f)
         self._answered: set[tuple[int, str]] = set()  # radio groups already dealt with
+        self._in_cv = False  # among the fields of a line of your CV
 
     def look_at(self, f: FieldInfo) -> None:
+        if _LEAVE_EMPTY.search(f.label):
+            return
         key = classify(f.label, f.name, f.id)
-        if key == "sensitive":
+        if not _LOCATION.search(f.label):
+            self._in_cv = bool(_CV_LINE.search(f.label)) or (self._in_cv and key is None)
+        if f.type == "password":  # yours alone, whatever it's called
+            self._ask_for(f, not f.value)
+        elif key == "sensitive":
             if self._label(f) not in self.plan.sensitive:
                 self.plan.sensitive.append(self._label(f))
         elif f.type == "file":
@@ -183,6 +199,8 @@ class _Planner:
             self._radio(f, key)
         elif f.type == "checkbox":
             self._checkbox(f, key)
+        elif self._in_cv and _LOCATION.search(f.label):
+            self._leave(f)
         elif not f.value.strip():  # one that's filled already (by the site or by you) is left alone
             self._typed(f, key)
 
@@ -195,7 +213,10 @@ class _Planner:
 
     def _leave(self, f: FieldInfo) -> None:
         """Yours to fill in: it's pointed out when the form insists on it."""
-        if f.required:
+        self._ask_for(f, f.required)
+
+    def _ask_for(self, f: FieldInfo, needed: bool) -> None:
+        if needed and self._label(f) not in self.plan.needs_input:
             self.plan.needs_input.append(self._label(f))
 
     # -------------------------------------------------------------- one method per kind of field

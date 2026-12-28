@@ -12,7 +12,7 @@ from app import job_pages
 from app.autofill import hands, runner
 from app.autofill.page import fields as fields_of
 from app.autofill.planner import FieldInfo as F
-from app.autofill.planner import classify, match_answer, plan_fill
+from app.autofill.planner import classify, match_answer, pick_option, plan_fill
 from app.autofill.runner import run
 from app.blocked_sites import blocked_host
 from app.llm import get_llm
@@ -33,6 +33,7 @@ def test_classify_labels():
     assert classify("", name="urls[GitHub]") == "github_url"
     assert classify("Expected CTC (in LPA)") == "expected_ctc"
     assert classify("Are you legally authorized to work in India?") == "work_authorized"
+    assert classify("Current / Last position title *") == "current_title" and classify("Current or most recent employer") == "current_company"
     for sensitive in ("Gender", "Date of birth", "Disability status", "Aadhaar number", "Veteran status"):
         assert classify(sensitive) == "sensitive", sensitive
 
@@ -42,6 +43,38 @@ def test_plan_never_touches_sensitive_fields_or_existing_values():
               F(0, 2, "input", "checkbox", label="I agree to the terms", required=True)]
     plan = plan_fill(fields, PROFILE, ANSWERS, None, None)
     assert plan.actions == [] and plan.sensitive == ["Gender identity"] and plan.needs_input == ["I agree to the terms"]
+
+
+def test_a_password_is_never_filled_in_whatever_it_is_called():
+    boxes = [F(0, i, "input", "password", label=label) for i, label in enumerate(("Password", "Email password", "Phone"))]
+    plan = plan_fill([*boxes, F(0, 9, "input", "password", label="Repeat it", value="set")], PROFILE, [{"question": "Password", "answer": "no"}], None, None)
+    assert plan.actions == [] and plan.needs_input == ["Password", "Email password", "Phone"]
+
+
+def test_a_box_that_says_so_is_left_empty():
+    boxes = [F(0, i, "input", "text", label=label, required=True) for i, label in enumerate((
+        "Enter website. This input is for robots only, do not enter if you're human.", "Leave this field blank (phone)", "Please keep the box empty: email",
+        "Phone: if you are human, leave this field blank"))]
+    plan = plan_fill(boxes, {**PROFILE, "portfolio_url": "https://kush.example.com"}, [], None, None)
+    assert plan.actions == [] and plan.needs_input == []
+    ordinary = [F(0, i, "input", "text", label=label) for i, label in enumerate(("LinkedIn URL (leave blank if you don't have one)", "Phone (if none, leave blank)"))]
+    assert [a.key for a in plan_fill(ordinary, PROFILE, [], None, None).actions] == ["linkedin_url", "phone"]
+
+
+def test_the_location_in_a_line_of_your_cv_is_not_where_you_live():
+    def filled(*labels):
+        plan = plan_fill([F(0, i, "input", "text", label=label) for i, label in enumerate(labels)], {**PROFILE, "city": "Noida", "college": "BITS"}, [], None, None)
+        return [labels[a.idx] for a in plan.actions]
+
+    assert filled("Email", "Location", "City") == ["Email", "Location", "City"]
+    assert filled("Job Title", "Company", "Description", "Location", "Start date", "School", "Major", "Location", "Phone", "Location") == ["School", "Phone", "Location"]
+    assert filled("Current company", "Location") == ["Location"]  # that's asked of you
+
+
+def test_an_option_is_matched_by_whole_words():
+    assert pick_option(["Select", "Yes", "No"], "Technology Intern", "current_title") is None
+    assert pick_option(["Bachelors Degree", "Masters Degree"], "Bachelor", "degree") == "Bachelors Degree"
+    assert pick_option(["Computer Science", "Economics"], "B.E. Computer Science", "major") == "Computer Science"
 
 
 def test_yes_no_only_when_profile_says_so():

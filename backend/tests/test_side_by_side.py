@@ -2,7 +2,6 @@
 the openings worth storing have their description worked out."""
 
 import threading
-import time
 from collections import Counter
 from functools import partial
 
@@ -27,17 +26,20 @@ def quiet(*_):
 
 # ------------------------------------------------------------------ lanes
 def test_a_server_with_many_sources_holds_up_nobody_else():
-    lock, now, most, order = threading.Lock(), Counter(), Counter(), []
+    lock, now, most, elsewhere, all_of_them = threading.Lock(), Counter(), Counter(), set(), threading.Event()
 
     def read(token):
         server = server_of(token)
         with lock:
             now[server] += 1
             most[server] = max(most[server], now[server])
-        time.sleep(0.02)
+        if server == "lever":
+            all_of_them.wait(10)  # Lever's line stays long until everybody else has been read
         with lock:
             now[server] -= 1
-            order.append(token)
+            elsewhere.update({token} - {f"lever:{i}" for i in range(12)})
+            if len(elsewhere) == 4:
+                all_of_them.set()
         return token.upper()
 
     plan = [f"lever:{i}" for i in range(12)] + ["ashby:x", "workday:a.wd1/x", "workday:b.wd1/x", "workday:c.wd5/x"]
@@ -45,7 +47,7 @@ def test_a_server_with_many_sources_holds_up_nobody_else():
     assert S.in_lanes(plan, str, read, workers=8, done=told.append) == [t.upper() for t in plan]  # answers in plan order
     assert told == list(range(1, 17))
     assert most["lever"] == LANES  # and no more at once, though five workers were free
-    assert {"ashby:x", "workday:a.wd1/x", "workday:c.wd5/x"} <= set(order[:8])  # read while Lever's line was still long
+    assert all_of_them.is_set()
 
 
 @pytest.mark.parametrize("source, server", [
