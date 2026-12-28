@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -19,6 +19,7 @@ from ..schemas import (
     RoundUpdate,
     RoundWithApp,
 )
+from ..security import on_this_computer
 from ..services import postings, reminders
 from ..user_settings import preferences_of
 
@@ -37,10 +38,10 @@ def _to_out(app: Application, model=ApplicationOut):
     return data
 
 
-def _detail(db: Session, app: Application) -> ApplicationDetail:
+def _detail(db: Session, app: Application, request: Request) -> ApplicationDetail:
     data = _to_out(app, ApplicationDetail)
     data.unproven_form = launch.unproven_form(db, app)
-    data.filling = launch.is_open(app)
+    data.filling = on_this_computer(request) and launch.is_open(app)  # elsewhere, nothing about that window can be done
     return data
 
 
@@ -101,29 +102,29 @@ def quiet_applications(db: Db, user: Me):
 
 
 @router.post("/applications/{app_id}/ghosted", response_model=ApplicationDetail)
-def mark_ghosted(app_id: int, db: Db, user: Me):
+def mark_ghosted(app_id: int, request: Request, db: Db, user: Me):
     app = owned(db, user, Application, app_id)
     set_status(app, Status.ghosted, note=" (no reply)")
     db.commit()
-    return get_application(app_id, db, user)
+    return get_application(app_id, request, db, user)
 
 
 @router.post("/applications/{app_id}/snooze", response_model=ApplicationDetail)
-def snooze_quiet(app_id: int, body: SnoozeIn, db: Db, user: Me):
+def snooze_quiet(app_id: int, body: SnoozeIn, request: Request, db: Db, user: Me):
     """Not yet: don't suggest marking it ghosted for `days`."""
     app = owned(db, user, Application, app_id)
     app.ghost_snooze_until = date.today() + timedelta(days=body.days)
     db.commit()
-    return get_application(app_id, db, user)
+    return get_application(app_id, request, db, user)
 
 
 @router.get("/applications/{app_id}", response_model=ApplicationDetail)
-def get_application(app_id: int, db: Db, user: Me):
-    return _detail(db, owned(db, user, Application, app_id))
+def get_application(app_id: int, request: Request, db: Db, user: Me):
+    return _detail(db, owned(db, user, Application, app_id), request)
 
 
 @router.patch("/applications/{app_id}", response_model=ApplicationDetail)
-def update_application(app_id: int, body: ApplicationUpdate, db: Db, user: Me):
+def update_application(app_id: int, body: ApplicationUpdate, request: Request, db: Db, user: Me):
     app = owned(db, user, Application, app_id)
     changes = body.model_dump(exclude_unset=True)
     if "resume_version_id" in changes:
@@ -134,7 +135,7 @@ def update_application(app_id: int, body: ApplicationUpdate, db: Db, user: Me):
     if new_status is not None:
         set_status(app, new_status)
     db.commit()
-    return _detail(db, owned(db, user, Application, app_id))
+    return _detail(db, owned(db, user, Application, app_id), request)
 
 
 @router.delete("/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT)

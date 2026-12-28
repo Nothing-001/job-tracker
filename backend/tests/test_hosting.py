@@ -68,6 +68,8 @@ def test_form_filling_starts_only_on_the_laptop(client, link, monkeypatch, then)
     for sender in (VISITOR, ANOTHERS, f"{OWN}, {VISITOR}", "127.0.0.1", "0.0.0.0", "somebody"):
         r = link.post(f"{path}/autofill{then}", json={}, headers={**h, "X-Forwarded-For": sender})
         assert r.status_code == 409 and "computer that runs Job Tracker" in r.json()["detail"], sender
+    monkeypatch.setattr(launch, "is_open", lambda a: True)
+    assert link.get(path, headers={**h, "X-Forwarded-For": OWN}).json()["filling"] and not link.get(path, headers={**h, "X-Forwarded-For": ANOTHERS}).json()["filling"]
     assert link.get(path, headers={**h, **PROXIED}).json()["company"] == "Acme"  # the rest works
 
 

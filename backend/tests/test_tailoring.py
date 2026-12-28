@@ -180,6 +180,10 @@ Machine Learning
     assert "<h3>Teaching Assistant</h3>" in page and "<p><b>Courses:</b> Operating Systems, Networks, Machine Learning</p>" in page
 
 
+def test_a_resume_without_headings_has_a_pdf_too():
+    assert '<p class="reach">Python, C++</p>' in html_of("Asha Rao\nPython, C++") and "<h1>Asha Rao</h1>" in html_of("Asha Rao")
+
+
 BROWSER = os.environ.get("JT_TEST_BROWSER")
 
 

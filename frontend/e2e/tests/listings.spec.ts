@@ -72,7 +72,7 @@ test('a job that two sites list is one row, until you say that they are two jobs
 })
 
 const NOTHING_YET = {
-  state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], open: [], no_ai: false, put_in: {}, posting_url: null, open_url: null, error: null,
+  state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], open: [], ai_rule: '', by_ai: [], put_in: {}, posting_url: null, open_url: null, error: null,
 }
 
 /** An application whose form can be filled in, as on the laptop. Returns its id. */
@@ -154,9 +154,12 @@ test('the AI drafts what a form still asks, and what you have read and changed g
   await expect(card).toContainText("The form didn't take it. Copy it there yourself.")
   await expect(card.getByRole('button', { name: 'Put it in' })).toBeEnabled()
 
-  now = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Why Acme? *'], no_ai: true }
-  await expect(card).toContainText('This form wants to be told that no AI wrote your answers, so Job Tracker drafts none here.')
+  now = { ...NOTHING_YET, state: 'filled', filled: 7, needs_input: ['Why Acme? *'], ai_rule: 'Please do not use AI tools in your application.' }
+  await expect(card).toContainText('Acme has a rule about AI: “Please do not use AI tools in your application.” So nothing goes in that the AI wrote')
+  await expect(card).not.toContainText('From before it said so')
   await expect(card.getByRole('button', { name: /^Draft|^Put/ })).toHaveCount(0)
+  now = { ...now, by_ai: ['Cover letter', 'Resume *'] } // on an earlier page, which didn't say so
+  await expect(card).toContainText('From before it said so, this is in: Cover letter, Resume *. Put your own there.')
 })
 
 test('while the window fills in a form, the page says what it is doing and when it is your turn', async ({ page }) => {

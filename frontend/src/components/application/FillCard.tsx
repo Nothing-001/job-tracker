@@ -24,7 +24,7 @@ interface Props {
 export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove, onSubmitted, onOwnLink }: Props) {
   const { now } = fill
   const ended = now?.state === 'ended'
-  const open = now?.no_ai ? [] : (now?.open ?? []) // these have a place of their own, below the rest
+  const open = now?.ai_rule ? [] : (now?.open ?? []) // these have a place of their own, below the rest
   const needs = now?.needs_input.filter((n) => !open.some((q) => q.question === n.replace(/^[ *]+|[ *]+$/g, ''))) ?? []
   return (
     <div className="card autofill-card" role="status">
@@ -83,7 +83,12 @@ export function FillCard({ fill, company, onClose, onTheirs, onDraft, onApprove,
               </span>
             </div>
           )}
-          {now.no_ai && <div className="info-box">This form wants to be told that no AI wrote your answers, so Job Tracker drafts none here.</div>}
+          {now.ai_rule && (
+            <div className="warn-box" style={{ margin: 0 }}>
+              <b>{company} has a rule about AI:</b> “{now.ai_rule}” So nothing goes in that the AI wrote: no drafts, no cover letter, no tailored resume.
+              {now.by_ai.length > 0 && <> <b>From before it said so, this is in:</b> {now.by_ai.join(', ')}. Put your own there.</>}
+            </div>
+          )}
           {open.length > 0 && <OpenQuestions questions={open} putIn={now.put_in} ended={ended} onDraft={onDraft} onApprove={onApprove} />}
           {now.left_alone.length > 0 && (
             <div className="muted small-text">

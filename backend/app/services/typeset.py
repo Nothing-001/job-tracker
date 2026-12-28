@@ -77,7 +77,7 @@ def html_of(text: str) -> str:
     out = [f"<h1>{escape(name.title() if name.isupper() else name)}</h1>", *(f'<p class="reach">{_inline(x)}</p>' for x in rest[:top])]
     body = [row for row in _unwrapped(rest[top:]) if row]
     in_list = False
-    for row, after in zip(body, [*body[1:], ""], strict=True):
+    for row, after in zip(body, [*body, ""][1:], strict=True):
         bullet, heading, label = _BULLET.match(row), _heading(row), _LABEL.match(row)
         dated = None if label else _DATED.match(row)  # "School: Class X (2021)" is a line of text
         if in_list != bool(bullet):

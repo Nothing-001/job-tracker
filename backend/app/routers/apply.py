@@ -35,7 +35,8 @@ class AutofillOut(BaseModel):
     needs_input: list[str] = []
     left_alone: list[str] = []
     open: list[assistant.Open] = []  # of what needs you, the questions that the AI may draft an answer to
-    no_ai: bool = False  # the form wants to be told that no AI wrote your answers, so none is drafted
+    ai_rule: str = ""  # what they say about AI in an application, on the form or in the job's text: then nothing goes in that the AI wrote
+    by_ai: list[str] = []  # the fields with something in them that the AI wrote
     put_in: dict[str, str] = {}  # what came of the answers you approved, by the question's number: "in", or why it didn't go in
     posting_url: str | None = None  # the company's own posting, when the job's link led to a page that only lists it
     open_url: str | None = None  # where you can go on in your own browser: a site it doesn't open (LinkedIn), or that doesn't let it in

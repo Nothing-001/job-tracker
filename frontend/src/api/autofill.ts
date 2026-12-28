@@ -26,8 +26,10 @@ export interface AutofillResult {
   left_alone: string[]
   /** Of what needs you, the questions that the AI can draft an answer to. */
   open: OpenQuestion[]
-  /** The form wants to be told that no AI wrote your answers, so none is drafted. */
-  no_ai: boolean
+  /** What they say about AI in an application, on the form or in the job's description: then nothing goes in that the AI wrote. */
+  ai_rule: string
+  /** The fields with something in them that the AI wrote. */
+  by_ai: string[]
   /** What came of the answers you approved, by the question's number: "in", or why it didn't go in. */
   put_in: Record<string, string>
   /** The company's own posting, when the job's link led to a page that only lists it. */

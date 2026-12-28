@@ -43,20 +43,18 @@ class LeftToYou:
 
     def _tell(self) -> None:
         self.result["needs_input"] = list(dict.fromkeys(q.label for q in self.questions))
-        self.result["open"] = [] if self.result["no_ai"] else [q.told for q in self.questions if q.told]
+        self.result["open"] = [] if self.result["ai_rule"] else [q.told for q in self.questions if q.told]
         self.save()
 
     # -------------------------------------------------------------- what's left to you
     def add(self, page, left: list[FieldInfo], there: list[FieldInfo]) -> None:
         """Follow the fields that the helper has just left to you, of all that are `there`."""
-        if any(drafts.rules_out_ai(f.label) for f in there):
-            self.result["no_ai"] = True
         for f in left:
             group = option_group(f)
             fields = [x for x in there if group and option_group(x) == group] or [f]
             self.count += 1
             told = None
-            if not self.result["no_ai"] and (group or f.type not in ("password", "file", "checkbox")) and drafts.may_be_drafted(f.label, self.company):
+            if not self.result["ai_rule"] and (group or f.type not in ("password", "file", "checkbox")) and drafts.may_be_drafted(f.label, self.company):
                 told = self._as_told(page, f, fields if group else [])
             self.questions.append(_Question(self.count, id(page), {self.sign(page, x) for x in fields}, f.label, told))
         self._tell()
@@ -123,12 +121,16 @@ class LeftToYou:
         if not sure:
             self._say(q.number, "It isn't known any more whose page this is, so nothing was typed.")
             return False
+        if self.result["ai_rule"]:
+            self._say(q.number, "They have a rule about AI in applications, so nothing was typed.")
+            return False
         plan = plan_fill([FieldInfo(**{**f.__dict__, "value": ""}) for f in fields], {}, [{"question": q.label, "answer": answer}], None, None)
         filled, _ = hands.carry_out(page, plan)
         if filled != 1:
             self._say(q.number, "The form didn't take it. Copy it there yourself.")
             return False
         self.questions.remove(q)
+        self.result["by_ai"].append(q.label)
         self.result["filled"] += 1
         self._say(q.number, IN)
         return True

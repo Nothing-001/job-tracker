@@ -45,6 +45,8 @@ GIST_JS = r"""
 }
 """
 
+WORDS_JS = "() => ({at: location.href, all: [document.body ? document.body.innerText : '']})"
+
 FIELDS_JS = r"""
 () => {""" + _HELPERS + r"""
   const out = [];
@@ -227,7 +229,7 @@ class Click:
     frame_part: str = ""  # nav, header or footer
 
 
-def _read(page, script: str, company: str | None) -> list[tuple[int, dict[str, Any]]]:
+def _read(page, script: str, company: str | None) -> list[tuple[int, Any]]:
     """What a script finds in the page and in the frames that are its own or take its applications (Greenhouse's form, iCIMS). Not in
     the rest, which are adverts. The address comes with the answer: a frame that's blank one moment can be an advert's the next."""
     def ours(at: str) -> bool:
@@ -244,6 +246,11 @@ def _read(page, script: str, company: str | None) -> list[tuple[int, dict[str, A
         if not n or ours(found["at"]):
             out += [(n, one) for one in found["all"]]
     return out
+
+
+def words(page, company: str | None) -> str:
+    """All that's written on a page, and in the frames that are its own."""
+    return "\n".join(text for _, text in _read(page, WORDS_JS, company))
 
 
 def gist(page) -> Gist:

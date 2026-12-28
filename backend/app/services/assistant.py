@@ -157,7 +157,7 @@ def _backed(llm: LLM, by: str, q: Open, a: M.FormAnswer, who: str, job: str) -> 
     answer = a.answer.strip()
     if q.options:
         answer = next((o for o in q.options if o.strip().lower() == answer.lower()), "")
-    if not answer or not drafts.is_quoted(a.quote, who) or (answer.lower().startswith("yes") and not drafts.is_about(q.question, a.quote)):
+    if not answer or not drafts.is_quoted(a.quote, who) or not drafts.backs(a.quote, q.question, answer, q.options):
         return None
     if not q.options:
         answer, cut = only_true(llm, by, answer, who, job)

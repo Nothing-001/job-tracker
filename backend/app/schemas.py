@@ -157,7 +157,7 @@ class ApplicationDetail(ApplicationOut):
     rounds: list[RoundOut]
     events: list[EventOut]
     unproven_form: bool = False  # its link opens a form that anybody can make, and only a listing says that it's the company's
-    filling: bool = False  # the window that fills in its form is open
+    filling: bool = False  # the window that fills in its form is open, on this computer
 
 
 # ---------- analytics ----------

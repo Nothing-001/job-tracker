@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 
 from app.autofill import launch, runner
-from app.autofill.drafts import is_about, is_quoted, may_be_drafted, rules_out_ai, the_no_among, worked_here
+from app.autofill.drafts import backs, is_about, is_quoted, may_be_drafted, rule_on_ai, the_no_among, worked_here
+from app.autofill.questions import match_answer
 from app.llm import get_llm
 from app.main import app
-from app.models import AIOutput
+from app.models import AIOutput, Application, ResumeVersion
 
 from .conftest import FakeLLM
 from .made_up_web import ACME, SITES, in_a_browser, settle_again
@@ -35,23 +36,42 @@ def test_the_rest_stays_with_you():
                   "What is your expected CTC, given your experience? *", "Are you comfortable working from the office? *", "Are you currently based in Bangalore? *", "Are you willing to work night shifts? *",
                   "Will you be available for an internship from January to May 2027? *", "Have you previously applied to work at Acme? *", "If yes, please describe the project *",
                   "How many E's are in 17? *", "What is the one word that comes to your mind when you think of Acme? *", "Gender *", "Do you have a disability that affects your work? *", "Aadhaar number *",
-                  "Are you authorized to work in India? *", "Total years of experience *", "Some question nobody has thought of *"):
+                  "Are you authorized to work in India? *", "Total years of experience *", "Some question nobody has thought of *", "Do you have a valid driver's license? *",
+                  "How would you rate yourself in Java and Python? *", "Which of the following have you worked with? Select all that apply. *",
+                  "Are you currently employed by a client, partner, or competitor of Acme? *",
+                  "Do you have any contractual restrictions (e.g. a non-compete clause) that would keep you from being employed by Acme? *"):
         assert not may_be_drafted(label, "Acme"), label
 
 
-def test_a_form_that_rules_out_ai_is_recognised():
-    assert rules_out_ai("I confirm that my application materials and interview responses reflect my own work and were not generated, edited, or supplemented by AI tools")
-    assert rules_out_ai("Did you use ChatGPT or other AI to write your answers? *")
-    for label in ("Do you have hands-on experience with Claude Code/Similar AI tools? Please share examples of how you've used it in your work. *", "Describe an AI project you built *",
-                  "How have you used AI in the applications you've built? *",
-                  "I confirm the information in this application is true and correct"):
-        assert not rules_out_ai(label), label
+# ------------------------------------------------------------------ employers with a rule on AI
+def test_a_rule_on_ai_in_applications_is_recognised():
+    """The first six are real: the only four of 128 forms, and two job descriptions."""
+    assert rule_on_ai("AI Policy for Interviewers *\nOur interview process is about you. Please do not use any AI tools during any part of the interview process. Please indicate “Yes”.") \
+        == "Please do not use any AI tools during any part of the interview process."  # the sentence that says it, for you to read
+    for text in ("I confirm that my application materials and interview responses reflect my own work and were not generated, edited, or supplemented by AI tools (e.g., ChatGPT, etc.). *",
+                 "I understand and agree that Acme does not permit the use of AI tools or assistance during the interview process. *", "AI Policy for Application *",
+                 "Guidance on Candidates' AI Usage: Learn about our policy for using AI in our application process.",
+                 "You may use AI tools to assist in preparing your responses, as long as this use is clearly disclosed and you can speak authentically to your work.",
+                 "Did you use ChatGPT or other AI to write your answers? *", "Responses that appear to be AI-generated will be rejected.", "Why do you want to work here? (No AI please)",
+                 "Answer in your own words, without the help of ChatGPT.", "Do not use AI in your application or during interviews."):
+        assert rule_on_ai(f"We build compilers.\n{text}\nNoida, India"), text
+
+
+def test_what_the_employer_does_with_ai_is_no_rule_for_you():
+    for text in ("Do you consent to your application being evaluated with AI-assisted tool *\nWe use AI-assisted tools to help our recruiters review applications. No decision is made by AI.",
+                 "I understand that Acme may use AI tools to assist in the application and interview process.", "Acme may use AI with this application. If you prefer to opt-out, please do not apply here.",
+                 "If you prefer to have your application reviewed without AI assistance, you may request a human evaluation.", "I consent to the use of AI-powered note-taking tools during the interview process",
+                 "The use of AI or recording tools during live interviews is not permitted.", "Use of AI tools without prior instruction from the interviewer will result in disqualification from the hiring process.",
+                 "Use AI-assisted tooling to draft first-pass answers, then review them, never publishing AI output unverified.", "Do you have hands-on experience with AI tools? Please share examples *",
+                 "Describe an AI project you built *", "How have you used AI in the applications you've built? *", "I confirm the information in this application is true and correct"):
+        assert rule_on_ai(text) == "", text
 
 
 def test_whether_it_asks_about_working_there():
     assert worked_here("Do you currently work for, or have you previously worked for Acme? *", "Acme Technologies Ltd") and worked_here("Have you ever been employed by us? *", "Acme")
     for label in ("Have you worked on L2/L3 support? *", "Are you currently, or have you ever been, employed by Deloitte? *", "Acme is an office-first culture: employees are required to work in the office",
-                  "Have you previously applied to work at Acme?", "Do you have relatives employed by Acme?"):
+                  "Have you previously applied to work at Acme?", "Do you have relatives employed by Acme?", "Are you currently employed by a client, partner, or competitor of Acme? *",
+                  "Do you have any contractual restrictions (e.g. a non-compete clause) that would keep you from being employed by Acme? *"):
         assert not worked_here(label, "Acme"), label
     assert the_no_among(["Yes, I currently work for Acme", "No, I have never worked for Acme"]) == "No, I have never worked for Acme"
     assert the_no_among(["I have never been employed by Acme", "I am an employee"]) == "I have never been employed by Acme" and the_no_among(["Current", "Former"]) is None
@@ -62,6 +82,19 @@ def test_what_backs_an_answer_has_to_be_there_and_about_it():
     assert not is_quoted("Built a job board in Django", RESUME) and not is_quoted("Built a job board … led a team", RESUME) and not is_quoted("", RESUME) and not is_quoted("Python", RESUME)
     assert is_about("Do you have experience with Python? *", "Languages: Python, C++, SQL") and not is_about("Do you have experience in Java development? *", "Languages: Python, C++, SQL")
     assert not is_about("Have you used scripting languages such as Python or Shell for test automation? *", "automated reports with Python (pandas)")
+    docker, frameworks = "Do you have hands-on experience with Docker? *", "Which frameworks have you used? *"
+    assert backs("I have never used Docker", docker, "No", ["Yes", "No"]) and not backs("Languages: Python, C++, SQL", docker, "No", ["Yes", "No"])  # Python says nothing of Docker
+    assert not backs("Languages: Python, C++, SQL", docker, "No, but I know containers.", [])
+    assert backs("Built a job board in FastAPI", frameworks, "FastAPI", ["Django", "FastAPI"]) and not backs("Built a job board in FastAPI", frameworks, "Django", ["Django", "FastAPI"])
+
+
+def test_an_answer_you_approved_is_for_that_question_only():
+    """Text boxes take a saved answer to a question that's half the same."""
+    asked, other = "Describe a project you are proud of", "Describe a project that failed *"
+    saved = {"question": asked, "answer": "My job board."}
+    assert match_answer(other, [saved]) == saved  # yours from Settings, as before
+    assert match_answer(other, [{**saved, "only_there": True}]) is None
+    assert match_answer("Describe a project you are  proud of *", [{**saved, "only_there": True}])["answer"] == "My job board."
 
 
 # ------------------------------------------------------------------ drafting
@@ -102,9 +135,9 @@ def test_a_draft_is_shown_only_when_your_resume_or_your_facts_back_it(client, h,
     board = "Built a job board in FastAPI and React"
     a, ai, _ = filling([question(1, "Do you have experience with Python?", "Yes", "No"), question(2, "Do you have experience in Java?", "Yes", "No"),
                         question(3, "Describe a project you built", long=True), question(4, "Describe a hard bug you fixed", long=True), question(5, "Which frameworks have you used?", "Django", "FastAPI"),
-                        question(6, "Achievements"), question(7, "Describe your best project in short", most=20)],
+                        question(6, "Achievements"), question(7, "Describe your best project in short", most=20), question(8, "Do you have experience with Docker?", "Yes", "No")],
                        {1: ("Yes", "Languages: Python, C++, SQL"), 2: ("Yes", "Languages: Python, C++, SQL"), 3: ("I built a job board in FastAPI and React for Initech.", board), 4: ("I fixed a race.", "fixed a race in Kafka"),
-                        5: ("Flask", board), 6: ("I cut costs by [X%].", board), 7: ("A job board in FastAPI and React", board), 9: ("Yes", board)})
+                        5: ("Flask", board), 6: ("I cut costs by [X%].", board), 7: ("A job board in FastAPI and React", board), 8: ("No", board), 9: ("Yes", board)})
     drafts = client.post(f"/api/applications/{a}/autofill/drafts", headers=h).json()
     assert [(d["id"], d["answer"]) for d in drafts] == [(1, "Yes"), (3, "I built a job board in FastAPI and React for Initech.")]
     assert drafts[1]["quote"] == board and drafts[1]["unbacked"] == ["Initech"]  # you're told what neither of them has
@@ -134,7 +167,23 @@ def test_an_answer_goes_on_its_way_only_once_you_approve_it(client, h, filling, 
     assert approve(1, "  I like your work on compilers. ").status_code == 200
     assert waiting() == [f"{a}-approved-1.json"] and json.loads((path.parent / waiting()[0]).read_text()) == {"answer": "I like your work on compilers."}
     client.post(f"/api/applications/{a}/autofill", json={}, headers=h)  # the next time, it's there from the start, and nothing old is waiting
-    assert {"question": "Why Acme?", "answer": "I like your work on compilers."} in json.loads(Path(popen[-1][0][3]).read_text())["answers"] and waiting() == []
+    assert {"question": "Why Acme?", "answer": "I like your work on compilers.", "by_ai": True, "only_there": True} in json.loads(Path(popen[-1][0][3]).read_text())["answers"]
+    assert waiting() == []
+
+
+def test_what_the_job_says_about_ai_and_what_the_ai_wrote_go_along(client, h, filling, popen, db):
+    a, _, _ = filling([])
+    before = json.loads(Path(popen[-1][0][3]).read_text())
+    assert (before["ai_rule"], before["tailored"]) == ("", False)
+    application = db.get(Application, a)
+    db.add(tailored := ResumeVersion(user_id=application.user_id, name="base → Acme", content=RESUME, parent_id=application.resume_version_id, application_id=a))
+    db.commit()
+    client.post(f"/api/resumes/{tailored.id}/pdf", files={"file": ("cv.pdf", b"%PDF-1.4 test", "application/pdf")}, headers=h)
+    application.jd_text, application.resume_version_id = "Python.\nPlease write your application yourself, without the use of AI.", tailored.id
+    db.commit()
+    said = client.post(f"/api/applications/{a}/autofill", json={}, headers=h).json()["message"]
+    now = json.loads(Path(popen[-1][0][3]).read_text())
+    assert (now["ai_rule"], now["tailored"]) == ("Please write your application yourself, without the use of AI.", True) and "It attaches" not in said
 
 
 def test_with_the_window_closed_an_answer_is_kept_for_the_next_time(client, h, filling, db):
@@ -202,7 +251,33 @@ def test_nothing_is_typed_before_you_approve_it_and_then_only_that(helped, tmp_p
     assert web.sent == [] and list(tmp_path.glob("approved-*")) == []
 
 
+FROM_THE_AI = {"cover_letter": "Dear Acme", "tailored": True, "answers": [{"question": "Why do you want to work at Acme?", "answer": "The AI's words", "by_ai": True},
+                                                                         {"question": "Do you have experience with Python?", "answer": "Yes"}]}
+LETTER = '<label for="letter">Cover letter</label><textarea id="letter"></textarea>'
+IN_IT = "() => [why.value, letter.value, cv.files.length, python.value, first.value]"
+
+
 @in_a_browser
-def test_a_form_that_rules_out_ai_gets_no_drafts(helped):
-    _, ctx, _, result = asking(helped, '<label><input type="checkbox" required> I confirm that my application was not written with the help of AI *</label>')
-    assert (result["no_ai"], result["open"]) == (True, []) and "Why do you want to work at Acme? *" in result["needs_input"]
+@pytest.mark.parametrize(("also", "job_says"), [
+    ("<p>Please do not use any AI tools during any part of the interview process.</p>", ""),
+    ('<label><input type="checkbox" required> I confirm that my application was not written with the help of AI *</label>', ""),
+    ("", "Applications written by AI will not be considered.")])
+def test_nothing_that_the_ai_wrote_goes_in_where_they_have_a_rule_on_it(helped, also, job_says):
+    _, ctx, _, result = helped({**SITES, "careers.acme.test/apply/2016168": ASKS.replace("ALSO", LETTER + also)}, ACME, **FROM_THE_AI, ai_rule=job_says)
+    assert ctx.pages[-1].evaluate(IN_IT) == ["", "", 0, "Yes", "Asha"]  # your own answers do
+    assert "AI" in result["ai_rule"] and (result["open"], result["by_ai"]) == ([], []) and {"Why do you want to work at Acme? *", "Resume *"} <= set(result["needs_input"])
+
+
+@in_a_browser
+def test_what_the_ai_wrote_is_named_when_the_rule_shows_on_a_later_step(helped, tmp_path):
+    _, ctx, helper, result = helped({**SITES, "careers.acme.test/apply/2016168": ASKS.replace("ALSO", LETTER)}, ACME, **FROM_THE_AI)
+    page = ctx.pages[-1]
+    assert page.evaluate(IN_IT) == ["The AI's words", "Dear Acme", 1, "Yes", "Asha"] and result["ai_rule"] == "" and result["open"]
+    approved = result["open"][0]["id"]
+    page.evaluate("() => document.querySelector('form').insertAdjacentHTML('beforeend', '<label><input type=checkbox required> I confirm that no AI wrote my application *</label>')")
+    settle_again(helper, ctx)
+    assert (result["ai_rule"], result["open"]) == ("I confirm that no AI wrote my application", [])
+    assert sorted(result["by_ai"]) == ["Cover letter", "Resume *", "Why do you want to work at Acme? *"]
+    (tmp_path / f"approved-{approved}.json").write_text(json.dumps({"answer": "No"}))  # what you approved a moment before stays out, too
+    settle_again(helper, ctx)
+    assert "rule about AI" in result["put_in"][str(approved)] and len(result["by_ai"]) == 3

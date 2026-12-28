@@ -94,10 +94,11 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
     _yes_file(app).unlink(missing_ok=True)
     for old in _approved_files(app).parent.glob(f"{_approved_files(app).name}*"):
         old.unlink(missing_ok=True)
-    _open_browser(app, _hand_over(db, user, app, url, profile, pdf))
+    payload = _hand_over(db, user, app, url, profile, resume, pdf)
+    _open_browser(app, payload)
     log_event(app, "autofill", f"Opened {host_of(url)} in a browser window to fill in the application form")
     db.commit()
-    with_it = f" It attaches {resume.name}." if resume and pdf else ""
+    with_it = f" It attaches {resume.name}." if resume and pdf and not (payload["tailored"] and payload["ai_rule"]) else ""
     return _what_to_expect(url, app.company, unproven_form(db, app)) + with_it, _missing(profile, pdf)
 
 
@@ -123,13 +124,14 @@ def _missing(profile: Profile, pdf: Path | None) -> list[str]:
     return out
 
 
-def _hand_over(db: Session, user: User, app: Application, url: str, profile: Profile, pdf: Path | None) -> dict:
-    """Everything the browser needs: your profile, your saved answers and what the AI wrote for this application."""
+def _hand_over(db: Session, user: User, app: Application, url: str, profile: Profile, resume: ResumeVersion | None, pdf: Path | None) -> dict:
+    """Everything the browser needs: your profile, your saved answers and what the AI wrote for this application, marked as that: some
+    employers don't want it (drafts.rule_on_ai)."""
     s = get_settings()
     written = db.scalars(select(AIOutput).where(AIOutput.application_id == app.id).order_by(AIOutput.id.desc())).all()
     answers = [a.model_dump() for a in answers_of(db, user)]
     answers += [
-        {"question": o.input.get("question", ""), "answer": o.output.get("answer", "")}
+        {"question": o.input.get("question", ""), "answer": o.output.get("answer", ""), "by_ai": True, "only_there": bool(o.input.get("approved"))}
         for o in written if o.kind == "screening_answer" and o.input.get("question") and o.output.get("answer")
     ]
     return {
@@ -141,6 +143,8 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,
         "resume_pdf": str(pdf) if pdf else None,
+        "tailored": bool(resume and (resume.parent_id or resume.application_id)),  # the AI wrote this version for a job
+        "ai_rule": drafts.rule_on_ai(app.jd_text or ""),
         "cover_letter": next((o.output.get("body") for o in written if o.kind == "cover_letter"), None),
         "result_path": str(_result_file(app)),
         "yes_path": str(_yes_file(app)),
@@ -202,7 +206,7 @@ def approve(db: Session, app: Application, number: int, answer: str) -> dict:
         raise Invalid("Finish the answer first: it still has a gap in [brackets].")
     if asked["most"] and len(answer) > asked["most"]:
         raise Invalid(f"The form takes at most {asked['most']} characters here, and this has {len(answer)}.")
-    db.add(AIOutput(application_id=app.id, kind="screening_answer", input={"question": asked["question"], "resume_id": app.resume_version_id},
+    db.add(AIOutput(application_id=app.id, kind="screening_answer", input={"question": asked["question"], "resume_id": app.resume_version_id, "approved": True},
                     output={"answer": answer, "notes": ""}))
     db.commit()
     if now["state"] != "ended":

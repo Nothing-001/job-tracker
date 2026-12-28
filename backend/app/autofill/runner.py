@@ -35,8 +35,9 @@ from ..job_pages import (
     takes_applications,
 )
 from . import forms, hands
+from .drafts import rule_on_ai
 from .left_to_you import LeftToYou
-from .page import Click, Gist, clicks, fields, gist
+from .page import Click, Gist, clicks, fields, gist, words
 from .planner import FieldInfo, plan_fill
 from .questions import PLACEHOLDER_OPTION
 from .way import Step, next_step
@@ -47,11 +48,12 @@ LEADING_EVERY, WATCHING_EVERY = 0.5, 1.5  # seconds between looks, on the way to
 
 # What the helper is doing, for the application's page (frontend/src/api/autofill.ts).
 LOOKING, WAITING, FILLED, ENDED = "looking", "waiting", "filled", "ended"
+BY_AI = ("ai_answer", "cover_letter")  # what goes into a form that the AI wrote (planner.Action.key)
 
 
 def new_result(url: str) -> dict:
     return {"ok": False, "state": LOOKING, "note": "", "asks": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [],
-            "open": [], "no_ai": False, "put_in": {}, "url": url, "posting_url": None, "open_url": None, "error": None}
+            "open": [], "ai_rule": "", "by_ai": [], "put_in": {}, "url": url, "posting_url": None, "open_url": None, "error": None}
 
 
 @dataclass
@@ -94,6 +96,7 @@ class Helper:
 
     def __init__(self, payload: dict, result: dict, save: Callable[[], None]):
         self.payload, self.result, self.save = payload, result, save
+        result["ai_rule"] = payload.get("ai_rule") or ""  # what the job's own text says about AI in an application
         self.company, self.role = payload.get("company"), payload.get("role")
         self.whose = self.company or "the company"
         self.leading = True  # still on the way
@@ -307,15 +310,24 @@ class Helper:
         hands.decline_cookies(page)
         # Fields with something in them stay as they are; a list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
-        p = self.payload
-        plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"), bool(p.get("at_home")))
+        plan = plan_fill(fresh, self.payload.get("profile", {}), *self._to_put_in(page, asked), bool(self.payload.get("at_home")))
         filled, failed = hands.carry_out(page, plan)
         needs = plan.needs_input + failed
         self.left = plan.left + [f for f in fresh if f.label in failed and f not in plan.left]
         r = self.result
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
+        r["by_ai"] += [a.label for a in plan.actions if a.label not in failed and (a.key in BY_AI or (a.key == "resume" and self.payload.get("tailored")))]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
         return filled, needs, [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
+
+    def _to_put_in(self, page, asked: list[FieldInfo]) -> tuple[list[dict], str | None, str | None]:
+        """Your saved answers, your resume and the cover letter. When they have a rule on AI in applications, which stands in a question or beside
+        it, nothing goes in that the AI wrote. It's looked for before anything is typed; what was in by then, the card names."""
+        p, r = self.payload, self.result
+        r["ai_rule"] = r["ai_rule"] or rule_on_ai("\n".join([*(f.label for f in asked), words(page, self.company)]))
+        if not r["ai_rule"]:
+            return p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter")
+        return [a for a in p.get("answers", []) if not a.get("by_ai")], None if p.get("tailored") else p.get("resume_pdf"), None
 
     # -------------------------------------------------------------- finding the way
     def _lead(self, page, tab: _Tab, now: Gist) -> bool:
