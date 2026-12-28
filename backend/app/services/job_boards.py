@@ -49,7 +49,7 @@ JOB_BOARDS = (
     JobBoard("peerlist", "Peerlist", ("peerlist.io",), "https://peerlist.io/jobs",
              "Its terms page refuses automated readers (403).", _UNREAD),
     JobBoard("apna", "apna", ("apna.co",), "https://apna.co/"),
-    JobBoard("shine", "Shine", ("shine.com",), "https://www.shine.com/"),
+    JobBoard("shine", "Shine", ("shine.com",), "https://www.shine.com/", "Its terms forbid robots, scraping and deep links.", _TERMS),
     JobBoard("timesjobs", "TimesJobs", ("timesjobs.com",), "https://www.timesjobs.com/"),
     # Not job boards, but your placement cell and careers sites, whose own emails arrive the same way.
     JobBoard("superset", "Campus placement", ("joinsuperset.com",), why=""),

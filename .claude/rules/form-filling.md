@@ -25,7 +25,11 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
 - **On the company's page Apply is pressed, not opened**: D. E. Shaw answers "session timed out" and HCLTech its home page when only the
   address behind the button is opened. That address is the fallback, once a press did nothing and no page is on its way (Siemens
   takes half a minute). On a listing it's the other way round: links are opened, which avoids adverts and new tabs.
-- **Everything goes through `hands.py`**: it never presses something that would submit a form, and sends no real Enter.
+- **Where one press can be the whole application, it's Kush's**: "Easy apply" and "Quick apply", an Apply that belongs to a form, any
+  button on a listing, and Superset (his placement cell, where he's signed in; not known what its Apply does).
+- **Everything goes through `hands.py`**: it never presses something that would submit a form, and sends no real Enter. A cookie notice
+  gets a "no"; a bare "Decline" only when it stands in a small notice about cookies, because a job's privacy statement has one too.
+- **One window at a time** can use the browser profile he's signed in with. A second one ends with that reason, and the card shows it.
 - **What the app shows** is the result file: `state` (looking, waiting, filled, ended) and `note`, in words for Kush.
 - **The company's own posting** (`services/originals.py`) becomes the job's `twin_url`. Never loosen `way_to_posting` or
   `closing._twin`: a wrong link sends Kush, and the checks that close jobs, to another job. When in doubt they answer None.

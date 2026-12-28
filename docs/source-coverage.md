@@ -30,7 +30,8 @@ application.
 | Wellfound | Alerts | Not read directly | Terms §III forbid automated harvesting. Many of its startups also post on Greenhouse, Lever or Ashby, which the app reads. |
 | Y Combinator: Work at a Startup | Company boards | Partly covered | Its terms forbid scraping, and it has no public jobs API. Instead, YC startups hiring in India are a catalog group read from their own boards (see below). |
 | foundit (Monster India) | Alerts | Not read directly | Its site refuses the app (HTTP 403). |
-| Internshala, Unstop, Peerlist, apna, Shine, TimesJobs | Alerts | Not read directly | No public API. |
+| Shine | Alerts | Not read directly | Its terms forbid any robot, spider, scraper or deep link (read 28 Dec 2026). |
+| Internshala, Unstop, Peerlist, apna, TimesJobs | Alerts | Not read directly | No public API. |
 
 ## Search APIs
 
