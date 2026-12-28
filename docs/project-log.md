@@ -21,8 +21,8 @@ After #96, Kush was asked whether the AI should draft the answers that forms sti
   His saved answer "Projects" went into two long questions on testing, because the word stood in them. Ten more answered half of a question, or something it
   didn't ask. Compared field by field, 15 of 2,053 answers changed with every detail given, and 10 with his own, all of them on purpose. The two questions on
   testing are from the first 41 forms: they had been measured with a made-up person, who has no saved answers.
-- **What goes to the AI:** of the 494 things that the 128 forms had left open, 73 are about his work or his reasons. Another 34 ask whether he has worked there,
-  which is read off his resume. The other 387 are promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised.
+- **What goes to the AI:** of the 494 things that the 128 forms had left open, 72 are about his work or his reasons. Another 34 ask whether he has worked there,
+  which is read off his resume. The other 388 are promises, privacy notices, relatives, agreements, pay, places, hours, and what isn't recognised.
 - **Tried with Claude** on 66 of them, on 31 forms, with his resume and facts: 16 drafts, all true to them; 5 thrown out by the checks; 45 left to him, mostly because
   these jobs want experience that he doesn't have. The free backups, on 19 of the 66: 1 draft, 2 thrown out. Of seven questions that freshers often get (why us, a
   project, a language), Claude drafted four and the backups three.

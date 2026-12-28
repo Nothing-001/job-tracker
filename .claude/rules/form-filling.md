@@ -64,9 +64,9 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   and KnowBe4 in a question, Anthropic and Samsara in the note beside one. What the employer does with AI is no rule for him (IMC, Coinbase),
   nor is one on live interviews (Adobe, Marvell). He may have to sign it, so when in doubt it counts.
 - **What the AI may see of a form** is `drafts.may_be_drafted`, and it says no unless a question is clearly about his work or his reasons. A
-  promise, his family, an agreement, pay, places and hours never go there, nor does what he hasn't written down (weaknesses, career goals, why he left). An answer has to quote words that are really on his resume or in his
-  facts (`is_quoted`), and they have to be about what was asked, for a No as well (`backs`). An answer that he approved goes only into that same
-  question (`only_there`). Of 494 questions that 128 real forms left open, 107 pass the gate, and 34 of them ask whether he has worked there.
+  promise, his family, an agreement, pay, places and hours never go there, nor does what he hasn't written down (weaknesses, career
+  goals, gaps, why he left). An answer has to quote words that are really on his resume or in his facts (`is_quoted`), and they have to be about what was asked, for a No as well (`backs`). An answer that he approved goes only into that same
+  question (`only_there`). Of 494 questions that 128 real forms left open, 106 pass the gate, and 34 of them ask whether he has worked there.
   That last kind gets a No without the AI, so `worked_here` must be narrow: "employed by a competitor of Acme?" had passed.
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
