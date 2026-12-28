@@ -1,8 +1,8 @@
 """Job sites the app never reads or automates: their terms forbid it, and most need a login.
 
-These are the only lists. The HTTP client every source uses refuses both (sources/polite.py), and so do imported links,
-platform detection and still-open lookups. Their jobs reach the app through their job-alert emails (Gmail sync) or through
-Google instead.
+NO_FETCH and HANDS_OFF are the only lists. The HTTP client every source uses refuses both (sources/polite.py), and so do
+imported links, platform detection and still-open lookups. Their jobs reach the app through their job-alert emails (Gmail
+sync) or through Google instead.
 
 Form filling treats the two differently. It never opens a NO_FETCH site: they can restrict the account of somebody who
 uses such tools. It does open the page of a HANDS_OFF site for you, but reads, fills and presses nothing there: you press
@@ -20,6 +20,13 @@ HANDS_OFF = (
     "hirist.tech", "hirist.com", "iimjobs.com", "internshala.com", "unstop.com", "dare2compete.com", "peerlist.io", "apna.co",
     "joblaggayi.in", "iitjobs.com", "xyntara.in", "goodprofile.in", "hiredoor.in", "gravityer.com", "olibr.com",
     "aanasolutions.net", "joinsaarthi.com", "wantjob.in", "mailermen.com", "nexisgrow.com",
+)
+
+# The other way round: job blogs whose terms were read that day and don't forbid it. A check reads their pages by itself, a few at a
+# time (services/originals.py). Any other page that only lists a job is read when you open the job.
+MAY_READ = (
+    "freshershunt.in", "freshersdunia.in", "freshersbridge.in", "talentd.in", "yohire.in", "careergemfreshers.org", "fresheroffcampus.com",
+    "myinternships.in", "thejobcompany.co.in", "careersat.tech",
 )
 
 BLOCKED_MESSAGE = (
@@ -46,3 +53,8 @@ def hands_off(host: str | None) -> bool:
 def never_read(host: str | None) -> bool:
     """True for a site on either list: the app doesn't read its pages."""
     return blocked_host(host) or hands_off(host)
+
+
+def may_read(host: str | None) -> bool:
+    """True for a job blog that a check may read by itself."""
+    return _on(host, MAY_READ)

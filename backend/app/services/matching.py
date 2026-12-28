@@ -217,9 +217,9 @@ def answered[T: M.TitleFit | M.PayGuess](batch: Sequence[JobPosting], answers: l
 def awaits_review(p: JobPosting, prefs: Preferences) -> bool:
     """The AI hasn't reviewed this job, and would. A job that isn't for you is left out: whatever the AI said, its score
     would be capped below the minimum, so a review would spend AI usage without changing what you see. So is a job whose
-    description the app has yet to read from its site: from a title the AI can only guess."""
+    description the app has yet to read from its site, because from a title the AI can only guess, and one that's probably gone."""
     unread = not p.description and describable(p.source)
-    return p.ai_score is None and not unread and not not_for_you(p, prefs)
+    return p.ai_score is None and not unread and not p.gone and not not_for_you(p, prefs)
 
 
 def _worth_more(p: JobPosting, claude: bool, basis: str) -> bool:
@@ -232,9 +232,9 @@ def _worth_more(p: JobPosting, claude: bool, basis: str) -> bool:
 
 
 def _open_jobs(db: Session, user: User, statuses: list[str], which: ColumnElement[bool]) -> list[JobPosting]:
-    """Jobs still up that you haven't decided on, newest first."""
+    """Jobs still up that you haven't decided on, newest first. Not one that its own site said is gone: it's about to be closed."""
     return list(db.scalars(select(JobPosting).where(
-        JobPosting.user_id == user.id, JobPosting.status.in_(statuses), JobPosting.closed_at.is_(None), which)
+        JobPosting.user_id == user.id, JobPosting.status.in_(statuses), JobPosting.closed_at.is_(None), JobPosting.gone == 0, which)
         .order_by(JobPosting.id.desc())))
 
 

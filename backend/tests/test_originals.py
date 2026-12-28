@@ -1,5 +1,6 @@
 """A job that Google lists by the page of a job blog: opening it, or adding it to the pipeline, finds the company's own posting
-through the link on that page, and takes its description. The page is read once, and only where that's allowed."""
+through the link on that page, and takes its description. A check does the same by itself for a few of them, on the blogs whose
+terms allow it. The page is read once, and only where that's allowed."""
 
 from datetime import timedelta
 
@@ -7,14 +8,17 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app import blocked_sites, job_pages
 from app.llm import get_llm
 from app.main import app
 from app.models import Application, JobPosting, User, utcnow
-from app.services import closing, originals
+from app.services import closing, discovery, notify, originals
 from app.services.fetching import SourceResult
 from app.services.sources import RawPosting, polite
+from app.user_settings import Preferences
 
-from .test_discovery import MatchAI, _mock
+from .conftest import JobsAI
+from .test_discovery import MatchAI, _mock, _prefs
 
 BLOG = "https://jobsforfreshers.example/acme-off-campus-drive-2027/"
 OWN = "https://careers.acme.com/en/job/ACME2016168/Software-Engineer"
@@ -25,8 +29,6 @@ POSTING = f'<script type="application/ld+json">{{"@type":"JobPosting","title":"S
 
 @pytest.fixture()
 def stored(db, h):
-    originals._nothing_there.clear()
-
     def store(url=BLOG, source="serpapi", **kw):
         p = JobPosting(**{"user_id": db.scalar(select(User.id)), "source": source, "url": url, "title": "Software Engineer (Freshers)", "company": "Acme",
                           "location": "Noida", "description": STUB, "dedupe_key": url, "status": "new", "keyword_score": 85.0, "fetched_at": utcnow(), **kw})
@@ -107,13 +109,15 @@ def test_some_pages_are_never_read_and_some_are_the_companys_already(client, h, 
     assert (found["listed_on"], found["can_find_own"], found["twin_url"]) == (where, False, None) and calls == []
 
 
-def test_a_page_that_leads_nowhere_isnt_read_again_the_same_day(client, h, stored, web):
+def test_a_page_that_leads_nowhere_isnt_read_again_the_same_day(client, db, h, stored, web):
     calls = web({BLOG: "<h1>Acme Off Campus Drive</h1>"})
     p = stored()
     for _ in range(3):
         assert client.post(f"/api/jobs/{p.id}/original", headers=h).json()["can_find_own"] is False
     assert len(calls) == 1
-    originals._nothing_there[p.id] -= originals.READ_AGAIN * 1.1
+    db.refresh(p)
+    p.page_read_at -= originals.READ_AGAIN * 1.1
+    db.commit()
     assert client.get("/api/jobs", headers=h).json()["items"][0]["can_find_own"] is True
 
 
@@ -161,3 +165,120 @@ def test_a_check_finds_it_in_the_companys_own_list(db, stored):
     result = SourceResult("workday:acme.wd5/x", "Acme", "acme", ok=True, fetched=3)
     report = closing.track(db, db.get(User, p.user_id), [(result, raws)], lookup=lambda *a: None, finder=lambda *a: [])
     assert report["twins"] == 2 and (p.twin_source, p.twin_url) == ("workday:acme.wd5/x", raws[0].url) and linkedin.twin_url == raws[1].url
+
+
+# ------------------------------------------------------------------ in a check, by itself
+BLOG2, BLOG3 = "https://freshers-daily.example/acme-hiring-2027/", "https://nobody-read-its-terms.example/acme/"
+
+
+@pytest.fixture()
+def me(client, db, h, monkeypatch):
+    monkeypatch.setattr(blocked_sites, "MAY_READ", ("jobsforfreshers.example", "freshers-daily.example"))
+    _prefs(client, h, career_sites=[], use_adzuna=False)
+    client.post("/api/resumes", json={"name": "base", "content": "Python"}, headers=h)
+    return db.scalar(select(User))
+
+
+@pytest.fixture()
+def check(db, me, monkeypatch):
+    """Run a check in which Google finds these."""
+    def run(*found, llm=None):
+        monkeypatch.setattr(discovery, "fetch_all", lambda *a: [(SourceResult("serpapi", "Google", None, ok=True, fetched=len(found)), list(found))])
+        result = discovery.run_discovery(db, me, llm)
+        db.expire_all()
+        return result
+    return run
+
+
+def _google(url, title="Software Engineer (Freshers)"):
+    return RawPosting("serpapi", title, "Acme", "Noida", url=url, description=STUB)
+
+
+def test_a_check_finds_the_companys_posting_without_your_opening_the_job(db, stored, web, check):
+    calls = web({BLOG: LISTING, BLOG3: LISTING, OWN: POSTING})
+    p, unknown = stored(ai_score=80, ai_summary="From the listing", ai_basis="then"), stored(BLOG3, title="Data Engineer")
+    stored("https://www.shine.com/jobs/acme/1", "jsearch", title="Web Developer")  # its terms forbid it
+    check()
+    assert (p.twin_url, p.description) == (OWN, WHOLE.strip()) and unknown.twin_url is None
+    assert (p.ai_score, p.ai_basis) == (80, None)  # its review counts until the AI has read the company's words
+    check()
+    assert [str(c.url) for c in calls if c.url.host != "careers.acme.com"] == [BLOG]  # each page once, and no other site's
+
+
+def test_the_ai_reads_the_companys_words_in_the_same_check(db, stored, web, check):
+    web({BLOG: LISTING, OWN: POSTING})
+    p, ai = stored(ai_score=80, ai_summary="From the listing", ai_by="anthropic_api", ai_basis="then"), JobsAI()
+    check(llm=ai)
+    assert ("review", [p.id]) in ai.asked and p.ai_summary == "fits"
+
+
+def test_a_job_that_is_gone_costs_no_review_and_tells_nobody(db, me, stored, web, check):
+    web({BLOG: LISTING, BLOG2: "<h1>Acme</h1>"})  # the company's page isn't there any more
+    ai = JobsAI()
+    result = check(_google(BLOG), _google(BLOG2, "Data Engineer (Freshers)"), llm=ai)
+    gone, other = db.scalars(select(JobPosting).order_by(JobPosting.id))
+    assert (gone.gone, gone.closed_at, gone.twin_url) == (1, None, OWN) and result.added == 2
+    assert {i for _, ids in ai.asked for i in ids} == {other.id}
+    assert [p.id for p, _ in notify.strong_new_matches(db, me, result.new_ids)] == [other.id]
+    gone.checked_at -= timedelta(days=1)
+    db.commit()
+    check()
+    assert gone.closed_by == "check"  # its site says so again on another day
+
+
+def test_two_listings_that_lead_to_one_posting_are_one_new_job(db, stored, web, check):
+    web({BLOG: LISTING, BLOG2: LISTING, OWN: POSTING})
+    assert check(_google(BLOG), _google(BLOG2, "Acme Off Campus Drive 2027 for Software Engineer")).added == 1
+    assert sorted(p.status for p in db.scalars(select(JobPosting))) == ["copy", "new"]
+
+
+def test_which_pages_a_check_reads_first(db, me, stored, monkeypatch):
+    sites = [f"blog{n}.example" for n in range(4)]
+    monkeypatch.setattr(blocked_sites, "MAY_READ", tuple(sites))
+    for n in range(16):
+        stored(f"https://{sites[n % 4]}/{n}", title=f"Engineer, Team {chr(65 + n)}", keyword_score=90 - n, status="saved" if n == 13 else "new")
+
+    def picked():
+        return [int(p.url.rsplit("/", 1)[1]) for p in originals._for_a_check(db, me, Preferences(locations=["Noida"]))]
+
+    assert picked() == [13, 0, 1, 2, 3, 4, 5, 6, 7, 8]  # one you saved, then the best matches
+    for p in db.scalars(select(JobPosting).where(JobPosting.url.like("%blog0%"))):
+        p.keyword_score = 95
+    db.commit()
+    assert [n for n in picked() if n % 4 == 0] == [0, 4, 8, 12]
+    monkeypatch.setattr(originals, "PER_SITE", 2)
+    assert picked() == [13, 0, 4, 1, 2, 3, 6, 7]  # no more than so many of one site
+    monkeypatch.setattr(polite, "resting", lambda host: host == "blog0.example")
+    assert picked() == [13, 1, 2, 3, 6, 7]
+
+
+def test_a_page_that_couldnt_be_read_gets_another_turn(db, me, stored):
+    first, second = stored(keyword_score=90.0), stored(BLOG2, keyword_score=50.0)
+    first.page_read_at = utcnow() - timedelta(days=2)
+    assert originals._for_a_check(db, me, Preferences(locations=["Noida"])) == [second]
+    first.page_read_at = utcnow() - timedelta(days=4)
+    assert originals._for_a_check(db, me, Preferences(locations=["Noida"])) == [second, first]  # after those never read
+
+
+def test_one_odd_page_doesnt_stop_a_check(db, stored, web, check, monkeypatch):
+    web({BLOG: LISTING.replace(OWN, "https://[careers.acme.com/job/12345"), BLOG2: LISTING, OWN: POSTING})
+    odd, fine, broken = stored(), stored(BLOG2, title="Data Engineer"), stored(BLOG2 + "x", title="Web Developer")
+    read = originals._own_posting
+    monkeypatch.setattr(originals, "_own_posting", lambda p: 1 / 0 if p.id == broken.id else read(p))
+    ai = JobsAI()
+    check(llm=ai)
+    assert odd.twin_url is broken.twin_url is None and fine.twin_url == OWN
+    assert odd.page_read_at and broken.page_read_at and ai.asked  # and the AI had its turn
+
+
+def test_another_listing_of_the_job_can_lead_there(db, stored, web, check):
+    """The one in front is on a site whose terms forbid reading it. The one that leads to the company takes its place, and its review."""
+    web({BLOG: LISTING, OWN: POSTING})
+    front, behind = stored("https://www.shine.com/jobs/acme/1", "jsearch", ai_score=90), stored()
+    check()
+    assert (front.same_as, behind.status, behind.twin_url, behind.ai_score) == (behind.id, "new", OWN, 90)
+
+
+def test_the_blogs_a_check_reads_are_on_no_other_list():
+    assert not any(blocked_sites.never_read(site) for site in blocked_sites.MAY_READ)
+    assert set(blocked_sites.MAY_READ) <= set(job_pages.LISTINGS)

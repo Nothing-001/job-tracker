@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..job_pages import host_of, is_a_posting, same_link, takes_applications
+from ..job_pages import host_of, is_a_posting, is_form, same_link, takes_applications
 from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences
@@ -191,8 +191,8 @@ def _texts(a: Listing, b: Listing) -> Literal["agree", "differ", "silent"]:
 
 
 def _one_posting(a: Listing, b: Listing) -> bool | None:
-    """What the company's own postings say about it, where both are known. None when they don't tell."""
-    if not (a.own and b.own):
+    """What the company's own postings say about it, where both are known. None when they don't tell: a form can be for several."""
+    if not (a.own and b.own) or is_form(a.own) or is_form(b.own):
         return None
     if same_link(a.own, b.own):
         return True

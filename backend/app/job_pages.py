@@ -58,7 +58,9 @@ def _on(host: str, sites: Iterable[str]) -> bool:
 
 
 # ------------------------------------------------------------------ whose page it is
-# Where companies take applications: hiring platforms, and the forms that small companies use instead of one.
+# Forms that small companies take applications with, and campus drives. One form can be for several jobs.
+FORMS = ("joinsuperset.com", "forms.gle", "forms.office.com", "typeform.com", "tally.so", "jotform.com")
+# Where companies take applications: hiring platforms, and such forms.
 PLATFORMS = (
     "greenhouse.io", "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "recruitee.com", "personio.de",
     "personio.com", "breezy.hr", "teamtailor.com", "rippling.com", "myworkdayjobs.com", "myworkdaysite.com", "eightfold.ai",
@@ -66,7 +68,7 @@ PLATFORMS = (
     "jobvite.com", "bamboohr.com", "zohorecruit.com", "zohorecruit.in", "zohorecruit.eu", "keka.com", "darwinbox.in",
     "darwinbox.com", "freshteam.com", "phenompeople.com", "avature.net", "ultipro.com", "dayforcehcm.com", "applytojob.com",
     "paylocity.com", "workforcenow.adp.com", "pinpointhq.com", "jobs.gem.com", "kula.ai", "turbohire.co", "peoplestrong.com",
-    "joinsuperset.com", "forms.gle", "forms.office.com", "typeform.com", "tally.so", "jotform.com",
+    *FORMS,
 )
 # Sites that list other companies' jobs, and that Google sometimes names as the employer ("Freshers Dunia is hiring").
 LISTINGS = ("freshersdunia.in", "freshershunt.in", "freshersbridge.in", "fresheroffcampus.com", "offcampusjobs4u.com", "careergemfreshers.org",
@@ -109,9 +111,13 @@ def is_companys(host: str, company: str | None) -> bool:
     return any(says_so(label) for label in _registered(host) if len(label) > 1)
 
 
-def is_platform(url: str | None) -> bool:
+def is_form(url: str | None) -> bool:
     host = host_of(url)
-    return _on(host, PLATFORMS) or (host == "docs.google.com" and urlsplit(url or "").path.startswith("/forms/"))
+    return _on(host, FORMS) or (host == "docs.google.com" and urlsplit(url or "").path.startswith("/forms/"))
+
+
+def is_platform(url: str | None) -> bool:
+    return _on(host_of(url), PLATFORMS) or is_form(url)
 
 
 def takes_applications(url: str | None, company: str | None) -> bool:

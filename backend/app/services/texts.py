@@ -56,14 +56,19 @@ def read_now(db: Session, user: User, p: JobPosting, llm: LLM | None, keep_revie
         raise NoAnswer(f"{where} sent no description. Open the job to read it there.")
 
 
-def take(db: Session, user: User, p: JobPosting, said: S.Details, llm: LLM | None, keep_review: bool = False) -> bool:
-    """Store what the job's own site says about it. Its description also takes the place of a shorter one, from a page that
-    only lists the job. If the AI had judged it by what was known before, it reviews it again, unless you want to keep that
-    (`keep_review`). Returns whether there was a new description."""
+def put_in(p: JobPosting, said: S.Details) -> bool:
+    """What the job's own site says about it. Its description also takes the place of a shorter one, from a page that only lists
+    the job. Returns whether there's a new description."""
     text = said.get("description") or ""
     if len(text) > len(p.description or ""):
         p.description = None
-    if not fill_in(p, RawPosting(p.source, p.title, p.company or "", location=said.get("location"), description=text)):
+    return fill_in(p, RawPosting(p.source, p.title, p.company or "", location=said.get("location"), description=text))
+
+
+def take(db: Session, user: User, p: JobPosting, said: S.Details, llm: LLM | None, keep_review: bool = False) -> bool:
+    """Store what the job's own site says about it. If the AI had judged it by what was known before, it reviews it again, unless
+    you want to keep that (`keep_review`). Returns whether there was a new description."""
+    if not put_in(p, said):
         db.commit()
         return False
     judged = p.ai_score is not None and not keep_review
