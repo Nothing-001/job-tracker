@@ -52,6 +52,11 @@ export const SEP = '\u00a0· '
 /** What's there, said in one line: joined(['3 failed', '', 0 && '…'], 'all of them') is "3 failed". */
 export const joined = (parts: (string | false | 0 | null | undefined)[], otherwise = '') => parts.filter(Boolean).join(' · ') || otherwise
 
+/** What to know before you type anything into a form that only a listing says is the company's. */
+export const unprovenForm = (company: string | null) =>
+  `The form for this job was found through a page or an email that only lists it. Anybody can make such a form, so check that it's ${
+    company ? `${company}'s` : "the company's"} before you type anything into it.`
+
 /** A name as part of a file name. */
 export const fileName = (name: string) => name.replace(/\W+/g, '-')
 

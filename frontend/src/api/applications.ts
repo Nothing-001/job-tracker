@@ -54,6 +54,8 @@ export interface AppEvent {
 export interface ApplicationDetail extends Application {
   rounds: Round[]
   events: AppEvent[]
+  /** Its link opens a form that anybody can make, and only a listing says that it's the company's. */
+  unproven_form: boolean
 }
 
 export interface RateRow {

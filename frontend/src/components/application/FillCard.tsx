@@ -8,13 +8,15 @@ interface Props {
   fill: FillState
   company: string
   onClose: () => void
+  /** The form it asks about is the company's: it may be filled in. */
+  onTheirs: () => void
   onSubmitted?: () => void
   /** Keeps the company's own posting as the application's link, in place of the page that only listed the job. */
   onOwnLink?: (url: string) => void
 }
 
 /** How the form-filling browser is doing: on its way to the form, waiting for you, or what it has filled in and left for you. */
-export function FillCard({ fill, company, onClose, onSubmitted, onOwnLink }: Props) {
+export function FillCard({ fill, company, onClose, onTheirs, onSubmitted, onOwnLink }: Props) {
   const { now } = fill
   const ended = now?.state === 'ended'
   return (
@@ -44,6 +46,13 @@ export function FillCard({ fill, company, onClose, onSubmitted, onOwnLink }: Pro
           {now.state === 'waiting' && now.note && (
             <div className="warn-box" style={{ margin: 0 }}>
               <b>Your turn:</b> {now.note} <ExternalLink href={now.open_url} icon>{now.open_url && `Open ${siteOf(now.open_url)}`}</ExternalLink>
+              {now.asks && (
+                <div style={{ marginTop: 8 }}>
+                  <button className="small" onClick={onTheirs}>
+                    It's theirs, fill it in
+                  </button>
+                </div>
+              )}
             </div>
           )}
           {now.filled > 0 && (

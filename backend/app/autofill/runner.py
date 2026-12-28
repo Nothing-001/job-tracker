@@ -5,6 +5,9 @@ page of a site that only lists the job to the company's own, on through Apply an
 if one opens (way.py says what's next). It fills the application and nothing else (forms.py), each step as you reach it, and
 never a field you've cleared.
 
+It types only where it's known whose page that is: the company's own, one that the company's page leads to, or the link you gave.
+Anybody can make a Google form, or a page with a form on it. When only a listing leads to one, it asks you first.
+
 Where it can't or may not go on, it says so, in the window and on the application's page, and waits for you: at a sign-in, at a
 check whether you're a person, on a site whose terms forbid automated tools, or where no button is clearly this job's. Once
 you've taken that step it goes on by itself.
@@ -21,7 +24,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..blocked_sites import blocked_host, hands_off
-from ..job_pages import host_of, is_a_posting, likeness, posting_address, same_link, says_closed, takes_applications
+from ..job_pages import (
+    anybodys_form,
+    host_of,
+    is_a_posting,
+    likeness,
+    posting_address,
+    same_link,
+    says_closed,
+    takes_applications,
+)
 from . import forms, hands
 from .page import Click, Gist, clicks, fields, gist
 from .planner import PLACEHOLDER_OPTION, FieldInfo, plan_fill
@@ -36,8 +48,8 @@ LOOKING, WAITING, FILLED, ENDED = "looking", "waiting", "filled", "ended"
 
 
 def new_result(url: str) -> dict:
-    return {"ok": False, "state": LOOKING, "note": "", "filled": 0, "actions": [], "needs_input": [], "left_alone": [], "url": url,
-            "posting_url": None, "open_url": None, "error": None}
+    return {"ok": False, "state": LOOKING, "note": "", "asks": False, "filled": 0, "actions": [], "needs_input": [], "left_alone": [],
+            "url": url, "posting_url": None, "open_url": None, "error": None}
 
 
 @dataclass
@@ -45,6 +57,7 @@ class _Tab:
     """What the helper knows of one tab."""
 
     url: str = ""
+    sure: bool = False  # it's known whose page this is (Helper._whose)
     since: float = 0.0  # when it came to this page, or last did something there
     planned: str = ""  # the step it saw on its last look: it's taken when it's still the one on the next
     applied: bool = False  # it's past the Apply button
@@ -88,16 +101,19 @@ class Helper:
         self.tabs: dict[int, _Tab] = {}
         self.front: int | None = None  # the tab it leads in
         self.seen: set[tuple] = set()
+        self.asking: tuple[int, str] | None = None  # the tab and the site of the form it asks about
+        self.yes = Path(payload["yes_path"]) if payload.get("yes_path") else None  # there once you've said that it's theirs
 
     # -------------------------------------------------------------- telling you
-    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
+    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False) -> None:
         """Say what it's waiting for, once per page, in the window and to the application's page. Again when something else came in
-        between: a site can check twice. `open_url`: where you can go on without this window."""
+        between: a site can check twice. `open_url`: where you can go on without this window. `asks`: it's a question that you
+        answer on the application's page, where the site's own scripts can't press anything."""
         tab = self.tabs[id(page)]
         if title in tab.said and self.result["note"].startswith(title):
             return
         tab.said.add(title)
-        self.result.update(ok=True, state=WAITING, note=f"{title} {note}".strip(), url=page.url, open_url=open_url)
+        self.result.update(ok=True, state=WAITING, note=f"{title} {note}".strip(), asks=asks, url=page.url, open_url=open_url)
         self.save()
         if not blocked_host(host_of(page.url)):
             hands.say(page, title, note, outline=outline)
@@ -109,15 +125,49 @@ class Helper:
 
     def _under_way(self, state: str, page) -> None:
         """What it was waiting for is behind you."""
-        self.result.update(ok=True, state=state, note="", url=page.url, open_url=None, error=None)
+        self.result.update(ok=True, state=state, note="", asks=False, url=page.url, open_url=None, error=None)
         self.save()
 
     def _not_opened(self, page) -> None:
         """The browser shows its own "can't reach this page"."""
         self.leading, self.handed_over = False, True
-        self.result.update(ok=True, state=WAITING, url=page.url, note=f"{self.heading_for or 'The page it leads to'} can't be reached right now. "
-                           "Press Refresh in the window to try again, or come back to it later.")
+        self.result.update(ok=True, state=WAITING, asks=False, url=page.url, note=f"{self.heading_for or 'The page it leads to'} can't be reached "
+                           "right now. Press Refresh in the window to try again, or come back to it later.")
         self.save()
+
+    # -------------------------------------------------------------- whose page it is
+    def _theirs(self, url: str) -> bool:
+        """The company's own page, or its hiring platform's."""
+        return takes_applications(url, self.company) and not anybodys_form(url)
+
+    def _whose(self, tab: _Tab, url: str) -> bool:
+        """Whether it's known whose page a tab has come to. The company's own is, and so is the one it leads to, with the steps
+        after that. What a listing leads to isn't. A sign-in on the way changes nothing, not even Google's for a job at Google."""
+        if forms.signs_you_in(url):
+            return tab.sure
+        if self._theirs(url):
+            return True
+        if not tab.url or host_of(tab.url) == host_of(url) or forms.signs_you_in(tab.url):
+            return tab.sure
+        return self._theirs(tab.url)
+
+    def _said_yes(self, page, tab: _Tab) -> bool:
+        """You've looked at the form it asked about, and said on the application's page that it's theirs."""
+        if self.asking != (id(page), host_of(page.url)) or self.yes is None or not self.yes.exists():
+            return False
+        self.yes.unlink(missing_ok=True)
+        tab.sure, self.asking = True, None
+        return True
+
+    def _ask(self, page) -> None:
+        """An application form that anybody could have made. It's open in front of you; nothing is typed before you say so."""
+        host = host_of(page.url)
+        if self.asking != (id(page), host) and self.yes:
+            self.yes.unlink(missing_ok=True)  # that was about another form
+        self.asking, self.leading, self.handed_over = (id(page), host), False, True
+        why = "anybody can make such a form" if anybodys_form(page.url) else f"Job Tracker doesn't know {host} as theirs"
+        self._tell(page, f"Is this form really {self.whose}'s?", f"Only a listing of the job leads here, and {why}. If it's theirs, press “It's theirs, "
+                   "fill it in” on the application's page in Job Tracker. If you aren't sure, close the window with the form.", asks=True)
 
     # -------------------------------------------------------------- one look
     def look(self, page) -> bool:
@@ -152,17 +202,28 @@ class Helper:
             self.handed_over = True
             tab.since = time.monotonic()
             return False
-        if self._fill(page, tab, there):
+        asked = self._application(page, tab, there)
+        if asked and (tab.sure or self._said_yes(page, tab)):
+            return self._fill(page, tab, asked)
+        if self.front != id(page):
+            return False
+        if self.leading and self._lead(page, tab, now):
             return True
-        return self.leading and self.front == id(page) and self._lead(page, tab, now)
+        if asked and (not self.leading or time.monotonic() - tab.since >= PATIENCE / 3):
+            self._ask(page)  # by now, a way on to the company's own page would have shown
+        return False
 
     def _tab_of(self, page) -> _Tab:
         """The tab this page is in, brought up to date. It leads in the tab it began in, or that its Apply opened. Once it has been
         your turn, it's the one where you go on: until then a new tab is an ad's."""
-        tab = self.tabs.setdefault(id(page), _Tab())
+        if id(page) not in self.tabs:
+            by = self.tabs.get(id(page.opener()))  # the page whose link opened it, if there is one
+            self.tabs[id(page)] = _Tab(url=by.url, sure=by.sure) if by else _Tab()
+        tab = self.tabs[id(page)]
         if self.front is None:
             self.front = id(page)
         if tab.url != page.url:
+            tab.sure = self._whose(tab, page.url)
             tab.url, tab.since, tab.planned, tab.said, tab.declined = page.url, time.monotonic(), "", set(), 0
             if self.handed_over and not self.result["filled"]:
                 self.front, self.leading = id(page), self.steps < MOST_STEPS
@@ -172,18 +233,19 @@ class Helper:
 
     def _note_the_posting(self, url: str) -> None:
         """Keep the address of the company's own posting, when a page that only lists the job has led there."""
-        if self.result["posting_url"] is None and takes_applications(url, self.company) and is_a_posting(url, self.role, self.company) \
+        if self.result["posting_url"] is None and self._theirs(url) and is_a_posting(url, self.role, self.company) \
                 and not takes_applications(self.payload["url"], self.company):
             self.result["posting_url"] = posting_address(url)
             self.save()
 
     # -------------------------------------------------------------- filling
-    def _fill(self, page, tab: _Tab, there: list[FieldInfo]) -> bool:
-        """Fill the application's fields that weren't there before. Returns whether there were any."""
+    def _application(self, page, tab: _Tab, there: list[FieldInfo]) -> list[FieldInfo]:
+        """The application's fields, of those that weren't there before Apply was pressed."""
         new = [f for f in there if _placed(f) not in tab.before]
-        asked = forms.application(new or there, page.url, takes_applications(page.url, self.company), tab.applied and bool(new))
-        if not asked:
-            return False
+        return forms.application(new or there, page.url, takes_applications(page.url, self.company), tab.applied and bool(new))
+
+    def _fill(self, page, tab: _Tab, asked: list[FieldInfo]) -> bool:
+        """Fill the application's fields that it hasn't seen yet. Returns whether there were any."""
         tab.applied, self.leading = True, False
         fresh = [f for f in asked if _signature(page, f) not in self.seen]
         if not fresh:
@@ -294,7 +356,7 @@ class Helper:
                 opened = [p for p in page.context.pages if p not in before]
                 if opened:
                     self.front = id(opened[-1])
-                    self.tabs[self.front] = _Tab(since=time.monotonic(), applied=True, before=set(tab.before))
+                    self.tabs[self.front] = _Tab(url=was, sure=tab.sure, since=time.monotonic(), applied=True, before=set(tab.before))
                     return
                 if coming:  # some take half a minute (Siemens)
                     page.wait_for_load_state("domcontentloaded", timeout=45000)
@@ -310,6 +372,7 @@ class Helper:
 
     # -------------------------------------------------------------- the whole run
     def start(self, page) -> None:
+        self.tabs[id(page)] = _Tab(sure=bool(self.payload.get("yours")))
         page.goto(self.payload["url"], wait_until="domcontentloaded", timeout=45000)
 
     def look_around(self, ctx) -> bool:

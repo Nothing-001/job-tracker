@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from ..job_pages import host_of
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .filters import last_day, listed_on, origin_of, unverified_days
+from .filters import last_day, listed_on, origin_of, unproven_form, unverified_days
 from .fit import graduates, in_words, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .originals import can_look
@@ -71,11 +71,12 @@ class PostingOut(BaseModel):
     can_find_own: bool = False  # the company's own posting isn't known, and that page may be read to find it (originals.py)
     same_text: int | None = None  # that site shows this very text for so many companies: it's made from a template
     said_gone: bool = False  # its own site answered "not found": it's closed once that's the answer again on another day
+    unproven_form: bool = False  # it leads to a form that anybody can make, and only a listing says that it's the company's
     also_listed: list[OtherListing] = []  # this is one card for them all
 
 
 _COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "deadline", "not_for_you",
-             "description_full", "unverified_days", "outside_cities", "listed_on", "can_find_own", "said_gone", "also_listed"}
+             "description_full", "unverified_days", "outside_cities", "listed_on", "can_find_own", "said_gone", "unproven_form", "also_listed"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
@@ -113,5 +114,6 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False, copies
         listed_on=listed_on(p),
         can_find_own=can_look(p),
         said_gone=bool(p.gone) and p.closed_at is None,
+        unproven_form=unproven_form(p),
         also_listed=[_listing_out(x) for x in copies],
     )

@@ -15,10 +15,11 @@ from .. import browser
 from ..blocked_sites import blocked_host, hands_off
 from ..config import get_settings
 from ..errors import Invalid, Problem
-from ..job_pages import host_of, takes_applications
+from ..job_pages import anybodys_form, host_of, only_lists, takes_applications
 from ..models import AIOutput, Application, JobPosting, ResumeVersion, User
 from ..pipeline import log_event
 from ..services import files
+from ..services.filters import by_a_listing
 from ..user_settings import Profile, answers_of, profile_of
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -28,13 +29,30 @@ def _result_file(app: Application) -> Path:
     return files.folder(app.user_id, "autofill") / f"{app.id}-result.json"
 
 
-def _own_posting(db: Session, app: Application) -> str | None:
-    """The job on the company's own site, when its link leads to a page that only lists it and a check has found it since. A link
-    you've put there yourself is the one to open."""
+def _yes_file(app: Application) -> Path:
+    """You've looked at a form that the browser asked about, and it's the company's."""
+    return files.folder(app.user_id, "autofill") / f"{app.id}-yes"
+
+
+def _what_opens(db: Session, app: Application) -> str | None:
+    """The application's link, or the job on the company's own site, when the link leads to a page that only lists it and a check has
+    found that since. A link you've put there yourself is the one to open."""
     if takes_applications(app.job_url, app.company):
-        return None
+        return app.job_url
     return db.scalar(select(JobPosting.twin_url).where(
-        JobPosting.application_id == app.id, JobPosting.url == app.job_url, JobPosting.twin_url.is_not(None)).limit(1))
+        JobPosting.application_id == app.id, JobPosting.url == app.job_url, JobPosting.twin_url.is_not(None)).limit(1)) or app.job_url
+
+
+def _by_a_listing(db: Session, app: Application, url: str | None) -> bool:
+    """Whether the job this application was made from has the address from a listing (filters.by_a_listing). You put it there otherwise."""
+    p = db.scalar(select(JobPosting).where(JobPosting.application_id == app.id).limit(1))
+    return p is not None and by_a_listing(p, url)
+
+
+def unproven_form(db: Session, app: Application) -> bool:
+    """Whether an application's link opens a form that anybody can make, and nothing but a listing says that it's the company's."""
+    url = _what_opens(db, app)
+    return anybodys_form(url) and _by_a_listing(db, app, url)
 
 
 def start(db: Session, user: User, app: Application, resume: ResumeVersion | None) -> tuple[str, list[str]]:
@@ -42,7 +60,7 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
     missing, so you know what you'll have to add yourself."""
     if not app.job_url:
         raise Invalid("Add the job posting link to this application first (Edit → Job URL).")
-    url = _own_posting(db, app) or app.job_url
+    url = _what_opens(db, app) or app.job_url
     if blocked_host(host_of(url)):
         raise Invalid(
             "LinkedIn, Naukri, Indeed and Glassdoor don't allow automated form filling, and accounts that use it can "
@@ -53,14 +71,18 @@ def start(db: Session, user: User, app: Application, resume: ResumeVersion | Non
     pdf = files.pdf_to_send(resume) if resume else None
     profile = profile_of(db, user)
     _result_file(app).unlink(missing_ok=True)
+    _yes_file(app).unlink(missing_ok=True)
     _open_browser(app, _hand_over(db, user, app, url, profile, pdf))
     log_event(app, "autofill", f"Opened {host_of(url)} in a browser window to fill in the application form")
     db.commit()
-    return _what_to_expect(url, app.company), _missing(profile, pdf)
+    return _what_to_expect(url, app.company, unproven_form(db, app)), _missing(profile, pdf)
 
 
-def _what_to_expect(url: str, company: str) -> str:
+def _what_to_expect(url: str, company: str, unproven: bool) -> str:
     host = host_of(url)
+    if unproven:
+        return (f"A browser window is opening with the job's form. Anybody can make such a form, so look whether it's {company}'s. "
+                "Job Tracker fills it in once you've said so here.")
     if hands_off(host):
         return (f"A browser window is opening at {host}. Its terms don't allow automated tools, so press Apply there yourself: "
                 f"the form is filled in once you're on {company}'s own site.")
@@ -91,11 +113,13 @@ def _hand_over(db: Session, user: User, app: Application, url: str, profile: Pro
         "url": url,
         "company": app.company,  # whose site is trusted with your details, and
         "role": app.role,  # which of the jobs on a page is this one
+        "yours": not _by_a_listing(db, app, url) and not only_lists(url),  # so whose page the link opens is known
         "profile": profile.model_dump(exclude={"about"}),  # that part is only for the AI
         "answers": answers,
         "resume_pdf": str(pdf) if pdf else None,
         "cover_letter": next((o.output.get("body") for o in written if o.kind == "cover_letter"), None),
         "result_path": str(_result_file(app)),
+        "yes_path": str(_yes_file(app)),
         "profile_dir": str(s.data_path / "autofill-browser"),
         "headless": s.autofill_headless,
         "channel": browser.channel(),
@@ -123,6 +147,21 @@ def result(app: Application) -> dict:
     """What the browser is doing, what it filled in and what it left for you: from when it opens until you close the window
     ("ended"). "none" before that."""
     try:
-        return json.loads(_result_file(app).read_text(encoding="utf-8"))
+        now = json.loads(_result_file(app).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"state": "none"}
+    if _is_asking(now) and _yes_file(app).exists():  # you've answered, and it goes on at its next look
+        now.update(state="looking", note="", asks=False)
+    return now
+
+
+def _is_asking(now: dict) -> bool:
+    return now["state"] == "waiting" and bool(now.get("asks"))
+
+
+def go_on(app: Application) -> dict:
+    """You've looked at the form that the browser asks about, and it's the company's: it may be filled in."""
+    if not _is_asking(result(app)):
+        raise Invalid("The browser window isn't asking about a form right now.")
+    _yes_file(app).touch()
+    return result(app)

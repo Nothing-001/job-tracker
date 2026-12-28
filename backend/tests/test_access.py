@@ -31,7 +31,7 @@ BODIES = {
 # address is itself the secret (test_calendar.py).
 OWN_RULES = {"GET /api/calendar/{token}.ics", "DELETE /api/notifications/devices/{device_id}"}
 # Only for the owner's account, so another account is turned away (403) before any row is looked for.
-OWNER_ONLY = {"POST /api/resumes/{resume_id}/compile", "POST /api/applications/{app_id}/autofill"}
+OWNER_ONLY = {"POST /api/resumes/{resume_id}/compile", "POST /api/applications/{app_id}/autofill", "POST /api/applications/{app_id}/autofill/go-on"}
 
 
 def _routes() -> list[str]:

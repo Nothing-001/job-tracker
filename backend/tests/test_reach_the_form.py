@@ -7,7 +7,7 @@ import os
 import pytest
 
 from app import blocked_sites, job_pages
-from app.autofill import runner
+from app.autofill import forms, runner
 from app.autofill.forms import application, is_bot_check, is_sign_in, says_applying
 from app.autofill.page import Click, Gist
 from app.autofill.planner import FieldInfo as F
@@ -199,7 +199,7 @@ def helped(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "LEADING_EVERY", 0.15)
     open_webs = []
 
-    def start(pages, url=BLOG):
+    def start(pages, url=BLOG, **more):
         web = Web(pages)
         opened = window(web, BROWSER)
         ctx = opened.__enter__()
@@ -207,7 +207,8 @@ def helped(monkeypatch, tmp_path):
         cv = tmp_path / "cv.pdf"
         cv.write_bytes(b"%PDF-1.4 fake")
         payload = {"url": url, "company": COMPANY, "role": ROLE, "resume_pdf": str(cv), "cover_letter": None, "answers": [],
-                   "profile": {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000"}}
+                   "profile": {"first_name": "Asha", "last_name": "Verma", "email": "asha@example.com", "phone": "+91 90000 00000"},
+                   "yes_path": str(tmp_path / "yes"), **more}
         result = runner.new_result(url)
         helper = runner.Helper(payload, result, lambda: None)
         helper.start(ctx.new_page())
@@ -243,6 +244,106 @@ def test_from_a_job_blog_to_the_companys_form(helped):
     assert (result["state"], result["filled"], result["posting_url"]) == ("filled", 5, ACME)
     assert ctx.pages[0].evaluate("() => [window.accepted, document.getElementById('mailing').value]") == [None, ""]
     assert web.sent == [] and not [v for v in web.visited if "/jobs/" in v]
+
+
+# ---- a form that anybody could have made: Google's can't be opened here, so this site stands for one
+ANYFORM = "http://anyform.test/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/viewform"
+
+
+@pytest.fixture()
+def anyform(monkeypatch):
+    """The made-up web with a site where anybody can make a form, and a blog that leads to one."""
+    monkeypatch.setattr(job_pages, "FORMS", (*job_pages.FORMS, "anyform.test"))
+    blog = f"<title>Acme Off Campus Drive 2027</title><h1>Software Engineer (Freshers)</h1><p>Apply Link: <a href='{ANYFORM}'>Click here</a></p>{MAILING}"
+    return {"jobsforfreshers.test/acme-2027/": blog, ANYFORM.removeprefix("http://"): FORM}
+
+
+NOTHING = ["", "", "", "", 0, ""]
+PLAIN = FORM.replace(MAILING, "<input id='mailing' type='hidden'>")  # with a newsletter beside it, a stranger's form isn't taken for an application at all
+
+
+def _yes(helper, ctx):
+    """You press "It's theirs, fill it in" on the application's page."""
+    helper.yes.touch()
+    settle_again(helper, ctx)
+
+
+@in_a_browser
+def test_a_form_that_only_a_listing_leads_to_waits_until_you_say_its_theirs(helped, anyform):
+    web, ctx, helper, result = helped(anyform)
+    form = ctx.pages[-1]
+    assert form.url == ANYFORM and filled_in(form) == NOTHING and (result["state"], result["asks"]) == ("waiting", True)
+    assert "Is this form really Acme's?" in result["note"] and "anybody can make such a form" in result["note"]
+    assert result["posting_url"] is None  # it isn't offered as the company's own posting
+    assert "It's theirs" in form.inner_text("#jt-banner")
+    helper.look_around(ctx)
+    assert filled_in(form) == NOTHING
+    _yes(helper, ctx)
+    assert filled_in(form) == ALL_OF_IT and (result["state"], result["asks"], web.sent) == ("filled", False, [])
+    form.evaluate("() => { history.pushState({}, '', '/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/formResponse'); document.querySelector('form').innerHTML += '<label>Father’s phone <input id=more></label>' }")
+    settle_again(helper, ctx)
+    assert result["state"] == "filled" and not result["asks"]  # its next step belongs to it
+
+
+@in_a_browser
+@pytest.mark.parametrize(("blog", "at", "stranger"), [
+    ("<a href='http://quick-hiring.test/acme'>Apply now</a>", 0, "quick-hiring.test"),  # a page with a form of its own
+    (f"<iframe src='{ANYFORM}'></iframe>", 1, "jobsforfreshers.test"),  # a form in a frame of the blog
+])
+def test_any_other_form_that_only_a_listing_leads_to_waits_too(helped, anyform, blog, at, stranger):
+    _, ctx, _, result = helped({**anyform, "jobsforfreshers.test/acme-2027/": f"<h1>Software Engineer (Freshers)</h1>{blog}", "quick-hiring.test/acme": PLAIN,
+                                ANYFORM.removeprefix("http://"): PLAIN})
+    assert result["asks"] and f"doesn't know {stranger} as theirs" in result["note"] and filled_in(ctx.pages[-1].frames[at]) == NOTHING
+
+
+@in_a_browser
+def test_a_way_to_the_companys_own_page_comes_before_a_strangers_form(helped):
+    blog = f"<h1>Software Engineer (Freshers)</h1>{PLAIN}<p>Apply Link: <a href='{ACME}'>Click here</a></p>"
+    web, ctx, _, result = helped({**SITES, "jobsforfreshers.test/acme-2027/": blog})
+    assert filled_in(ctx.pages[-1]) == ALL_OF_IT and (result["state"], result["filled"], web.sent) == ("filled", 5, [])
+
+
+@in_a_browser
+@pytest.mark.parametrize(("start", "more"), [
+    (ACME, {}),  # the company's own page leads there
+    (ANYFORM, {"yours": True}),  # you gave the link
+])
+def test_a_form_that_the_company_or_you_lead_to_is_filled_in_at_once(helped, anyform, start, more):
+    pages = {**anyform, "careers.acme.test/job/ACME2016168/Software-Engineer": f"<h1>Software Engineer (Freshers)</h1><a href='{ANYFORM}'>Apply now</a>"}
+    _, ctx, _, result = helped(pages, start, **more)
+    assert filled_in(ctx.pages[-1]) == ALL_OF_IT and (result["state"], result["asks"]) == ("filled", False)
+
+
+@in_a_browser
+@pytest.mark.parametrize(("start", "site", "asks"), [
+    (BLOG, "accounts.test", True), (ACME, "accounts.test", False),
+    (BLOG, "accounts.acme.test", True),  # as accounts.google.com is, for a job at Google
+])
+def test_a_sign_in_on_the_way_to_a_form_changes_nothing_about_whose_it_is(helped, anyform, monkeypatch, start, site, asks):
+    monkeypatch.setattr(forms, "_SIGN_IN_SITES", (site,))
+    door = f"http://{site}/signin"
+    lead = f"<h1>Software Engineer (Freshers)</h1><a href='{ANYFORM}'>Apply now</a>"
+    pages = {"jobsforfreshers.test/acme-2027/": lead, "careers.acme.test/job/ACME2016168/Software-Engineer": lead,
+             ANYFORM.removeprefix("http://"): f"-> {door}", f"{site}/signin": "<title>Sign in</title><label>Email<input id='email' type='email'></label>",
+             "anyform.test/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/open": FORM}
+    _, ctx, helper, result = helped(pages, start)
+    assert "Sign in or create your account" in result["note"] and ctx.pages[-1].input_value("#email") == ""
+    ctx.pages[-1].goto("http://anyform.test/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/open")  # you have
+    settle_again(helper, ctx)
+    assert (result["asks"], filled_in(ctx.pages[-1])) == ((True, NOTHING) if asks else (False, ALL_OF_IT))
+
+
+@in_a_browser
+def test_an_answer_counts_for_the_form_it_was_asked_about(helped, anyform, tmp_path):
+    (tmp_path / "yes").touch()  # left over from another form
+    pages = {**anyform, "anyform.test/forms/d/e/9ZZZpQLSc3K8zCRIt7hN5y8cIlTd/viewform": FORM}
+    _, ctx, helper, result = helped(pages)
+    assert result["asks"] and filled_in(ctx.pages[-1]) == NOTHING
+    ctx.pages[-1].goto(BLOG)  # you go back to the blog, and to another form from there
+    settle_again(helper, ctx)
+    ctx.pages[-1].goto("http://anyform.test/forms/d/e/9ZZZpQLSc3K8zCRIt7hN5y8cIlTd/viewform")
+    settle_again(helper, ctx)
+    assert result["asks"] and filled_in(ctx.pages[-1]) == NOTHING
 
 
 @in_a_browser

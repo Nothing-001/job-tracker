@@ -3,6 +3,25 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 28 Dec 2026, late: a form that only a listing leads to
+
+Kush: "Yes, build it", to a warning for forms that only a job blog links to (#92).
+
+- **What was wrong:** the first check that read blogs found a Google form for IndiaMART's campus drive on yohire.in.
+  The app took it for the company's own page, because Google Forms counts as a place where applications are taken.
+  Fill application would have typed his name, phone number and resume into it, though nobody had checked who made it.
+  Any page with a full application form was filled in as well, whoever had put it there.
+- **Now** the helper types only where it's known whose page it is: the company's own site or hiring platform, what one
+  of these leads to, or the link he gave himself. Any other form it opens, types nothing, and asks. His yes comes from
+  the application's page, because a button in the window could be pressed by the site's own scripts.
+- **On his data that evening:** one job of 2,340 leads to such a form (IndiaMART's), and none of his 19 applications.
+  The real form was never opened by program: it was tried on made-up sites in a real browser, with a sign-in on the
+  way, a form in a frame of the blog, and an answer left over from another form.
+- **Found on the way:** docs.google.com, sites.google.com and accounts.google.com count as Google's own site by their
+  name, so a form for "Google" would have passed, and one after a sign-in as well. A form in a frame of a blog has the
+  blog's address, not the form's. And a form that a check found on a blog page Kush had imported himself is no link of
+  his. A second look at the finished work found the last two ways in, each with a test now.
+
 ## 28 Dec 2026, evening: what the first check that read job blogs found
 
 Kush: "the check is done", then "Yes, fix them", and "also can we add a pay slider on discover page" (#91).

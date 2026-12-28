@@ -58,8 +58,9 @@ def _on(host: str, sites: Iterable[str]) -> bool:
 
 
 # ------------------------------------------------------------------ whose page it is
+CAMPUS = ("joinsuperset.com",)  # Kush's placement cell
 # Forms that small companies take applications with, and campus drives. One form can be for several jobs.
-FORMS = ("joinsuperset.com", "forms.gle", "forms.office.com", "typeform.com", "tally.so", "jotform.com")
+FORMS = (*CAMPUS, "forms.gle", "forms.office.com", "typeform.com", "tally.so", "jotform.com")
 # Where companies take applications: hiring platforms, and such forms.
 PLATFORMS = (
     "greenhouse.io", "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "recruitee.com", "personio.de",
@@ -116,12 +117,25 @@ def is_form(url: str | None) -> bool:
     return _on(host, FORMS) or (host == "docs.google.com" and urlsplit(url or "").path.startswith("/forms/"))
 
 
+def anybodys_form(url: str | None) -> bool:
+    """A form that anybody can make, such as a Google form, or a site to put one on: nothing about it says whose it is. Ask this
+    before is_companys, for which docs.google.com and sites.google.com are Google's own."""
+    host = host_of(url)
+    return host == "sites.google.com" or (is_form(url) and not _on(host, CAMPUS))
+
+
+def only_lists(url: str | None) -> bool:
+    """A site that lists other companies' jobs."""
+    return _on(host_of(url), LISTINGS)
+
+
 def is_platform(url: str | None) -> bool:
     return _on(host_of(url), PLATFORMS) or is_form(url)
 
 
 def takes_applications(url: str | None, company: str | None) -> bool:
-    """Whether a page is the company's own or its hiring platform's: where an application form is what it seems."""
+    """Whether a page is the company's own or its hiring platform's: where an application form is what it seems. For a form that
+    anybody can make, that depends on who leads there (anybodys_form)."""
     return is_platform(url) or is_companys(host_of(url), company)
 
 

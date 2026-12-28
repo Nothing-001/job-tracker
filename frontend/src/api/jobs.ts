@@ -87,6 +87,8 @@ export interface Posting {
   same_text: number | null
   /** Its own site answered that it isn't there. It's closed once that's the answer again on another day. */
   said_gone: boolean
+  /** It leads to a form that anybody can make, and only a listing says that it's the company's. */
+  unproven_form: boolean
   /** Where else it's listed: this is one card for them all. */
   also_listed: OtherListing[]
 }
