@@ -48,7 +48,7 @@ either when the link doesn't open the form itself.
   (within its robots.txt). No terms found: jobinsider.in, techible.io, tradermath.org. robots.txt says no: offcampusjobs4u.com, jobrapido,
   jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
 - **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
-  (He said yes the same day: see below.)
+  (He said yes the same day: see above.)
 
 ## 28 Dec 2026, later: one row for one job
 

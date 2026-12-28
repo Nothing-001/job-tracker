@@ -22,7 +22,7 @@ every session needs before changing anything. It's read in full each time, so it
 - **`docs/project-log.md`** is what was done and found, by date, and why some sites can't be read. Read it for the history.
 - **Outside the repo (Claude Docs, Kush's account):** the user guide
   https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-  https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were brought up to date on 28 Dec, up to and including #88.
+  https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were checked against the code on 28 Dec and are up to date with #88.
   "Harness engineering", https://claude.ai/artifact/7JvTDzNQE1qYta41QeEQin, is a page that explains the set-up below.
 - **A new lesson goes where it can't be missed.** A command that must never run: `.claude/hooks/guard.mjs`, or a `deny`
   rule in `.claude/settings.json`. Something a program can check: a test or a lint rule. How one part works: the rule file
@@ -37,7 +37,7 @@ every session needs before changing anything. It's read in full each time, so it
    tests, and the website's lint and types, for what changed. So don't run those by hand, and don't tell Kush they
    haven't run: he sees whether they passed. If one fails, you hear about it, once, and carry on.
 3. **Before a pull request,** `node .claude/hooks/check.mjs --all` runs what CI runs, except Postgres: all the tests, the
-   website's build in a folder of its own, and the browser tests. It takes about 80 seconds.
+   website's build in a folder of its own, and the browser tests. It takes about two minutes.
 
 ## Kush's ground rules
 
