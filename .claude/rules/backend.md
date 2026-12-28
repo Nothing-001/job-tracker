@@ -10,6 +10,8 @@ paths:
 - **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0015`). From
   `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0015 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
+- **A new module** gets a line in the README's layout, and a count or a default that changes is changed there and in `.env.example` too
+  (`tests/test_docs.py` says what's missing).
 - **Package versions** are pinned in `backend/constraints.txt`. To upgrade one: `pip install -U`, run the tests,
   then `.venv\Scripts\python -m app.deps --freeze`.
 - **Commit before waiting.** SQLite lets one connection write at a time, and another save gives up after 30 seconds, so
