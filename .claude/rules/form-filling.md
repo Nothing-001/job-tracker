@@ -16,7 +16,7 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   platform is one name in that list.
 - **Two lists of sites to stay off** (`blocked_sites.py`): `NO_FETCH` is never opened; `HANDS_OFF` is opened for Kush, and nothing is
   read, pressed or filled there. Read a site's terms before the app reads its pages, and put it on the list if they say no. A job
-  board in `job_boards.py` must be on one of the two (`test_job_pages.py`).
+  board in `job_boards.py` must be on one of the two (`test_job_pages.py`). `MAY_READ`, beside them, is for checks (`job-checks.md`).
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
   application? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks in a row agree. `_yours`
   hands over to Kush; it leads again on another page that's about this job.

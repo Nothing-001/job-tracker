@@ -3,6 +3,20 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 28 Dec 2026: a check reads the job blogs itself
+
+- **The first check with #87** (08:15, 774 sources, 319 s) put 31 listings under 27 rows. All were read one by one, and each row is one
+  job. Of the 17 jobs that left New, 14 are on another row and 3 had closed.
+- **Still twice:** recruiters' write-ups of two Qualcomm campus jobs. Google names the recruiter as the employer (Hiring365,
+  codingcircle). Only 4 of 313 jobs were like that and their titles differ too, so nothing was built for it.
+- **57 of 67 Workday sites answered with a bot check.** Good days have 0 to 14, 20 Dec had 59 and 24 Dec 53. The 54 job pages opened
+  with a headless browser that morning, some on Workday, may have added to it. Never open Workday's pages by program again.
+- **Kush: "Yes, build it"**, to checks opening job blogs' pages by themselves (#88). 76 of his 120 best matches had been found on
+  somebody else's page. On 25 jobs of New, the blog allows it and the company's posting wasn't known.
+- **Tried on five of them,** through the app's own reader, on a copy (15 s): three led to the company, none was gone. Cisco's description
+  went from 185 characters to 8,838. IndiaMART's is a Google form, HCLTech's its own page. No two jobs were put together
+  because of it. That can happen now, when two listings lead to one posting.
+
 ## 28 Dec 2026: from a job's link to its form
 
 Kush: some listings link to a third-party page with a link to the true posting, and form filling "bugs out" there; it may not work
@@ -31,6 +45,7 @@ either when the link doesn't open the form itself.
   (within its robots.txt). No terms found: jobinsider.in, techible.io, tradermath.org. robots.txt says no: offcampusjobs4u.com, jobrapido,
   jobaaj.com, classicjobs.in, most of bebee.com. Bot check: jobleads.com, jooble.org, simplyhired.co.in.
 - **Left to Kush:** whether a check may read the listings on those blogs by itself, so that dead jobs go without his opening them.
+  (He said yes the same day: see below.)
 
 ## 28 Dec 2026, later: one row for one job
 
