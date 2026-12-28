@@ -10,7 +10,7 @@ import { RateJobs } from '../components/discover/RateJobs'
 import { ShowMore } from '../components/discover/ShowMore'
 import { SourcesView } from '../components/discover/SourcesView'
 import type { From, View } from '../components/discover/types'
-import { useJobPages } from '../components/discover/useJobPages'
+import { movingOff, useJobPages } from '../components/discover/useJobPages'
 import { WaitingGroup } from '../components/discover/WaitingGroup'
 import { useToast } from '../components/Feedback'
 import { Options } from '../components/form'
@@ -128,17 +128,17 @@ export default function Discover() {
   // ---- what you do to one job
   const act = async (p: Posting, status: 'saved' | 'dismissed' | 'new') => {
     leaves(p)
-    if (!(await run(() => api.setPostingStatus(p.id, status), `move ${p.id}`))) reload()
+    if (!(await movingOff(p, view, () => run(() => api.setPostingStatus(p.id, status), `move ${p.id}`)))) reload()
   }
   // One you mark as closed leaves New, and one you mark as open leaves Closed; anywhere else the row just updates.
   const markClosed = async (p: Posting, closed: boolean) => {
     const gone = (view === 'new' && closed) || (view === 'closed' && !closed)
     if (gone) leaves(p)
-    const done = await run(async () => {
+    const tell = () => run(async () => {
       const updated = await api.setPostingClosed(p.id, closed)
       if (!gone) changes(updated)
     }, `move ${p.id}`)
-    if (!done) reload()
+    if (!(await (gone ? movingOff(p, view, tell) : tell()))) reload()
   }
 
   // a "Still open?" answer: the row shows the job as it stands now; one that turned out open leaves the Closed tab

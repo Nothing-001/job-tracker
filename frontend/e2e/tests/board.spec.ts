@@ -54,6 +54,29 @@ test('a job you delete from the pipeline is back in Discover, where you can dism
   await expect(job).toHaveCount(0)
 })
 
+test('a job you dismiss stays away when a list that was asked for before comes in late', async ({ page }) => {
+  await logIn(page)
+  await page.goto('/discover')
+  const rows = page.locator('.posting')
+  const job = rows.filter({ hasText: 'Paged 33' })
+  await expect(job).toHaveCount(1)
+  let dismissed = false
+  await page.route('**/api/jobs?*q=Paged+33*', async (route) => {
+    const response = await route.fetch() // the job is still on New
+    await expect.poll(() => dismissed).toBe(true)
+    await route.fulfill({ response })
+  })
+  const [asked, late] = [page.waitForRequest(/q=Paged\+33/), page.waitForResponse(/q=Paged\+33/)]
+  await page.getByPlaceholder('Search title, company, location').fill('Paged 33')
+  await asked
+  const told = page.waitForResponse((r) => r.request().method() === 'PATCH')
+  await job.getByRole('button', { name: 'Dismiss' }).click()
+  await told
+  dismissed = true
+  await late
+  await expect(rows).toHaveCount(0) // what the search found, less what you dismissed
+})
+
 test('an application with no reply for weeks is offered as ghosted', async ({ page }) => {
   await logIn(page)
   await expect(page.getByText(/no reply for \d+\+ days/)).toBeVisible()

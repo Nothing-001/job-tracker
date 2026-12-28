@@ -87,20 +87,24 @@ def test_you_can_save_while_a_check_asks_sites_and_the_ai(me, db, session_factor
     _, uid = me
     gone = JobPosting(user_id=uid, source=GH, url=GH_URL.format(99), title="Data Engineer", company="Acme", dedupe_key="old",
                       location="Bengaluru, India", fetched_at=utcnow(), missed=1)  # missing once: this check looks it up
-    db.add(gone)
+    listed = JobPosting(user_id=uid, source="serpapi", url="https://freshershunt.in/acme/", title="ML Engineer", company="Acme",
+                        dedupe_key="blog", location="Bengaluru, India", fetched_at=utcnow(), keyword_score=1)
+    db.add_all([gone, listed])
     db.commit()
 
     def handler(request):
         if request.url.path.endswith("/jobs/99"):
             save_elsewhere("during a lookup")
+        if request.url.path == "/acme/":
+            save_elsewhere("while a job blog is read")
         return httpx.Response(404)
 
     monkeypatch.setattr(S.polite, "transport", httpx.MockTransport(handler))
     _finds(monkeypatch, _raw(1), _raw(2))
     with session_factory() as s:
         result = D.run_discovery(s, s.get(User, uid), WatchedAI(save_elsewhere))
-    assert save_elsewhere.done == ["during a lookup", "titles", "review", "pay"]
-    assert result.added == 2 and result.ai_scored == 2  # the job that closed isn't reviewed
+    assert save_elsewhere.done == ["during a lookup", "while a job blog is read", "titles", "review", "pay"]
+    assert result.added == 2 and result.ai_scored == 3  # the job that closed isn't reviewed
     db.expire_all()
     assert db.get(JobPosting, gone.id).closed_by == "check"
 

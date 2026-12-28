@@ -186,7 +186,7 @@ def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, prog
 
     listed = [p for p, _ in on_tab(db, user, prefs, "saved").rows if p.closed_at is None]
     listed += [p for p, score in on_tab(db, user, prefs, "new").rows if score >= prefs.min_score]
-    jobs = [p for p in listed if wanted(p)][:PER_CHECK]
+    jobs = [p for p in listed if wanted(p) and not p.gone][:PER_CHECK]
     priced = 0
     for batch in llm.batches(jobs, BATCH, BATCH_SMALL):
         progress(f"Estimating the pay of {len(jobs)} jobs", priced, len(jobs))

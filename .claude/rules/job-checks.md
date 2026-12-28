@@ -93,7 +93,13 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   which becomes its `twin_url`, like an alert job's. A check matches such jobs to what their company's site lists, too
   (`closing._without_twin`), and follows a twin on a site that isn't one of his by itself. 10 of the first 19 were gone from the
   company's site while the blog still listed them: the row says "Probably gone" (`gone`), and a second "not found" on another day
-  closes it. Checks don't read those pages: whether they may, for the blogs whose terms allow it, is Kush's to say.
+  closes it. Such a job gets no review, pay estimate or notification meanwhile.
+- A check reads up to 10 of those pages by itself (`originals.look_for_some`, #88; Kush said yes on 28 Dec), 4 a site: saved jobs, then
+  the best matches; one that led nowhere again after 3 days. Only on `MAY_READ` in `blocked_sites.py`. A new blog goes there once
+  its terms and robots.txt have been read and don't forbid it, never because it would be handy. What each check read, found and
+  saw gone is `listings` in the report. The review from the blog's few lines counts until the AI has read the company's
+  description (`ai_basis` None). A form (`job_pages.FORMS`) can be for several jobs, so the same one doesn't make two listings
+  one job.
 - **"Still open?" on live sites:** every platform with jobs to compare was checked against the sites' own lists on
   23 Dec: Greenhouse (404 for a job that's gone), Lever (404) and Oracle (an empty list) were read rightly. Two
   weren't until #71, so closed jobs stayed on Kush's list. **Workday** answers a job that was taken down with 403 and

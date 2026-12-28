@@ -20,13 +20,14 @@ LISTED = 3  # matches named in one notification
 
 
 def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[JobPosting, float]]:
-    """Of these postings, the ones the Discover page would show as reaching your minimum score, best first."""
+    """Of these postings, the ones the Discover page would show as reaching your minimum score, best first. Not one that its own site
+    already says is gone."""
     if not ids:
         return []
     prefs = preferences_of(db, user)
     rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.id.in_(ids),
                                                JobPosting.status == "new"))
-    scored = [(p, display_score(p, prefs)) for p in rows if posting_visible(p, prefs)]
+    scored = [(p, display_score(p, prefs)) for p in rows if posting_visible(p, prefs) and not p.gone]
     return sorted([(p, s) for p, s in scored if s >= prefs.min_score], key=lambda x: (-x[1], x[0].id))
 
 

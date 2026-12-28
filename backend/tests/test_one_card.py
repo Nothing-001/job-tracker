@@ -109,6 +109,8 @@ def test_one_job_on_two_sites(a, b):
     # a place the app doesn't know is a place all the same: only the text could tell
     (job("Software Engineer", location="Sanand, Gujarat"), job("Software Engineer", location="Savli, Gujarat")),
     (job("Careers at Acme"), job("Careers at Acme")),  # a title that says nothing
+    # a form can be for several jobs
+    (job("Data Analyst", url="https://forms.gle/acmeCampus2027a1"), job("Web Developer", url="https://forms.gle/acmeCampus2027a1")),
 ], ids=lambda p: p.title[:28])
 def test_two_jobs_that_look_alike(a, b):
     assert not _is_same(a, b)

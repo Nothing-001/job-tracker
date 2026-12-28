@@ -314,6 +314,7 @@ class JobPosting(Base):
     # follow instead. The app never reads LinkedIn itself.
     twin_source: Mapped[str | None] = mapped_column(String(300))
     twin_url: Mapped[str | None] = mapped_column(String(1000))
+    page_read_at: Mapped[datetime | None]  # when a page that only lists the job was read for the way there (services/originals.py)
     # The other sources that list this same job (by link, or company + title + place), e.g. ["jsearch",
     # "alert:linkedin"]. `source` stays the first one that found it.
     also_on: Mapped[list | None]

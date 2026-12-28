@@ -209,7 +209,7 @@ Open **Settings → Phone and calendar** on the phone, through the public link:
 
 Both take turns through the same list of searches: each of your roles in each of your cities and, if you list it, in India, said for your level ("fresher software engineer in Noida"; without the level Google lists senior jobs), and every second one for people who graduate when you do ("2027 batch fresher engineer"). What's left of the month's searches is spread over its remaining days, at most 6 a check on each, so none is lost at the end of the month. A search that isn't answered is passed over; after a second one, that service waits for the next check.
 
-**Many of these jobs are listed on a job blog or a small job board**, not by the company itself. Opening such a job in Discover (or adding it to your pipeline) reads that page once, where its `robots.txt` and terms allow it, and looks for the link to the company's own posting. When it's found, **Open** and form filling go there, checks follow it, and the company's description takes the place of the listing's few lines. If the company's page says the job isn't there any more, the job is marked **Probably gone** at once: of the first 19 found this way, 10 were.
+**Many of these jobs are listed on a job blog or a small job board**, not by the company itself. Opening such a job in Discover (or adding it to your pipeline) reads that page once, where its `robots.txt` and terms allow it, and looks for the link to the company's own posting. When it's found, **Open** and form filling go there, checks follow it, and the company's description takes the place of the listing's few lines. If the company's page says the job isn't there any more, the job is marked **Probably gone** at once: of the first 19 found this way, 10 were. Each check also reads up to 10 of these pages by itself, for the jobs you saved and then your best matches, on ten job blogs whose terms were read and don't forbid it. So a job that's gone leaves your list without your opening it, once its site has said so on two days, and the AI spends no review on it.
 
 With a JSearch key, **Check on Google** in a job's details searches Google for Jobs for that one job and shows where it is listed (the employer's own page, LinkedIn and so on). It runs only when you press it, uses one of the same 200 monthly searches, and never closes the job: not being listed on Google is weak evidence.
 
@@ -300,7 +300,7 @@ The AI only gets work the rules can't do, and gets it in as few requests as poss
 - Rate limits on registration, login, AI, discovery, imports, form filling, LaTeX and sending email.
 - Fetching a link you paste: http(s) only, private and local addresses blocked, every redirect re-checked, 2 MB cap. Careers-site hosts are validated before anything is fetched.
 - Every request the job sources make connects only to a public internet address, and to the very address that was checked. A site name can't answer a public address to the check and this laptop's address to the connection (DNS rebinding). Proxy and certificate settings from the environment (`HTTP_PROXY`, `SSL_CERT_FILE`) aren't used for these requests: a proxy would connect around the check, and certificates are checked against the bundled list.
-- LinkedIn, Naukri, Indeed and Glassdoor, and the other job boards and blogs whose terms forbid automated tools, are listed once, in `backend/app/blocked_sites.py`. The HTTP client every source uses refuses them, and so do imported links, platform detection and still-open lookups, so a new reader can't forget the check. Form filling reads and presses nothing on them.
+- LinkedIn, Naukri, Indeed and Glassdoor, and the other job boards and blogs whose terms forbid automated tools, are listed once, in `backend/app/blocked_sites.py`. The HTTP client every source uses refuses them, and so do imported links, platform detection and still-open lookups, so a new reader can't forget the check. Form filling reads and presses nothing on them. The job blogs that a check may read by itself are named in the same file.
 - Form filling types your details only on the company's own site or the hiring platform it uses, going by the name somebody had to register (`cisco.some-blog.com` isn't Cisco's), or into a form that can only be an application. Adverts in frames are never read or filled.
 - Links to other sites on the website go through one `ExternalLink` component (and new tabs through `openExternal`), so only http(s) addresses become clickable. `npm run lint` fails on a raw `<a>` or `window.open` anywhere else.
 - Security headers and a strict Content-Security-Policy on the API and on every page (scripts, styles, connections and workers only from the app itself; inline code only by hash), so an injected script can't run and read your sign-in token; request-size limits (5 MB for PDF uploads).
@@ -345,7 +345,8 @@ backend/app/
   check_sources.py     python -m app.check_sources
   check_public_link.py python -m app.check_public_link: tests the public link step by step
   public_link.py       the link's address and whether it's public (Funnel) or private (Serve)
-  blocked_sites.py     the sites the app never reads (LinkedIn, Naukri, Indeed, Glassdoor, and job boards whose terms forbid it)
+  blocked_sites.py     the sites the app never reads (LinkedIn, Naukri, Indeed, Glassdoor, and job boards whose terms forbid it),
+                       and the job blogs that a check may read by itself
   job_pages.py         whose page a link leads to, which link leads to the job itself, whether a page says it's closed
   services/
     sources/           every job source, one module each: greenhouse, lever, ashby, smartrecruiters, workable,
@@ -364,6 +365,7 @@ backend/app/
     discovery.py       one check, step by step · background.py  work that takes a while, one at a time, with its progress
     fetching.py        which sources a check reads, reading each, fetching full descriptions
     texts.py           jobs stored without their description: filled in by later checks, or when you open one
+    originals.py       from a page that only lists a job to the company's own posting: when you open the job, and a few a check
     filters.py         whether a posting fits your search: title, level, department, age, place
     overview.py        the few numbers around the pages (beside the menu, above the board, at the top of Discover)
     matching.py        the keyword score, the AI's first look at titles and its reviews, the score Discover shows
