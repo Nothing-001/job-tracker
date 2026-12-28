@@ -278,7 +278,7 @@ def review_candidates(db: Session, user: User, prefs: Preferences, limit: int, c
     by_keywords = sorted(waiting, key=lambda p: p.keyword_score if p.rank_score is None else p.rank_score, reverse=True)
     by_title = sorted(by_keywords, key=lambda p: -1 if p.title_score is None else p.title_score, reverse=True)
     line = list(dict.fromkeys(p for pair in zip(by_title, by_keywords, strict=True) for p in pair))
-    again = [p for p in _open_jobs(db, user, ["new", "saved"], JobPosting.ai_score >= prefs.min_score - SECOND_LOOK)
+    again = [p for p in _open_jobs(db, user, ["new", "saved"], JobPosting.ai_score >= prefs.min_score - SECOND_LOOK)  # worth_keeping
              if _worth_more(p, claude, basis) and (p.status == "saved" or (posting_visible(p, prefs) and not not_for_you(p, prefs)))]
     again.sort(key=lambda p: p.ai_score or 0, reverse=True)
     return [p for pair in zip_longest(line, again) for p in pair if p][:limit]
@@ -310,6 +310,12 @@ def forget_review(p: JobPosting) -> None:
     p.ai_score, p.ai_by, p.ai_basis, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, None, None, [], []
     if p.pay and p.pay["source"] == "ai":
         p.pay = None
+
+
+def worth_keeping(score: int | None, prefs: Preferences) -> bool:
+    """Whether a review of a poorer text still counts until the AI has read the better one. It looks again only from a score up
+    (review_candidates), so a job below that starts anew, or it would never be read."""
+    return score is not None and score >= prefs.min_score - SECOND_LOOK
 
 
 def ai_rerank(db: Session, user: User, llm: LLM, prefs: Preferences, limit: int, progress: Progress | None = None) -> int:

@@ -31,6 +31,7 @@ from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences
 from .filters import NCR, canon_place, cities_in, last_confirmed, only_the_country, origin_of, outside_cities
+from .matching import worth_keeping
 from .sources import site_of
 
 COPY = "copy"  # the status of a listing whose job has a card already: same_as says which
@@ -300,7 +301,7 @@ def cards(listings: Iterable[Listing], prefs: Preferences) -> Iterator[Job]:
 _REVIEW = ("ai_score", "ai_by", "ai_basis", "ai_summary", "ai_reasons", "ai_gaps")
 
 
-def _take_over(card: JobPosting, x: Listing) -> None:
+def _take_over(card: JobPosting, x: Listing, prefs: Preferences) -> None:
     """What a card lacks and another listing of the job has: the company's own posting, which checks can follow, a description, a
     review (a job that had 90 mustn't sink because its card wasn't reviewed yet) and the pay you typed. Seen there, it's up."""
     p, taken = x.p, dict(card.taken or {})
@@ -311,9 +312,12 @@ def _take_over(card: JobPosting, x: Listing) -> None:
         if p.description and not card.description:
             card.description, taken["description"] = p.description, p.id
         card.taken = taken or None
-    if card.ai_score is None and p.ai_score is not None:
+    one_text = card.description == p.description
+    if card.ai_score is None and p.ai_score is not None and (one_text or worth_keeping(p.ai_score, prefs)):
         for name in _REVIEW:
             setattr(card, name, getattr(p, name))
+        if not one_text:
+            card.ai_basis = None  # the AI hasn't read what the card says: it does when its turn comes
     if p.pay and p.pay["source"] == "you" and (not card.pay or card.pay["source"] == "ai"):
         card.pay = p.pay
     card.seen_at = max((t for t in (card.seen_at, last_confirmed(p)) if t), default=None)
@@ -353,7 +357,7 @@ def put_together(db: Session, user: User, prefs: Preferences, found: Iterable[Jo
             first.same_as = None
         for x in job[1:]:
             x.p.status, x.p.same_as = COPY, first.id
-            _take_over(first, x)
+            _take_over(first, x, prefs)
         if ids <= just_now:
             news.append(first)
     db.flush()

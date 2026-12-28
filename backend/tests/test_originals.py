@@ -1,12 +1,13 @@
 """A job that Google lists by the page of a job blog: opening it, or adding it to the pipeline, finds the company's own posting
 through the link on that page, and takes its description. A check does the same by itself for a few of them, on the blogs whose
-terms allow it. The page is read once, and only where that's allowed."""
+terms don't forbid it. The page is read once, and only where that's allowed."""
 
+import time
 from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app import blocked_sites, job_pages
 from app.llm import get_llm
@@ -205,11 +206,21 @@ def test_a_check_finds_the_companys_posting_without_your_opening_the_job(db, sto
     assert [str(c.url) for c in calls if c.url.host != "careers.acme.com"] == [BLOG]  # each page once, and no other site's
 
 
-def test_the_ai_reads_the_companys_words_in_the_same_check(db, stored, web, check):
+@pytest.mark.parametrize("score", [80, 7])  # the AI looks again only from a score up, so a low one goes at once
+def test_the_ai_reads_the_companys_words_in_the_same_check(db, stored, web, check, score):
     web({BLOG: LISTING, OWN: POSTING})
-    p, ai = stored(ai_score=80, ai_summary="From the listing", ai_by="anthropic_api", ai_basis="then"), JobsAI()
+    p, ai = stored(ai_score=score, ai_summary="From the listing", ai_by="anthropic_api", ai_basis="then"), JobsAI()
     check(llm=ai)
     assert ("review", [p.id]) in ai.asked and p.ai_summary == "fits"
+
+
+@pytest.mark.parametrize("score", [90, 7])
+def test_the_ai_reads_them_too_when_the_review_came_from_another_listing(db, stored, web, check, score):
+    web({BLOG: LISTING, OWN: POSTING})
+    stored("https://www.shine.com/jobs/acme/1", "jsearch", ai_score=score, ai_summary="From the other", ai_by="anthropic_api", ai_basis="then")
+    behind, ai = stored(), JobsAI()
+    check(llm=ai)
+    assert ("review", [behind.id]) in ai.asked and (behind.status, behind.ai_summary) == ("new", "fits")
 
 
 def test_a_job_that_is_gone_costs_no_review_and_tells_nobody(db, me, stored, web, check):
@@ -248,8 +259,11 @@ def test_which_pages_a_check_reads_first(db, me, stored, monkeypatch):
     assert [n for n in picked() if n % 4 == 0] == [0, 4, 8, 12]
     monkeypatch.setattr(originals, "PER_SITE", 2)
     assert picked() == [13, 0, 4, 1, 2, 3, 6, 7]  # no more than so many of one site
-    monkeypatch.setattr(polite, "resting", lambda host: host == "blog0.example")
-    assert picked() == [13, 1, 2, 3, 6, 7]
+    monkeypatch.setitem(polite._bot_checked, "www.blog0.example", time.time() + 60)
+    assert picked() == [13, 0, 4, 1, 2, 3, 6, 7]
+    db.execute(update(JobPosting).values(url=func.replace(JobPosting.url, "https://blog", "https://www.blog")))
+    db.expire_all()
+    assert picked() == [13, 1, 2, 3, 6, 7]  # a site that is resting isn't asked, by the name it has in the link
 
 
 def test_a_page_that_couldnt_be_read_gets_another_turn(db, me, stored):

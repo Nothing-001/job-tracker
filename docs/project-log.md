@@ -12,7 +12,7 @@ changing the app are in `CLAUDE.md` and `.claude/rules/`.
 - **57 of 67 Workday sites answered with a bot check.** Good days have 0 to 14, 20 Dec had 59 and 24 Dec 53. The 54 job pages opened
   with a headless browser that morning, some on Workday, may have added to it. Never open Workday's pages by program again.
 - **Kush: "Yes, build it"**, to checks opening job blogs' pages by themselves (#88). 76 of his 120 best matches had been found on
-  somebody else's page. On 25 jobs of New, the blog allows it and the company's posting wasn't known.
+  somebody else's page. For 25 jobs on New, the blog's terms don't forbid it and the company's posting wasn't known.
 - **Tried on five of them,** through the app's own reader, on a copy (15 s): three led to the company, none was gone. Cisco's description
   went from 185 characters to 8,838. IndiaMART's is a Google form, HCLTech's its own page. No two jobs were put together
   because of it. That can happen now, when two listings lead to one posting.

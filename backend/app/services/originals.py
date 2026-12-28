@@ -4,7 +4,8 @@ Google for Jobs, which SerpApi and JSearch read, mostly lists a fresher's job by
 226 such jobs on 28 Dec 2026, 26 linked to the company or its hiring platform. The page itself often has the link, and a few
 lines of text instead of the description. So the app reads that page once, as it reads a link you import (robots.txt and the
 lists in blocked_sites.py hold), and looks for the way to the company (job_pages.way_to_posting): when you open such a job or add
-it to your pipeline, and by itself at every check, a few at a time, on the blogs whose terms allow it (blocked_sites.MAY_READ).
+it to your pipeline, and by itself at every check, a few at a time, on the blogs whose terms don't forbid it
+(blocked_sites.MAY_READ).
 
 What it finds is the job's twin_url, as for a job from an alert email: Open and form filling go there, checks follow it to see
 whether the job is still up, and the company's own description takes the place of the listing's."""
@@ -30,7 +31,7 @@ from . import sources as S
 from .closing import site_name
 from .filters import listed_on
 from .listing import on_tab
-from .matching import Progress
+from .matching import Progress, forget_review, worth_keeping
 from .postings import score
 from .same import copies_of
 from .sources import DiscoveryError
@@ -127,9 +128,8 @@ def find(db: Session, user: User, p: JobPosting, llm: LLM | None = None, keep_re
 
 
 def _a_check_may_read(p: JobPosting) -> bool:
-    host = listed_on(p)
     due = p.page_read_at is None or utcnow() - p.page_read_at > TRY_AGAIN
-    return host is not None and due and may_read(host) and can_look(p) and not S.polite.resting(host)
+    return due and may_read(listed_on(p)) and can_look(p) and not S.polite.resting(urlsplit(p.url or "").hostname or "")
 
 
 def _for_a_check(db: Session, user: User, prefs: Preferences) -> list[JobPosting]:
@@ -159,8 +159,11 @@ def look_for_some(db: Session, user: User, prefs: Preferences, progress: Progres
     for p, f in zip(picked, found, strict=True):
         _note(p, f)
         if f and put_in(p, f.said):
-            p.ai_basis = None  # the AI reads it again when its turn comes (matching._worth_more); until then its review counts
             better.append(p)
+            if worth_keeping(p.ai_score, prefs):
+                p.ai_basis = None  # the AI reads it again when its turn comes (matching._worth_more); until then its review counts
+            else:
+                forget_review(p)
     if better:
         score(db, user, prefs, better)
     return {"read": len(picked), "found": sum(f is not None for f in found), "gone": sum(f is not None and f.gone for f in found)}
