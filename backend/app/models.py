@@ -315,6 +315,9 @@ class JobPosting(Base):
     twin_source: Mapped[str | None] = mapped_column(String(300))
     twin_url: Mapped[str | None] = mapped_column(String(1000))
     page_read_at: Mapped[datetime | None]  # when a page that only lists the job was read for the way there (services/originals.py)
+    # How many companies that page's site shows this very text for, from 3 up: it's made from a template, and there may be no
+    # opening behind it (same.mark_templates). None for any other.
+    same_text: Mapped[int | None] = mapped_column(SmallInteger)
     # The other sources that list this same job (by link, or company + title + place), e.g. ["jsearch",
     # "alert:linkedin"]. `source` stays the first one that found it.
     also_on: Mapped[list | None]

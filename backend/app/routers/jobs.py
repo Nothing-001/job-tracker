@@ -36,19 +36,23 @@ class PostingPage(BaseModel):
     waiting: int
     reviewed_below: int
     hidden: dict[str, int]
+    pays_less: int
+    by_estimate: int
 
 
 @router.get("", response_model=PostingPage)
 def list_postings(db: Db, user: Me, status: str = "new", q: str | None = None, origin: listing.Origin | None = None,
-                  sort: listing.Sort = "match", min_score: float | Literal["yours"] = 0, group: listing.Group = "matches",
-                  offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=500)] = 50):
+                  sort: listing.Sort = "match", min_score: float | Literal["yours"] = 0, min_pay: Annotated[float, Query(ge=0)] = 0,
+                  group: listing.Group = "matches", offset: Annotated[int, Query(ge=0)] = 0,
+                  limit: Annotated[int, Query(ge=1, le=500)] = 50):
     prefs = preferences_of(db, user)
     least = prefs.min_score if min_score == "yours" else min_score
-    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=least, group=group,
+    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=least, min_pay=min_pay, group=group,
                            origin=origin, sort=sort, offset=offset, limit=limit)
     copies = same.copies_of(db, [p for p, _ in page.rows])
     return PostingPage(items=[posting_out(p, prefs, preview=True, copies=copies[p.id]) for p, _ in page.rows], total=page.total,
-                       counts=page.counts, waiting=page.waiting, reviewed_below=page.reviewed_below, hidden=page.hidden)
+                       counts=page.counts, waiting=page.waiting, reviewed_below=page.reviewed_below, hidden=page.hidden,
+                       pays_less=page.pays_less, by_estimate=page.by_estimate)
 
 
 def _job(db: Db, user: Me, posting_id: int) -> JobPosting:

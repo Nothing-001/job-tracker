@@ -47,9 +47,9 @@ _UNREADABLE = (DiscoveryError, httpx.HTTPError, httpx.InvalidURL, *S.BAD_DATA)
 
 def can_look(p: JobPosting) -> bool:
     """Whether a job's link leads to a page that only lists it, the company's own posting isn't known, and that page may be read
-    to find the way there. One that led nowhere isn't read again the same day."""
+    to find the way there. One that led nowhere isn't read again the same day, and one made from a template leads nowhere."""
     host = listed_on(p)
-    if host is None or p.twin_url or p.closed_at or never_read(host):
+    if host is None or p.twin_url or p.closed_at or p.same_text or never_read(host):
         return False
     return p.page_read_at is None or utcnow() - p.page_read_at > READ_AGAIN
 

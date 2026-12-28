@@ -78,15 +78,22 @@ class _AnchorExtractor(HTMLParser):
             self._open = [href, "", "", " ".join(self._before.split())[-80:]] if href.startswith(("http://", "https://")) else None
             if self._open:
                 self.anchors.append(self._open)
-        elif tag in _BLOCK and self.anchors and self._open is None and len(self.anchors[-1][2]) < 300:
-            self.anchors[-1][2] += "\n"
+        elif tag in _BLOCK:
+            self._new_line()
 
     def handle_endtag(self, tag):
         if tag in _SKIP and self._skip:
             self._skip -= 1
         elif tag == "a":
             self._open = None
-        elif tag in _BLOCK and self.anchors and self._open is None and len(self.anchors[-1][2]) < 300:
+        elif tag in _BLOCK:
+            self._new_line()
+
+    def _new_line(self) -> None:
+        """What comes next is on a line of its own, in a link as well as after one."""
+        if self._open is not None:
+            self._open[1] += "\n"
+        elif self.anchors and len(self.anchors[-1][2]) < 300:
             self.anchors[-1][2] += "\n"
 
     def handle_data(self, data):
@@ -94,7 +101,7 @@ class _AnchorExtractor(HTMLParser):
             return
         self._before = (self._before + data)[-300:]
         if self._open is not None:
-            self._open[1] += data
+            self._open[1] += re.sub(r"\s+", " ", data)  # where the HTML itself breaks a line, the page doesn't
         elif self.anchors and len(self.anchors[-1][2]) < 300:
             self.anchors[-1][2] += data
 
@@ -110,17 +117,16 @@ def _anchors(html: str | None) -> list[list[str]]:
 
 
 def html_anchors(html: str | None) -> list[tuple[str, str, str]]:
-    """(href, link text, text that follows the link) for each http(s) link, in document order."""
-    out = []
-    for href, text, tail, _ in _anchors(html):
-        lines = [" ".join(ln.split()) for ln in tail.splitlines()]
-        out.append((href, " ".join(text.split()), "\n".join(ln for ln in lines if ln)))
-    return out
+    """(href, link text, text that follows the link) for each http(s) link, in document order, both with their lines."""
+    def lines(s: str) -> str:
+        return "\n".join(line for ln in s.splitlines() if (line := " ".join(ln.split())))
+    return [(href, lines(text), lines(tail)) for href, text, tail, _ in _anchors(html)]
 
 
 def html_links(html: str | None) -> list[tuple[str, str, str]]:
-    """(href, link text, the words before the link) for each http(s) link, in document order."""
-    return [(href, " ".join(text.split()), before) for href, text, _, before in _anchors(html)]
+    """(href, link text, the words before the link) for each http(s) link, in document order. The text has no lines: what stands in
+    two blocks of a link runs on, which the rules that read it were measured with (job_pages.way_to_posting)."""
+    return [(href, " ".join(text.replace("\n", "").split()), before) for href, text, _, before in _anchors(html)]
 
 
 def strip_tags(s: str | None) -> str:

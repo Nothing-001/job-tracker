@@ -7,7 +7,7 @@ const LISTING = 'https://jobsforfreshers.example/acme-off-campus-drive/'
 const OWN = 'https://careers.acme.example/job/ACME2016168'
 
 /** The first job in Discover, as if Google had found it on a job blog; what opening it finds is `found`. */
-async function listedJob(page: Page, found: object) {
+async function listedJob(page: Page, found: object, more: object = {}) {
   await page.addInitScript(() => {
     window.open = (url) => {
       document.documentElement.dataset.opened = String(url)
@@ -18,7 +18,7 @@ async function listedJob(page: Page, found: object) {
   let job = {}
   await page.route('**/api/jobs?**', async (route) => {
     const list = await (await route.fetch()).json()
-    job = { ...list.items[0], company: 'Acme', url: LISTING, listed_on: 'jobsforfreshers.example', can_find_own: true, twin_url: null, said_gone: false }
+    job = { ...list.items[0], company: 'Acme', url: LISTING, listed_on: 'jobsforfreshers.example', can_find_own: true, twin_url: null, said_gone: false, ...more }
     await route.fulfill({ json: { ...list, items: [job, ...list.items.slice(1)] } })
   })
   await page.route('**/api/jobs/*/original', (route) => route.fulfill({ json: { ...job, can_find_own: false, twin_url: OWN, ...found } }))
@@ -37,6 +37,12 @@ test("a job found on a page that only lists it opens the company's own, once you
   await expect(job).toContainText('What the company itself says.')
   await job.getByRole('button', { name: 'Open', exact: true }).click()
   expect(await opened()).toBe(OWN)
+})
+
+test('a listing that a site made from a template says so', async ({ page }) => {
+  await listedJob(page, {}, { same_text: 7, can_find_own: false })
+  await expect(page.locator('.posting').first().getByText('Same text for 7 companies')).toHaveAttribute('title', /^jobsforfreshers\.example shows this same text/)
+  await expect(page.locator('.posting').nth(1).getByText('Same text for')).toHaveCount(0)
 })
 
 test('a job that is gone from its own site says so, and can be closed right there', async ({ page }) => {

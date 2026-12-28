@@ -101,7 +101,7 @@ is now also looked up on Recruitee, Breezy and Rippling.
 ## Job blogs (28 December)
 
 Google finds many jobs on blogs that only list them. A check reads a few such pages by itself to find the company's own posting, on
-ten blogs whose terms and robots.txt don't forbid it (`MAY_READ` in `backend/app/blocked_sites.py`).
+nine blogs whose terms and robots.txt don't forbid it (`MAY_READ` in `backend/app/blocked_sites.py`).
 
 ## The unified job store
 

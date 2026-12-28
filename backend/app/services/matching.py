@@ -21,7 +21,7 @@ from ..llm import LLM, MAIN_PROVIDERS, LLMError
 from ..models import Application, JobPosting, ResumeVersion, User
 from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
-from .filters import canon_place, city_match, last_day, outside_cities, posting_visible, wants_all_india
+from .filters import canon_place, city_match, last_day, listed_on, outside_cities, posting_visible, wants_all_india
 from .fit import graduates, in_words, is_internship, over_level, stated_years, takes, years_named
 from .pay import surely_at_most
 from .sources import RawPosting, describable
@@ -125,11 +125,12 @@ def promising(prefs: Preferences) -> Callable[[RawPosting], tuple]:
 
 # ------------------------------------------------------------------ the score shown
 def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
-    """Why a job isn't one for you, whatever the AI or your keywords say: its last day to apply has passed, it asks for more
-    experience than your level, or for people who graduate in other years than you do (Your details), or it's certain to pay
-    less than you'd accept. An estimate
-    never counts, and an internship's stipend isn't a year's pay. None for the rest. Worked out when it's used, so a change to
-    your settings counts at once."""
+    """Why a job isn't one for you, whatever the AI or your keywords say: there may be no opening behind it (same.mark_templates),
+    its last day to apply has passed, it asks for more experience than your level, or for people who graduate in other years
+    than you do (Your details), or it's certain to pay less than you'd accept. An estimate never counts, and an internship's
+    stipend isn't a year's pay. None for the rest. Worked out when it's used, so a change to your settings counts at once."""
+    if p.same_text:
+        return f"Made from a template: {listed_on(p)} has the same text for {p.same_text} companies"
     if (day := last_day(p)) and day < date.today():
         return f"Applications closed on {in_words(day)}"
     if over_level(years := stated_years(p.description), prefs.level):
@@ -142,7 +143,8 @@ def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
 
 
 # How a reason of not_for_you starts, and the words with which the AI says the same.
-_SAYS_SO = {"Applications": r"deadline|\bclos(?:ed|ing)\b", "Asks": r"\byears?\b|\byrs?\b", "Pays": r"\bpay|salary|stipend|\bctc\b|lakh|\blpa\b"}
+_SAYS_SO = {"Applications": r"deadline|\bclos(?:ed|ing)\b", "Asks": r"\byears?\b|\byrs?\b", "Pays": r"\bpay|salary|stipend|\bctc\b|lakh|\blpa\b",
+            "Made": r"\btemplate\b"}
 
 
 def _named_first(why: str, gaps: list) -> list:

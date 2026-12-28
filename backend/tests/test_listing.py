@@ -76,6 +76,26 @@ def test_jobs_below_your_minimum_are_counted_and_listed_apart(client, me, db):
         assert client.get(f"/api/overview/{name}", headers=me).json()[number] == page["total"]
 
 
+def test_a_minimum_pay_leaves_out_what_pays_less_and_says_how_many(client, me, db):
+    """By the top of a job's range. A job whose pay isn't known stays, and so does an internship: a stipend isn't a year's pay."""
+    def pay(lo, hi, source="posting", **kw):
+        return {"min": lo, "max": hi, "currency": "INR", "period": "year", "source": source, "confidence": "high", "note": "", **kw}
+
+    unknown, foreign, estimated, called_so, stated, wide, intern, low = db.scalars(select(JobPosting).order_by(JobPosting.id).limit(8)).all()
+    unknown.pay, foreign.pay = None, pay(5, 9, currency="XYZ")
+    estimated.pay, called_so.pay = pay(400_000, 800_000, "ai", confidence="low"), pay(400_000, 800_000, confidence="medium")
+    stated.pay, wide.pay = pay(700_000, 800_000), pay(500_000, 900_000)
+    intern.title, intern.pay = "Software Engineer Intern", pay(20_000, 25_000, period="month")
+    low.pay, low.keyword_score = pay(300_000, 300_000, "ai", confidence="low"), 10
+    db.commit()
+    page, everything = _page(client, me, min_score=50, min_pay=9, limit=500), _page(client, me, min_score=50, limit=500)
+    gone = {p["id"] for p in everything["items"]} - {p["id"] for p in page["items"]}
+    assert gone == {estimated.id, called_so.id, stated.id} and page["total"] == everything["total"] - 3
+    assert (page["pays_less"], page["by_estimate"]) == (3, 2) and (everything["pays_less"], everything["by_estimate"]) == (0, 0)
+    assert page["waiting"] == everything["waiting"] - 1  # the one below your minimum score
+    assert page["counts"] == everything["counts"] and page["hidden"] == everything["hidden"]
+
+
 def test_where_from_filters_the_list_and_leaves_the_counts(client, me):
     counts = _page(client, me)["counts"]
     assert counts == {"all": JOBS, "company": 77, "alerts": 77, "boards": 76}
@@ -90,7 +110,7 @@ def test_a_search_narrows_all_of_it(client, me):
     assert _page(client, me, q="   ")["total"] == JOBS  # only spaces: no search
 
 
-@pytest.mark.parametrize("bad", [{"limit": 0}, {"limit": 501}, {"offset": -1}, {"sort": "random"}, {"group": "x"}, {"origin": "x"}])
+@pytest.mark.parametrize("bad", [{"limit": 0}, {"limit": 501}, {"offset": -1}, {"sort": "random"}, {"group": "x"}, {"origin": "x"}, {"min_pay": -1}])
 def test_a_page_that_makes_no_sense_is_refused(client, me, bad):
     assert client.get("/api/jobs", params=bad, headers=me).status_code == 422
 

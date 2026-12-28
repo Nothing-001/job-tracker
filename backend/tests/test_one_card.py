@@ -8,6 +8,7 @@ import pytest
 from app.models import JobPosting, User, utcnow
 from app.services import discovery, same
 from app.services.fetching import SourceResult
+from app.services.matching import ai_verdict, display_score, not_for_you
 from app.services.postings import PostingIndex, add_postings
 from app.services.sources import RawPosting
 from app.user_settings import Preferences, preferences_of
@@ -70,6 +71,11 @@ def _is_same(a: JobPosting, b: JobPosting) -> bool:
     (job("AI/Machine Learning Engineer", "SMC Corporation India", "Tamil Nadu", text=ADVERT),
      job("AI/Machine Learning Engineer", "Smc corporation India pvt ltd", "Chennai, Tamil Nadu", text=ADVERT)),
     (job("SDE II", "Acme"), job("Software Development Engineer 2", "Acme Technologies Pvt. Ltd.", "Remote (India)")),
+    # the company's name in full, as a part of the title: 2nd and 4th on the list of 28 Dec
+    (job("Software Developer, 2027 Leadership Development Program, ION Group, India", "Ion", "Noida; Mumbai; Pune", "lever:ion",
+         "https://jobs.lever.co/ion/6f66cbb4-c882-4234-b84e-68baea56e1ea", text=ADVERT),
+     job("Software Developer, 2027 Leadership Development Program", "ION Group", "Noida, Uttar Pradesh (+2 others)")),
+    (job("Data Engineer at Acme Pvt. Ltd.", text=ADVERT), job("Data Engineer (Acme Group)", text=ADVERT)),
     # a place that isn't a city the app knows, and a state that the city is in
     (job("Software Engineer", location="Nashik, Maharashtra"), job("Software Engineer", location="Nashik Maharashtra")),
     (job("Software Engineer", location="Tamil Nadu"), job("Software Engineer", location="Chennai, Tamil Nadu")),
@@ -87,6 +93,10 @@ def test_one_job_on_two_sites(a, b):
     (job("Software Engineer II", text=ADVERT), job("Software Engineer III", text=ADVERT)),
     (job("Graduate Engineer Trainee 2026", text=ADVERT), job("Graduate Engineer Trainee 2027", text=ADVERT)),
     (job("Software Engineer", text=ADVERT), job("Software Engineer 2027", text=ADVERT)),
+    # a department after the company's name, and a manager of a group
+    (job("Intern, Acme HR", text=ADVERT), job("Intern, Acme", text=ADVERT)),
+    (job("Software Engineer - Siemens Technology", "Siemens", text=ADVERT), job("Software Engineer", "Siemens", text=ADVERT)),
+    (job("Acme Group Product Manager", text=ADVERT), job("Product Manager, Acme", text=ADVERT)),
     # another company, whose advert is made from the same mould or whose name begins the same
     (job("Machine Learning Engineer", "GirnarSoft", text=ADVERT), job("Machine Learning Engineer", "Testbook", text=ADVERT)),
     (job("Software Engineer", "Siemens"), job("Software Engineer", "Siemens Energy")),
@@ -339,6 +349,57 @@ def test_only_jobs_you_did_not_have_are_news(db, me, stored):
 
 
 # ------------------------------------------------------------------ in a check, an alert email and an import
+# ------------------------------------------------------------------ one text for many companies
+def _with_one_text(stored, *companies, site="https://all-jobs.example/{}", text=ADVERT, says="{0} is hiring for its {0} team.", **kw) -> list[JobPosting]:
+    return [stored(company=c, url=site.format(i), text=f"{says.format(c)} {text}", **kw) for i, c in enumerate(companies)]
+
+
+def test_a_site_with_one_text_for_three_companies_made_it_from_a_template(db, me, stored):
+    made = _with_one_text(stored, "PhonePe", "Testbook", "GirnarSoft", ai_score=83, ai_gaps=["No REST API"])
+    own = stored(company="Thoughtworks", url="https://all-jobs.example/9", text=_words("own"), ai_score=76)
+    _put_together(db, me)
+    assert [p.same_text for p in (*made, own)] == [3, 3, 3, None]
+    why, prefs = "Made from a template: all-jobs.example has the same text for 3 companies", Preferences()
+    assert not_for_you(made[0], prefs) == why and ai_verdict(made[0], prefs) == (35, [why, "No REST API"])
+    assert [display_score(p, prefs) for p in (made[0], own)] == [35, 76]
+
+
+@pytest.mark.parametrize("listings", [
+    {"companies": ("PhonePe", "Testbook")},  # one hires through the other, say
+    {"companies": ("Siemens", "Siemens Energy", "Siemens EDA")},  # one company, as far as its name tells
+    {"says": "Our client is hiring."},  # recruiters with one client's advert, which names none of them
+    {"site": "https://jobs{}.example/1"},  # each on a site of its own
+    {"text": _words("short", 60)},  # too little to go by
+    # a placement cell writes all of its emails alike, and a company's own list is taken at its word
+    {"site": "https://app.joinsuperset.com/students/jobprofiles/{}", "source": "alert:email"}, {"source": "lever:acme"},
+], ids=["two", "related", "recruiters", "sites", "short", "emails", "own"])
+def test_what_is_not_a_template(db, me, stored, listings):
+    made = _with_one_text(stored, *listings.pop("companies", ("PhonePe", "Testbook", "GirnarSoft")), **listings)
+    _put_together(db, me)
+    assert {p.same_text for p in made} == {None}
+
+
+def test_a_template_stands_for_no_real_job(db, me, stored):
+    real = stored(company="PhonePe", ai_score=60, url="https://other-jobs.example/1")
+    first, second = _with_one_text(stored, "PhonePe", "Testbook")
+    _put_together(db, me)
+    assert (real.status, real.same_as) == ("copy", first.id)  # nothing tells yet
+    third = stored(company="GirnarSoft", url="https://all-jobs.example/3", text=f"GirnarSoft is hiring. {ADVERT}")
+    _put_together(db, me)
+    assert (real.status, real.same_as, real.same_text) == ("new", None, None) and first.status == "new"
+    assert {p.same_text for p in (first, second, third)} == {3}
+
+
+def test_which_are_templates_is_worked_out_anew_and_by_the_expired_ones_too(db, me, stored):
+    made = _with_one_text(stored, "PhonePe", "Testbook", "GirnarSoft")
+    made[2].status = "expired"
+    _put_together(db, me)
+    assert {p.same_text for p in made} == {3}
+    made[1].description = _words("own")
+    _put_together(db, me)
+    assert {p.same_text for p in made} == {None}
+
+
 def _raw(source="serpapi", title="Software Engineer (Campus Hire)", location="Noida, Uttar Pradesh", url="https://blog.example/1", text=None):
     return RawPosting(source, title, "Acme", location, url=url, description=text)
 
