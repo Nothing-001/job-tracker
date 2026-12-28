@@ -87,10 +87,9 @@ def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex,
             if why:
                 res.drop(why)
                 continue
-            key = postings.dedupe_key(raw.company, raw.title, raw.location, raw.url)
+            key = postings.key_of(raw)
             if ix.known(raw, key):
-                ix.seen_again(db, raw, key)
-                pid = ix.find(raw, key)
+                pid = ix.seen_again(db, raw, key)
                 if pid in ix.undescribed and (raw.details or raw.description):
                     missing.setdefault(pid, raw)
                 continue
@@ -111,7 +110,7 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
         if not location_ok(raw.location, prefs, raw.india_checked):
             res.drop("location")  # the details call showed it's somewhere else
             continue
-        key = postings.dedupe_key(raw.company, raw.title, raw.location, raw.url)
+        key = postings.key_of(raw)
         if ix.find(raw, key) is not None:  # its full location made it match a stored job
             ix.seen_again(db, raw, key)
             continue

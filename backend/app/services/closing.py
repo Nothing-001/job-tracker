@@ -7,8 +7,9 @@ independent signals agree.
 - Full listings with no lookup (Ashby, Workable): missing from three listings in a row.
 - Sites the app searches (Workday, Oracle, Eightfold, SmartRecruiters), whose results can leave an open job out:
   missing from two listings, then "not found" from two lookups on different checks.
-- Jobs looked up on their own, whatever any listing shows: ones you imported from a link (on a site the app reads,
-  or any other careers page that states its jobs' details the way Google for Jobs reads them) and Himalayas'
+- Jobs looked up on their own, whatever any listing shows: ones you imported from a link, or that Google lists by the
+  company's own page (on a site the app reads, or any other careers page that states its jobs' details the way Google
+  for Jobs reads them), and Himalayas'
   remote jobs, whose search results change daily: two "not found" lookups on different checks.
 
 A site that can't be read (it failed, was cut short, or listed suspiciously little) shows nothing missing, but its
@@ -44,6 +45,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import utcnow
 from ..config import get_settings
+from ..job_pages import takes_applications
 from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences, preferences_of
@@ -149,11 +151,16 @@ def _twin(p: JobPosting, raws: list[RawPosting]) -> RawPosting | None:
     return same[0] if len(same) == 1 else None
 
 
+def _by_link(p: JobPosting) -> bool:
+    """Known by its link: a job you imported, or one that a search found on the company's own site."""
+    return p.source == "manual" or (origin_of(p.source) == "boards" and takes_applications(p.url, p.company))
+
+
 def where_to_ask(p: JobPosting) -> tuple[str, str | None, str | None] | None:
-    """Where a job's state is read: its twin, the site an imported link is on, or its own source."""
+    """Where a job's state is read: its twin, the site its link is on, or its own source."""
     if p.twin_url and p.twin_source:
         return p.twin_source, p.twin_url, None
-    if p.source == "manual":
+    if _by_link(p):
         host = (urlsplit(p.url or "").hostname or "").lower()
         if not host or never_read(host):
             return None
@@ -306,7 +313,7 @@ def _judge(p: JobPosting, ask: _Ask, seen: _Listed, now: datetime) -> _Ask | Lit
         return ask if kind in CHECKS and due else None
     elsewhere = ask.src not in seen.keys and ask.src not in seen.attempted
     # Its twin can be on a site that isn't one of yours: found through a page that lists the job (originals.py).
-    on_its_own = p.source == "manual" or kind in LOOKUP_ONLY or (elsewhere and p.twin_url is not None)
+    on_its_own = _by_link(p) or kind in LOOKUP_ONLY or (elsewhere and p.twin_url is not None)
     if elsewhere and not on_its_own:
         return None  # not one of this check's sources any more
     missing = seen.shows_missing(ask.src)

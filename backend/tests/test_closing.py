@@ -78,6 +78,16 @@ def test_a_full_board_closes_a_job_only_when_its_own_page_agrees(db, user):
     assert r["reopened"] == 1 and p.closed_at is None and p.missed == 0  # listed again: back
 
 
+def test_a_job_google_lists_by_the_company_s_own_page_is_looked_up_there(db, user):
+    """Google's searches aren't a site that could be asked. Its link can be."""
+    p = _posting(db, user, "serpapi", WD_URL.format(7))
+    blog = _posting(db, user, "serpapi", "https://blog.example/acme-firmware-engineer", title="Firmware Engineer 2")
+    ask = Answers(False, False)
+    _run(db, user, lookup=ask, hours=0)
+    r = _run(db, user, lookup=ask, hours=24)
+    assert set(ask.asked) == {p.url} and r["closed"] == 1 and p.closed_by == "check" and blog.closed_at is None
+
+
 def test_a_full_board_with_unclear_lookups_closes_after_four_misses(db, user):
     p = _posting(db, user, GH, GH_URL.format(1))
     unclear = Answers()  # always None

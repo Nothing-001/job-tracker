@@ -64,14 +64,20 @@ _NOBODY = re.compile(r"\b(?:confidential|undisclosed|unknown|client of)\b")  # n
 _OTHERS = re.compile(r"\+\s*\d+ others?", re.I)  # Google's "Hyderabad, Telangana (+5 others)"
 _PLACE_LINE = re.compile(r"\blocations?\b[^\n:–|-]{0,25}[:–|-]+\s*([^\n]{0,160})", re.I)  # "Job Location : Hyderabad / Bangalore / Noida"
 _RADANCY = re.compile(r"^/job/[^/]+/[^/]+/\d+/(\d+)")  # /job/city/title/<the company's number>/<the job's>
+_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
 _SAID = re.compile(r"\b(?:job|req(?:uisition)?|posting)\s*(?:id|no|number|code|#)\.?\s*[:#-]?\s*(?:jr|req|r)?[-_]?(\d{5,10})\b", re.I)
 ENOUGH = 80  # runs of words: with fewer, a text is a company's first paragraph, and that's in all of its openings
+
+
+def _numbers(words: str) -> list[str]:
+    """The numbers in part of an address: "R0099945" has one, a code such as "7b352691" or "99727C198A" none."""
+    return [m[1] for word in re.split(r"[^A-Za-z0-9]+", words) if (m := re.fullmatch(r"[A-Za-z]*(\d{5,})[A-Za-z]*", word))]
 
 
 def number_in(url: str | None) -> str | None:
     """The number a company gave an opening, from its posting's address: "2031250" of .../Software-Engineer_2031250-1 (Workday) and of
     .../job/CISCISGLOBAL2031250EXTERNALENGLOBAL (the same job on Cisco's own page)."""
-    path = re.sub(r"/apply/?$", "", urlsplit(url or "").path).rstrip("/")
+    path = _UUID.sub("", re.sub(r"/apply/?$", "", urlsplit(url or "").path)).rstrip("/")
     if radancy := _RADANCY.match(path):
         return radancy[1]
     last = path.rsplit("/", 1)[-1]
@@ -79,7 +85,7 @@ def number_in(url: str | None) -> str | None:
         last = re.sub(r"(?<=\d{4})-\d{1,2}$", "", last.rsplit("_", 1)[-1])  # its own "-1" for the job in another place
         found = [re.sub(r"\D", "", last)]
     else:
-        found = re.findall(r"\d{5,}", last) or re.findall(r"\d{5,}", path)
+        found = _numbers(last) or _numbers(path)
     return (found[0].lstrip("0") or None) if len(found) == 1 else None
 
 
@@ -159,10 +165,11 @@ def _titles_agree(a: Listing, b: Listing) -> bool:
 
 def _places(a: Listing, b: Listing) -> Literal["same", "near", "apart"]:
     """"same": a city both name, or nothing against it. "near": both around Delhi, which Google calls New Delhi, or in a place that
-    isn't a city the app knows ("Tamil Nadu")."""
+    isn't a city the app knows ("Sanand, Gujarat")."""
     if a.anywhere or b.anywhere or a.cities & b.cities:
         return "same"
-    if not a.cities and not b.cities and norm_text(a.p.location) == norm_text(b.p.location):
+    here, there = (set(norm_text(x.p.location).split()) for x in (a, b))
+    if not (a.cities and b.cities) and (here <= there or there <= here):  # "Karnataka" can be any city in it
         return "same"
     if not (a.by_company or b.by_company) and _OTHERS.search(f"{a.p.location} {b.p.location}"):
         return "same"  # but the places Google adds up can be several openings on the company's list
@@ -215,6 +222,7 @@ def _proven(a: Listing, b: Listing) -> bool:
 # ------------------------------------------------------------------ all of them: which belong together
 Job = list[Listing]
 LINGERS = timedelta(days=30)  # how long other sites go on listing a job that is over
+ONE_CHECK = timedelta(hours=1)  # a check notes what's listed some minutes before it closes what isn't
 
 
 def _over(x: Listing) -> bool:
@@ -226,7 +234,7 @@ def _is_news(new: Listing, old: Listing) -> bool:
     p, found, seen = old.p, new.p.fetched_at, last_confirmed(new.p) or new.p.fetched_at
     if not _over(old) or _over(new):
         return False
-    if p.closed_at and new.by_company and seen > p.closed_at:
+    if p.closed_at and p.closed_by != "you" and new.by_company and seen > p.closed_at - ONE_CHECK:
         return True  # the company itself goes on listing it
     if new.card == old.card:
         return False
@@ -293,12 +301,16 @@ _REVIEW = ("ai_score", "ai_by", "ai_basis", "ai_summary", "ai_reasons", "ai_gaps
 
 
 def _take_over(card: JobPosting, x: Listing) -> None:
-    """What a card lacks and another listing of the job has: the way to the company's own posting, a review (a job that had 90
-    mustn't sink because its card wasn't reviewed yet) and the pay you typed. Seen there, the job is up."""
-    p = x.p
-    if x.own and not card.twin_url and not takes_applications(card.url, card.company):
-        card.twin_url, card.twin_from = x.own[:1000], p.id
-        card.twin_source = p.twin_source or (p.source if x.by_company else site_of(x.own))
+    """What a card lacks and another listing of the job has: the company's own posting, which checks can follow, a description, a
+    review (a job that had 90 mustn't sink because its card wasn't reviewed yet) and the pay you typed. Seen there, it's up."""
+    p, taken = x.p, dict(card.taken or {})
+    if origin_of(card.source) != "company":  # that one has a posting of its own, and gets its description from there
+        if x.own and not card.twin_url and (x.by_company or not takes_applications(card.url, card.company)):
+            card.twin_url, taken["twin_url"] = x.own[:1000], p.id
+            card.twin_source = p.twin_source or (p.source if x.by_company else site_of(x.own))
+        if p.description and not card.description:
+            card.description, taken["description"] = p.description, p.id
+        card.taken = taken or None
     if card.ai_score is None and p.ai_score is not None:
         for name in _REVIEW:
             setattr(card, name, getattr(p, name))
@@ -309,8 +321,12 @@ def _take_over(card: JobPosting, x: Listing) -> None:
 
 def _give_back(card: JobPosting, p: JobPosting) -> None:
     """The reverse, so that a card is judged by what it says itself, and keeps nothing of a listing that is another job."""
-    if card.twin_from == p.id:
-        card.twin_url = card.twin_source = card.twin_from = None
+    taken = card.taken or {}
+    if taken.get("twin_url") == p.id:
+        card.twin_url = card.twin_source = None
+    if taken.get("description") == p.id and card.description == p.description:
+        card.description = None
+    card.taken = {name: whose for name, whose in taken.items() if whose != p.id} or None
     if p.ai_score is not None and (card.ai_score, card.ai_summary) == (p.ai_score, p.ai_summary):
         for name in _REVIEW:
             setattr(card, name, [] if name in ("ai_reasons", "ai_gaps") else None)

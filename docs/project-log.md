@@ -38,10 +38,11 @@ Kush: "there are some duplicate job postings too, specially from the google sear
 losing actual different jobs".
 
 - **His list that morning:** 2,075 open jobs, 341 of them from Google, job boards and alerts. 255 pairs with at least one of those looked
-  alike; read one by one, 17 were the same job. Qualcomm's campus jobs stood on it seven times, for four jobs.
-- **Why the old rule missed them** (`postings._reworded`, still there): it wants the same title and works only as a job is stored.
-  Google's sites word a title their own way ("2027 Campus Hire - Engineer, Software" for "2027 Campus Hire_Engineer_SW"), and one says
-  New Delhi and another Bengaluru of a job whose text names four cities.
+  alike; read one by one, about 17 were the same job. Qualcomm's campus jobs took seven rows; now they take four.
+- **What the old rule did** (`postings._reworded`, 26 Dec, gone now): with the same title, it dropped a listing before it was stored. That
+  missed most, because Google's sites word a title their own way ("2027 Campus Hire - Engineer, Software" for "2027 Campus
+  Hire_Engineer_SW"), and one says New Delhi and another Bengaluru of a job whose text names four cities. And it lost real jobs: of
+  the 7 listings on his list it would have dropped, 2 were another opening (Cisco's 2031250 and Barclays' "Software Engineer AI").
 - **Why the text can't decide:** different openings of one company share up to all of it (Qualcomm .99, Silicon Labs and Adobe 1.0), and
   blogs that write a campus drive up themselves share under .1 with the company's.
 - **Not only Google:** NVIDIA, Micron and PayPal are read from two lists of their own, Workday's and Eightfold's (in case one refuses
@@ -50,10 +51,16 @@ losing actual different jobs".
   together. Four pairs that are, or may be, one job stay apart: Barclays' "Software Engineer AI" (half the text differs), Flight
   Centre and FCM Travel (two names), Fractal's Gen AI data scientist, and two write-ups of Capgemini's Exceller.
 - **Tested on jobs that are different by definition:** two openings on one company's own list. Of 26,394 such pairs none was called the
-  same. A made-up blog page about one of 1,869 openings, with and without the company's text, went to the right card 3,572 times of
-  3,738, stayed alone 165 times and was wrong once: that opening had closed, and an open one has the same name. About an opening
-  the app doesn't have, it landed on another of the same name 50 (with the text) or 88 times (without) of 1,869: NVIDIA lists "GPU Core Pipeline IP Verification Engineer" twice.
+  same. A made-up blog page about one of 1,869 openings, with and without the company's text, went to the right card 3,568 times of
+  3,738 and stayed alone the other 170 times. About an opening the app doesn't have, it landed on another of the same name 90
+  times of 1,869 (52 with the text, but a check gives a blog's row the company's opening of that title and city before the text is
+  looked at: `closing._twin`). NVIDIA, for one, lists "GPU Core Pipeline IP Verification Engineer" twice.
+- **Nothing is dropped:** with all 335 open jobs from Google, boards and alerts taken off a copy, one check that found them again stored
+  334, 13 of them on another's card. The last is in San Francisco.
 - **Three checks in a row** on a copy, in which every site listed the same again: nothing new, and no card changed after the first.
+- **A review found two ways a job could still vanish**, which none of the measurements went through: that old rule, and a job that a
+  company's second list still has, behind the closed one of its first list. Both are tests now.
+- **Google's jobs that link straight to the company** (26 of 226) were never looked up, because a search can't be asked. Their link can.
 - **Found on the way:** a job that had expired stayed hidden when its site listed it again (Gartner's Business Analyst, 27 Dec).
 - **"Why does some of it work only on localhost?"** Only **Fill application** does, because its window opens on the laptop; the API docs
   and sign-ups are closed through the link on purpose. The README still said so of connecting Gmail, which has worked

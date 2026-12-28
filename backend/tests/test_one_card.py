@@ -8,7 +8,7 @@ import pytest
 from app.models import JobPosting, User, utcnow
 from app.services import discovery, same
 from app.services.fetching import SourceResult
-from app.services.postings import PostingIndex, add_postings, dedupe_key
+from app.services.postings import PostingIndex, add_postings
 from app.services.sources import RawPosting
 from app.user_settings import Preferences, preferences_of
 
@@ -70,7 +70,9 @@ def _is_same(a: JobPosting, b: JobPosting) -> bool:
     (job("AI/Machine Learning Engineer", "SMC Corporation India", "Tamil Nadu", text=ADVERT),
      job("AI/Machine Learning Engineer", "Smc corporation India pvt ltd", "Chennai, Tamil Nadu", text=ADVERT)),
     (job("SDE II", "Acme"), job("Software Development Engineer 2", "Acme Technologies Pvt. Ltd.", "Remote (India)")),
-    (job("Software Engineer", location="Nashik, Maharashtra"), job("Software Engineer", location="Nashik Maharashtra")),  # not a city it knows
+    # a place that isn't a city the app knows, and a state that the city is in
+    (job("Software Engineer", location="Nashik, Maharashtra"), job("Software Engineer", location="Nashik Maharashtra")),
+    (job("Software Engineer", location="Tamil Nadu"), job("Software Engineer", location="Chennai, Tamil Nadu")),
 ], ids=lambda p: p.title[:28])
 def test_one_job_on_two_sites(a, b):
     assert _is_same(a, b)
@@ -105,7 +107,7 @@ def test_one_job_on_two_sites(a, b):
     (job("Software Engineer", location="Bengaluru, India", source="workday:acme.wd5/External", url=WD + "Software-Engineer_R100200"),
      job("Software Engineer", location="Noida, Uttar Pradesh (+3 others)")),
     # a place the app doesn't know is a place all the same: only the text could tell
-    (job("Software Engineer", location="Tamil Nadu"), job("Software Engineer", location="Chennai, Tamil Nadu")),
+    (job("Software Engineer", location="Sanand, Gujarat"), job("Software Engineer", location="Savli, Gujarat")),
     (job("Careers at Acme"), job("Careers at Acme")),  # a title that says nothing
 ], ids=lambda p: p.title[:28])
 def test_two_jobs_that_look_alike(a, b):
@@ -119,7 +121,11 @@ def test_two_jobs_that_look_alike(a, b):
     ("https://careers.cisco.com/global/en/job/CISCISGLOBAL2031250EXTERNALENGLOBAL/Software-Engineer", "2031250"),
     ("https://acme.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/job/352432/apply", "352432"),
     ("https://search.jobs.barclays/job/pune/software-engineer-ai/13015/103767320992", "103767320992"),  # not 13015, which is Barclays
-    ("https://jobs.sw.siemens.com/noida-ind/aiml-engineer-lmts/098DF65CFDFB4146A22D1F50DC36EA57/job/", None),
+    ("https://jobs.sw.siemens.com/noida-ind/aiml-engineer-lmts/098DF65CFDFB4146A22D1F50DC36EA57/job/", None),  # a code isn't a number
+    ("https://jobs.lever.co/acme/7b352691-118c-47ff-a4d2-14fe1b33617d", None),
+    ("https://jobs.ashbyhq.com/acme/12345678-1234-4234-a234-123456789012/application", None),
+    ("https://apply.workable.com/j/99727C198A", None),
+    ("https://boards.greenhouse.io/acme/jobs/4738006006", "4738006006"),
     (None, None),
 ])
 def test_the_number_in_a_posting_s_address(url, number):
@@ -210,6 +216,21 @@ def test_what_you_decided_on_stays_the_card_and_leads_to_the_company(db, me, sto
     assert (yours.twin_url, yours.twin_source) == (own.url, own.source)  # so that Open, form filling and checks follow it
     assert (yours.ai_score, yours.ai_summary, yours.pay) == (81, "Fits", {"source": "you", "min": 9})
     assert yours.seen_at == own.fetched_at  # found there, it was still up
+
+
+def test_a_job_a_search_found_at_the_company_is_followed_on_its_list(db, me, stored):
+    yours, own = stored(status="saved", url="https://careers.acme.com/job/R100200"), stored(**_own(100200))
+    _put_together(db, me)
+    assert own.same_as == yours.id and (yours.twin_url, yours.twin_source) == (own.url, own.source)
+
+
+def test_a_saved_job_has_the_text_of_another_listing_only_while_it_is_one(db, me, stored):
+    alert, board = stored(source="alert:linkedin", status="saved"), stored(text=ADVERT)
+    for _ in range(2):
+        _put_together(db, me)
+        assert alert.description == ADVERT
+    same.set_apart(db, board)
+    assert alert.description is None and board.description == ADVERT
 
 
 def test_two_you_decided_on_are_both_kept(db, me, stored):
@@ -360,6 +381,26 @@ def test_a_check_brings_one_job_that_two_sites_list(client, h, db, account, monk
     assert _new(client, h)[0]["unverified_days"] == 0 and db.query(JobPosting).count() == 2
 
 
+@pytest.mark.parametrize("when", ["in the same check", "before"])
+def test_a_job_that_one_of_the_company_s_two_lists_dropped_stays(client, h, db, account, monkeypatch, when):
+    one, two = _raw(GH, url=OWN, text=ADVERT), _raw("lever:acme", location="Noida", url="https://jobs.lever.co/acme/7b352691-118c-47ff-a4d2-14fe1b33617d", text=ADVERT)
+    assert _check(db, account, monkeypatch, one, two).added == 1
+    card = db.query(JobPosting).filter_by(url=OWN).one()
+
+    def close(*_a, at=utcnow(), **_k):
+        card.closed_at, card.closed_by = at, "check"
+        return {}
+
+    if when == "before":
+        close(at=utcnow() - timedelta(days=1))
+        db.query(JobPosting).filter_by(status="copy").update({"seen_at": utcnow() - timedelta(days=2)})
+        db.commit()
+    monkeypatch.setattr(discovery.closing, "track", close if when == "in the same check" else lambda *a, **k: {})
+    db.expire_all()
+    _check(db, account, monkeypatch, two)
+    assert [p["url"] for p in _new(client, h)] == [two.url]
+
+
 def test_a_listing_can_be_set_apart(client, h, db, account, monkeypatch):
     _check(db, account, monkeypatch, _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer"))
     [card] = _new(client, h)
@@ -413,10 +454,7 @@ def test_an_alert_email_about_a_job_you_have_brings_nothing_new(db, account):
     assert add_postings(db, account, [alert], prefs) == []
     [copy] = same.copies_of(db, [have])[have.id]
     assert copy.source == "alert:linkedin"
-    # Found again, by its link or under a slightly other place, it's the card that is found.
-    ix = PostingIndex.load(db, account)
-    for raw in (alert, _raw(title="Campus Hire_SW Engineer", location="India", url="https://b.example/2")):
-        assert ix.find(raw, dedupe_key(raw.company, raw.title, raw.location, raw.url)) == have.id
+    assert PostingIndex.load(db, account).find(alert) == have.id  # found again, it's the job that is found
 
 
 def test_importing_the_link_of_another_listing_gives_the_job_s_card(client, h, db, account, monkeypatch):
