@@ -2,14 +2,14 @@
 
 A job's link rarely opens its form. The helper goes there the way you would: past a cookie notice (it says no), through the
 page of a site that only lists the job to the company's own, on through Apply and Workday's Apply Manually, into another tab
-if one opens (way.py says what's next). It fills the application and nothing else (forms.py), each step as you reach it, and
-never a field you've cleared.
+if one opens (way.py says what's next). It fills the application, the form that makes you an account for it, and nothing else
+(forms.py): each step as you reach it, never a field you've cleared, and never a password.
 
 It types only where it's known whose page that is: the company's own, one that the company's page leads to, or the link you gave.
 Anybody can make a Google form, or a page with a form on it. When only a listing leads to one, it asks you first.
 
-Where it can't or may not go on, it says so, in the window and on the application's page, and waits for you: at a sign-in, at a
-check whether you're a person, on a site whose terms forbid automated tools, or where no button is clearly this job's. Once
+Where it can't or may not go on, it says so, in the window and on the application's page, and waits for you: at a sign-in, at the
+password of a new account, at a check whether you're a person, on a site whose terms forbid automated tools, or where no button is clearly this job's. Once
 you've taken that step it goes on by itself.
 
 It never presses Next, Continue or Submit; hands.py sees to that. The browser stays open for you to review and submit; closing it
@@ -62,6 +62,7 @@ class _Tab:
     planned: str = ""  # the step it saw on its last look: it's taken when it's still the one on the next
     applied: bool = False  # it's past the Apply button
     before: set[tuple] = field(default_factory=set)  # the fields that showed before that, and where: its search, its job alerts
+    joining: bool = False  # it has filled in this page's form for a new account
     declined: int = 0  # cookie notices on this page
     said: set[str] = field(default_factory=set)  # about this page
 
@@ -81,8 +82,8 @@ def _signature(page, f: FieldInfo) -> tuple:
 
 
 def _unpicked(f: FieldInfo) -> bool:
-    """A custom list whose button still shows its placeholder ("Select One")."""
-    return f.tag == "listbox" and bool(PLACEHOLDER_OPTION.match(f.value))
+    """A list that still shows its placeholder ("Select One")."""
+    return f.tag in ("listbox", "select") and bool(PLACEHOLDER_OPTION.match(f.value))
 
 
 class Helper:
@@ -95,6 +96,7 @@ class Helper:
         self.whose = self.company or "the company"
         self.leading = True  # still on the way
         self.handed_over = False  # it has been your turn: you may be anywhere since
+        self.reached = False  # the application is in front of you: from here on it presses nothing
         self.steps = 0
         self.heading_for = ""  # the site the last step leads to
         self.tried: set[str] = set()
@@ -105,18 +107,20 @@ class Helper:
         self.yes = Path(payload["yes_path"]) if payload.get("yes_path") else None  # there once you've said that it's theirs
 
     # -------------------------------------------------------------- telling you
-    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False) -> None:
+    def _tell(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None, asks: bool = False,
+              needs: list[str] | None = None) -> None:
         """Say what it's waiting for, once per page, in the window and to the application's page. Again when something else came in
-        between: a site can check twice. `open_url`: where you can go on without this window. `asks`: it's a question that you
-        answer on the application's page, where the site's own scripts can't press anything."""
+        between: a site can check twice. Only the tab where you go on has a say, not a sign-in that you've left open in another.
+        `open_url`: where you can go on without this window. `asks`: it's a question that you answer on the application's page, where
+        the site's own scripts can't press anything. `needs`: the questions on this page that are yours."""
         tab = self.tabs[id(page)]
-        if title in tab.said and self.result["note"].startswith(title):
+        if self.front != id(page) or (title in tab.said and self.result["note"].startswith(title) and not needs):
             return
         tab.said.add(title)
         self.result.update(ok=True, state=WAITING, note=f"{title} {note}".strip(), asks=asks, url=page.url, open_url=open_url)
         self.save()
         if not blocked_host(host_of(page.url)):
-            hands.say(page, title, note, outline=outline)
+            hands.say(page, title, note, needs, outline)
 
     def _yours(self, page, title: str, note: str = "", outline: list[str] | None = None, open_url: str | None = None) -> None:
         """From here on it's your turn: it leads again once you've reached another page about this job."""
@@ -179,7 +183,7 @@ class Helper:
         tab = self._tab_of(page)
         host = host_of(page.url)
         if blocked_host(host):
-            if self.front == id(page) and not self.result["filled"]:
+            if self.front == id(page) and not self.reached:
                 self._yours(page, f"This leads to {host}, which doesn't allow automated tools.",
                             "Open it in your own browser, not in this window.", open_url=page.url)
             return False
@@ -195,18 +199,20 @@ class Helper:
                        "Answer it yourself: Job Tracker goes on after that. If it keeps asking, apply in your own browser.", open_url=page.url)
             tab.since = time.monotonic()
             return False
-        if forms.is_sign_in(page.url, now, there):
-            self._tell(page, f"Sign in or create your account on {host} yourself.",
-                       "Job Tracker never fills in sign-in pages. Once the application form shows, it fills in each step as it appears.")
-            self.tried.clear()  # the site may send you back to the job, to press Apply again, or to a page of its own
-            self.handed_over = True
-            tab.since = time.monotonic()
-            return False
-        asked = self._application(page, tab, there)
-        if asked and (tab.sure or self._said_yes(page, tab)):
+        asked, join = self._forms_on(page, tab, there)
+        signing_in = forms.is_sign_in(page.url, now, there, asked or join)
+        if asked and not signing_in and (tab.sure or self._said_yes(page, tab)):
             return self._fill(page, tab, asked)
         if self.front != id(page):
             return False
+        if signing_in:
+            new_here = "No account there yet? Open its sign-up form in this window: that's filled in for you, except for the password. " if tab.sure else ""
+            self._tell(page, f"Sign in or create your account on {host} yourself.",
+                       f"Job Tracker never fills in a sign-in. {new_here}Once the application form shows, it fills in each step as it appears.")
+            self._after_the_door(tab)
+            return False
+        if join and (tab.applied or tab.joining or not self.leading or time.monotonic() - tab.since >= PATIENCE / 3):
+            return self._join(page, tab, join)  # on the job's own page, Apply comes first
         if self.leading and self._lead(page, tab, now):
             return True
         if asked and (not self.leading or time.monotonic() - tab.since >= PATIENCE / 3):
@@ -224,8 +230,8 @@ class Helper:
             self.front = id(page)
         if tab.url != page.url:
             tab.sure = self._whose(tab, page.url)
-            tab.url, tab.since, tab.planned, tab.said, tab.declined = page.url, time.monotonic(), "", set(), 0
-            if self.handed_over and not self.result["filled"]:
+            tab.url, tab.since, tab.planned, tab.said, tab.joining, tab.declined = page.url, time.monotonic(), "", set(), False, 0
+            if self.handed_over and not self.reached:
                 self.front, self.leading = id(page), self.steps < MOST_STEPS
             if self.front == id(page):
                 self._note_the_posting(page.url)
@@ -239,20 +245,57 @@ class Helper:
             self.save()
 
     # -------------------------------------------------------------- filling
-    def _application(self, page, tab: _Tab, there: list[FieldInfo]) -> list[FieldInfo]:
-        """The application's fields, of those that weren't there before Apply was pressed."""
+    def _forms_on(self, page, tab: _Tab, there: list[FieldInfo]) -> tuple[list[FieldInfo], list[FieldInfo]]:
+        """The application's fields, and those of a form that makes you an account, of the fields that weren't there before Apply was
+        pressed. An application can do both: where your resume goes in as well, it's all one."""
         new = [f for f in there if _placed(f) not in tab.before]
-        return forms.application(new or there, page.url, takes_applications(page.url, self.company), tab.applied and bool(new))
+        asked = forms.application(new or there, page.url, takes_applications(page.url, self.company), tab.applied and bool(new))
+        join = forms.sign_up(new) if tab.sure else []
+        if join and any(f.type == "file" for f in asked):
+            return asked + [f for f in join if f not in asked], []
+        return ([] if join else asked), join
 
     def _fill(self, page, tab: _Tab, asked: list[FieldInfo]) -> bool:
-        """Fill the application's fields that it hasn't seen yet. Returns whether there were any."""
-        tab.applied, self.leading = True, False
+        """Fill in a part of the application. Returns whether there was something new in it."""
+        tab.applied, self.leading, self.reached = True, False, True
+        done = self._put_in(page, asked)
+        if done is None:
+            return False
+        filled, needs, outline = done
+        self.result["needs_input"] += [n for n in needs if n not in self.result["needs_input"]]
+        self._under_way(FILLED, page)
+        if filled or needs:
+            hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
+                      "It fills each new step of the form as it appears.", needs, outline)
+        return True
+
+    def _join(self, page, tab: _Tab, form: list[FieldInfo]) -> bool:
+        """Fill in the form that makes you an account on their site. The password, the terms and the button are yours. It isn't the
+        application yet, so the way goes on after it, as it does after a sign-in."""
+        tab.joining = True
+        done = self._put_in(page, form)
+        _, needs, outline = done or (0, [], [])
+        self._tell(page, f"Create your account on {host_of(page.url)}.",
+                   "Job Tracker has filled in what it knows. Choose the password, fill in what else is outlined in orange, and press the button "
+                   f"yourself.{'' if self.reached else ' The application comes after that.'}", outline, needs=needs)
+        self._after_the_door(tab)
+        return done is not None
+
+    def _after_the_door(self, tab: _Tab) -> None:
+        """Once you're in, the site may send you back to the job, to press Apply again, or to a page of its own."""
+        self.tried.clear()
+        self.handed_over = True
+        tab.since = time.monotonic()
+
+    def _put_in(self, page, asked: list[FieldInfo]) -> tuple[int, list[str], list[str]] | None:
+        """Fill in the fields it hasn't seen yet. Returns how many, what's left for you, and where on the page that is, or None when
+        there was nothing new."""
         fresh = [f for f in asked if _signature(page, f) not in self.seen]
         if not fresh:
-            return False
+            return None
         self.seen.update(_signature(page, f) for f in fresh)
         hands.decline_cookies(page)
-        # Fields with something in them stay as they are; a custom list still showing "Select One" is empty.
+        # Fields with something in them stay as they are; a list still showing "Select One" is empty.
         fresh = [FieldInfo(**{**f.__dict__, "value": ""}) if _unpicked(f) else f for f in fresh]
         p = self.payload
         plan = plan_fill(fresh, p.get("profile", {}), p.get("answers", []), p.get("resume_pdf"), p.get("cover_letter"))
@@ -261,14 +304,8 @@ class Helper:
         r = self.result
         r["filled"] += filled
         r["actions"] += [{"field": a.label, "key": a.key, "op": a.op} for a in plan.actions if a.label not in failed]
-        r["needs_input"] += [n for n in needs if n not in r["needs_input"]]
         r["left_alone"] += [s for s in plan.sensitive if s not in r["left_alone"]]
-        self._under_way(FILLED, page)
-        if filled or needs:
-            outline = [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
-            hands.say(page, f"Job Tracker filled {filled} field(s) here. Review everything, then continue or submit yourself.",
-                      "It fills each new step of the form as it appears.", needs, outline)
-        return True
+        return filled, needs, [f'[data-jt-idx="{f.idx}"]' for f in fresh if f.label in needs and f.frame == 0]
 
     # -------------------------------------------------------------- finding the way
     def _lead(self, page, tab: _Tab, now: Gist) -> bool:

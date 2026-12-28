@@ -3,6 +3,26 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026, later: a new account on the way to the application
+
+Kush, after a try on a Siemens job: "it is treating some page as sign in page even if it is stating to form an account and for
+that telling me to fill all the details required which is the job of fill application button it can skip out on password which i
+will fill by myself and also submit by myself" (#94).
+
+- **What was wrong:** any page with a password box was taken for a sign-in, and all of it was left to him. Siemens' page is
+  step 1 of 4 of its application: name, phone, address, work, education and resume, with two password boxes in between.
+- **Now each form is judged by itself.** One that wants a resume is the application, passwords or not. One that asks for your
+  name with the password, or for the password twice, makes an account: it's filled in, and the way goes on afterwards. A
+  plain sign-in stays his, and so does a stranger's sign-up. Passwords are never typed and never read.
+- **On Siemens' page, tried with his details on the list of its fields:** 10 of them are filled in. State, street, postal code,
+  last position, language and visibility are left to him, with the passwords. The page itself was opened once, to read it,
+  and nothing was typed there.
+- **Found on the way, each with a test:** "Location" under work experience and education would have got his home city. "Is
+  current position?" would have got "No" from a title such as "Technology Intern". A list whose "Select a country" has a
+  value of its own was passed over, as if something was chosen. A box that says it's to be left empty would have been
+  filled in. And a sign-in left open in one tab kept saying "your turn" after the application was filled in the next.
+- **Not tried in a real window:** Siemens' page after the change, and Workday's sign-up, whose pages aren't opened by program.
+
 ## 29 Dec 2026: Fill application at the phone link's address
 
 Kush: "also the localhost only features are they fixed", then "Yes, build it" (#93).
@@ -18,8 +38,8 @@ Kush: "also the localhost only features are they fixed", then "Yes, build it" (#
   Tailscale's ranges and a socket can be bound to it: that took both addresses of the laptop, and none of the 25 of other
   devices.
 - **From the phone it's still refused:** the window opens on the laptop, where he signs in and presses Submit.
-- **Not seen yet:** a real request through the link. That takes the new version, running, and a sign-in. And with a VPN,
-  WARP or a browser's own secure DNS, it may go out to a public relay and back: then it's refused, as before.
+- **Seen at the real link** the same night: Kush pressed it there, and the window opened. With a VPN, WARP or a browser's own
+  secure DNS, the request may go out to a public relay and back: then it's refused, as before.
 
 ## 28 Dec 2026, late: a form that only a listing leads to
 

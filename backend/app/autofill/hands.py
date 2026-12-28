@@ -1,6 +1,6 @@
 """Everything the helper does to a page goes through here: pressing, typing, picking, uploading, and the note it leaves at the
-bottom. It never presses something that would submit a form, and never sends a real Enter: in a text box a browser takes that
-as "submit this form"."""
+bottom. It never presses something that would submit a form, never types a password, and never sends a real Enter: in a text box a
+browser takes that as "submit this form"."""
 
 import re
 
@@ -154,6 +154,8 @@ def carry_out(page, plan: Plan) -> tuple[int, list[str]]:
             frame = page.frames[a.frame]
             loc = frame.locator(f'[data-jt-idx="{a.idx}"]')
             if a.op == "fill":
+                if loc.get_attribute("type", timeout=5000) == "password":  # it has become one since it was read
+                    raise LookupError("a password is yours to type")
                 loc.fill(a.value, timeout=5000)
             elif a.op == "select":
                 loc.select_option(label=a.value, timeout=5000)

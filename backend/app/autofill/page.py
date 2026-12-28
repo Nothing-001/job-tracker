@@ -40,7 +40,6 @@ GIST_JS = r"""
       .map(t => t.slice(0, 200)),
     text: text.slice(0, 3000),
     length: text.length,
-    password: every('input[type="password"]').some(isVisible),
     frames: Array.from(document.querySelectorAll('iframe')).map(f => f.src).filter(Boolean).slice(0, 10),
   };
 }
@@ -91,7 +90,7 @@ FIELDS_JS = r"""
     const tag = listbox ? 'listbox' : tag0;
     let type = listbox ? 'listbox' :
       (el.getAttribute('type') || (tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : 'text')).toLowerCase();
-    if (['hidden', 'submit', 'button', 'reset', 'image', 'search', 'password'].includes(type)) continue;
+    if (['hidden', 'submit', 'button', 'reset', 'image', 'search'].includes(type)) continue;
     if (tag === 'input' && ['text', ''].includes(type) && (el.getAttribute('role') === 'combobox' ||
         ['list', 'both'].includes(el.getAttribute('aria-autocomplete')) || up(el, '[data-automation-id="multiSelectContainer"]')))
       type = 'combobox';  // you type, then pick from the list it shows
@@ -101,6 +100,8 @@ FIELDS_JS = r"""
       if (type !== 'file' || ![parent, parent && parent.parentElement].some(p => p && isVisible(p))) continue;
     }
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    const typed = tag === 'textarea' || (tag === 'input' && !['file', 'checkbox', 'radio'].includes(type));
+    if (typed && el.getBoundingClientRect().right + window.scrollX <= 0) continue;  // off the page: what you can't see, you can't check
     let label = '';
     if (el.id) { const l = root.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = textOf(l); }
     if (!label && el.getAttribute('aria-labelledby')) label = el.getAttribute('aria-labelledby').split(/\s+/).map(id => textOf(root.getElementById(id))).join(' ');
@@ -112,6 +113,9 @@ FIELDS_JS = r"""
     if (part) { const q = part.querySelector('legend, .application-label, label, .label, .text'); if (q) question = textOf(q); }
     if (!label && listbox) label = question || clean(el.getAttribute('aria-label'));
     if (!label) label = question || clean(el.getAttribute('placeholder')) || clean(root.host && root.host.getAttribute('label'));
+    // A password is yours alone. It's known as one while the site shows it as plain text, too, and it's never read.
+    if (tag === 'input' && type === 'text' && /pass ?(word|code|phrase)/i.test(`${label} ${el.name} ${el.id}`)) type = 'password';
+    if (type === 'password' && !/\p{L}/u.test(label)) label = 'Password';  // Siemens' says only "*"
     if (type === 'file' && !isResume(`${label} ${el.name} ${el.id}`.replace(/_/g, ' ')) && forResume(el)) label = 'Resume';
     let optionLabel = '', group = null, options = [];
     if (type === 'radio' || type === 'checkbox') {
@@ -127,7 +131,9 @@ FIELDS_JS = r"""
     let value;
     if (type === 'checkbox' || type === 'radio') value = el.checked ? 'checked' : '';
     else if (type === 'file') value = '';
+    else if (type === 'password') value = el.value ? 'set' : '';
     else if (listbox) value = textOf(el);  // the chosen option's text, or a placeholder such as "Select One"
+    else if (tag === 'select') value = el.value && el.selectedOptions.length ? clean(el.selectedOptions[0].text) : '';  // the same
     else value = el.value || '';
     const box = boxOf(el);
     out.push({idx: i, tag, type, name: el.name || '', id: el.id || '', label: label.slice(0, 300), required, options, group, option_label: optionLabel,
@@ -177,7 +183,6 @@ class Gist:
     headings: tuple[str, ...] = ()
     text: str = ""  # its first 3,000 characters
     length: int = 0  # and how much there is in all
-    password: bool = False  # it asks for one
     frames: tuple[str, ...] = ()  # the addresses of the frames in it
 
     @property
