@@ -131,7 +131,7 @@ function Details({ id }: { id: number }) {
             </div>
             {!emails?.length ? (
               <p className="muted small-text" style={{ margin: 0 }}>
-                Emails about this application show up here once Gmail is connected.
+                No emails about this application yet.
               </p>
             ) : (
               <ul className="mini-list">

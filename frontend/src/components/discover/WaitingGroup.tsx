@@ -31,8 +31,8 @@ export function WaitingGroup({ count, list, row, aiReady, aiPerRun, minScore, ru
           </b>
           <div className="muted small-text">
             {aiReady
-              ? `The AI reviews ${aiPerRun} per check: in turn, the best title and the best keyword match. Until then these are ranked by keywords only, which rarely reach ${minScore}.`
-              : 'Ranked by how many of their keywords your resume covers.'}
+              ? `The AI reviews ${aiPerRun} at each check, the most promising first. Until then their scores are rough.`
+              : 'Without an AI, scores go by the keywords your resume covers. Most good matches get 20 to 40.'}
           </div>
         </div>
         {aiReady && (

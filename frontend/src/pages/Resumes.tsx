@@ -152,7 +152,7 @@ export default function Resumes() {
     <div className="wide">
       <PageHeader
         title="Resumes"
-        subtitle="Paste each version's full text or LaTeX. AI review scores it and suggests fixes; tailoring from an application creates a child version per company. Every version with text has a one-page PDF, made from it."
+        subtitle="Every version with text has a one-page PDF. The AI reviews versions here, and tailors one for a job on the application's page."
         actions={
           <button className="primary" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Add version
@@ -207,7 +207,7 @@ function ResumeForm({ initial, onSubmit, onCancel }: { initial: ResumeFields; on
   const { submit, busy, error } = useAction('inline')
   return (
     <form className="form-grid" onSubmit={submit(() => onSubmit(values))}>
-      <Box label="Name *" {...field('name')} placeholder="ML — RL + CNN" required autoFocus />
+      <Box label="Name *" {...field('name')} placeholder="Software engineer, 2027" required autoFocus />
       <Box label="Link" type="url" {...field('link', orNull)} placeholder="Drive / Overleaf link" />
       <Box label="What's different" wide {...field('description', orNull)} placeholder="Projects, skills emphasised…" />
       <Box label="Resume content (LaTeX, Markdown or plain text)" wide className="mono" rows={16} {...field('content', orNull)}

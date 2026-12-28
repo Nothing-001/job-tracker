@@ -56,4 +56,4 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
   `closing._twin`: a wrong link sends Kush, and the checks that close jobs, to another job. When in doubt they answer None.
 - **Trying it on real sites:** replace `hands.carry_out`, so nothing is typed or uploaded, open each page once, and leave out Workday,
   SmartRecruiters, Rippling and Himalayas: they answered a headless browser with a bot check on 28 Dec. Tests use a made-up web in
-  which every site has a name of its own (`tests/made_up_web.py`); a new trap goes in there first.
+  which every site has a name of its own (`tests/made_up_web.py`, started by the `helped` fixture); a new trap goes in there first.

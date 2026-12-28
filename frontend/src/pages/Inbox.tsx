@@ -64,7 +64,7 @@ export default function Inbox() {
     <div className="wide" ref={glides}>
       <PageHeader
         title="Inbox"
-        subtitle="Job emails from your connected inboxes, what each one was recognised as, and what it changed."
+        subtitle="Job emails from your inboxes, and what each one changed."
         actions={
           connected && (
             <button className="primary" onClick={syncAll} disabled={syncing}>

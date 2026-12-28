@@ -133,7 +133,8 @@ def build(frontend: Path = FRONTEND) -> bool:
         if not (frontend / "node_modules").is_dir():
             return False  # nothing to build with; with the packages from last time, the build may still work
     if subprocess.run([npm, "run", "build"], cwd=frontend, check=False).returncode != 0:
-        print("Building the website failed (see above). The last working version is still served.")
+        there = (frontend / "dist" / "index.html").is_file()
+        print("Building the website failed (see above)." + (" The last working version is still served." if there else ""))
         return False
     return True
 
@@ -142,9 +143,9 @@ def main(argv: list[str]) -> int:
     if "--if-stale" in argv and not stale():
         return 0
     print("Building the website (once after each update, about a minute)...")
-    ok = build()
-    print("Website ready." if ok else "")
-    return 0  # the API starts either way
+    if build(FRONTEND):
+        print("Website ready.")
+    return 0 if (FRONTEND / "dist" / "index.html").is_file() else 1  # the last one that worked will do
 
 
 if __name__ == "__main__":

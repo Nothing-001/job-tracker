@@ -16,7 +16,7 @@ export function Services({ data }: { data: SettingsData }) {
         {ai ? `${ai.provider === 'claude_code' ? 'Claude Code' : 'Anthropic API'} · ${ai.detail}` : 'Checking…'}
         {ai?.usage && <div>{ai.usage}</div>}
       </StatusRow>
-      <StatusRow title="Form autofill" ok={autofill ? autofill.enabled && autofill.playwright_installed && autofill.is_owner : null}>
+      <StatusRow title="Form filling" ok={autofill ? autofill.enabled && autofill.playwright_installed && autofill.is_owner : null}>
         {!autofill
           ? 'Checking…'
           : !autofill.enabled

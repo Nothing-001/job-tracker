@@ -6,7 +6,7 @@ They're in the order worth setting up their alerts in."""
 
 from dataclasses import dataclass
 
-_TERMS = "Its terms forbid automated collection, so the app doesn't read the site. "
+_TERMS = "Its terms forbid automated collection. "
 _UNREAD = "No public API, and its terms couldn't be read. "
 
 

@@ -3,6 +3,41 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026, night: words that are true now, and a repository somebody else can use
+
+Kush: "also go through the frontend texts and remove outdated things and not necessary things too / also if i share the repo with
+someone they should know how to use it" (#95).
+
+- **Texts:** all of them were read, in the source and on 24 pages with his data. Outdated: how the AI picks its jobs (changed in
+  #79), "once Gmail is connected" on an application though it is, LinkedIn and Naukri as the only sites whose text has to be
+  pasted. Not needed: how to publish the Google app under two connected inboxes, comparing AI providers before anything is
+  rated, the keys that the buttons show, and one sentence that stood 16 times in the table of sources (`docs/source-coverage.md`
+  has the long version). And ten companies were called by the title of their careers page ("Careers at KKR", "Rubrik Job Board"):
+  nine in the list, and one because only Greenhouse's reader put the board's own title before the name in the list. Jobs that are
+  stored already keep the old one.
+- **For somebody new:** the README opens with "Start here", from what to install to the first job, and **Install Job Tracker.cmd**
+  does the setup with one double-click. It makes `backend\.env` with a secret of its own, so nobody has to invent one.
+- **Tried on a fresh copy** with a made-up person, on another port, without scheduled checks or backups: 81 to 85 seconds, though this
+  laptop had packages cached. The first page said "Welcome back" when nobody had an account yet: now it makes one. And the empty
+  Pipeline points to the resume, the search and Discover. A first check of two companies took 3 seconds.
+- **The installer, run again:** the first version put packages and a new website under a running app. Now it only opens an app that
+  runs. Each of these stops it with a message of its own: a ZIP that wasn't unpacked, no Python, no Node.js, a website that can't be built.
+  It takes Python 3.14, which the checks run on, though python.org offers 3.15 first; all pinned packages have ready-made builds for
+  3.12 to 3.15, so another version will do where 3.14 isn't there.
+- **Without an AI** a newcomer's list looks empty at first: of 153 jobs that the AI gave 50 or more, 3% get 50 by keywords, 76% get 20.
+  So the README and Discover say what's normal. The README had also promised that the data stays on the computer, and that all but the
+  scores works without an AI. Neither is so: what the AI reads goes to it, a daily backup goes to OneDrive, and nothing is written without one.
+- **Before sharing:** no key, password or private file was ever committed (all 439 files of the history were searched), nor his email
+  addresses, phone number, college or grades; only his GitHub address. What does go along is this log and the notes for Claude Code,
+  which name and quote Kush.
+- **A downloaded copy:** Windows marks every file that comes out of a downloaded ZIP, and asks before it starts the app from marked files
+  (tried with a stand-in for the start file: nothing ran until somebody answered). The mark stays, so it would ask at every start, at login too.
+  With **Unblock** ticked on the ZIP before unpacking, no file has the mark. The README says so.
+- **Not tried:** the whole way on another computer, with the downloads of Python and Node.js.
+- **Before autumn 2027:** Windows 11's yearly update of 2027 turns VBScript off unless somebody turns it on again
+  ([Microsoft's answers](https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-frequently-asked-questions/4581478)).
+  The app starts through `Start in background.vbs`, from the installer, after a restart and at login, so that needs another way by then.
+
 ## 29 Dec 2026, later: a new account on the way to the application
 
 Kush, after a try on a Siemens job: "it is treating some page as sign in page even if it is stating to form an account and for

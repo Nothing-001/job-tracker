@@ -17,6 +17,9 @@ paths:
   on the server (`services/listing.py`), a page at a time; what narrows them is one object (`Chosen` in `types.ts`), drawn by
   `Filters.tsx`. What takes a job off its tab goes through `movingOff` (`useJobPages.ts`): a list that was asked for before still has
   the job, and put it back when its answer came late.
+- **A text says what's true now, and only where it helps** (Kush, 29 Dec: "remove outdated things and not necessary things"). How to set
+  something up shows until it's set up, what a button already says isn't said again, and what an empty page says points to the next step.
+  When a rule changes, look for the words about it: "decides which jobs the AI reviews first" stood on the Rate tab for five days after #79.
 - **Pages stay short** (Kush, 24 Dec: long pages full of boxes are messy). A long part is a `Fold` (`ui.tsx`): one line that
   says what it holds, made only when it's opened. What you press stays where it is when something opens. What a phone shows
   differently is in the `max-width: 640px` block of `index.css`; its menu is a bar with the first `IN_BAR` pages (`Sidebar.tsx`).

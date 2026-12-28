@@ -9,6 +9,8 @@ Run it with the app stopped: "Rotate secrets.cmd" in the scripts folder stops Jo
 again. The database is copied to data/backups first (jobtracker-before-rotation-*.db). From backend, with the venv:
 
     .venv\\Scripts\\python -m app.rotate_secrets
+
+With --first-time it makes backend/.env on a new computer instead, and touches nothing that's there (Install Job Tracker.cmd).
 """
 
 from __future__ import annotations
@@ -25,6 +27,17 @@ from cryptography.fernet import InvalidToken, MultiFernet
 
 ENV = Path(__file__).resolve().parents[1] / ".env"
 HEALTH = "http://127.0.0.1:8000/api/health"
+
+
+def first_time(env: Path = ENV) -> bool:
+    """On a new computer: backend/.env, made from the example with a secret of its own. One that's there is never touched."""
+    text = env.with_name(".env.example").read_text(encoding="utf-8")
+    try:
+        with env.open("x", encoding="utf-8") as f:
+            f.write(set_env_values(text, {"JWT_SECRET": secrets.token_urlsafe(48)}))
+    except FileExistsError:
+        return False
+    return True
 
 
 def app_running() -> bool:
@@ -101,6 +114,9 @@ def rotate(env: Path, factory: Callable, old: MultiFernet, google_secret: str | 
 
 
 def main() -> int:
+    if "--first-time" in sys.argv:
+        print("Made backend\\.env, for your settings and keys." if first_time() else "backend\\.env is there already, and stays as it is.")
+        return 0
     if app_running():
         print("Job Tracker is running. Stop it first (Stop Job Tracker.cmd), or use Rotate secrets.cmd in the scripts folder.")
         return 1

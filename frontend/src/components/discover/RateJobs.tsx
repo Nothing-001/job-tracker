@@ -86,13 +86,11 @@ export function RateJobs() {
         <div className="section-head">
           <h2>Rate jobs</h2>
           <span className="muted small-text">
-            {rated} rated{info ? ` · ${info.labels.good} good, ${info.labels.maybe} maybe, ${info.labels.no} no` : ''}
+            {rated} rated{info && rated > 0 ? ` · ${info.labels.good} good, ${info.labels.maybe} maybe, ${info.labels.no} no` : ''}
           </span>
         </div>
         <p className="muted small-text" style={{ marginTop: 0 }}>
-          Would you apply? Your ratings measure how well each ranking below works for you, and teach the learned one.
-          Jobs come from high, middle and low scores in turn, so the measure covers the whole range. Keys: 1 Good, 2
-          Maybe, 3 No, S skip.
+          Would you apply? Your ratings show which way of ranking works best for you, and teach the one that learns from you.
         </p>
         {job === undefined ? (
           <Spinner />

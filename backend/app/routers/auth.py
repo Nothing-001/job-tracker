@@ -24,18 +24,23 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def nobody_yet(db: Session) -> bool:
+    return db.scalar(select(User.id).limit(1)) is None
+
+
 def registration_open(db: Session) -> bool:
     """The first account can always be made (it becomes the owner); later ones only when sign-ups are on."""
-    return get_settings().allow_registration or db.scalar(select(User.id).limit(1)) is None
+    return get_settings().allow_registration or nobody_yet(db)
 
 
 class AuthOptions(BaseModel):
     registration_open: bool
+    first: bool  # nobody has an account here yet
 
 
 @router.get("/options", response_model=AuthOptions)
 def options(db: Db):
-    return AuthOptions(registration_open=registration_open(db))
+    return AuthOptions(registration_open=registration_open(db), first=nobody_yet(db))
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)

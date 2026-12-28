@@ -31,7 +31,20 @@ def test_a_link_is_turned_off_the_way_tailscale_accepts():
 
 
 def test_there_are_scripts_to_check():
-    assert {"Restart Job Tracker.cmd", "Start in background.vbs", "Reset password.cmd"} <= {s.name for s in SCRIPTS}
+    assert {"Install Job Tracker.cmd", "Restart Job Tracker.cmd", "Start in background.vbs", "Reset password.cmd"} <= {s.name for s in SCRIPTS}
+
+
+def test_a_new_computer_gets_the_python_that_the_checks_run_on():
+    ci, installer, readme = ((ROOT / f).read_text(encoding="utf-8") for f in (".github/workflows/ci.yml", "Install Job Tracker.cmd", "README.md"))
+    tested = set(re.findall(r'python-version: "([\d.]+)"', ci))
+    assert len(tested) == 1 and set(re.findall(r'"py -([\d.]+)"', installer)) == tested
+    assert set(re.findall(r"downloads/latest/python([\d.]+)", installer + readme)) == tested
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda s: s.name)
+def test_a_script_has_windows_line_endings(script):
+    """With others, a batch file can miss its own labels. Git keeps them as they are (.gitattributes), so GitHub's ZIP has them, too."""
+    assert b"\n" not in script.read_bytes().replace(b"\r\n", b"")
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda s: s.name)

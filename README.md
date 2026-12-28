@@ -1,8 +1,45 @@
 # Job Tracker
 
-A job-search manager with an AI assistant. It finds openings that fit your resume across company careers sites, job boards and job-alert emails. It also fills application forms for you to review and submit, reads your inbox to keep every application's status current, and drafts the follow-up emails you send. Your pipeline, interview rounds and prep all live in one place.
+A job-search manager with an AI assistant, for jobs in India. It finds openings that fit your resume across company careers sites, job boards and job-alert emails. It also fills application forms for you to review and submit, reads your inbox to keep every application's status current, and drafts the follow-up emails you send. It runs on your own computer, for free, and keeps your data there. What the AI reads (your resume, jobs and job emails) goes to the AI you connect, and a daily backup goes to your OneDrive too, if Windows has one.
 
-**Stack:** FastAPI · SQLAlchemy 2 · SQLite or Postgres · React 19 + TypeScript + Vite · Claude (through the Claude Code CLI or the Anthropic API) · Gmail API · Playwright
+## Start here
+
+**You need** a Windows computer with:
+
+- [Python 3.14](https://www.python.org/downloads/latest/python3.14/), the version it's tested with: the 64-bit installer
+- [Node.js](https://nodejs.org), the LTS version
+- for the AI, now or later: [Claude Code](https://code.claude.com/docs/en/overview), signed in, or a [free key](#free-ai-backups) from Groq or Cloudflare. Without one, jobs are scored by keywords, emails are sorted by rules, and nothing is written for you. Keyword scores are low, so tell **Settings → What to look for** to show matches scoring at least 20.
+
+**Set it up** (once):
+
+1. On GitHub, press **Code → Download ZIP**. Right-click the ZIP, choose **Properties**, tick **Unblock** and press OK, or Windows asks about the app's files whenever it starts. Then unpack it into a folder that OneDrive doesn't sync. (Cloning the repository works too, and needs no unblocking.)
+2. Double-click **Install Job Tracker.cmd** in that folder. It takes a few minutes, then opens http://localhost:8000.
+3. Create your account. The first one owns this copy of the app. Everybody else runs a copy of their own.
+
+**Tell it about you** (about ten minutes):
+
+1. **Resumes → Add version:** paste the text of your resume. Jobs are matched against it.
+2. **Settings → What to look for:** your roles, cities and level, and the lowest pay you'd accept.
+3. **Settings → Companies:** whose careers sites to read. 175 are ticked to begin with.
+4. **Settings → Your details** and **Saved answers:** what application forms ask for.
+5. **Discover → Check now.** The first check takes some minutes. After that it checks every 12 hours by itself, while the computer is on.
+
+**Day to day:**
+
+1. **Discover** lists jobs, the best match first. **Details** says why, and what's missing. Press **Add to pipeline** for the ones you want.
+2. On the application's page, press **Fill application**. A browser window goes to the form and fills in what it knows. You check it, do the rest, and press Submit yourself. Then press **Mark applied**.
+3. The AI assistant on the same page tailors your resume to the job, writes a cover letter or an answer, and prepares you for the interview.
+4. **Pipeline** shows where each application stands, and **Upcoming** your rounds and deadlines. Add a round when you're invited to one.
+
+**When you like it**, add what you want, in any order:
+
+- [Gmail](#connect-gmail) (15 minutes): applications update themselves from your emails, and the jobs in LinkedIn's and Naukri's alert emails land in Discover.
+- [Free job-search keys](#job-search-keys-optional-free): jobs that Google and Adzuna list.
+- [Your phone](#open-it-from-your-phone-public-or-private-link): the same app there, with notifications and your calendar.
+
+Keys go into `backend\.env`, a text file that the installer makes; its lines say what each is for. After a change there, or an update of the code, double-click **Restart Job Tracker.cmd**. **Start in background.vbs** starts the app when the computer was off (**Start at login** in the `scripts` folder does that by itself), and **Stop Job Tracker.cmd** stops it. If something doesn't work, look at **Settings → Backups and status**, and at the log, `backend\data\logs\api.log`.
+
+The rest of this page is the manual, to look things up in.
 
 ## What it does
 
@@ -95,38 +132,29 @@ It prints, per source, whether it responded, how many openings it lists and how 
 
 **Many Workday companies "answered with a bot check"?** Since early December Workday's servers, which sit behind Cloudflare, do that on some days and hardly at all on others: 57 of 67 companies on 28 December, 0 to 14 on a good day. It happened with WARP off too, so it isn't your network. The app never tries to get past a check: it skips that company for 6 hours, and once 3 companies on one Workday data centre refuse in a row it skips the whole data centre for 6 hours. A normal answer resets the count. Jobs from earlier checks stay in Discover; they move to **Unverified** once nothing has confirmed them for 10 days.
 
-**Use job alerts for Workday companies.** Set up each company's own job alert on its careers page (search your roles and cities, then "Create job alert"), connect Gmail, and turn on alerts in Settings. The Gmail sync already reads Workday job links from those emails. On 28 December these had the most Workday jobs on the New list, so start with them: Hitachi, Barclays, Valeo, Applied Materials, Deutsche Bank, HPE, Cisco, LSEG, Rockwell Automation and Aptiv.
+**Use job alerts for Workday companies.** Set up each company's own job alert on its careers page (search your roles and cities, then "Create job alert"), connect Gmail, and turn on alerts in Settings. The Gmail sync already reads Workday job links from those emails.
 
-## Run it locally (Windows / PowerShell)
+## Running it by hand, and what's where
 
-Requirements:
-
-- **Python 3.14**, which the app runs on and its checks test (anything older than 3.12 can't read the code)
-- **Node 20.19+ or 22.12+** (Vite 8 needs one of these; check with `node -v`)
-- **[Claude Code](https://code.claude.com/docs/en/overview)**, installed and logged in (run `claude` once), for the AI features
-- **Microsoft Edge** (already on Windows) for form filling
-
-**Backend** (terminal 1). These commands call the venv's Python directly, so PowerShell's script execution policy doesn't matter. `requirements.txt` lists the packages the app needs and `constraints.txt` pins the exact version of each (the ones the app runs on and the checks test), so a rebuild gets what's known to work:
+**Install Job Tracker.cmd** does this for you. By hand, in PowerShell:
 
 ```powershell
 cd backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt -c constraints.txt
-copy .env.example .env                  # then set JWT_SECRET to a long random string
-.venv\Scripts\python -m app.check_ai    # optional: a small real request to each AI model, to confirm they answer
+.venv\Scripts\python -m app.rotate_secrets --first-time    # makes .env from .env.example, with a JWT_SECRET of its own
+.venv\Scripts\python -m app.webui                          # installs the website's packages and builds it
+.venv\Scripts\python -m app.check_ai                       # optional: a small real request to each AI model
 .venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 ```
 
-**Website** (once):
+The app runs on Python 3.14 and its checks test that; anything older than 3.12 can't read the code. The website needs Node 20.19+ or 22.12+. `requirements.txt` lists the packages the app needs, `requirements-dev.txt` adds what the tests need, and `constraints.txt` pins the exact version of each, so a rebuild gets what's known to work. These commands call the venv's Python directly, so PowerShell's script execution policy doesn't matter. To work on the website with live reload, run `npm run dev` in `frontend` and open http://localhost:5173 instead. On macOS and Linux it's `.venv/bin/python`; the scripts to double-click are for Windows.
 
-```powershell
-cd frontend
-npm install
-```
+**The scripts.** Next to this file are the ones for every day: **Start in background.vbs** (no window opens; give it a few seconds), **Stop Job Tracker.cmd** and **Restart Job Tracker.cmd**. The ones for now and then are in the `scripts` folder: start at login, the phone links, job alerts, a forgotten password and new secrets. There, **Set up job alerts.cmd** walks you through the job boards and careers sites that reach you only by alert email: it opens each one's page in your browser, one at a time, and says what to switch on there (it never signs in or clicks for you); press Enter to open a page, then `d` when you've set the alert, `s` to skip, `q` to stop, and it remembers what you finished (`--all` goes through every site again).
 
-**Day to day:** double-click **Start in background.vbs** in the project folder. No window opens; give it a few seconds, then open http://localhost:8000 (the API serves the website too). **Stop Job Tracker.cmd** stops it, and **Restart Job Tracker.cmd** restarts it after an update. The scripts you need only now and then are in the `scripts` folder: start at login, the phone links, job alerts, a forgotten password and new secrets. There, **Set up job alerts.cmd** walks you through the job boards and careers sites that reach you only by alert email: it opens each one's page in your browser, one at a time, and says what to switch on there (it never signs in or clicks for you); press Enter to open a page, then `d` when you've set the alert, `s` to skip, `q` to stop, and it remembers what you finished (`--all` goes through every site again). After an update, the first start installs any new website packages and rebuilds the website, which takes about a minute (`python -m app.webui` does the same by hand). To work on the website itself with live reload, run `npm run dev` in `frontend` and open http://localhost:5173 instead.
+**Your account.** The first one is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). Forgot its email or password? Double-click **Reset password** in the `scripts` folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on).
 
-On first start, create an account. Forgot its email or password? Double-click **Reset password** in the `scripts` folder: it shows the account's email and lets you choose a new password (it works only on the computer the app runs on). The first account is the **owner**: Claude Code AI, form filling and LaTeX compiling work for it (see below). With no `DATABASE_URL`, data is in `backend\jobtracker.db`; uploaded PDFs and the form-filling browser profile are in `backend\data`. Upgrading keeps your data: on start, any new database migrations are applied (`backend\app\migrations`, with Alembic), after a checked copy of the database is saved in `backend\data\backups\jobtracker-before-upgrade-<date>.db`. New Python and website packages an update needs are installed on the first start after it. After an update, double-click **Restart Job Tracker.cmd**.
+**Your data** is in `backend\jobtracker.db` (with no `DATABASE_URL`); uploaded PDFs and the form-filling browser profile are in `backend\data`. An update keeps it: **Restart Job Tracker.cmd** installs new packages, rebuilds the website if its files changed (about a minute), and applies new database migrations (`backend\app\migrations`, with Alembic), after saving a checked copy of the database in `backend\data\backups\jobtracker-before-upgrade-<date>.db`.
 
 **Backups.** Once a day (while the app runs) a copy of the database goes to `backend\data\backups\jobtracker-auto-<date>.db`; the newest 7 are kept (`BACKUP_HOURS`, `BACKUP_KEEP`). Each copy is opened and checked as soon as it's made (SQLite's integrity check, every table present, no fewer applications than the database), and a copy that fails is deleted and reported as an alert. The newest copy also goes to a **Job Tracker backups** folder in your OneDrive folder, so one copy lives off the laptop (`BACKUP_MIRROR_DIR`: a different folder, or empty for none). Settings → Backups and status shows the newest copy. `.venv\Scripts\python -m app.backup --verify` checks every copy. Copies you make yourself are never deleted. To restore one: stop the app, delete `jobtracker.db-wal` and `jobtracker.db-shm` next to `backend\jobtracker.db` if they're there, copy the backup over `backend\jobtracker.db`, start the app.
 
@@ -134,7 +162,7 @@ On first start, create an account. Forgot its email or password? Double-click **
 
 **The database** runs in SQLite's write-ahead-log mode, so pages keep loading while a check or sync writes. That's why `jobtracker.db-wal` and `jobtracker.db-shm` appear beside it while the app runs; to copy the database, use a backup rather than the live file.
 
-**Code backup.** The code (without `.env`, the database, backups or uploaded files) is in a private GitHub repository, `Nothing-001/job-tracker`. To rebuild the app from it on another computer, clone it, follow the steps above, and copy over `backend\.env` and a database backup.
+**Moving to another computer:** set the app up there, stop it, and copy over `backend\.env` and a database backup. The repository holds neither, nor your uploaded files.
 
 **Tests:** `.venv\Scripts\python -m pytest` from `backend` (a throwaway database per test; never touches `jobtracker.db`). One of them, `tests/test_docs.py`, compares this README's numbers, defaults and list of files with the code. Set `TEST_DATABASE_URL` to an empty Postgres database (`postgresql+psycopg://user:pass@localhost:5432/jobtracker_test`) to run them on Postgres, including the migrations, and `JT_TEST_BROWSER` to a Chrome/Edge path to include the form-filling browser tests. Lint and types: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m mypy` (settings in `backend\pyproject.toml`). The website: `npm run lint` (oxlint, then `scripts/check-rules.mjs`, which checks that every link to another site goes through `ExternalLink`, that times from the server are read as UTC, and that errors are shown by the shared hooks in one place) and `npm run build` in `frontend` (the build type-checks first).
 
@@ -319,7 +347,10 @@ For a deployment other people use: set `JWT_SECRET`, `DOCS_ENABLED=false`, `ALLO
 
 ## Project layout
 
+FastAPI, SQLAlchemy 2 and SQLite or Postgres; React 19, TypeScript and Vite; Claude through Claude Code or the Anthropic API; the Gmail API; Playwright.
+
 ```
+Install Job Tracker    what you double-click the first time
 Start in background, Stop and Restart Job Tracker: what you double-click day to day
 scripts/               the ones for now and then: start at login, public and private link, job alerts, reset password, rotate secrets
 CLAUDE.md              notes for Claude Code: ground rules, commands, how a change is made

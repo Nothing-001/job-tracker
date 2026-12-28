@@ -332,6 +332,15 @@ def test_a_failed_install_is_tried_again_and_does_not_stop_the_build(frontend):
     assert not webui.build(folder) and npm.steps[2:] == ["install"]  # nothing to build with
 
 
+def test_only_an_app_without_any_website_counts_as_failed(frontend, monkeypatch):
+    folder, npm = frontend
+    monkeypatch.setattr(webui, "FRONTEND", folder)
+    npm.fails = {"run"}  # an old Node.js, say
+    assert webui.main([]) == 0  # the last one that worked is served
+    (folder / "dist" / "index.html").unlink()
+    assert webui.main([]) == 1  # on a new computer there's none: Install Job Tracker.cmd stops here and says so
+
+
 # ------------------------------------------------------------------ Gmail: back to where you started
 def test_gmail_returns_to_the_address_the_connection_started_from(client, h, google):
 

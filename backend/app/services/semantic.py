@@ -49,7 +49,7 @@ def status() -> dict:
         return dict(_state)
     if all((folder() / f).is_file() for f in FILES):
         return {"state": "ready", "detail": f"{MODEL}, on this laptop"}
-    return {"state": "missing", "detail": f"{MODEL} isn't downloaded yet (about 30 MB, once)."}
+    return {"state": "missing", "detail": "Needs a small model, which isn't downloaded yet."}
 
 
 def download(client: httpx.Client | None = None) -> None:

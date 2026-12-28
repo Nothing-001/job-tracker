@@ -76,7 +76,7 @@ export function PhoneApp() {
       : isIOS()
         ? 'In Safari, tap Share, then Add to Home Screen.'
         : onLaptop()
-          ? 'Open this page on your phone through the public link to install it there.'
+          ? 'Open this page on your phone, through your public or private link, to install it there.'
           : "Use your browser's menu: Install app, or Add to Home screen."
   const supported = pushSupported()
   const blocked = supported && Notification.permission === 'denied'

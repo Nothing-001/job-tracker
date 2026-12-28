@@ -50,8 +50,8 @@ export function CalendarFeed() {
         {info?.enabled && <span className="tag st-ok">On</span>}
       </div>
       <p className="muted small-text" style={{ marginTop: 0 }}>
-        Your interview rounds, deadlines and follow-ups in Google Calendar or your phone's calendar, kept up to date. Rounds
-        come with a reminder an hour before.
+        Your interview rounds, deadlines and follow-ups in Google Calendar or your phone's calendar, with a reminder an hour before
+        each round.
       </p>
       {!info ? (
         <Spinner />
@@ -96,10 +96,9 @@ export function CalendarFeed() {
             </button>
           </div>
           <p className="hint-text" style={{ marginBottom: 0 }}>
-            Google's phone app can't add a calendar by link, so press "Add to Google Calendar" on a computer (this laptop
-            works): it then shows in Google Calendar on your phone too. Google fetches changes every few hours, and only while
-            your laptop is on, so for a round in the next day also use the calendar button on the Upcoming page. Anyone with
-            this link can see your schedule; "New link" retires it.
+            Press "Add to Google Calendar" on a computer: it then shows on your phone too. Google reads changes every few hours,
+            while the laptop is on, so for a round tomorrow use the calendar button on Upcoming. Anyone with this link can see
+            your schedule; "New link" retires it.
           </p>
         </>
       )}

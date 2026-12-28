@@ -12,7 +12,7 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
     <Modal title="Import a job" onClose={onClose}>
       <form className="form-grid" onSubmit={submit(read)}>
         <Box label="Link to the posting" wide type="url" {...field('url')} placeholder="https://jobs.lever.co/…"
-          hint="Company careers pages work best. For LinkedIn or Naukri, paste the description below instead." />
+          hint="Company careers pages work best. For LinkedIn, Naukri and other job boards, paste the description below instead." />
         <Box label="…or paste the job description" wide rows={8} {...field('text')} />
         <Box label="Company (optional)" {...field('company')} />
         <FormEnd busy={busy} error={error} save="Import" saving="Reading…" disabled={!values.url && values.text.trim().length < 100} onCancel={onClose} />

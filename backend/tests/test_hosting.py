@@ -30,13 +30,13 @@ def link(client, monkeypatch):
 
 def test_sign_ups_close_once_the_owner_exists(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "allow_registration", False)
-    assert client.get("/api/auth/options").json() == {"registration_open": True}  # the first account is the owner
+    assert client.get("/api/auth/options").json() == {"registration_open": True, "first": True}  # the first account is the owner
     register(client)
-    assert client.get("/api/auth/options").json() == {"registration_open": False}
+    assert client.get("/api/auth/options").json() == {"registration_open": False, "first": False}
     r = client.post("/api/auth/register", json={"email": "x@example.com", "name": "X", "password": "Tr4ck!ng-jobs-2027"})
     assert r.status_code == 403 and "Sign-ups are closed" in r.json()["detail"]
     monkeypatch.setattr(get_settings(), "allow_registration", True)
-    assert client.get("/api/auth/options").json() == {"registration_open": True}
+    assert client.get("/api/auth/options").json() == {"registration_open": True, "first": False}
 
 
 def test_public_requests_get_no_docs(client, monkeypatch):

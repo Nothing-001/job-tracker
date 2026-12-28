@@ -54,17 +54,18 @@ export function GmailCard() {
       id,
     )
 
+  const toConnect = !!gmail?.configured && (gmail.accounts.length === 0 || gmail.accounts.some((a) => a.status === 'reauth'))
   return (
     <div className="card">
       <div className="section-head">
-        <h2>Gmail</h2>
+        <h2>Inboxes</h2>
         {gmail?.configured && (
           <button className="primary small" onClick={connect} disabled={isBusy('connect')}>
             <Icon name="plus" size={14} /> Connect {gmail.accounts.length ? 'another' : 'an'} inbox
           </button>
         )}
       </div>
-      {gmail?.configured && !onLaptop() && gmail.redirect_uris.includes(callbackHere) && (
+      {toConnect && !onLaptop() && gmail.redirect_uris.includes(callbackHere) && (
         <p className="muted small-text">
           Connecting from here needs <code>{callbackHere}</code> among the authorised redirect URIs of your Google Cloud
           OAuth client (once). If Google says <i>redirect_uri_mismatch</i>, add it there.
@@ -111,12 +112,10 @@ export function GmailCard() {
           </Row>
         ))
       )}
-      {gmail?.configured && (
+      {toConnect && (
         <p className="hint-text" style={{ marginBottom: 0 }}>
-          To stay connected: publish the Google app (Audience → Publish app) before connecting. An inbox connected while it
-          was in Testing mode needs one reconnect after publishing. Syncing runs every 15 minutes while the app runs: use{' '}
-          <b>Start in background.vbs</b> in the project folder to keep it running without a window. College (Google
-          Workspace) accounts work only if your college admin allows outside apps.
+          Publish your Google app first (Audience → Publish app): what you connect while it's in Testing has to be reconnected every 7
+          days. A college account works only if the college allows outside apps.
         </p>
       )}
     </div>
@@ -148,7 +147,7 @@ function SetupSteps({ redirectUris }: { redirectUris: string[] }) {
           Audience → <b>Publish app</b>, so Google doesn't cut the connection every 7 days. An app only you use needs no
           verification: click through the "unverified app" screen when you connect.
         </li>
-        <li>Put the client ID and secret in <code>backend/.env</code> as GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET and restart the backend.</li>
+        <li>Put the client ID and secret in <code>backend/.env</code> as GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET and restart the app.</li>
       </ol>
       <div style={{ marginTop: 6 }}>Step-by-step instructions are in the README ("Connect Gmail").</div>
     </div>

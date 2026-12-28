@@ -6,8 +6,8 @@ export function Portals({ portals }: { portals: CatalogCompany[] }) {
   return (
     <>
       <p className="muted" style={{ marginTop: 0 }}>
-        These companies' careers sites can't be read automatically: they run their own portals, or have no public job feed.
-        Create a job alert on each: once Gmail is connected, the alert emails add their openings here.
+        The app can't read these companies' careers sites. Turn on the job alerts of the ones you like: with Gmail connected, the
+        openings in them show up in Discover.
       </p>
       <div className="portal-grid">
         {portals.map((c) => (

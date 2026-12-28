@@ -79,7 +79,7 @@ export function Account() {
       <div className="card danger-zone">
         <h2>Delete account</h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          Removes everything stored for this account. Connected Gmail access is deleted here; you can also revoke it at
+          Removes everything stored for this account, its Gmail sign-ins included. To end the app's access at Google as well, use
           myaccount.google.com → Security.
         </p>
         <div className="row wrap">

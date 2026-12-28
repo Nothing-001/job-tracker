@@ -20,8 +20,8 @@ export function AlertEmails({ alerts }: { alerts: Alerts }) {
   return (
     <>
       <p className="muted" style={{ marginTop: 0 }}>
-        Sites like LinkedIn and Naukri don't allow automated reading, but their alert emails do the same job. Turn alerts on for
-        the roles and cities you want, and Gmail sync adds every job in them here.
+        These sites can't be read automatically, but their alert emails can. Turn alerts on there for your roles and cities, and the
+        jobs in them show up in Discover.
       </p>
       <ul className="alert-status">
         {alerts.map((a) => (
@@ -33,7 +33,7 @@ export function AlertEmails({ alerts }: { alerts: Alerts }) {
                 {a.last_email && `, last email ${ago(a.last_email)}`}
               </span>
             ) : (
-              <span className="chip gap">No alert email yet: switch an alert on</span>
+              <span className="chip gap">none yet</span>
             )}
           </li>
         ))}

@@ -97,8 +97,8 @@ export default function AIAssistant({ app, resumes, onChanged }: Props) {
       {needsJD && <p className="muted small-text">Add the job description to this application (Edit) first.</p>}
       {tab === 'tailor' && !needsJD && !noResume && (
         <p className="muted small-text">
-          Creates a new resume version “… → {app.company}” with its own PDF and sets it on this application. It only uses your
-          resume and your facts (Settings → Facts for the AI); anything the job wants that you don't have is listed as a gap.
+          Makes a resume version for this job, with its own PDF. It uses only your resume and your facts (Settings → Facts for the
+          AI), and lists what the job wants beyond them.
         </p>
       )}
       {error && <div className="error">{error}</div>}
