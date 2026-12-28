@@ -29,8 +29,8 @@ paths:
   Learned on the way: a permanent `position`, `isolation` or layer in a page makes Windows draw its text less sharply (compare
   screenshots of pages at rest, before and after); an animation that keeps its last frame holds what's fixed to the screen; only
   what's on the screen may be drawn again to fade, or a phone drops frames; React's `<ViewTransition>` doesn't animate the Back
-  button and covers the phone's bar. With "less movement" (`--travel: 0`) things still fade; Windows' animation effects have been
-  off on Kush's laptop since 25 Dec. In tests, what's fading out is `inert` and hidden from `getByRole`, not from other locators.
+  button and covers the phone's bar. With "less movement" (`--travel: 0`) things still fade; Windows' animation effects were
+  off on Kush's laptop from 25 to 27 Dec. In tests, what's fading out is `inert` and hidden from `getByRole`, not from other locators.
 - **A page opens with few, small calls**, because it's often opened over the phone link: the numbers around the pages come
   from `/api/overview/…` (`services/overview.py`), counted on the server, and the sources report (half a megabyte) only
   goes to the Sources tab and the job search settings. The app draws the last signed-in account straight away

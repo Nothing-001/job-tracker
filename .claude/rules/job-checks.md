@@ -39,7 +39,8 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   and keeps its own pace, so none stands in line behind another's. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
-  Radancy): missing twice and the job's own page or API says "not found". Ashby and Workable: missing 3 times.
+  Radancy): missing twice and the job's own page or API says "not found". Full lists without a lookup (Ashby, Workable, Recruitee, Personio,
+  Breezy HR, Teamtailor, Rippling, Zoho, `site:` readers): missing 3 times.
   Searched sites (Workday, Oracle, Eightfold, SmartRecruiters): missing twice, then "not found" on 2 different days.
   Himalayas, imported links and jobs that Google lists by the company's own page (`closing._by_link`) are looked up on a timer. A
   site that can't be read gets its jobs looked up once

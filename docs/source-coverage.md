@@ -40,7 +40,7 @@ application.
 | Adzuna (India) | Official API, your key | Free key for a personal job search | Read (existing) |
 | Jooble (India) | Official API, your key | Key on request; its form asks for a phone number | Read (existing) |
 | JSearch: Google for Jobs | Licensed API, your key | Free: 200 searches a month (the app stops at 190) | Read (existing). Covers jobs listed on LinkedIn, Indeed, Glassdoor and company pages. |
-| SerpApi: Google Jobs | Licensed API, your key | Free: 250 searches a month (the app stops at 240) | **New**: needs your `SERPAPI_API_KEY`. Covers company careers pages Google lists, including Workday sites the app can't read. Google dropped its lawsuit against SerpApi on 17 Dec 2026, without prejudice. |
+| SerpApi: Google Jobs | Licensed API, your key | Free: 250 searches a month (the app stops at 240) | Read since 21 December. Covers company careers pages Google lists, including Workday sites the app can't read. Google dropped its lawsuit against SerpApi on 17 Dec 2026, without prejudice. |
 | TheirStack | Not read | Free: 200 job credits a month | One credit per job returned, so the free plan reads at most 200 jobs a month. |
 | JobsPipe | Not read | Free: 100 requests a month, card on file | A card is needed even on the free plan. |
 | Careerjet | Not read | Free affiliate key | A publisher API for websites that show its search for a revenue share. Its terms ban building an independent job database or search index from its data and need a declared fixed IP address; every request needs the viewer's IP, browser string and Referer; apply links go through its tracking domain. India isn't confirmed on its pages. Read on 21 December; not built and not worth a key. |
@@ -72,7 +72,7 @@ Read through each platform's public job-board feed, the one it publishes for car
 
 | Platform | Method | Live test |
 |---|---|---|
-| Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday, Eightfold, Oracle, Jibe, Radancy, Amazon | Public job-board APIs | Existing. Most Workday data centres (wd1, wd5) answer with a Cloudflare bot check; the app leaves those companies alone. |
+| Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday, Eightfold, Oracle, Jibe, Radancy, Amazon | Public job-board APIs | Existing. Workday answers with a Cloudflare bot check on some days (57 of 67 companies on 28 December, 0 to 14 on a good day); the app then leaves them alone for six hours. |
 | **Recruitee** | `<company>.recruitee.com/api/offers` | **New**: bunq, 20 jobs, with locations, dates and pay fields |
 | **Personio** | `<company>.jobs.personio.de/xml` | **New**: Personio, 74 jobs. Some companies' sites opt out in robots.txt (GoStudent does); the app skips those. |
 | **Breezy HR** | `<company>.breezy.hr/json` | **New**: read (demo board, 3 jobs) |
@@ -97,6 +97,11 @@ is now also looked up on Recruitee, Breezy and Rippling.
   Singapore), so no reader was added.
 - **AI/ML, software, data, semiconductor and embedded**: these are the catalog's groups (728 employers before this
   change). The More employers group adds 532 boards with India engineering jobs.
+
+## Job blogs (28 December)
+
+Google finds many jobs on blogs that only list them. A check reads a few such pages by itself to find the company's own posting, on
+ten blogs whose terms and robots.txt don't forbid it (`MAY_READ` in `backend/app/blocked_sites.py`).
 
 ## The unified job store
 
@@ -143,8 +148,8 @@ Read with the app's own readers, each after its robots.txt and with no bot check
 The probe kept a board only when it listed an India job and was plainly the right company. Names that landed on a
 different company with the same name (a banquet company called Porter, a US company called Navi) were dropped.
 
-Still read through alerts only, each checked on 21 December: Google, Apple, Meta, Uber, IBM, SAP, Walmart, Flipkart,
-Zoho, MakeMyTrip, Goldman Sachs, Zerodha and the other companies whose pages show no public board; NXP, EA
+Still read through alerts only, each checked on 21 December: Apple, Meta, Uber, IBM, SAP, Walmart, Flipkart,
+Goldman Sachs, Zerodha and the other companies whose pages show no public board; NXP, EA
 (bot check), Siemens (access refused), Bloomberg and Sandisk (Avature, no reader); HARMAN, Thales, ABB, Xylem, DBS,
 Lowe's and Cohesity (robots.txt opts out).
 
@@ -174,7 +179,7 @@ A site's robots.txt allowing a page isn't enough: its terms of use were read as 
 
 - LinkedIn, Naukri, Indeed, Glassdoor, Instahyre, Cutshort, hirist, iimjobs, Wellfound, foundit and the other Indian
   boards: not read directly. Their terms or their sites forbid it. Alert emails cover them.
-- Most Workday companies and Himalayas: Cloudflare bot checks. The app waits and never tries to get past one.
+- Workday companies on some days, and Himalayas: Cloudflare bot checks. The app waits and never tries to get past one.
 - Apify: not tested live, because it needs your token and is paid per job.
 - SuccessFactors, iCIMS, Taleo, Jobvite, Darwinbox, Keka: no public feed.
 - Remotive: opted out in robots.txt. The Muse: API gone.
