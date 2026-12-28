@@ -11,8 +11,8 @@ company share whole paragraphs. A company's own list is taken at its word: two o
 fits both is left alone. (Some companies have two lists, on Workday and on Eightfold, with the same jobs on both.) When in doubt
 you see one job twice, rather than one job less.
 
-Tried on 28 Dec 2026 on the 255 pairs of open jobs that looked alike, and on 26,000 pairs of openings that companies list
-themselves, which are different by definition (docs/project-log.md)."""
+Tried on 28 Dec 2026 on the 255 pairs of open jobs that looked alike, and on 26,394 pairs of openings from companies' own lists, which
+are different by definition: with one side as a job blog would have it, up to 83 looked the same (docs/project-log.md)."""
 
 import re
 from collections import defaultdict

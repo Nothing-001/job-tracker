@@ -50,11 +50,17 @@ losing actual different jobs".
 - **Now:** 28 listings under 26 cards on a copy of his list; New went from 769 to 756. None of 22 pairs known to be two jobs was put
   together. Four pairs that are, or may be, one job stay apart: Barclays' "Software Engineer AI" (half the text differs), Flight
   Centre and FCM Travel (two names), Fractal's Gen AI data scientist, and two write-ups of Capgemini's Exceller.
-- **Tested on jobs that are different by definition:** two openings on one company's own list. Of 26,394 such pairs none was called the
-  same. A made-up blog page about one of 1,869 openings, with and without the company's text, went to the right card 3,568 times of
-  3,738 and stayed alone the other 170 times. About an opening the app doesn't have, it landed on another of the same name 90
-  times of 1,869 (52 with the text, but a check gives a blog's row the company's opening of that title and city before the text is
-  looked at: `closing._twin`). NVIDIA, for one, lists "GPU Core Pipeline IP Verification Engineer" twice.
+- **Tested on jobs that are different by definition:** 26,394 pairs of openings on one company's own list, with one side as a job blog
+  would have it, without the company's link and number. 43 pairs looked the same with the company's text and 83 without it. (As
+  they are, none does, but only because their numbers differ, which comes before anything else.) A made-up blog page about one of
+  1,869 openings went to the right card 3,568 times of 3,738 and stayed alone the other 170 times. About an opening the app
+  doesn't have, it landed on one of the same name in up to 90 of 1,869 cases (52 with the text, but a check gives a blog's row the
+  company's opening of that title and city before the text is looked at: `closing._twin`). It's still there, under "1 more
+  listing", and can be taken out.
+- **Known, and left as it is:** two openings on a company's own list with the same title and the same place share one key
+  (`dedupe_key`), so only the first is stored. That's from before. A row for each would look like a duplicate, and a job whose address
+  changed would show twice. How many there are isn't known: none among the 18 of Ericsson's that fit his search, and Cisco's site
+  answered with a bot check.
 - **Nothing is dropped:** with all 335 open jobs from Google, boards and alerts taken off a copy, one check that found them again stored
   334, 13 of them on another's card. The last is in San Francisco.
 - **Three checks in a row** on a copy, in which every site listed the same again: nothing new, and no card changed after the first.

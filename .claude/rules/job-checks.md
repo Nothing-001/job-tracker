@@ -21,7 +21,8 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   links look like, and its listing kind ("full" or "search"), which also sets the closing rules. A new platform is one
   row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
 - **One job, many sources** (`postings.PostingIndex`): a posting is stored once, by link (job-id query parameters kept) or
-  company + title + place; where a search links to the company's own posting, the link counts as well (`key_of`). Other
+  company + title + place; where a search links to the company's own posting, the link counts as well (`key_of`). So of two
+  openings on a company's own list with the same title and place only one is stored: known, and older than #87. Other
   sources that list it go in `also_on`; a closed job's same company + title coming back sets `repost_of`.
 - **One card for a job** (`services/same.py`, #87): listings that say the same job in other words are stored, and put under one of
   them: status `copy`, `same_as` the card's id (its own id: Kush said it's another job). `put_together` works it all out anew after
