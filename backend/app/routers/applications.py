@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..access import Db, Me, owned, referred
+from ..autofill import launch
 from ..models import Application, ResumeVersion, RoleType, Round, RoundType, Status, User
 from ..pipeline import EARLY, STILL_ON, log_event, new_application, set_status
 from ..schemas import (
@@ -33,6 +34,12 @@ def _to_out(app: Application, model=ApplicationOut):
     data = model.model_validate(app, from_attributes=True)
     data.resume_name = app.resume_version.name if app.resume_version else None
     data.round_count = len(app.rounds)
+    return data
+
+
+def _detail(db: Session, app: Application) -> ApplicationDetail:
+    data = _to_out(app, ApplicationDetail)
+    data.unproven_form = launch.unproven_form(db, app)
     return data
 
 
@@ -111,7 +118,7 @@ def snooze_quiet(app_id: int, body: SnoozeIn, db: Db, user: Me):
 
 @router.get("/applications/{app_id}", response_model=ApplicationDetail)
 def get_application(app_id: int, db: Db, user: Me):
-    return _to_out(owned(db, user, Application, app_id), ApplicationDetail)
+    return _detail(db, owned(db, user, Application, app_id))
 
 
 @router.patch("/applications/{app_id}", response_model=ApplicationDetail)
@@ -126,7 +133,7 @@ def update_application(app_id: int, body: ApplicationUpdate, db: Db, user: Me):
     if new_status is not None:
         set_status(app, new_status)
     db.commit()
-    return _to_out(owned(db, user, Application, app_id), ApplicationDetail)
+    return _detail(db, owned(db, user, Application, app_id))
 
 
 @router.delete("/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT)

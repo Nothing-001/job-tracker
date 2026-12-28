@@ -71,12 +71,47 @@ test('a job that two sites list is one row, until you say that they are two jobs
   await expect(page.getByRole('button', { name: 'more listing' })).toHaveCount(0)
 })
 
-test('while the window fills in a form, the page says what it is doing and when it is your turn', async ({ page }) => {
-  await logIn(page)
-  const { id } = await api(page, 'POST', '/api/applications', { company: 'Acme', role: 'Software Engineer', job_url: LISTING })
+const NOTHING_YET = { state: 'none', note: '', asks: false, filled: 0, needs_input: [], left_alone: [], posting_url: null, open_url: null, error: null }
+
+/** An application whose form can be filled in, as on the laptop. Returns its id. */
+async function fillable(page: Page, job_url: string): Promise<number> {
+  const { id } = await api(page, 'POST', '/api/applications', { company: 'Acme', role: 'Software Engineer', job_url })
   await page.route('**/api/autofill/status', (route) =>
     route.fulfill({ json: { enabled: true, playwright_installed: true, is_owner: true, browser: 'msedge' } }))
-  let now: object = { state: 'none', note: '', filled: 0, needs_input: [], left_alone: [], posting_url: null, open_url: null, error: null }
+  return id
+}
+
+test('a form that only a listing leads to says so, and is filled in once you say that it is theirs', async ({ page }) => {
+  const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/viewform'
+  const job = await listedJob(page, {}, { twin_url: FORM, can_find_own: false, unproven_form: true })
+  await expect(job.getByText('Unconfirmed form')).toBeVisible()
+  await expect(page.locator('.posting').nth(1).getByText('Unconfirmed form')).toHaveCount(0)
+  await job.getByRole('button', { name: 'Details' }).click()
+  await expect(job).toContainText("Anybody can make such a form, so check that it's Acme's before you type anything into it.") // a phone shows no tooltips
+
+  const id = await fillable(page, FORM)
+  await page.route(`**/api/applications/${id}`, async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), unproven_form: true } }))
+  let now: object = { ...NOTHING_YET, state: 'waiting', note: "Is this form really Acme's? Only a listing of the job leads here.", asks: true }
+  await page.route(`**/api/applications/${id}/autofill`, (route) =>
+    route.fulfill({ json: route.request().method() === 'POST' ? { started: true, message: 'A browser window is opening.', warnings: [] } : now }))
+  await page.route(`**/api/applications/${id}/autofill/go-on`, (route) => {
+    now = { ...NOTHING_YET, state: 'filled', filled: 5 }
+    return route.fulfill({ json: { ...NOTHING_YET, state: 'looking' } })
+  })
+  await page.goto(`/applications/${id}`)
+  await expect(page.locator('.facts').first()).toContainText('Anybody can make such a form')
+  await page.getByRole('button', { name: 'Fill application' }).click()
+  const card = page.locator('.autofill-card')
+  await expect(card).toContainText("Your turn: Is this form really Acme's?")
+  await card.getByRole('button', { name: "It's theirs, fill it in" }).click()
+  await expect(card).toContainText('Filled 5 fields so far')
+  await expect(card.getByRole('button', { name: "It's theirs, fill it in" })).toHaveCount(0)
+})
+
+test('while the window fills in a form, the page says what it is doing and when it is your turn', async ({ page }) => {
+  await logIn(page)
+  const id = await fillable(page, LISTING)
+  let now: object = NOTHING_YET
   await page.route(`**/api/applications/${id}/autofill`, (route) =>
     route.fulfill({ json: route.request().method() === 'POST' ? { started: true, message: 'A browser window is opening.', warnings: [] } : now }))
   await page.goto(`/applications/${id}`)

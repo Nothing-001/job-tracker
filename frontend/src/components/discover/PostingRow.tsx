@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { OtherListing, Posting } from '../../api'
-import { fmtDate, fmtUtc, openExternal, plural, safeHref, SEP } from '../../util'
+import { fmtDate, fmtUtc, openExternal, plural, safeHref, SEP, unprovenForm } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { ScorePill } from '../ui'
@@ -55,6 +55,11 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
               Probably gone
             </span>
           )}
+          {p.unproven_form && (
+            <span className="tag exp-tag" title={unprovenForm(p.company)}>
+              Unconfirmed form
+            </span>
+          )}
           {p.same_text && (
             <span className="tag exp-tag"
               title={`${p.listed_on} shows this same text for ${p.same_text} companies, with only the names changed. There may be no opening behind it, so it scores 35 at most and the AI skips it. Look on the company's own site.`}>
@@ -78,8 +83,9 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
               <>
                 {SEP}
                 <ExternalLink href={p.twin_url ? p.url : null}
-                  title={p.twin_url ? "Where it was found. Open goes to the company's own page, which checks follow to see whether the job is still open."
-                    : 'This page only lists the job. Details looks for the company\'s own page where it may.'}>
+                  title={!p.twin_url ? 'This page only lists the job. Details looks for the company\'s own page where it may.'
+                    : p.unproven_form ? 'Where it was found. Open goes to the form it led to.'
+                      : "Where it was found. Open goes to the company's own page, which checks follow to see whether the job is still open."}>
                   {`${p.twin_url ? 'found' : 'listed'} on ${p.listed_on}`.replace(/ /g, '\u00a0')}
                 </ExternalLink>
               </>

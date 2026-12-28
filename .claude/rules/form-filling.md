@@ -12,14 +12,22 @@ What was measured, and what each site's terms say, is in `docs/project-log.md` (
 
 - **Whose page it is decides everything** (`job_pages.py`): `takes_applications` is true for the company's own site, by the name
   somebody had to register, and for the hiring platforms in `PLATFORMS`. Only there does the helper press buttons and fill a form in
-  steps. On any other page it opens links, points at buttons, and fills only a form that asks for name, contact and resume. A new
-  platform is one name in that list.
+  steps. On any other page it opens links, points at buttons, and takes only a form that asks for name, contact and resume for an
+  application. A new platform is one name in that list.
+- **It types only where it's known whose page it is** (`runner._whose`, kept for each tab as `sure`, #92): the company's own
+  (`_theirs`), what that leads to with the steps after it, and the link Kush gave (`yours` in the payload). A sign-in on the way
+  changes nothing. Any other form, he's asked about (`_ask`, `asks` in the result), and his yes is a file (`yes_path`) that the
+  app writes and the helper looks for: a button in the page could be pressed by the page. Anybody can make a Google form
+  (`job_pages.anybodys_form`; Superset, his placement cell, isn't one). Ask that before `is_companys`: for a job at Google,
+  docs.google.com is the company's own site. In Discover and on the application, `unproven_form` says it in words, because a
+  phone shows no tooltips.
 - **Two lists of sites to stay off** (`blocked_sites.py`): `NO_FETCH` is never opened; `HANDS_OFF` is opened for Kush, and nothing is
   read, pressed or filled there. Read a site's terms before the app reads its pages, and put it on the list if they say no. A job
   board in `job_boards.py` must be on one of the two (`test_job_pages.py`). `MAY_READ`, beside them, is for checks (`job-checks.md`).
 - **The loop** (`runner.Helper.look`): each look at a page asks, in this order: a check whether you're a person? a sign-in? the
-  application? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks in a row agree. `_yours`
-  hands over to Kush; it leads again on another page that's about this job.
+  application, and is it known whose? and only then, while it's `leading`, the next step (`way.next_step`), taken when two looks
+  in a row agree. So a way on to the company's own page comes before the question about a stranger's form. `_yours` hands over
+  to Kush; it leads again on another page that's about this job.
 - **Filling** (`forms.application`): fields are judged by the form or dialog they're in. Boxes that showed before Apply was pressed are
   never the application. A frame's address is read together with its fields: one that's blank now can be an advert's a moment later.
 - **On the company's page Apply is pressed, not opened**: D. E. Shaw answers "session timed out" and HCLTech its home page when only the

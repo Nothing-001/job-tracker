@@ -156,6 +156,7 @@ class ApplicationOut(ORM, ApplicationBase):
 class ApplicationDetail(ApplicationOut):
     rounds: list[RoundOut]
     events: list[EventOut]
+    unproven_form: bool = False  # its link opens a form that anybody can make, and only a listing says that it's the company's
 
 
 # ---------- analytics ----------

@@ -11,7 +11,7 @@ from functools import lru_cache
 from sqlalchemy import func
 
 from ..clock import utcnow
-from ..job_pages import host_of, takes_applications
+from ..job_pages import anybodys_form, host_of, takes_applications
 from ..models import JobPosting
 from ..user_settings import Preferences
 from .fit import (
@@ -146,6 +146,16 @@ def listed_on(p: JobPosting) -> str | None:
     if not p.url or origin_of(p.source) == "company" or company_source(p.source) or takes_applications(p.url, p.company):
         return None
     return host_of(p.url)
+
+
+def by_a_listing(p: JobPosting) -> bool:
+    """Whether a search or an alert email found the job: you didn't bring it, and it isn't from the company's own list."""
+    return p.source != "manual" and origin_of(p.source) != "company"
+
+
+def unproven_form(p: JobPosting) -> bool:
+    """Whether a job leads to a form that anybody can make, and nothing but a listing says that it's the company's."""
+    return by_a_listing(p) and anybodys_form(p.twin_url or p.url)
 
 
 def last_day(p: JobPosting) -> date | None:

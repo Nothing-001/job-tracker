@@ -54,5 +54,13 @@ export function useFormFilling(app: Pick<ApplicationDetail, 'id' | 'job_url' | '
       watch()
     }, 'fill')
 
-  return { fill, start, blocked, busy: isBusy('fill'), close: () => setFill(null) }
+  /** The form it asks about is the company's, you say. */
+  const goOn = () =>
+    app &&
+    run(async () => {
+      const now = await api.autofillGoOn(app.id)
+      setFill((f) => f && { ...f, now })
+    }, 'go on')
+
+  return { fill, start, goOn, blocked, busy: isBusy('fill'), close: () => setFill(null) }
 }

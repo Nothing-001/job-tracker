@@ -24,6 +24,7 @@ class AutofillOut(BaseModel):
 
     state: str  # none | looking (for the form) | waiting (for you, see note) | filled (so far) | ended (the window is closed)
     note: str = ""  # what it's waiting for
+    asks: bool = False  # whether the form it has come to is really the company's (POST .../autofill/go-on says yes)
     filled: int = 0
     needs_input: list[str] = []
     left_alone: list[str] = []
@@ -42,8 +43,8 @@ def autofill_status(db: Db, user: Me):
     }
 
 
-@router.post("/applications/{app_id}/autofill")
-def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user: Me):
+def _here(request: Request, db: Db, user: Me) -> None:
+    """Only you, and only on this computer."""
     if not get_settings().autofill_enabled:
         raise HTTPException(403, "Form autofill is turned off on this server (AUTOFILL_ENABLED=false).")
     if not is_local(request):
@@ -54,11 +55,23 @@ def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user
             "(http://localhost:8000).",
         )
     require_owner(db, user, "Form autofill")
+
+
+@router.post("/applications/{app_id}/autofill")
+def start_autofill(app_id: int, body: AutofillIn, request: Request, db: Db, user: Me):
+    _here(request, db, user)
     limiter.check(f"autofill:{user.id}", 20, 3600)
     app = owned(db, user, Application, app_id)
     resume = owned(db, user, ResumeVersion, body.resume_id) if body.resume_id else app.resume_version
     message, warnings = launch.start(db, user, app, resume)
     return {"started": True, "message": message, "warnings": warnings}
+
+
+@router.post("/applications/{app_id}/autofill/go-on", response_model=AutofillOut)
+def go_on(app_id: int, request: Request, db: Db, user: Me):
+    """The form that the window asks about is the company's, you say: it may be filled in."""
+    _here(request, db, user)
+    return launch.go_on(owned(db, user, Application, app_id))
 
 
 @router.get("/applications/{app_id}/autofill", response_model=AutofillOut)

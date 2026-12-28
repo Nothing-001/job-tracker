@@ -16,7 +16,7 @@ import Modal from '../components/Modal'
 import { Back, Loading } from '../components/ui'
 import { useAction, useLoad } from '../hooks'
 import { glides } from '../motion'
-import { fmtDate, fmtUtc, safeHref } from '../util'
+import { fmtDate, fmtUtc, safeHref, unprovenForm } from '../util'
 
 /** A page of its own per application (the key), so nothing of the last one, or on its way for it, shows on the next. */
 export default function ApplicationPage() {
@@ -90,7 +90,7 @@ function Details({ id }: { id: number }) {
       </div>
 
       {filling.fill && (
-        <FillCard fill={filling.fill} company={app.company} onClose={filling.close}
+        <FillCard fill={filling.fill} company={app.company} onClose={filling.close} onTheirs={filling.goOn}
           onSubmitted={app.status === 'wishlist' ? () => setStatus('applied') : undefined}
           onOwnLink={filling.fill.now?.posting_url === app.job_url ? undefined : (job_url) => run(() => save({ job_url }), 'link')} />
       )}
@@ -115,6 +115,7 @@ function Details({ id }: { id: number }) {
             <Fact k="Deadline" v={fmtDate(app.deadline)} />
             <Fact k="Follow up" v={fmtDate(app.follow_up_on)} />
             <Fact k="Job post" v={safeHref(app.job_url) ? <ExternalLink href={app.job_url} icon>Open</ExternalLink> : '—'} />
+            {app.unproven_form && <div className="warn-box">{unprovenForm(app.company)}</div>}
             {app.notes && <p className="notes">{app.notes}</p>}
             <details className="jd">
               <summary>{app.jd_text ? 'Job description' : 'No job description yet'}</summary>

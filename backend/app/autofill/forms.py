@@ -85,11 +85,16 @@ _SIGN_IN = re.compile(r"/(?:[\w-]*(?:log-?in|sign-?in)|sign_in|sso|saml2?|oauth2
 _SIGN_IN_WORDS = re.compile(r"^\W*(?:sign|log) ?(?:in|on)\b", re.I)
 
 
+def signs_you_in(url: str) -> bool:
+    """A site that does nothing but sign you in to another."""
+    host = host_of(url)
+    return any(host == s or host.endswith("." + s) for s in _SIGN_IN_SITES)
+
+
 def is_sign_in(url: str, gist: Gist, fields: list[FieldInfo]) -> bool:
     """A sign-in or create-account page, which is yours alone. Some ask for your email address first, and for the password on
     the next page: those are told by their address or their title."""
-    host = host_of(url)
-    if gist.password or any(host == s or host.endswith("." + s) for s in _SIGN_IN_SITES):
+    if gist.password or signs_you_in(url):
         return True
     says = _SIGN_IN.search(urlsplit(url).path) or any(_SIGN_IN_WORDS.search(t) for t in (gist.title, *gist.headings[:1]))
     return bool(says) and 0 < sum(f.type not in ("checkbox", "radio", "file") for f in fields) <= 2

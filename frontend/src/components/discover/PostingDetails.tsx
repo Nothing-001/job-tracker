@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { api } from '../../api'
 import type { GoogleCheck, OtherListing, Posting, StillOpen } from '../../api'
 import { useAction } from '../../hooks'
-import { SEP } from '../../util'
+import { SEP, unprovenForm } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
@@ -57,6 +57,7 @@ export function PostingDetails({ p, aiReady, googleReady, checkable, onChecked, 
       )}
       <PayRow p={p} aiReady={aiReady} onChanged={onChecked} />
       <OwnPage p={p} onFound={onChecked} />
+      {p.unproven_form && <div className="warn-box">{unprovenForm(p.company)}</div>}
       {checkable && <Asks p={p} googleReady={googleReady} onChecked={onChecked} onClosed={onClosed} />}
       <OtherListings p={p} onApart={onApart} />
       {p.description ? <Description p={p} /> : !p.closed_at && !p.can_find_own && <Reading p={p} onRead={onChecked} />}
@@ -149,8 +150,8 @@ function OwnPage({ p, onFound }: { p: Posting; onFound: Props['onChecked'] }) {
   if (!p.said_gone) return null
   return (
     <div className="warn-box">
-      {p.twin_url ? `${whose.charAt(0).toUpperCase()}${whose.slice(1)} own page` : 'Its site'} says this job isn't there any more. Press Mark as closed if you
-      agree; otherwise it leaves your list once that's the answer again on another day.
+      {!p.twin_url ? 'Its site' : p.unproven_form ? 'Its form' : `${whose.charAt(0).toUpperCase()}${whose.slice(1)} own page`} says this job isn't there any
+      more. Press Mark as closed if you agree; otherwise it leaves your list once that's the answer again on another day.
     </div>
   )
 }

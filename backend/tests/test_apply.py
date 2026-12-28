@@ -124,6 +124,63 @@ def test_where_it_starts_and_what_it_says(client, db, popen, monkeypatch, url, t
     assert json.loads(Path(popen[1][0][3]).read_text())["url"] == yours
 
 
+GOOGLE_FORM = "https://docs.google.com/forms/d/e/1FAIpQLSc3K8zCRIt7hN5y8cIlTd/viewform"
+BLOG = "https://jobsforfreshers.example/acme/"
+
+
+@pytest.mark.parametrize(("source", "url", "twin", "job_url", "company", "unproven"), [
+    ("serpapi", BLOG, GOOGLE_FORM, GOOGLE_FORM, "Acme", True),  # added from Discover, once a check had read the blog
+    ("serpapi", BLOG, GOOGLE_FORM, BLOG, "Acme", True),  # added before that
+    ("alert:email", GOOGLE_FORM + "?utm_source=mail", None, GOOGLE_FORM, "Acme", True),
+    ("serpapi", BLOG, GOOGLE_FORM, GOOGLE_FORM, "Google", True),  # docs.google.com is no proof for Google either
+    ("serpapi", BLOG, GOOGLE_FORM, "https://forms.gle/another", "Acme", False),  # a link you put there since
+    ("manual", GOOGLE_FORM, None, GOOGLE_FORM, "Acme", False),  # you imported it
+    ("greenhouse:acme", GOOGLE_FORM, None, GOOGLE_FORM, "Acme", False),  # the company's own list has it
+    ("alert:email", "https://app.joinsuperset.com/students/jobprofiles/1", None, "https://app.joinsuperset.com/students/jobprofiles/1", "Acme", False),
+    ("serpapi", BLOG, "https://careers.acme.com/job/12345", "https://careers.acme.com/job/12345", "Acme", False),
+    (None, None, None, GOOGLE_FORM, "Acme", False),  # an application you wrote yourself
+])
+def test_which_forms_need_your_word_that_theyre_the_companys(client, db, popen, monkeypatch, source, url, twin, job_url, company, unproven):
+    monkeypatch.setattr("app.browser.installed", lambda: True)
+    h = register(client)
+    a = client.post("/api/applications", json={"company": company, "role": "SWE", "job_url": job_url}, headers=h).json()
+    if source:
+        db.add(JobPosting(user_id=1, source=source, url=url, twin_url=twin, twin_source=twin and "page", title="SWE", company=company, dedupe_key="x",
+                          status="added", application_id=a["id"], fetched_at=utcnow()))
+        db.commit()
+        job = client.get("/api/jobs?status=added", headers=h).json()["items"][0]
+        assert job["unproven_form"] == (unproven or job_url == "https://forms.gle/another")  # the job in Discover still leads to its own
+    assert client.get(f"/api/applications/{a['id']}", headers=h).json()["unproven_form"] is unproven
+    assert client.patch(f"/api/applications/{a['id']}", json={"notes": "x"}, headers=h).json()["unproven_form"] is unproven
+    said = client.post(f"/api/applications/{a['id']}/autofill", json={}, headers=h).json()["message"]
+    payload = json.loads(Path(popen[0][0][3]).read_text())
+    assert ("Anybody can make such a form" in said) is unproven
+    assert payload["yours"] is (source is None or source in ("manual", "greenhouse:acme") or job_url == "https://forms.gle/another")
+
+
+def test_you_say_that_a_form_is_theirs_and_only_when_asked(client, db, popen, monkeypatch, settings):
+    monkeypatch.setattr("app.browser.installed", lambda: True)
+    owner, friend = register(client), register(client, "f@example.com")
+    a = client.post("/api/applications", json={"company": "Acme", "role": "SWE", "job_url": GOOGLE_FORM}, headers=owner).json()
+    at = f"/api/applications/{a['id']}/autofill"
+    assert client.post(f"{at}/go-on", headers=owner).status_code == 422  # nothing is open
+    client.post(at, json={}, headers=owner)
+    payload = json.loads(Path(popen[0][0][3]).read_text())
+    asking = {**runner.new_result(GOOGLE_FORM), "state": "waiting", "note": "Is this form really Acme's?", "asks": True}
+    Path(payload["result_path"]).write_text(json.dumps(asking))
+    assert client.get(at, headers=owner).json()["asks"] is True
+    assert client.post(f"{at}/go-on", headers=friend).status_code == 403 and not Path(payload["yes_path"]).exists()
+    going = client.post(f"{at}/go-on", headers=owner).json()
+    assert (going["asks"], going["state"], going["note"]) == (False, "looking", "") and Path(payload["yes_path"]).exists()
+    assert client.get(at, headers=owner).json()["asks"] is False  # until the window has looked again
+    client.post(at, json={}, headers=owner)
+    assert not Path(payload["yes_path"]).exists()  # the next run asks again
+    Path(payload["result_path"]).write_text(json.dumps({**asking, "state": "ended"}))
+    assert client.post(f"{at}/go-on", headers=owner).status_code == 422
+    settings(autofill_enabled=False)
+    assert client.post(f"{at}/go-on", headers=owner).status_code == 403
+
+
 def test_autofill_guards(client, popen, monkeypatch, settings):
     monkeypatch.setattr("app.browser.installed", lambda: True)
     owner = register(client)
