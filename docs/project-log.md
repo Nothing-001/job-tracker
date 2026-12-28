@@ -31,6 +31,9 @@ someone they should know how to use it" (#95).
   addresses, phone number, college or grades; only his GitHub address. What does go along is this log and the notes for Claude Code,
   which name and quote Kush.
 - **Not tried:** the whole way on another computer, with the downloads of Python and Node.js and Windows' warning about a downloaded file.
+- **Before autumn 2027:** Windows 11's yearly update of 2027 turns VBScript off unless somebody turns it on again
+  ([Microsoft's answers](https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-frequently-asked-questions/4581478)).
+  The app starts through `Start in background.vbs`, from the installer, after a restart and at login, so that needs another way by then.
 
 ## 29 Dec 2026, later: a new account on the way to the application
 
