@@ -150,7 +150,8 @@ def oracle_details(site: OracleSite, what: str, job_id: str) -> dict:
     q = f"expand=all&onlyData=true&finder=ById;Id=%22{job_id}%22,siteNumber={site.site}"
     info = (get_json(f"{site.api}/recruitingCEJobRequisitionDetails?{q}", what).get("items") or [{}])[0]
     parts = ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr")
-    return {"description": _texts(info.get(k) for k in parts), "location": _places(info)}
+    text = _texts(info.get(k) for k in parts) or _texts([info.get("ShortDescriptionStr")])  # all that Honeywell says of some jobs
+    return {"description": text, "location": _places(info)}
 
 
 def find_oracle(key: str, company: str, title: str) -> list[RawPosting]:

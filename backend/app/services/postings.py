@@ -24,7 +24,7 @@ from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import pay_estimates, same
 from . import sources as S
 from .filters import ENGINEERING_TITLE, company_source, filter_reason, last_day, origin_of
-from .fit import non_tech, stated_years
+from .fit import is_internship, non_tech, stated_years
 from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
 from .pay import parse_pay
 from .ranking import score as rank
@@ -247,6 +247,8 @@ def keep_stated_pay(db: Session, user: User, raws: Iterable[RawPosting], roles: 
         pay = raw.pay or parse_pay(raw.description)
         if pay is None or (pay.source, pay.currency) != ("posting", "INR"):
             continue
+        if is_internship(title, raw.description) and not is_internship(title):
+            continue  # a stipend, which would pass for a job's pay: only the title is kept
         key = dedupe_key(company, title, raw.location, raw.url)
         row = kept.get(key)
         if row is None:

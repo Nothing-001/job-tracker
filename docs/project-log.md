@@ -3,6 +3,26 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 29 Dec 2026, afternoon: a check, and two small faults
+
+Kush: "do a check". One had just run by itself (15:07 to 15:13), so that one was looked at. Then: "Yes, fix both" (#99).
+
+- **The check:** 774 sources in 383 s, 29 new jobs on his list, 40 reviews. 22 of 67 Workday sites answered with a bot check, after 0 and 2 in the two checks
+  before; none of their 433 open jobs has 70 or more. Of 162 jobs that stood as closed by a check in any backup from 25 to 29 Dec, 6 have come back, each because its
+  company listed it again.
+- **Internships that he hides, but saw:** the switch went by the title alone. Four were on his list: Aftershoot's "Machine Learning Trainee (+PPO)" (sixth, with
+  84), Ansi Bytecode, Zave and Shashwath Solution. Two more were below his minimum score. Now the text counts too, when it calls the job one.
+- **How the wordings were found:** by reading all 94 of his jobs that have the word in the text and not in the title. Six are internships. The others want one he's done,
+  or mention interns; five offer an internship beside a job, and those stay. 255 of the company lists that checks read, 20,043 jobs, showed which wordings were worth adding.
+  The finished rule was then tried on the other 323, which had no part in it. Of 29,242 jobs there, 497 have the word only in the text. It took one for an internship, and that
+  one is (Bolna's again). Of 349 whose title says internship, it finds 145 by the text alone, so a job that says it in yet another way still gets through.
+- **Stipends as pay:** two of those six (8,000 and 25,000 rupees a month) were kept as what a job pays. None of his jobs had been compared with them yet.
+- **Honeywell's jobs without a text:** 5 of 46. It publishes some with nothing but `ShortDescriptionStr`, which wasn't read. The three that are still on its list
+  now have 377 to 810 letters. Nokia's one has a full text: checks don't read it because it's older than his 45 days, and opening it does.
+- **Left alone:** his own Claude Code has an adviser (Opus) switched on, and the app's requests get it, too. Since 28 Dec, 05:20, 16 of 47 asked it, which takes twice the
+  time and tokens. Claude Code switches advisers off on 5 Jan 2027.
+- **Not covered:** Postgres (GitHub's minutes are used up until January).
+
 ## 29 Dec 2026, before dawn: the AI answers what a form still asks
 
 After #96, Kush was asked whether the AI should draft the answers that forms still leave to him, for his approval: "Yes, build it" (#97).

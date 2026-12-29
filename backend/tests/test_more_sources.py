@@ -3,6 +3,7 @@
 from urllib.parse import unquote
 
 import httpx
+import pytest
 
 from app.services import catalog
 from app.services import sources as S
@@ -50,6 +51,20 @@ def test_oracle_careers_sites_are_read_for_india(monkeypatch):
     assert first.posted_at.strftime("%Y-%m-%d") == "2026-12-07" and first.location == "Bengaluru, Karnataka, India"
     d = first.details()
     assert "motor drivers" in d["description"] and "Electrical Engineering" in d["description"]
+
+
+@pytest.mark.parametrize(("sent", "text"), [
+    ({"ExternalDescriptionStr": "", "ExternalQualificationsStr": None}, "As an Application Engineer II you will lead a team."),
+    ({"ExternalDescriptionStr": "<p>&nbsp;</p>"}, "As an Application Engineer II you will lead a team."),
+    ({"ExternalQualificationsStr": "<p>A degree in engineering.</p>"}, "A degree in engineering."),
+])
+def test_a_job_that_oracle_has_only_a_short_text_for(monkeypatch, sent, text):
+    """Honeywell publishes some of its jobs like that (29 Dec 2026), and they had none here. What it says of itself is no job's text."""
+    job = {"ShortDescriptionStr": "<p>As an Application Engineer II you will lead a team.</p>", "PrimaryLocation": "Pune, India",
+           "CorporateDescriptionStr": "<p>Honeywell helps organizations solve the world's most complex challenges.</p>", **sent}
+    _mock(monkeypatch, lambda request: httpx.Response(200, json={"items": [job]}))
+    site = S.oracle.oracle_site("ibqbjb.fa.ocs.oraclecloud.com/Honeywell")
+    assert S.oracle.oracle_details(site, "Honeywell careers (Oracle)", "164544") == {"description": text, "location": "Pune, India"}
 
 
 def test_oracle_site_with_nothing_in_india(monkeypatch):

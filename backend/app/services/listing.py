@@ -73,7 +73,7 @@ def _pays_less(p: JobPosting, least: float) -> bool:
     """Whether a job pays less than so many lakhs a year, even at the top of its range, as far as anybody says: one whose pay isn't
     known doesn't. Nor does an internship, whose stipend isn't a year's pay."""
     top = at_most(p.pay)
-    return top is not None and top < least and not is_internship(p.title)
+    return top is not None and top < least and not is_internship(p.title, p.description)
 
 
 def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: float = 0, group: Group = "matches",

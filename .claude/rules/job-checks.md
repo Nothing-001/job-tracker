@@ -80,8 +80,11 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   above an intern, fresher or junior search (`over_level`): it's stored, but left out of New and Unverified, with their
   number under the list (`filters.left_out`; the switch `hide_over_level` in Settings → What to look for, on by default).
   No lookup or AI review is spent on it, and a check doesn't count it as new. Kush asked for this on 23 Dec: 701 of
-  his 1,719 jobs in New asked for that much. The same rule hides internships, by the title (`fit.is_internship`), when he
-  turns `hide_internships` on; it's off by default. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
+  his 1,719 jobs in New asked for that much. The same rule hides internships (`fit.is_internship`), by the title or by what the
+  text calls the job, when he turns `hide_internships` on; it's off by default. The word alone decides nothing: of 94 of his jobs with
+  it only in the text, six were internships (29 Dec), and the others want one he's done, or offer one beside a job. A wording it
+  misses goes into `tests/test_left_out.py` first. Pay asks the same question, because a stipend isn't a salary, so whoever has the
+  text passes it on. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
 - Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027")
   from its title and text. When the year in Your details isn't among them, the job is shown with a tag, scores 35 at most and gets
   no AI review, like one above your level that you've chosen to see: `matching.not_for_you` decides both. Kush asked for it on 25
