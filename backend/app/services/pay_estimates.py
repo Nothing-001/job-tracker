@@ -50,12 +50,13 @@ class RealPay:
     company: str
     title: str
     years: int | None  # of experience it states
+    internship: bool
     low: float | None  # lakhs a year; None for "up to"
     high: float
 
     def __post_init__(self) -> None:
         self.maker, self.words = norm_company(self.company), set(tokens(self.title))
-        self.level, self.internship = level_in_years(self.title, self.years), is_internship(self.title)
+        self.level = level_in_years(self.title, self.years)
 
     @property
     def amount(self) -> str:
@@ -71,9 +72,11 @@ class RealPay:
         return f"{self.title} at {self.company}{asks}: {self.amount}"
 
 
-def _figure(company: str, title: str, years: int | None, pay: dict) -> RealPay:
+def _figure(j: JobPosting | StatedPay, pay: dict) -> RealPay:
+    """What a stored job pays, or one that a check only kept the pay of (postings.keep_stated_pay: its title says what it is)."""
+    years, text = (stated_years(j.description), j.description) if isinstance(j, JobPosting) else (j.years, None)
     lakhs = LAKH if pay["period"] == "year" else LAKH / 12
-    return RealPay(company, title, years, pay["min"] and pay["min"] / lakhs, pay["max"] / lakhs)
+    return RealPay(j.company, j.title, years, is_internship(j.title, text), pay["min"] and pay["min"] / lakhs, pay["max"] / lakhs)
 
 
 def _source(p: JobPosting) -> str | None:
@@ -90,17 +93,16 @@ class RealFigures:
 
     def __init__(self, db: Session, user: User):
         paid = list(db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None))))
-        rows = [(p.company, p.title, stated_years(p.description), p.pay) for p in paid
-                if p.pay and (_source(p) == "you" or (_source(p) == "posting" and ENGINEERING_TITLE.search(p.title)))]
-        rows += [(s.company, s.title, s.years, s.pay) for s in db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))]
-        once = {}  # a job listed in three cities, or stored and kept as well, is one figure
-        for company, title, years, pay in rows:
-            if pay["currency"] == "INR" and pay["period"] in ("year", "month"):
-                f = _figure(company, title, years, pay)
-                once[f.maker, norm_text(title), f.low, f.high] = f
+        real: list[JobPosting | StatedPay] = [
+            p for p in paid if _source(p) == "you" or (_source(p) == "posting" and ENGINEERING_TITLE.search(p.title))]
+        real += db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))
+        once: dict[tuple, RealPay] = {}  # a job listed in three cities, or stored and kept as well, is one figure
+        for j in real:
+            if (pay := j.pay) and pay["currency"] == "INR" and pay["period"] in ("year", "month"):
+                f = _figure(j, pay)
+                once.setdefault((f.maker, norm_text(j.title), f.low, f.high), f)  # the stored job's, whose text says what it is
         self.all = list(once.values())
-        self.by_claude = [_figure(p.company, p.title, stated_years(p.description), p.pay) for p in paid
-                          if p.pay and _source(p) == "ai" and not _by_a_backup(p)]
+        self.by_claude = [_figure(p, p.pay) for p in paid if p.pay and _source(p) == "ai" and not _by_a_backup(p)]
 
     def beside(self, p: JobPosting) -> list[RealPay]:
         """The figures most like this job."""
@@ -119,7 +121,7 @@ class RealFigures:
             sure = 0.5 if f.years is None else 1
             return 2 * (f.maker == maker != "") + len(words & f.words) / (len(words | f.words) or 1) + sure / (1 + abs(level - f.level))
 
-        internship = is_internship(p.title)  # a stipend says nothing about a salary
+        internship = is_internship(p.title, p.description)  # a stipend says nothing about a salary
         return heapq.nlargest(most, (f for f in among if f.internship == internship), key=like)
 
     def same_company(self, p: JobPosting) -> list[RealPay]:
@@ -129,7 +131,7 @@ class RealFigures:
         """Whether an amount is far outside what real jobs at about the same level pay."""
         level = level_in_years(p.title, stated_years(p.description))
         peers = [f.middle for f in self.all if not f.internship and abs(f.level - level) <= 2]
-        return len(peers) >= ENOUGH and not is_internship(p.title) and not min(peers) / 2 <= lpa <= max(peers) * 2
+        return len(peers) >= ENOUGH and not is_internship(p.title, p.description) and not min(peers) / 2 <= lpa <= max(peers) * 2
 
 
 # What a title says besides the job: "(Cx)", "| Noida Onsite", "- Night Shift", ", Municipals".
@@ -146,7 +148,7 @@ def _pay(p: JobPosting, guess: M.PayGuess, real: RealFigures) -> Pay | None:
     if real.all:
         note += f", next to {p.company[:40]}'s known pay: {known}" if own else ", next to other companies' known pay"
     low, high, period = guess.lpa_low * LAKH, guess.lpa_high * LAKH, "year"
-    if is_internship(p.title):  # shown as a stipend, to the nearest thousand
+    if is_internship(p.title, p.description):  # shown as a stipend, to the nearest thousand
         low, high, period = round(low / 12, -3), round(high / 12, -3), "month"
     return make_pay(low, high, "INR", period, "ai", "medium" if own else "low", note)
 

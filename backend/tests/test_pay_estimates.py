@@ -78,14 +78,31 @@ def test_only_real_pay_counts_in_rupees_and_each_job_once(db, me, job):
     assert sorted(str(f) for f in PE.RealFigures(db, me[1]).all) == ["Backend Engineer at Acme: 18 to 24 LPA", "Founding Generalist at Mine: 15 LPA"]
 
 
-def test_internships_are_compared_with_internships_and_priced_by_the_month(db, me, job):
-    job("Software Engineer", pay=_stated(20 * L, 30 * L))
+@pytest.mark.parametrize("internship", [
+    {"title": "Software Engineering Intern"},
+    {"title": "Software Engineering Trainee", "description": "Key technical areas for this internship include Python."},
+])
+def test_internships_are_compared_with_internships_and_priced_by_the_month(db, me, job, internship):
+    for i in range(PE.ENOUGH):
+        job("Software Engineer", f"Company {i}", pay=_stated(40 * L, 60 * L))  # beside these, what an internship pays would seem far-fetched
     job("Backend Intern", "Beta", pay=_stated(None, 50_000, period="month"))
-    intern = job("Software Engineering Intern")
+    intern = job(**internship)
     ai = JobsAI()
     assert PE.estimate(db, me[1], ai, [intern]) == 1
-    assert "- Backend Intern at Beta: up to 6 LPA" in ai.calls[0] and "20 to 30 LPA" not in ai.calls[0]
+    assert "- Backend Intern at Beta: up to 6 LPA" in ai.calls[0] and "40 to 60 LPA" not in ai.calls[0]
     assert (intern.pay["min"], intern.pay["max"], intern.pay["period"]) == (67_000, 100_000, "month")  # 8 to 12 lakhs over a year
+
+
+def test_the_stipend_of_an_internship_that_only_its_text_names_is_no_jobs_pay(db, me, job):
+    """Aftershoot's "Machine Learning Trainee" at 25,000 a month was kept as a job that pays 3 lakhs a year (29 Dec 2026)."""
+    text, stipend = "Key technical areas for this internship include Python. ", _stated(25_000, 25_000, period="month")
+    keep_stated_pay(db, me[1], [_raw("ML Trainee", text + "Stipend: INR 25,000 per month"), _raw("ML Engineer", "CTC 10-12 LPA")], [])
+    assert list(db.scalars(select(StatedPay.title))) == ["ML Engineer"]  # of the other, only the title would be known
+    db.add(StatedPay(user_id=me[1].id, key="kept by an earlier check", company="Aftershoot", title="ML Trainee", pay=stipend))
+    trainee = job("ML Trainee", "Aftershoot", description=text, pay=stipend)
+    real = PE.RealFigures(db, me[1])
+    assert [str(f) for f in real.beside(job("ML Engineer", "Zeta"))] == ["ML Engineer at Acme: 10 to 12 LPA"]
+    assert [str(f) for f in real.beside(trainee)] == ["ML Trainee at Aftershoot: 3 LPA"]
 
 
 # ------------------------------------------------------------------ a check keeps what jobs pay

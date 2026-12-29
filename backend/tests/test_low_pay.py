@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import JobPosting, User, utcnow
+from app.services.listing import _pays_less
 from app.services.matching import ai_rerank, ai_verdict, display_score, not_for_you
 from app.services.pay import make_pay, parse_pay, surely_at_most, typed_pay
 from app.user_settings import Preferences, preferences_of
@@ -49,8 +50,12 @@ def test_a_pay_that_is_uncertain_or_enough_changes_nothing(pay):
     assert not_for_you(_job(pay), Preferences(least_pay=6)) is None and display_score(_job(pay), Preferences(least_pay=6)) == 63
 
 
-def test_a_stipend_isnt_a_years_pay():
-    assert not_for_you(_job(_pays(20_000, 25_000, "month"), title="Software Engineer Intern"), Preferences(least_pay=6)) is None
+@pytest.mark.parametrize("internship", [
+    {"title": "Software Engineer Intern"}, {"title": "ML Trainee", "description": "Key technical areas for this internship include Python."},
+])
+def test_a_stipend_isnt_a_years_pay(internship):
+    job = _job(_pays(20_000, 25_000, "month"), **internship)
+    assert not_for_you(job, Preferences(least_pay=6)) is None and not _pays_less(job, 6)
 
 
 def test_no_ai_is_spent_on_one(client, db):

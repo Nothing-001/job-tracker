@@ -76,12 +76,30 @@ def level_in_years(title: str, stated: int | None) -> int:
     return 2 if LEVEL_TWO.search(title) else 0
 
 
-# A trainee or an apprentice is often a full-time job for a fresher, so those aren't internships.
+# A trainee or an apprentice is often a full-time job for a fresher, so those aren't internships, unless their text calls them one.
 _INTERNSHIP = re.compile(r"(?<![a-z])(?:intern(?:s|ship|ships)?|co-?op)(?![a-z])", re.I)  # also "Engineering Intern_2027_HW"
+# The word alone says nothing in a text: most ask for an internship you've done, or offer one beside a job. Of 116 jobs that had it
+# only there on 29 Dec 2026, six were internships.
+_SORT = (r"(?:(?:(?:un)?paid|(?:full|part)[- ]time|remote|hybrid|on-?site|in-(?:office|person)|virtual|summer|winter|"
+         r"[\w-]+[- ](?:week|month)s?),? )*")
+_CALLED_ONE = re.compile("|".join((
+    rf"\bthis (?:(?:(?:role|position|job|opportunity) )?is an? )?{_SORT}internship\b",  # "This is a paid, 6-month internship"
+    rf"\bthe {_SORT}internship (?:is|will|covers?|focuses|includes?|runs?|lasts?|starts?)\b",  # "The 8-week internship covers"
+    r"\b(?-i:As) an? (?:[\w/+#.&-]+ ){0,5}intern,? you\b",  # "As a Python Developer Intern, you will"
+    r"\((?:on-?site|hybrid|remote) · internship\)",
+    r"\btypes?\s*[:\u2013-]\s*intern(?:ship)?\b(?![^\n]{0,20}\b(?:full|permanent))",  # "Employment Type: Internship"
+    r"\bfresher \(intern\)",  # "Experience: Fresher (Intern)"
+)), re.I)
 
 
-def is_internship(title: str) -> bool:
-    return bool(_INTERNSHIP.search(title))
+@lru_cache(maxsize=4096)
+def _called_an_internship(text: str) -> bool:
+    return bool(_INTERNSHIP.search(text) and _CALLED_ONE.search(text))  # the word first, which is quicker: few texts have it
+
+
+def is_internship(title: str, text: str | None = None) -> bool:
+    """Whether a job is an internship, by its title or by what its text calls it."""
+    return bool(_INTERNSHIP.search(title)) or _called_an_internship(text or "")
 
 
 def non_tech(title: str, roles: list[str]) -> bool:

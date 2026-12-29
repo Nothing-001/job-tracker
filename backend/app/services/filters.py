@@ -238,7 +238,7 @@ def left_out(p: JobPosting, prefs: Preferences) -> str | None:
         return None
     if prefs.hide_over_level and over_level(stated_years(p.description), prefs.level):
         return "level"
-    if prefs.hide_internships and prefs.level != "intern" and is_internship(p.title):
+    if prefs.hide_internships and prefs.level != "intern" and is_internship(p.title, p.description):
         return "internship"
     return None
 

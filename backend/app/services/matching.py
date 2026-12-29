@@ -137,7 +137,7 @@ def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
         return f"Asks for {years}+ years of experience"
     if (asked := years_named(p)) and takes(asked, prefs.graduates_in) is False:
         return f"For {graduates(*asked)}; you graduate in {prefs.graduates_in}"
-    if (pays := surely_at_most(p.pay)) and pays < prefs.least_pay and not is_internship(p.title):
+    if (pays := surely_at_most(p.pay)) and pays < prefs.least_pay and not is_internship(p.title, p.description):
         return f"Pays at most {pays:.3g} lakhs a year; you want {prefs.least_pay:.3g} or more"
     return None
 

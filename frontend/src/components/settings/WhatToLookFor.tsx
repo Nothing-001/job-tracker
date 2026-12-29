@@ -25,7 +25,7 @@ export function WhatToLookFor({ saved, onSaved }: { saved: Preferences; onSaved:
 
       <Section title="What to leave out">
         <Switch {...tick('hide_internships')} disabled={p.level === 'intern'}
-          hint={p.level === 'intern' ? 'Your level is Internships, so they stay.' : 'Those with intern, internship or co-op in the title. Trainee and apprentice jobs stay.'}>
+          hint={p.level === 'intern' ? 'Your level is Internships, so they stay.' : 'Jobs that call themselves one, in the title or the text. Other trainee and apprentice jobs stay.'}>
           Hide internships
         </Switch>
         <Switch {...tick('hide_over_level')} disabled={p.level === 'any'} hint="Read from each job's description.">
