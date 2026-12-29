@@ -12,10 +12,10 @@ Kush: "do a check". One had just run by itself (15:07 to 15:13), so that one was
   company listed it again.
 - **Internships that he hides, but saw:** the switch went by the title alone. Four were on his list: Aftershoot's "Machine Learning Trainee (+PPO)" (sixth, with
   84), Ansi Bytecode, Zave and Shashwath Solution. Two more were below his minimum score. Now the text counts too, when it calls the job one.
-- **How the wordings were found:** by reading all 116 of his jobs that have the word in the text and not in the title. Six are internships. The others want one he's done,
-  or mention interns; five offer an internship beside a job, and those stay. Then the rule was tried on 20,043 jobs from 255 company lists that had no part in
-  it: 344 have the word only in the text, and it took none of them for an internship. Of 375 jobs whose title says internship it finds 147 by the text alone, so
-  one that says it in yet another way still gets through.
+- **How the wordings were found:** by reading all 94 of his jobs that have the word in the text and not in the title. Six are internships. The others want one he's done,
+  or mention interns; five offer an internship beside a job, and those stay. 255 of the company lists that checks read, 20,043 jobs, showed which wordings were worth adding.
+  The finished rule was then tried on the other 323, which had no part in it. Of 29,242 jobs there, 497 have the word only in the text. It took one for an internship, and that
+  one is (Bolna's again). Of 349 whose title says internship, it finds 145 by the text alone, so a job that says it in yet another way still gets through.
 - **Stipends as pay:** two of those six (8,000 and 25,000 rupees a month) were kept as what a job pays. None of his jobs had been compared with them yet.
 - **Honeywell's jobs without a text:** 5 of 46. It publishes some with nothing but `ShortDescriptionStr`, which wasn't read. The three that are still on its list
   now have 377 to 810 letters. Nokia's one has a full text: checks don't read it because it's older than his 45 days, and opening it does.
