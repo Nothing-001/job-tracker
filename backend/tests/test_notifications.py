@@ -7,9 +7,10 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app import scheduler
-from app.models import PushSubscription, User
+from app.models import JobPosting, PushSubscription, User
 from app.services import notify, webpush
 from app.services.discovery import DiscoveryResult
+from app.services.pay import make_pay
 
 from .test_efficiency import _me, _posting
 
@@ -150,25 +151,33 @@ def test_a_scheduled_check_names_its_new_strong_matches(client, db, monkeypatch)
     strong = [_posting(db, me, "Software Engineer, Payments", fit, 82), _posting(db, me, "Software Engineer, Search", fit, 64)]
     weak = _posting(db, me, "Software Engineer, Tools", fit, 30)
     senior = _posting(db, me, "Senior Software Engineer", "5+ years of experience.", 95)
+    strong[0].pay = make_pay(1_200_000, 1_800_000, "INR", "year").as_dict()
+    db.commit()
     sent = []
     monkeypatch.setattr(webpush, "send", lambda *a, **kw: sent.append((json.loads(a[3]), kw)) or webpush.Sent(True, 201))
     user = db.get(User, me)
     assert notify.notify_new_matches(db, user, [p.id for p in [*strong, weak, senior]]) == 1
     message, kw = sent[0]
     assert message["title"] == "2 new strong matches" and message["url"] == "/discover" and kw["topic"] == "matches"
-    assert message["body"].splitlines() == ["Acme — Software Engineer, Payments (82)", "Acme — Software Engineer, Search (64)"]
+    assert message["body"].splitlines() == ["Acme — Software Engineer, Payments (82) · ₹12–18 LPA", "Acme — Software Engineer, Search (64)"]
     sent.clear()
     assert notify.notify_new_matches(db, user, [weak.id]) == 0 and sent == []  # nothing strong: no notification
 
 
 def test_many_matches_are_summed_up():
-    class P:
-        def __init__(self, i):
-            self.company, self.title = "Acme", f"Engineer {i}"
-
-    message = notify.matches_message([(P(i), 90 - i) for i in range(5)])
+    message = notify.matches_message([(JobPosting(company="Acme", title=f"Engineer {i}"), 90 - i) for i in range(5)])
     assert message["body"].splitlines()[-1] == "and 2 more" and message["title"] == "5 new strong matches"
-    assert notify.matches_message([(P(0), 70)])["title"] == "1 new strong match"
+    assert notify.matches_message([(JobPosting(company="Acme", title="Engineer"), 70)])["title"] == "1 new strong match"
+
+
+def test_a_match_has_its_pay_and_an_estimate_says_that_it_is_one():
+    """Kush, 31 Dec 2026: "can you add the pay in notifications too". A long title is cut, or a phone would show no pay."""
+    def body(title, *pay):
+        return notify.matches_message([(JobPosting(company="Acme", title=title, pay=make_pay(*pay).as_dict()), 84)])["body"]
+
+    assert body("ML Engineer", 400_000, 600_000, "INR", "year", "ai", "low") == "Acme — ML Engineer (84) · ≈ ₹4–6 LPA AI est."
+    title = "Acme Hiring Data Science Trainee (Bangalore, Noida) | Freshers Eligible"
+    assert body(title, 300_000, 600_000, "INR", "year") == "Acme — Acme Hiring Data Science Trainee (Bangalore, Noida) | Fresh… (84) · ₹3–6 LPA"
 
 
 def test_the_scheduler_notifies_after_its_own_checks(client, h, session_factory, monkeypatch, db):

@@ -12,6 +12,7 @@ Glassdoor, LinkedIn and similar sites offer no salary data to other apps and for
 
 import re
 from dataclasses import asdict, dataclass, replace
+from math import floor
 
 PERIODS = ("year", "month", "week", "day", "hour")
 CONFIDENCE = ("low", "medium", "high")
@@ -92,6 +93,28 @@ def at_most(pay: dict | None) -> float | None:
 def surely_at_most(pay: dict | None) -> float | None:
     """The same when it's certain: its posting states it, or you typed it. None for an estimate, whoever made it."""
     return at_most(pay) if pay and pay["confidence"] == "high" else None
+
+
+_SIGN = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "SGD": "S$"}
+
+
+def in_short(pay: dict) -> str:
+    """Stored pay in a few words, as the website writes it on a job's row (formatPay and PayInline): "₹18–24 LPA", "₹40k–60k/month",
+    "up to $150k/yr", and an estimate as "≈ ₹8–12 LPA AI est."."""
+    inr, yearly = pay["currency"] == "INR", pay["period"] == "year"
+
+    def one(n: float) -> str:
+        if inr and (yearly or n >= LAKH):
+            size, unit = LAKH, "" if yearly else "L"
+        else:
+            size, unit = (1_000_000, "M") if n >= 1_000_000 else (1000, "k") if n >= 1000 else (1, "")
+        return f"{floor(n / size * 10 + 0.5) / 10:g}{unit}"  # half up, as the website rounds
+
+    lo, hi = pay["min"], pay["max"]
+    amount = one(hi) if lo in (None, hi) else f"{one(lo)}–{one(hi)}"
+    per = " LPA" if inr and yearly else {"year": "/yr", "hour": "/hr"}.get(pay["period"], f"/{pay['period']}")
+    said = f"{'up to ' if lo is None else ''}{_SIGN.get(pay['currency'], pay['currency'] + ' ')}{amount}{per}"
+    return said if pay["source"] in ("posting", "you") else f"≈ {said} {'Adzuna' if pay['source'] == 'adzuna' else 'AI'} est."
 
 
 def period_from(text: str | None) -> str | None:
