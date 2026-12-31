@@ -1,8 +1,12 @@
 import enum
+import sqlite3
+import threading
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any
+from weakref import WeakKeyDictionary
 
-from sqlalchemy import JSON, Enum, Float, Text, create_engine, event, make_url
+from sqlalchemy import JSON, Engine, Enum, Float, Text, create_engine, event, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
@@ -12,6 +16,22 @@ class Base(DeclarativeBase):
     # What a column is, from its annotation in models.py (Mapped[str], Mapped[dict | None]...).
     type_annotation_map = {str: Text, float: Float, dict: JSON, list: JSON, list[str]: JSON,
                            enum.Enum: Enum(enum.Enum, native_enum=False)}
+
+
+_watchers: WeakKeyDictionary[Engine, sqlite3.Connection] = WeakKeyDictionary()
+_watching = threading.Lock()
+
+
+def last_change(engine: Engine) -> int | None:
+    """A number that's another one after every write to the database, by this app or any other program. None where nothing tells
+    (Postgres). SQLite doesn't tell a connection of its own writes, so this one never writes."""
+    file = engine.url.database if engine.dialect.name == "sqlite" else None
+    if not file or file == ":memory:":
+        return None
+    with _watching:
+        if engine not in _watchers:
+            _watchers[engine] = sqlite3.connect(f"{Path(file).absolute().as_uri()}?mode=ro", uri=True, check_same_thread=False)
+        return _watchers[engine].execute("PRAGMA data_version").fetchall()[0][0]
 
 
 def make_engine(url: str, **kwargs):
@@ -32,6 +52,11 @@ def make_engine(url: str, **kwargs):
                 # an older database once.
                 dbapi_conn.execute("PRAGMA journal_mode=WAL")
                 dbapi_conn.execute("PRAGMA synchronous=NORMAL")
+
+        @event.listens_for(eng, "engine_disposed")
+        def _stop_watching(engine: Engine):
+            if watcher := _watchers.pop(engine, None):
+                watcher.close()
 
     return eng
 

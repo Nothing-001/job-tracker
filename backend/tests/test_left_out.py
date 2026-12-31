@@ -52,6 +52,7 @@ def test_jobs_asking_for_too_much_are_left_out_and_counted(client, shown):
     assert shown() == (FITS | INTERNSHIPS, {"level": 2})
     assert client.get("/api/overview/sidebar", headers=shown.h).json()["jobs"] == 5  # the badge counts what the list shows
     assert shown(q="backend") == (set(), {"level": 1}) and shown(origin="alerts") == (set(), {"level": 1})
+    assert shown(origin="company")[1] == {"level": 1} and shown(origin="boards")[1] == {}  # each only of where it's asked about
     assert shown(status="unverified") == (set(), {"level": 1})
     assert shown(status="saved") == ({"ML Engineer"}, {})
 

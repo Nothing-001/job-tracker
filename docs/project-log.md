@@ -3,6 +3,22 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 31 Dec 2026, late at night: could it be better?
+
+Kush: "can the code or anything else be more optimized or made better in terms of architecture and all look into it once", and then "bulid all 5" (#106, and the pay rules in #107).
+
+- **What was found:** no import cycles, no code that nothing uses, none that stands twice, no function over 57 lines, no known hole in a package, and 0.2% of one processor core at rest. So nothing to rebuild.
+- **The list was made twice, each time you looked.** Discover and the Pipeline page each work out New from every stored job, and the menu's number did the same at that moment. Kept until something changes
+  (`listing.tab_to_show`), Discover's rows stand there after 0.14 s instead of 0.56 (0.35 s right after a change), the Pipeline's numbers after 0.07 s instead of 0.47, and a step of a slider is answered in 0.27 s
+  instead of 0.44. It takes some 10 MB. After 62 random actions on a copy, the kept list was each time the same as one made from scratch.
+- **Grouping took links and texts apart again for every pair** of listings: 1.4 s now instead of 2.3, and all 2,603 jobs end up the same, from where they were and from nothing.
+- **The log's lines have their time** (`backend/log.json`). What the installer and the website's build print at a start still has none; the line above it does.
+- **Six of the app's commands did their work whatever they were asked:** `app.deps --help` started the installer (while this was looked into; nothing changed), and `app.rotate_secrets --help` would have gone on to
+  make new secrets. They ask `commands.asked` first now.
+- **mypy** looks inside functions without type notes, too. It found nothing.
+- **Measured and left:** checks in a process of their own (while a check reads, Discover isn't slowed; for some seconds while it sorts, 1.6 s instead of 0.2), two AI requests at a time (a minute less for a check
+  that nobody waits for), GitHub's tests in two halves. Playwright's own waiting looks only every few hundred milliseconds: it made 0.6 s look like 0.9, so measure inside the page.
+
 ## 31 Dec 2026, late at night: two lowest pays
 
 Kush: "the min pay setter in setting doesnt reflect in the discover page slider", and then: "build 2 columns in settings one which will rate jobs very harshly if job below that pay and one

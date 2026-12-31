@@ -57,4 +57,4 @@ def test_rotation_moves_gmail_tokens_and_writes_new_secrets(db, session_factory,
 
 def test_it_refuses_while_the_app_runs(monkeypatch, capsys):
     monkeypatch.setattr(RS, "app_running", lambda: True)
-    assert RS.main() == 1 and "Stop it first" in capsys.readouterr().out
+    assert RS.main([]) == 1 and "Stop it first" in capsys.readouterr().out

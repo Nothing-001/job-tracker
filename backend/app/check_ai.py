@@ -11,6 +11,7 @@ import time
 from pydantic import BaseModel
 
 from .ai_models import schema
+from .commands import asked
 from .llm import LLMError, get_llm
 from .textutil import console_safe
 
@@ -59,4 +60,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    asked(__doc__)
     sys.exit(main())

@@ -20,7 +20,6 @@ scheduler._alert_setup_reminder). A job board counts as done once an alert email
 from __future__ import annotations
 
 import json
-import sys
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,6 +29,7 @@ from urllib.parse import quote_plus, urlparse
 
 from sqlalchemy.orm import Session
 
+from .commands import asked
 from .config import get_settings
 from .services import catalog
 from .services.job_boards import JOB_BOARDS
@@ -218,7 +218,7 @@ def run(
 
 def main() -> None:
     try:
-        run(redo="--all" in sys.argv[1:])
+        run(redo=asked(__doc__, "--all").all)
     except (KeyboardInterrupt, EOFError):
         print("\nStopped. What you marked done is kept.")
 

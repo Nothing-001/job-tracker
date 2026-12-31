@@ -25,6 +25,8 @@ from pathlib import Path
 
 from cryptography.fernet import InvalidToken, MultiFernet
 
+from .commands import asked
+
 ENV = Path(__file__).resolve().parents[1] / ".env"
 HEALTH = "http://127.0.0.1:8000/api/health"
 
@@ -113,8 +115,8 @@ def rotate(env: Path, factory: Callable, old: MultiFernet, google_secret: str | 
     return {"tokens_moved": moved, "tokens_unreadable": unreadable, "google": bool(google_secret)}
 
 
-def main() -> int:
-    if "--first-time" in sys.argv:
+def main(argv: list[str] | None = None) -> int:
+    if asked(__doc__, "--first-time", argv=argv).first_time:
         print("Made backend\\.env, for your settings and keys." if first_time() else "backend\\.env is there already, and stays as it is.")
         return 0
     if app_running():

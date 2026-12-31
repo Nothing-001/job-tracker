@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from sqlalchemy import select
 
+from .commands import asked
 from .db import SessionLocal
 from .models import User
 from .security import hash_password, password_problem
@@ -55,4 +56,5 @@ def run(ask: Callable[[str], str] = input, ask_secret: Callable[[str], str] = ge
 
 
 if __name__ == "__main__":
+    asked(__doc__)
     sys.exit(run())

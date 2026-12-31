@@ -23,5 +23,10 @@ paths:
   that runs in the background takes its turn through `services/background.py`, except the thread that follows a form's window
   (`form_answers.follow`): it lives as long as the window, and a check would have to wait for it. A round still ahead of you is
   `pipeline.STILL_ON`, for the Upcoming page, the board, the morning summary and the calendar alike.
+- **To show New, or to work with it** (#106): the page, the menu and the Board ask `listing.tab_to_show`. It's worked out from every stored job, so
+  it's made once and kept until SQLite says that something was written (`db.last_change`) or the hour is over. Its rows are in no session: whoever changes
+  a job asks `on_tab`. On Postgres nothing tells of a change, so there it's made each time.
+- **A command** (`python -m app....`) asks `commands.asked` for its options before it does anything (`tests/test_commands.py` finds one that doesn't):
+  `app.deps --help` had installed packages, and `app.rotate_secrets --help` would have gone on to make new secrets.
 - **Layers** (`tests/test_layers.py`): routes read the request and shape the answer, services do the work and know nothing
   about requests, and site readers never touch the database. A service says what went wrong with `app/errors.py`.

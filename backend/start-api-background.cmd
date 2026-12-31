@@ -9,4 +9,4 @@ set PYTHONUTF8=1
 echo [%date% %time%] Starting in the background >> data\logs\api.log
 .venv\Scripts\python.exe -m app.deps --if-stale >> data\logs\api.log 2>&1
 .venv\Scripts\python.exe -m app.webui --if-stale >> data\logs\api.log 2>&1
-.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --no-access-log >> data\logs\api.log 2>&1
+.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --no-access-log --log-config log.json >> data\logs\api.log 2>&1

@@ -374,6 +374,7 @@ CLAUDE.md              notes for Claude Code: ground rules, commands, how a chan
 .claude/hooks/         what runs by itself in Claude Code: guard.mjs before a shell command, check.mjs before it finishes
 .claude/settings.json  switches those on, and keeps Claude Code from reading or editing .env files
 docs/project-log.md    what was done and found, by date
+backend/log.json       how the app's log is written: each line with its time
 backend/app/
   main.py              app setup, security headers, size limits, scheduler
   config.py            settings (see .env.example)
@@ -395,6 +396,7 @@ backend/app/
   scheduler.py         Gmail sync every 15 min, discovery every 12 h, daily backup, morning summary, alerts
   backup.py            daily database copies, each checked (newest 7 kept), newest mirrored to OneDrive
   deps.py              installs new Python packages, at the pinned versions, on the first start after an update
+  commands.py          the options of what you can run yourself (python -m app....): one it doesn't know ends it before it starts
   webui.py             serves the website; builds it, and installs its packages, when either changed
   check_restore.py     the weekly restore check: a copy of the newest backup opened with the app
   rotate_secrets.py    Rotate secrets.cmd: new JWT secret and token key, Gmail tokens re-encrypted
