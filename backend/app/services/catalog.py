@@ -62,6 +62,7 @@ def is_new(c: Company, today: date | None = None) -> bool:
 WD = "workday:"
 OPTED_OUT = "Its careers site asks automated tools not to read it: create a job alert there and the emails come in through Gmail."
 NO_READER = "Its careers site can't be read automatically: create a job alert there and the emails come in through Gmail."
+CAMPUS = "2027-01-01"  # employers that hire engineers at Kush's campus (docs/source-coverage.md says which had been read by then)
 CATALOG: list[Company] = [
     # ------------------------------------------------------------ big tech
     C("microsoft", "Microsoft", "big_tech", "Noida, Hyderabad, Bengaluru", ["eightfold:microsoft.com"]),
@@ -131,6 +132,8 @@ CATALOG: list[Company] = [
     C("arm", "Arm", "semis", "Bengaluru, Noida", ["radancy:careers.arm.com"], portal="https://careers.arm.com/"),
     C("sandisk", "Sandisk", "semis", "Bengaluru", portal="https://avature.sandisk.com/Careers", note=NO_READER),
     C("siemens-eda", "Siemens EDA", "semis", "Noida, Bengaluru", portal="https://jobs.siemens.com/careers"),
+    C("lamresearch", "Lam Research", "semis", "Bengaluru", ["eightfold:lamresearch.com"], added=CAMPUS),
+    C("kla", "KLA", "semis", "Chennai", [WD + "kla.wd1/Search", WD + "kla.wd1/UR"], added=CAMPUS),
     # ------------------------------------------------------------ embedded, automotive & industrial
     C("bosch", "Bosch", "embedded", "Bengaluru, Coimbatore, Hyderabad, Pune", ["smartrecruiters:BoschGroup"]),
     C("harman", "HARMAN", "embedded", "Bengaluru, Gurugram, Pune", portal="https://harman.wd3.myworkdayjobs.com/HARMAN",
@@ -166,8 +169,17 @@ CATALOG: list[Company] = [
     C("honeywell", "Honeywell", "embedded", "Bengaluru, Gurugram, Hyderabad, Pune", ["oracle:ibqbjb.fa.ocs.oraclecloud.com/Honeywell"], added="2026-12-21"),
     C("tataelxsi", "Tata Elxsi", "embedded", "Bengaluru, Pune, Trivandrum", ["site:tataelxsi"], added="2026-12-21"),
     C("kpit", "KPIT", "embedded", "Pune, Bengaluru", portal="https://www.kpit.com/careers/"),
+    C("gevernova", "GE Vernova", "embedded", "Hyderabad, Bengaluru", [WD + "gevernova.wd5/Vernova_ExternalSite"], added=CAMPUS),
+    C("itron", "Itron", "embedded", "Bengaluru", [WD + "itron.wd5/Itron"], added=CAMPUS),
+    C("mavenir", "Mavenir", "embedded", "Bengaluru, Gurugram", [WD + "mavenir.wd1/Mavenir_Careers"], added=CAMPUS),
+    C("wabtec", "Wabtec", "embedded", "Bengaluru", ["smartrecruiters:wabtec"], added=CAMPUS),
+    C("espressif", "Espressif Systems", "embedded", "Pune", ["smartrecruiters:espressifsystems"], added=CAMPUS),
+    C("addverb", "Addverb", "embedded", "Noida", portal="https://careers.addverb.com/", note=NO_READER, added=CAMPUS),
+    C("barco", "Barco", "embedded", "Noida", portal="https://jobs.barco.com/", note=NO_READER, added=CAMPUS),
+    C("greyorange", "GreyOrange", "embedded", "Gurugram", portal="https://www.greyorange.com/careers/", note=NO_READER, added=CAMPUS),
+    C("slb", "SLB", "embedded", "Pune", portal="https://careers.slb.com/", note=NO_READER, added=CAMPUS),
     # ------------------------------------------------------------ Indian product companies
-    C("eternal", "Zomato & Blinkit (Eternal)", "india_product", "Gurugram", ["auto:zomato"],
+    C("eternal", "Zomato (Eternal, Blinkit)", "india_product", "Gurugram", ["auto:zomato"],
       portal="https://www.zomato.com/careers"),
     C("swiggy", "Swiggy", "india_product", "Bengaluru", ["auto:swiggy"], portal="https://careers.swiggy.com/"),
     C("meesho", "Meesho", "india_product", "Bengaluru", ["lever:meesho"]),
@@ -179,7 +191,8 @@ CATALOG: list[Company] = [
       portal="https://innovaccer.com/careers/jobs"),
     C("sprinklr", "Sprinklr", "india_product", "Gurugram",
       [WD + "sprinklr.wd1/careers", WD + "sprinklr.wd1/intern_newgrad"]),
-    C("postman", "Postman", "india_product", "Bengaluru", ["auto:postman"], portal="https://www.postman.com/company/careers/"),
+    C("postman", "Postman", "india_product", "Bengaluru, Hyderabad", [WD + "postman.wd108/careers"],
+      portal="https://www.postman.com/company/careers/"),
     C("browserstack", "BrowserStack", "india_product", "Mumbai", [WD + "browserstack.wd3/External"]),
     C("druva", "Druva", "india_product", "Pune", ["greenhouse:druva"]),
     C("tekion", "Tekion", "india_product", "Bengaluru, Chennai", ["auto:tekion"]),
@@ -225,6 +238,15 @@ CATALOG: list[Company] = [
     C("makemytrip", "MakeMyTrip", "india_product", "Gurugram, Bengaluru", ["site:makemytrip"], added="2026-12-21"),
     C("infoedge", "Info Edge (Naukri)", "india_product", "Noida", portal="https://careers.infoedge.in/"),
     C("zoho", "Zoho", "india_product", "Chennai", ["zohorecruit:careers.zohocorp.com"], added="2026-12-21"),
+    C("shipsy", "Shipsy", "india_product", "Gurugram", ["smartrecruiters:Shipsy"], added=CAMPUS),
+    C("junglee", "Junglee Games", "india_product", "Bengaluru, Gurugram", [WD + "flutterbe.wd3/Junglee_Games"], added=CAMPUS),
+    C("headout", "Headout", "india_product", "Bengaluru", ["ashby:headout"], added=CAMPUS),
+    C("ofbusiness", "OfBusiness", "india_product", "Gurugram", added=CAMPUS),
+    C("oyo", "OYO", "india_product", "Gurugram", added=CAMPUS),
+    C("timesinternet", "Times Internet", "india_product", "Noida, Gurugram", added=CAMPUS),
+    C("gokwik", "GoKwik", "india_product", "Gurugram", portal="https://gokwik.keka.com/careers/", note=NO_READER, added=CAMPUS),
+    C("justcall", "JustCall (SaaS Labs)", "india_product", "Noida", portal="https://careers.kula.ai/saas-labs", note=NO_READER, added=CAMPUS),
+    C("udaan", "udaan", "india_product", "Bengaluru", portal="https://careers.udaan.com/", note=NO_READER, added=CAMPUS),
     # ------------------------------------------------------------ fintech, banking & finance
     C("phonepe", "PhonePe", "fintech", "Bengaluru, Pune", ["auto:phonepe"], portal="https://www.phonepe.com/careers/"),
     C("paytm", "Paytm", "fintech", "Noida, Bengaluru", ["lever:paytm"]),
@@ -259,6 +281,20 @@ CATALOG: list[Company] = [
     C("morganstanley", "Morgan Stanley", "fintech", "Mumbai, Bengaluru", ["eightfold:morganstanley.com"]),
     C("amex", "American Express", "fintech", "Gurugram, Bengaluru", ["oracle:egug.fa.us2.oraclecloud.com/CX_1"], added="2026-12-21"),
     C("zerodha", "Zerodha", "fintech", "Bengaluru", portal="https://zerodha.com/careers/"),
+    C("citi", "Citi", "fintech", "Pune, Chennai, Bengaluru, Gurugram", [WD + "citi.wd5/2"], added=CAMPUS),
+    C("wellsfargo", "Wells Fargo", "fintech", "Hyderabad, Bengaluru", [WD + "wf.wd1/WellsFargoJobs"], added=CAMPUS),
+    C("hsbc", "HSBC", "fintech", "Pune, Hyderabad, Bengaluru", ["eightfold:hsbc.com"], added=CAMPUS),
+    C("bny", "BNY", "fintech", "Pune, Chennai", ["oracle:eofe.fa.us2.oraclecloud.com/CX_1001"], added=CAMPUS),
+    C("northerntrust", "Northern Trust", "fintech", "Bengaluru, Pune", [WD + "ntrs.wd1/northerntrust"], added=CAMPUS),
+    C("synchrony", "Synchrony", "fintech", "Hyderabad", [WD + "synchronyfinancial.wd5/careers"], added=CAMPUS),
+    C("vanguard", "Vanguard", "fintech", "Hyderabad", [WD + "vanguard.wd5/vanguard_external"], added=CAMPUS),
+    C("fico", "FICO", "fintech", "Bengaluru", [WD + "fico.wd1/External"], added=CAMPUS),
+    C("experian", "Experian", "fintech", "Hyderabad, Mumbai", ["smartrecruiters:Experian"], added=CAMPUS),
+    C("q2", "Q2", "fintech", "Bengaluru", [WD + "q2ebanking.wd5/Q2"], added=CAMPUS),
+    C("payu", "PayU", "fintech", "Gurugram, Bengaluru", portal="https://careers.payu.in/", note=NO_READER, added=CAMPUS),
+    C("biz2x", "Biz2X", "fintech", "Noida", portal="https://www.biz2x.com/india/careers/job-openings/", note=OPTED_OUT, added=CAMPUS),
+    C("indmoney", "INDmoney", "fintech", "Gurugram", portal="https://www.indmoney.com/careers", note=NO_READER, added=CAMPUS),
+    C("slice", "slice", "fintech", "Bengaluru", portal="https://slice.bank.in/careers/open-positions", note=NO_READER, added=CAMPUS),
     # ------------------------------------------------------------ global software & SaaS
     C("databricks", "Databricks", "software", "Bengaluru", ["greenhouse:databricks"]),
     C("stripe", "Stripe", "software", "Bengaluru", ["greenhouse:stripe"]),
@@ -287,6 +323,22 @@ CATALOG: list[Company] = [
     C("nutanix", "Nutanix", "software", "Bengaluru, Pune", portal="https://careers.nutanix.com/"),
     C("ea", "Electronic Arts", "software", "Hyderabad", portal="https://jobs.ea.com/"),
     C("bloomberg", "Bloomberg", "software", "Mumbai, Pune", portal="https://www.bloomberg.com/company/careers/"),
+    C("arista", "Arista Networks", "software", "Bengaluru, Pune, Chennai", ["smartrecruiters:AristaNetworks"], added=CAMPUS),
+    C("netapp", "NetApp", "software", "Bengaluru", ["eightfold:netapp.com"], added=CAMPUS),
+    C("akamai", "Akamai", "software", "Bengaluru", ["oracle:fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/CX_1"], added=CAMPUS),
+    C("f5", "F5", "software", "Hyderabad, Bengaluru", [WD + "ffive.wd5/f5jobs"], added=CAMPUS),
+    C("comcast", "Comcast", "software", "Chennai", [WD + "comcast.wd115/Comcast_Careers"], added=CAMPUS),
+    C("blueyonder", "Blue Yonder", "software", "Hyderabad, Bengaluru", [WD + "jda.wd5/JDA_Careers"], added=CAMPUS),
+    C("amadeus", "Amadeus", "software", "Bengaluru", [WD + "amadeus.wd3/jobs"], added=CAMPUS),
+    C("ncrvoyix", "NCR Voyix", "software", "Hyderabad, Chennai", [WD + "ncr.wd1/ext_apac", WD + "ncr.wd1/ext_intern_apac"], added=CAMPUS),
+    C("nagarro", "Nagarro", "software", "Gurugram, Noida", ["smartrecruiters:Nagarro1"], added=CAMPUS),
+    C("amdocs", "Amdocs", "software", "Gurugram, Pune", ["eightfold:amdocs.com"], added=CAMPUS),
+    C("bloomreach", "Bloomreach", "software", "Bengaluru", ["greenhouse:bloomreach"], added=CAMPUS),
+    C("celigo", "Celigo", "software", "Hyderabad", ["greenhouse:celigo"], added=CAMPUS),
+    C("teikametrics", "Teikametrics", "software", "Bengaluru", ["greenhouse:teikametrics"], added=CAMPUS),
+    C("paloalto", "Palo Alto Networks", "software", "Bengaluru", portal="https://jobs.paloaltonetworks.com/en", note=NO_READER, added=CAMPUS),
+    C("intuit", "Intuit", "software", "Bengaluru", portal="https://jobs.intuit.com/", note=OPTED_OUT, added=CAMPUS),
+    C("mathworks", "MathWorks", "software", "Bengaluru, Hyderabad", portal="https://www.mathworks.com/company/jobs/opportunities/", note=NO_READER, added=CAMPUS),
     # ------------------------------------------------------------ AI & data science
     C("openai", "OpenAI", "ai", "New Delhi", ["ashby:openai"]),
     C("anthropic", "Anthropic", "ai", "Bengaluru", ["greenhouse:anthropic"]),
@@ -301,6 +353,10 @@ CATALOG: list[Company] = [
     C("qure", "Qure.ai", "ai", "Mumbai", ["auto:qureai"]),
     C("exl", "EXL", "ai", "Noida, Gurugram", ["oracle:fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/CX_2"], added="2026-12-21"),
     C("zs", "ZS", "ai", "Gurugram, Pune, Bengaluru", portal="https://jobs.zs.com/"),
+    C("koreai", "Kore.ai", "ai", "Hyderabad", ["smartrecruiters:KoreAi"], added=CAMPUS),
+    C("blend", "Blend", "ai", "Hyderabad", ["smartrecruiters:Blend360"], added=CAMPUS),
+    C("skitai", "Skit.ai", "ai", "Bengaluru", ["smartrecruiters:vernacularai"], added=CAMPUS),
+    C("axtria", "Axtria", "ai", "Noida, Gurugram", portal="https://axtria.com/careers/", note=NO_READER, added=CAMPUS),
     # ------------------------------------------------------------ quant & trading (not selected by default)
     C("towerresearch", "Tower Research Capital", "quant", "Gurugram", ["greenhouse:towerresearchcapital"], default=False),
     C("worldquant", "WorldQuant", "quant", "Mumbai, Gurugram", ["greenhouse:worldquant"], default=False),
@@ -332,10 +388,9 @@ CATALOG += [C(i, n, "more", "India", [tok], default=False) for i, n, tok in BOAR
 CATALOG += [C(i, n, "yc", hubs, [tok], portal=site if tok.startswith("auto:") else None, default=False,
               note=f"Y Combinator, {batch}.") for i, n, hubs, tok, site, batch in YC]
 
-# A company the app can't read has no job feed to check; it is looked for on Google for Jobs and through your
-# job-alert emails, so it sits in its own group instead of among the ones that are read.
+# A company the app can't read has no job feed to check; it is looked for on Google for Jobs (fetching.out_of_reach) and through
+# your job-alert emails, so it sits in its own group instead of among the ones that are read.
 CATALOG = [replace(c, group="alerts") if not c.sources else c for c in CATALOG]
-SWEEP_NAMES = [c.name for c in CATALOG if not c.sources]
 BY_ID = {c.id: c for c in CATALOG}
 BY_TOKEN: dict[str, Company] = {t: c for c in CATALOG for t in c.sources}
 DEFAULT_IDS = [c.id for c in CATALOG if c.default and c.sources]

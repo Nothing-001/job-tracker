@@ -7,6 +7,8 @@ import pytest
 
 from app.services import catalog
 from app.services import sources as S
+from app.services.fetching import search_terms
+from app.user_settings import Preferences
 
 from .test_discovery import TERMS, _mock
 
@@ -107,6 +109,13 @@ def test_companies_moved_from_check_yourself_to_automatic_readers():
         company = catalog.BY_ID[cid]
         assert token in company.sources and company.group != "alerts", cid
         S.parse_source(token)  # a token the app can read
+
+
+def test_smartrecruiters_leaves_no_gap_in_a_place(monkeypatch):
+    """Its own words for a place have an empty part where a company names no state: "Hyderabad, , India"."""
+    posting = {"id": "7", "name": "Engineer", "location": {"city": "Hyderabad", "region": "", "country": "in", "fullLocation": "Hyderabad, , India"}}
+    _mock(monkeypatch, lambda request: httpx.Response(200, json={"totalFound": 1, "content": [posting]}))
+    assert [r.location for r in S.fetch_smartrecruiters("Experian", None, TERMS)] == ["Hyderabad, India"]
 
 
 def test_jibe_careers_sites(monkeypatch):
@@ -241,5 +250,5 @@ def test_companies_with_no_readable_feed_sit_in_their_own_group_and_are_searched
     silent = [c for c in catalog.CATALOG if not c.sources]
     assert silent and all(c.group == "alerts" for c in silent)
     assert all(c.group != "alerts" for c in catalog.CATALOG if c.sources)
-    assert set(catalog.SWEEP_NAMES) == {c.name for c in silent} and "Apple" in catalog.SWEEP_NAMES
+    assert {"Apple", "Info Edge", "Yubi"} <= set(search_terms(Preferences()).sweep) and len(search_terms(Preferences()).sweep) == len(silent)
     assert "alerts" in dict(catalog.GROUPS)

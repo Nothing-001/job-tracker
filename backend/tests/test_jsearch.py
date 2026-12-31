@@ -121,8 +121,8 @@ def test_every_second_search_looks_for_a_company_the_app_cannot_read(monkeypatch
 
     def handler(request):
         seen.append(request.url.params["query"])
-        return httpx.Response(200, json={"status": "OK", "data": {"jobs": [
-            {**JOB, "employer_name": "Zoho Corporation"}, {**JOB, "employer_name": "Somebody Else"}]}})
+        return httpx.Response(200, json={"status": "OK", "data": {"jobs": [  # a name inside another word is another company's
+            {**JOB, "employer_name": "Zoho Corporation"}, {**JOB, "employer_name": "Bezohol"}]}})
 
     _mock(monkeypatch, handler)
     first = S.fetch_jsearch(terms)

@@ -100,6 +100,9 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   with the app's own reader and count what passes `filter_reason` before putting it in. One check with it on a copy of his data:
   12 searches, 20 new jobs on his list with repeats left out, 11 of the 12 reviewed at 50 or more. JSearch found the text of 1 in 3 jobs from LinkedIn
   alerts, so there's no lookup for those.
+- Companies the app can't read are looked for on Google one by one (`fetching.out_of_reach`, every second JSearch search, about 65 a month): the "No public feed" group, and since #111 also those
+  whose every list the last check left out on purpose: no board found, or the site opts out. PhonePe, Myntra, Atlassian and 26 others had counted as read, and nobody looked for them. The order is what counts, because a month hasn't enough
+  searches for all 78: first those that paid on campus what Kush would accept, the best payer at the top. So each has its place in the month, and the role changes with the month. Search results can show a board that closed long ago (Greenhouse's for PhonePe): ask its API before believing them.
 - The last day to apply (`fit.apply_by`, `filters.last_day`, #84): read from the text, in the wordings of 10 real jobs out of 4,600
   (`tests/test_deadlines.py`; add a new one there first). Past it, `not_for_you` keeps the job at 35: Cognizant's drive had closed
   on 9 Dec and stood sixth on his list on the 26th with 80, because the AI isn't told the date. On a company's own list a job seen

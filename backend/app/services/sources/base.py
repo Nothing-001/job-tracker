@@ -167,7 +167,7 @@ class SearchTerms:
     india: bool  # every location you listed is in India: ask sources to filter to India
     remote_ok: bool
     google: list[str] = field(default_factory=list)  # whole searches for Google for Jobs, taken in turn (fetching.google_searches)
-    sweep: list[str] = field(default_factory=list)  # companies with no readable feed, searched on Google for Jobs
+    sweep: list[str] = field(default_factory=list)  # companies the app can't read, searched on Google for Jobs (fetching.out_of_reach)
 
 
 class PartialResults(DiscoveryError):

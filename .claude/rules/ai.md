@@ -2,7 +2,7 @@
 paths:
   - "backend/app/{ai_models,check_ai,config,llm,prompts}.py"
   - "backend/app/routers/ai.py"
-  - "backend/app/services/{assistant,claims,email_sync,fit,mail,matching,pay,pay_estimates,semantic}.py"
+  - "backend/app/services/{assistant,claims,email_sync,fit,mail,matching,pay,pay_estimates,campus,semantic}.py"
 ---
 
 # What the AI does
@@ -31,6 +31,12 @@ paths:
   and never show Claude any: real figures only. To check a change, hide the stated pay
   of real jobs and compare (24 Dec, 68 jobs: 32% off from memory, 15–18% beside other companies' pay, 6% beside their own).
   Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
+- Campus pay (`services/campus.py`, #111): Kush gave a list of what companies paid on campus from 2019 to 2023. The app reads it from `data/users/1/campus-pay.csv`,
+  company by company, never in git and without a student's name (the PDF had them: don't store them anywhere; a company with fewer than 3 offers is left out). It's shown only with that company's own jobs
+  for somebody who starts out (`RealFigures.on_campus`), never among `RealFigures.all`, where it would draw every estimate up. An estimate is made again once when the list says something
+  its note doesn't have yet (`unseen`), so the note must start with `CampusPay.said`. The caution about support jobs and mass recruiters stands beside each figure (`prompts._job`): said once for
+  all, Claude minded it, but the free models put Accenture at campus level. Claude's estimates went from two thirds of campus pay to 85% of it. The backups land 17% from Claude's with the list and 18%
+  without (20 jobs): they're shown Claude's estimates of the company's other jobs anyway, and the list helps where there are none (Microsoft: 40 to 64 lakhs, not 12 to 19).
   What a posting states is read once, when it's stored (`pay.parse_pay`). So a better rule needs a migration for the jobs stored before, and for the
   figures in `stated_pay`, which count beside them (0016: ads found through Google lose their dash, "5L7L a year", and only the 7 was read, #102).
   Pay that only a site says that lists the job (`pay.source` "listing") takes an estimate's place and names the site. It's in another listing of the job (#103,

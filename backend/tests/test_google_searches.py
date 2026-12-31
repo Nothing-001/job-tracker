@@ -7,8 +7,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from app.services import catalog
 from app.services import sources as S
-from app.services.fetching import google_searches, search_terms
+from app.services.campus import CampusPay
+from app.services.fetching import google_searches, out_of_reach, search_terms
 from app.services.sources import plans
 from app.user_settings import Preferences
 
@@ -77,6 +79,41 @@ def test_the_two_services_dont_ask_the_same_thing_in_one_check(monkeypatch):
     assert (ours, len(asked)) == (4, 7) and len(set(asked)) == 7
     assert asked[:4] == terms.google[:4] and asked[4] == terms.google[-1] and asked[6] == terms.google[-2]
     assert f" at {terms.sweep[0]} in India" in asked[5]  # every second JSearch search is one company's
+
+
+def test_who_is_looked_for_on_google_the_best_payers_at_your_campus_first(monkeypatch):
+    """No job board of PhonePe, Myntra and 27 others can be found: they counted as read, and nobody looked for them (1 Jan 2027)."""
+    prefs = _prefs(least_pay=12)
+    pays = lambda middle: CampusPay("x", "2023", 9, middle, middle, middle)  # noqa: E731
+    paid = {"goldman sachs": pays(20), "phonepe": pays(30.5), "zomato": pays(31.5), "delhivery": pays(8), "microsoft": pays(45)}
+    last = [{"token": f"auto:{name}", "skipped": "no_feed"} for name in ("phonepe", "zomato", "delhivery", "razorpay")]
+    last += [{"token": "workday:itron.wd5/Itron", "skipped": "robots"}, {"token": "workday:kla.wd1/UR", "skipped": "robots"},
+             {"token": "workday:kla.wd1/Search", "skipped": None}, {"token": "jibe:careers.amd.com", "skipped": None, "ok": False}]
+    asked = out_of_reach(prefs, last, paid)
+    assert asked[:3] == ["Zomato", "PhonePe", "Goldman Sachs"]  # as Google knows it, without what's in brackets
+    assert "Delhivery" in asked[3:] and "Apple" in asked[3:]  # paid too little, or not known
+    assert "Itron" in asked  # its site asks tools to stay away
+    assert not {"Microsoft", "Swiggy", "KLA", "AMD"} & set(asked)  # read; not looked up yet; read in part; only didn't answer
+    assert "Razorpay" not in asked  # another list has its board
+    assert not {c.name for c in catalog.CATALOG if c.group == "yc"} & set(asked)
+    assert "PhonePe" not in out_of_reach(prefs, last[1:], paid)  # its board was found, or you don't track it
+    months = []
+    for month in (1, 2):
+        monkeypatch.setattr("app.services.fetching.utcnow", lambda m=month: datetime(2027, m, 1))
+        months.append(out_of_reach(prefs, last, paid))
+    assert months[0][:3] == months[1][:3] and months[0][3] != months[1][3] and set(months[0]) == set(months[1])
+
+
+def test_a_company_gets_another_role_each_month(monkeypatch):
+    """A month hasn't enough searches to go through the companies twice, so each has the same place in it, month after month."""
+    asked = []
+    _mock(monkeypatch, lambda r: asked.append(r.url.params["query"]) or httpx.Response(200, json={"data": {"jobs": []}}))
+    monkeypatch.setattr(plans.Plan, "searches", lambda self: iter((2,)))
+    terms = S.SearchTerms(queries=["software engineer", "data scientist"], places=[], india=True, remote_ok=False, google=["x"], sweep=["Uber"])
+    for month in (1, 2):
+        monkeypatch.setattr(S.boards, "utcnow", lambda m=month: datetime(2027, m, 1))
+        S.fetch_jsearch(terms)
+    assert sorted(asked) == ["data scientist at Uber in India", "software engineer at Uber in India"]
 
 
 @pytest.mark.parametrize(("day", "used", "today", "a_check"), [

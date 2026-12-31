@@ -3,6 +3,26 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 1 Jan 2027, early in the morning: who hires at Kush's campus, and for how much
+
+Kush, with a PDF: "These are some of the companies which generally come on out campus and their payscale use it to better your findings and also add the companies relevant to me" (#111).
+
+- **The list** has 13,606 offers from 2019 to 2023 on 334 pages, each with the student's name. Only employer, year and pay were taken out of it. The 683 companies with three offers or more are in `campus-pay.csv` on the laptop, and
+  nothing of it is in git.
+- **The estimates were a third too low at the companies that pay best.** Of the 159 jobs on Kush's list 61 are at a company with campus pay, and the middle of an entry-level estimate stood at 0.68 of what that company had paid. Claude made 51 again
+  next to it: Qualcomm's engineers went from 15–23 to 20–32 lakhs, Oracle's Software Developer 1 from 12–19 to 18–28, Micron's from 11–16 to 15–22, EXL's data scientists down from 8–12 to 6–9, and Accenture, Wipro and IBM hardly moved. The middle is
+  at 0.85 now. It can't be checked against stated pay: only four companies on the list state any for freshers, and those hire by the thousand or have a job site's guess.
+- **The free backups** went by the figure alone at first (Accenture 10.6–17 lakhs), because the caution about mass recruiters and support jobs stood in the general instructions. Next to each figure it works. On 20 jobs they land 17% from Claude with the list and
+  18% without, because they see Claude's estimates of a company's other jobs either way. Where there are none, the list prevents a big miss: Microsoft at 40–64 lakhs instead of 12–19.
+- **54 companies are new.** 285 names were asked about at eight hiring platforms and Lever's European server. 20 have a list that was read that night and is theirs: BNY (124 openings in India), Nagarro, Lam Research, Experian, Wabtec, Arista, NetApp, HSBC and
+  others. A board's name proves nothing: "clear", "confluent", "slice", "shield" and "veritas" belong to an airport service, a health company, a pizza chain, a defence firm and a Finnish insurer. 16 more are on Workday (Citi, Wells Fargo, F5, GE Vernova,
+  KLA, Vanguard…), whose servers answered with bot checks that night: their names come from links in search results, so look at the first check that gets through. Postman has moved there, and that one was read.
+- **18 can't be read:** Intuit's and Biz2X's terms forbid it, and Palo Alto Networks' don't clearly allow it. Barco, Axtria and PayU are on SuccessFactors, GoKwik on Keka, JustCall and CleverTap on Kula, and the rest fill their lists in by script. EY and Genpact answered 403 and were left out.
+- **29 companies had been forgotten.** Their job board can't be found (PhonePe, Myntra, Atlassian, Urban Company…), so nothing was read, and since they counted as readable, they weren't looked for on Google either. They are now, in the order of what they paid on
+  campus, and so is a company whose site opts out. Names with brackets had never matched what Google brought ("Info Edge (Naukri)"), and "Ola" would have matched "Coca Cola".
+- **A gap in the waiting rule.** Workday had refused, and a script that asked for robots.txt files by itself went on to 150 more of its sites: the client looked at the waits for every address but that one. It looks for all of them now. The app had never asked that way.
+- Beside it: "Dir, Engineering" is a director's job, and SmartRecruiters' "Hyderabad, , India" is "Hyderabad, India".
+
 ## 1 Jan 2027, at night: two misread ranges
 
 Kush: "the check is done", and then "Fix both" (#109).

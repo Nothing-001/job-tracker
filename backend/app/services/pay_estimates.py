@@ -5,6 +5,9 @@ From memory alone the AI knows company pay badly. On 68 jobs whose stated pay wa
 keep every rupee figure they see (postings.keep_stated_pay), and each job is priced next to the ones most like it, or next
 to what you know (`enter`). Another estimate never counts as a figure: that would feed the guesses back to themselves.
 
+The companies that pay best say so least. What they paid at your campus (campus.py) is shown with their own jobs for somebody who
+starts out, and only with those: beside other companies' jobs it would draw every estimate up to what a campus gets.
+
 The free backups are far worse at this: on the same test Qwen was 53% off and gpt-oss 59%, real figures and all. But shown
 Claude's own estimates of the jobs most like it, Qwen landed 13% from Claude's on Kush's list, about as far as Claude is from
 itself. So that's what they get, and Claude makes their estimates again once it's back.
@@ -27,6 +30,7 @@ from ..llm import LLM, MAIN_PROVIDERS, LLMError
 from ..models import JobPosting, StatedPay, User
 from ..textutil import norm_company, norm_text, tokens
 from ..user_settings import Preferences, preferences_of
+from . import campus
 from .filters import ENGINEERING_TITLE
 from .fit import is_internship, level_in_years, stated_years
 from .listing import on_tab
@@ -41,6 +45,7 @@ BATCH_SMALL = 5  # when a free backup answers: free tiers cap tokens per request
 EARLIER = 6  # of Claude's own estimates, shown to a backup with each job
 PER_CHECK = 36  # jobs per check: the rest wait for the next one
 ENOUGH = 5  # real figures at a level before they can call an estimate far-fetched
+STARTING_OUT = 2  # years of experience, at most, for a job that campus pay says something about
 
 
 @dataclass
@@ -100,6 +105,7 @@ class RealFigures:
                 once.setdefault((f.maker, norm_text(j.title), f.low, f.high), f)  # the stored job's, whose text says what it is
         self.all = list(once.values())
         self.by_claude = [_figure(p, pay) for p, pay in paid if pay.source == "ai" and not _by_a_backup(pay)]
+        self.campus = campus.paid(user.id)
 
     def beside(self, p: JobPosting) -> list[RealPay]:
         """The figures most like this job."""
@@ -124,11 +130,25 @@ class RealFigures:
     def same_company(self, p: JobPosting) -> list[RealPay]:
         return [f for f in self.beside(p) if f.maker == norm_company(p.company) != ""]
 
+    def on_campus(self, p: JobPosting) -> campus.CampusPay | None:
+        """What the job's company paid at your campus, when it's a job for somebody who starts out."""
+        level = level_in_years(p.title, stated_years(p.description))
+        return None if level > STARTING_OUT or is_internship(p.title, p.description) else self.campus.get(norm_company(p.company))
+
+    def unseen(self, p: JobPosting, pay: Pay) -> bool:
+        """Whether the job's company is known to pay something that this estimate was made without."""
+        there = self.on_campus(p)
+        return bool(there and there.said not in pay.note) or (pay.confidence == "low" and bool(self.same_company(p)))
+
     def far_fetched(self, p: JobPosting, lpa: float) -> bool:
-        """Whether an amount is far outside what real jobs at about the same level pay."""
+        """Whether an amount is far outside what real jobs at about the same level pay, this company's among them."""
         level = level_in_years(p.title, stated_years(p.description))
         peers = [f.middle for f in self.all if not f.internship and abs(f.level - level) <= 2]
-        return len(peers) >= ENOUGH and not is_internship(p.title, p.description) and not min(peers) / 2 <= lpa <= max(peers) * 2
+        if len(peers) < ENOUGH or is_internship(p.title, p.description):
+            return False
+        if there := self.on_campus(p):
+            peers.append(there.middle)
+        return not min(peers) / 2 <= lpa <= max(peers) * 2
 
 
 # What a title says besides the job: "(Cx)", "| Noida Onsite", "- Night Shift", ", Municipals".
@@ -139,20 +159,23 @@ def _pay(p: JobPosting, guess: M.PayGuess, real: RealFigures) -> Pay | None:
     """The AI's answer as a checked range that says what it was compared with."""
     if not guess.lpa_low or not guess.lpa_high or real.far_fetched(p, (guess.lpa_low + guess.lpa_high) / 2):
         return None
-    own = real.same_company(p)
+    own, there = real.same_company(p), real.on_campus(p)
     known = "; ".join(f"{shorten(_ASIDE.sub('', f.title), 50, placeholder='…')}, {f.amount}" for f in own[:2])
+    beside = [there.said] if there else []  # first: a long note loses its end, and by this one it's known what it was made next to
+    if own:
+        beside.append(f"{'its' if there else f"{p.company[:40]}'s"} known pay: {known}")
     note = f"AI estimate: {guess.level.strip()[:60] or 'at the level it asks for'}"
-    if real.all:
-        note += f", next to {p.company[:40]}'s known pay: {known}" if own else ", next to other companies' known pay"
+    if beside or real.all:
+        note += f", next to {' and '.join(beside) or "other companies' known pay"}"
     low, high, period = guess.lpa_low * LAKH, guess.lpa_high * LAKH, "year"
     if is_internship(p.title, p.description):  # shown as a stipend, to the nearest thousand
         low, high, period = round(low / 12, -3), round(high / 12, -3), "month"
-    return make_pay(low, high, "INR", period, "ai", "medium" if own else "low", note)
+    return make_pay(low, high, "INR", period, "ai", "medium" if beside else "low", note)
 
 
 def _ask(llm: LLM, jobs: list[JobPosting], real: RealFigures, level: str) -> M.PayOut:
     """Claude while it answers, else the backups, who are also shown what Claude made of similar jobs."""
-    described = [{**job_for_ai(p), "real_pay": real.beside(p)} for p in jobs]
+    described = [{**job_for_ai(p), "real_pay": real.beside(p), "campus_pay": real.on_campus(p)} for p in jobs]
     if claude := llm.without_backups():
         with suppress(LLMError):
             return claude.ask(P.BASE_SYSTEM, P.pay_prompt(described, level), M.PayOut, "pay")
@@ -175,14 +198,14 @@ def estimate(db: Session, user: User, llm: LLM, jobs: list[JobPosting], real: Re
 
 def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, progress: Progress) -> None:
     """The pay of the jobs you're likely to open: ones you saved, and ones on New that reach your minimum score, best match
-    first. An estimate is made again once the job's company is known to state pay somewhere, and once Claude is back when a
-    backup made it."""
+    first. An estimate is made again once it's known what the job's company pays, from a posting or your campus, and once Claude
+    is back when a backup made it."""
     real, claude = RealFigures(db, user), llm.without_backups()
 
     def wanted(p: JobPosting) -> bool:
         if not p.pay or p.pay.source != "ai":
             return not p.pay
-        return bool(claude and _by_a_backup(p.pay)) or (p.pay.confidence == "low" and bool(real.same_company(p)))
+        return bool(claude and _by_a_backup(p.pay)) or real.unseen(p, p.pay)
 
     listed = [p for p, _ in on_tab(db, user, prefs, "saved").rows if p.closed_at is None]
     listed += [p for p, score in on_tab(db, user, prefs, "new").rows if score >= prefs.min_score]

@@ -173,8 +173,9 @@ def fetch_jsearch(terms: SearchTerms) -> list[RawPosting]:
     def search(n: int) -> list[RawPosting]:
         if terms.sweep and n % 2 == 0:
             company = terms.sweep[(n // 2 - 1) % len(terms.sweep)]
-            found = _jsearch_ads(f"{terms.queries[(n // 2) % len(terms.queries)]} at {company} in India")
-            return [raw for raw in found if norm_company(company) in norm_company(raw.company)]
+            role = terms.queries[(n // 2 + utcnow().month) % len(terms.queries)]  # another one each month: a company has its fixed place in it
+            found = _jsearch_ads(f"{role} at {company} in India")
+            return [raw for raw in found if f" {norm_company(company)} " in f" {norm_company(raw.company)} "]
         return _jsearch_ads(terms.google[-(n // 2 + 1 if terms.sweep else n) % len(terms.google)])
 
     return _in_turn(JSEARCH, search)

@@ -31,7 +31,7 @@ from .test_discovery import RECENT, TERMS, _mock, _prefs, _refresh, boards  # no
 def test_titles_above_a_fresher_and_non_engineering_titles():
     senior = ["Machine Learning Engineer 3", "Mgr, Software Development", "ASIC Engineering Analog Design Leader",
               "Vice President, Product Engineering", "Software Engineer (L2) Supernetwork", "SDE-2", "Software Engineer II",
-              "Data Engineer (2-4 yrs in AWS)", "Data Scientist_ NLP GenAI_ 3 to 5yrs", "Staff Engineer"]
+              "Data Engineer (2-4 yrs in AWS)", "Data Scientist_ NLP GenAI_ 3 to 5yrs", "Staff Engineer", "Dir, Engineering", "Dir-Software Engineering"]
     fine = ["Software Engineer", "Software Engineer, New Grad", "Engineer 5G Modem", "Machine Learning Intern",
             "Computer Vision Engineer - 3D Perception", "Data Scientist (0-2 years)", "SDE 1"]
     for t in senior:
