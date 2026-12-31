@@ -22,16 +22,10 @@ from .fetching import plan_sources
 ABOUT_YOURS = ("application_received", "oa_invite", "interview_invite", "offer", "rejection")
 
 
-def strong_matches(db: Session, user: User) -> int:
-    """How many jobs on Discover's New tab reach your minimum score."""
-    prefs = preferences_of(db, user)
-    return sum(score >= prefs.min_score for _, score in listing.on_tab(db, user, prefs).rows)
-
-
 def sidebar(db: Session, user: User, llm: LLM) -> dict:
     ready, detail = ai_status(db, user, llm)
     return {
-        "jobs": strong_matches(db, user),
+        "jobs": len(listing.matches(db, user, preferences_of(db, user))),
         "outreach": len(outreach.suggestions(db, user)),
         "alerts": len(alerts.active(db, user)),
         "ai_ready": ready,
@@ -51,7 +45,7 @@ def board(db: Session, user: User) -> dict:
                Round.scheduled_at > datetime.now() - timedelta(hours=1))  # as you typed it: this computer's own time
         .order_by(Round.scheduled_at, Round.id).limit(1)
     ).first()
-    return {"matches": strong_matches(db, user), "updates": updates or 0, "next": upcoming and {
+    return {"matches": len(listing.matches(db, user, preferences_of(db, user))), "updates": updates or 0, "next": upcoming and {
         "application_id": upcoming.Round.application_id, "company": upcoming.company, "title": upcoming.Round.title,
         "round_type": upcoming.Round.round_type, "scheduled_at": upcoming.Round.scheduled_at,
     }}
@@ -67,4 +61,5 @@ def discover(db: Session, user: User, llm: LLM) -> dict:
         "ai_per_run": prefs.ai_per_run,
         "google": bool(get_settings().jsearch_api_key),  # Check on Google, in a job's details
         "min_score": prefs.min_score,
+        "min_pay": prefs.min_pay,
     }

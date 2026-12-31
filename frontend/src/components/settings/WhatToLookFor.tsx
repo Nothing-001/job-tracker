@@ -43,7 +43,9 @@ export function WhatToLookFor({ saved, onSaved }: { saved: Preferences; onSaved:
           <Box label={<>Show matches scoring at least: <b>{p.min_score}</b></>} type="range" min={0} max={100} step={5} {...field('min_score', Number)} />
           <Box label="Jobs the AI reviews at each check (0 to 40)" type="number" min={0} max={40} {...field('ai_per_run', Number)} />
           <Box label="Lowest pay you'd accept (lakhs a year)" type="number" min={0} max={200} step="any" {...field('least_pay', Number)}
-            hint="A job that states less scores 35 at most. Estimates never count. 0 means any pay." />
+            hint="A job that's sure to pay less scores 10 at most. Estimates never count. 0 means any pay." />
+          <Box label="Min pay slider starts at (lakhs a year)" type="number" min={0} max={30} {...field('min_pay', Number)}
+            hint="Discover leaves out jobs that pay less, by estimates too, until you move the slider. 0 means any pay." />
         </div>
         <Switch {...tick('auto_discover')} hint="While the laptop is on.">Check for new jobs every 12 hours</Switch>
       </Section>

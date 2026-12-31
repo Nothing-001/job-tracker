@@ -3,6 +3,18 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 31 Dec 2026, late at night: two lowest pays
+
+Kush: "the min pay setter in setting doesnt reflect in the discover page slider", and then: "build 2 columns in settings one which will rate jobs very harshly if job below that pay and one
+for the slider" (#105).
+
+- **Why the two were apart:** the score goes only by pay that's certain, and the slider by estimates too, or it would do nothing: of the 138 jobs on New, 133 had only an estimate. With the slider at the 12 lakhs
+  that Kush had set in Settings, 79 of them would have gone, 78 by an estimate, 10 of the first 20 among them. Leaving out only certain pay would have taken one.
+- **Now** Settings has both, side by side. "Lowest pay you'd accept" rates as before, but harder: 10 at most instead of 35, also when another reason is named first. "Min pay slider starts at" lowers no score.
+  It's at any until Kush sets it, so nothing on New changed.
+- **One rule for what counts as a match:** the menu's number, the Board's and the notifications each worked it out themselves. They ask `listing.matches` now, which is what Discover opens with.
+- **On a copy of the data:** of 38 answers of Discover, only the scores of jobs that surely pay less than 12 differ. What it opens with is the same.
+
 ## 31 Dec 2026, at night: the pay that only another listing states
 
 Kush: "fix the pay for those two jobs too" (#103).

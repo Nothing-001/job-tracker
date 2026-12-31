@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, NonNegativeFloat
 
 from ..access import AnyAI, Db, Me, MyAI, owned
 from ..clock import utcnow
@@ -42,13 +42,13 @@ class PostingPage(BaseModel):
 
 @router.get("", response_model=PostingPage)
 def list_postings(db: Db, user: Me, status: str = "new", q: str | None = None, origin: listing.Origin | None = None,
-                  sort: listing.Sort = "match", min_score: float | Literal["yours"] = 0, min_pay: Annotated[float, Query(ge=0)] = 0,
+                  sort: listing.Sort = "match", min_score: float | Literal["yours"] = 0, min_pay: NonNegativeFloat | Literal["yours"] = 0,
                   group: listing.Group = "matches", offset: Annotated[int, Query(ge=0)] = 0,
                   limit: Annotated[int, Query(ge=1, le=500)] = 50):
     prefs = preferences_of(db, user)
-    least = prefs.min_score if min_score == "yours" else min_score
-    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, min_score=least, min_pay=min_pay, group=group,
-                           origin=origin, sort=sort, offset=offset, limit=limit)
+    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, group=group, origin=origin, sort=sort, offset=offset, limit=limit,
+                           min_score=prefs.min_score if min_score == "yours" else min_score,
+                           min_pay=prefs.min_pay if min_pay == "yours" else min_pay)
     copies = same.copies_of(db, [p for p, _ in page.rows])
     return PostingPage(items=[posting_out(p, prefs, preview=True, copies=copies[p.id]) for p, _ in page.rows], total=page.total,
                        counts=page.counts, waiting=page.waiting, reviewed_below=page.reviewed_below, hidden=page.hidden,

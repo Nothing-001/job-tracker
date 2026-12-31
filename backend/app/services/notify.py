@@ -11,9 +11,7 @@ from sqlalchemy.orm import Session
 from ..clock import utcnow
 from ..models import JobPosting, PushSubscription, User
 from ..user_settings import preferences_of
-from . import webpush
-from .filters import posting_visible
-from .matching import display_score
+from . import listing, webpush
 from .pay import in_short
 
 log = logging.getLogger("uvicorn.error")
@@ -22,15 +20,8 @@ TITLE = 60  # and so many letters of a title: some go on for 100, and a phone wo
 
 
 def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[JobPosting, float]]:
-    """Of these postings, the ones the Discover page would show as reaching your minimum score, best first. Not one that its own site
-    already says is gone."""
-    if not ids:
-        return []
-    prefs = preferences_of(db, user)
-    rows = db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.id.in_(ids),
-                                               JobPosting.status == "new"))
-    scored = [(p, display_score(p, prefs)) for p in rows if posting_visible(p, prefs) and not p.gone]
-    return sorted([(p, s) for p, s in scored if s >= prefs.min_score], key=lambda x: (-x[1], x[0].id))
+    """Of these postings, the ones that Discover opens with, best first. Not one that its own site already says is gone."""
+    return [(p, s) for p, s in listing.matches(db, user, preferences_of(db, user)) if p.id in ids and not p.gone] if ids else []
 
 
 def _line(p: JobPosting, score: float) -> str:

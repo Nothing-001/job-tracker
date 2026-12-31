@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import JobPosting, User, utcnow
-from app.services.listing import _pays_less
+from app.services.listing import pays_less
 from app.services.matching import ai_rerank, ai_verdict, display_score, not_for_you
 from app.services.pay import make_pay, parse_pay, surely_at_most, typed_pay
 from app.user_settings import Preferences, preferences_of
@@ -31,11 +31,15 @@ def _job(pay, title="AI/ML Fresher", **kw):
 ])
 def test_a_job_certain_to_pay_too_little_scores_low_and_says_why(pay, why):
     job, prefs = _job(pay), Preferences(least_pay=6)
-    assert not_for_you(job, prefs) == why and display_score(job, prefs) == 35
-    assert ai_verdict(job, prefs) == (35, [why, "No NLP project"])
+    assert not_for_you(job, prefs) == why and display_score(job, prefs) == 10
+    assert ai_verdict(job, prefs) == (10, [why, "No NLP project"])
     job.ai_gaps = ["The listed pay is low", "No NLP project"]
-    assert ai_verdict(job, prefs) == (35, job.ai_gaps)  # said once
+    assert ai_verdict(job, prefs) == (10, job.ai_gaps)  # said once
     assert display_score(job, Preferences(least_pay=0)) == 63  # any pay will do
+    # Another reason is named first and scores 35. The pay still counts for more.
+    job.description, prefs.level = "Asks for 6+ years of experience.", "fresher"
+    assert not_for_you(job, prefs) == "Asks for 6+ years of experience" and display_score(job, prefs) == 10
+    assert display_score(job, prefs.model_copy(update={"least_pay": 0})) == 35
 
 
 @pytest.mark.parametrize("pay", [
@@ -55,7 +59,7 @@ def test_a_pay_that_is_uncertain_or_enough_changes_nothing(pay):
 ])
 def test_a_stipend_isnt_a_years_pay(internship):
     job = _job(_pays(20_000, 25_000, "month"), **internship)
-    assert not_for_you(job, Preferences(least_pay=6)) is None and not _pays_less(job, 6)
+    assert not_for_you(job, Preferences(least_pay=6)) is None and not pays_less(job, 6)
 
 
 def test_no_ai_is_spent_on_one(client, db):
@@ -69,7 +73,7 @@ def test_no_ai_is_spent_on_one(client, db):
     db.commit()
     assert ai_rerank(db, me, JobsAI(), preferences_of(db, me), 12) == 1 and (low.ai_score, unsure.ai_score) == (None, 70)
     shown = {j["title"]: (j["score"], j["not_for_you"]) for j in client.get("/api/jobs?status=new", headers=h).json()["items"]}
-    assert shown == {"Engineer, posting": (35, "Pays at most 3.5 lakhs a year; you want 6 or more"), "Engineer, ai": (70, None)}
+    assert shown == {"Engineer, posting": (10, "Pays at most 3.5 lakhs a year; you want 6 or more"), "Engineer, ai": (70, None)}
 
 
 @pytest.mark.parametrize("text", [
