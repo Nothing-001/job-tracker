@@ -14,9 +14,11 @@ from ..user_settings import preferences_of
 from . import webpush
 from .filters import posting_visible
 from .matching import display_score
+from .pay import in_short
 
 log = logging.getLogger("uvicorn.error")
 LISTED = 3  # matches named in one notification
+TITLE = 60  # and so many letters of a title: some go on for 100, and a phone would show no pay
 
 
 def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[JobPosting, float]]:
@@ -31,9 +33,15 @@ def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[Jo
     return sorted([(p, s) for p, s in scored if s >= prefs.min_score], key=lambda x: (-x[1], x[0].id))
 
 
+def _line(p: JobPosting, score: float) -> str:
+    """ "Acme — Software Engineer (82) · ₹12–18 LPA", with the pay as on the job's row: an estimate says that it's one."""
+    title = p.title if len(p.title) <= TITLE else p.title[: TITLE - 1].rstrip() + "…"
+    return f"{p.company} — {title} ({round(score)})" + (f" · {in_short(p.pay)}" if p.pay else "")
+
+
 def matches_message(matches: list[tuple[JobPosting, float]]) -> dict:
     n = len(matches)
-    lines = [f"{p.company} — {p.title} ({round(s)})" for p, s in matches[:LISTED]]
+    lines = [_line(p, s) for p, s in matches[:LISTED]]
     if n > LISTED:
         lines.append(f"and {n - LISTED} more")
     return {"title": f"{n} new strong match{'' if n == 1 else 'es'}", "body": "\n".join(lines), "url": "/discover",

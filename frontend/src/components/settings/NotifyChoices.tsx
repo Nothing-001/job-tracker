@@ -13,7 +13,7 @@ export function NotifyChoices({ saved, send }: { saved: NotifySettings; send: (s
   const { values: s, field, tick, bar, onSubmit } = useSaved(saved, keep, () => {})
   return (
     <form onSubmit={onSubmit}>
-      <Switch {...tick('matches')} hint="After each automatic check.">New strong matches</Switch>
+      <Switch {...tick('matches')} hint="After each automatic check: the best three, each with its score and pay.">New strong matches</Switch>
       <Switch {...tick('alerts')} hint="When Gmail, a backup, the AI or a job check stops working. At most once a day each.">Problems that need you</Switch>
       <Switch {...tick('alert_setup')} hint="Once a day, until every site is done.">Reminder to set up job alerts</Switch>
       <Switch {...tick('digest')} hint="The day's interviews, deadlines and follow-ups.">Morning summary</Switch>

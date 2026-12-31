@@ -7,7 +7,7 @@ from app.llm import get_llm
 from app.main import app
 from app.models import JobPosting, User
 from app.services import sources as S
-from app.services.pay import make_pay, parse_pay, typed_pay
+from app.services.pay import in_short, make_pay, parse_pay, typed_pay
 
 from .conftest import JobsAI, register
 from .test_discovery import RECENT, RECENT_MS, TERMS, _mock, _prefs, _refresh
@@ -112,6 +112,20 @@ def test_pay_you_type_is_read_as_you_mean_it(text, expected):
     pay = typed_pay(text)
     assert (pay and (pay.min, pay.max, pay.currency, pay.period)) == expected
     assert pay is None or (pay.source, pay.confidence, pay.note) == ("you", "high", f"You entered “{text}”")
+
+
+@pytest.mark.parametrize(("pay", "words"), [
+    ((1_800_000, 2_400_000, "INR", "year"), "₹18–24 LPA"), ((1_250_000, 1_250_000, "INR", "year"), "₹12.5 LPA"),
+    ((40_000, 60_000, "INR", "month"), "₹40k–60k/month"), ((90_000, 125_000, "INR", "month"), "₹90k–1.3L/month"),
+    ((120_000, 150_000, "USD", "year"), "$120k–150k/yr"), ((900_000, 1_200_000, "USD", "year"), "$900k–1.2M/yr"),
+    ((20, 25, "USD", "hour"), "$20–25/hr"), ((3000, 3000, "AED", "month"), "AED 3k/month"),
+    ((None, 2_500_000, "INR", "year", "posting", "high", "", True), "up to ₹25 LPA"),
+    ((800_000, 1_200_000, "INR", "year", "ai", "low"), "≈ ₹8–12 LPA AI est."),
+    ((800_000, 800_000, "INR", "year", "adzuna", "low"), "≈ ₹8 LPA Adzuna est."), ((600_000, 600_000, "INR", "year", "you"), "₹6 LPA"),
+])
+def test_pay_in_a_few_words(pay, words):
+    """As formatPay and PayInline write it on a job's row (on 31 Dec 2026 they agreed on all 347 stored ones)."""
+    assert in_short(make_pay(*pay).as_dict()) == words
 
 
 def test_platform_salary_fields(monkeypatch, settings):

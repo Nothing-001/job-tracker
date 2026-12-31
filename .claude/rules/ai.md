@@ -27,6 +27,8 @@ paths:
   and never show Claude any: real figures only. To check a change, hide the stated pay
   of real jobs and compare (24 Dec, 68 jobs: 32% off from memory, 15–18% beside other companies' pay, 6% beside their own).
   Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
+  Pay in a few words ("≈ ₹8–12 LPA AI est.") is written in two places: `pay.in_short` for notifications, `formatPay` and `PayInline` for the
+  website. Change both, and compare them on the stored pays (#101: all 347 alike). An estimate always says that it's one.
 - Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a
   request (`title_score`, never shown), and reviews take turns between that order and the keywords'. On 440 reviewed jobs the
   keyword score hardly agreed with the review (rank correlation 0.2, titles 0.55); of the first 40 waiting on 24 Dec, 15

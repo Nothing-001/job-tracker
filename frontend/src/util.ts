@@ -114,7 +114,7 @@ const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: 
 
 const trim = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ''))
 
-/** "₹18–24 LPA", "₹40k–60k/month", "$120k–150k/yr", "up to ₹25 LPA". */
+/** "₹18–24 LPA", "₹40k–60k/month", "$120k–150k/yr", "up to ₹25 LPA". Notifications say it the same way (in_short in pay.py). */
 export function formatPay(p: { min: number | null; max: number | null; currency: string; period: string }): string {
   const sym = SYMBOL[p.currency] ?? `${p.currency} `
   const lakhs = p.currency === 'INR' && p.period === 'year'
