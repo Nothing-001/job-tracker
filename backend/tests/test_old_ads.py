@@ -27,10 +27,12 @@ SEEN = date(2026, 12, 30)
     ("Expressway, Noida, Uttar PradeshPosted 13/07/2026## Job Description", date(2026, 7, 13)),
     ("Bangalore north, India | Posted on 07/22/2026 GalaxEye aims to", date(2026, 7, 22)),
     ("Posted on CodeMBS: 29 Nov 2026 Canonical, the company behind Ubuntu", date(2026, 11, 29)),
-    ("Posted on Thales's own careers page on 13 Nov 2026; we last checked it", date(2026, 11, 13)),
+    ("Posted on Universal Software's careers page on 14 December 2026. How to apply", date(2026, 12, 14)),
+    ("Posted on Thales's own careers page on 13 Nov 2026; we last checked it was still open on 4 Dec 2026.", date(2026, 12, 4)),
     ("what it pays. The posting went up on 15 September 2026. The page", date(2026, 9, 15)),
     ("Engineer (EF24754 — posted Dec 22, 2026; years of experience", date(2026, 12, 22)),
-    ("Stipend: ₹8–15 LPA (expected). Posted/updated: 2026-11-25. Verified", date(2026, 11, 25)),
+    ("Stipend: ₹8–15 LPA (expected). Posted/updated: 2026-11-25. HireDoor never charges", date(2026, 11, 25)),
+    ("Posted/updated: 2026-11-25. Verified open on Unstop on 24 Dec 2026.", date(2026, 12, 24)),
     ("Posting Dates: December 21, 2026 - January 4, 2027 Caterpillar is", date(2026, 12, 21)),
     # of several the latest, and so with a date that can be read in two ways
     ("Posted: 18/07/2026. Updated on 20 Dec 2026", date(2026, 12, 20)),
@@ -43,8 +45,9 @@ def test_when_an_ad_says_it_was_posted(text, day):
 
 
 @pytest.mark.parametrize("text", [
-    "", "Posted 3 days ago", "Posted by HR. Apply before 12 Dec 2026", "Posted by HR, apply before 12 Dec 2026", "Posted by HR apply before 12 Dec 2026",
+    "", "Posted 3 days ago", "Posted by HR. Apply before 12 Dec 2026", "Posted by HR, apply before 12 Dec 2026", "Posted on Indeed apply before 12 Dec 2026",
     "Our privacy policy was updated on 1 June 2026.", "Results will be posted on 12 January 2027", "Internship from 1 July 2026", "Founded on 1 July 2010",
+    "We published our annual report on 12 June 2026.", "Acme posted record results on 12 May 2026.", "Applications are open on 1 July 2026",
 ])
 def test_a_date_that_says_something_else(text):
     assert up_since(text, SEEN) is None

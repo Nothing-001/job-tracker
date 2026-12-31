@@ -105,7 +105,8 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   on 9 Dec and stood sixth on his list on the 26th with 80, because the AI isn't told the date. On a company's own list a job seen
   after its day has been given more time. `add_to_board` hands the day to the application's deadline.
 - When a job was posted (`filters.posted_on`): an ad on a job board can say so in its text ("Posted: 18/07/2026Views: 13"), and then that
-  date counts if it's the earlier one (`fit.up_since`, `tests/test_old_ads.py`). Google's date can be when it last looked: on 31 Dec three ads of
+  date counts if it's the earlier one, or the later day on which it says it was updated or still open (`fit.up_since`; a new wording goes
+  into `tests/test_old_ads.py` first). Google's date can be when it last looked: on 31 Dec three ads of
   July stood 10th, 11th and 39th on Kush's list, though he hides what's over 45 days old. Only for boards: Valeo's and Hitachi's
   own lists have jobs from a year ago, and what a company still lists is open. Ask `posted_on`, never `posted_at`, for a job's date. Of a job's
   listings one that his settings show is the row (`same._as_card`), so an old ad can't hide a new one.
