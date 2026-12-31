@@ -7,8 +7,8 @@ paths:
 
 # The server
 
-- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0018`). From
-  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0018 -m "..."`, then read what it wrote and
+- **Schema changes** are numbered Alembic migrations in `backend/app/migrations/versions/` (next: `0019`). From
+  `backend`: `.venv\Scripts\alembic revision --autogenerate --rev-id 0019 -m "..."`, then read what it wrote and
   test on SQLite and Postgres.
 - **A new module** gets a line in the README's layout, and a count or a default that changes is changed there and in `.env.example` too
   (`tests/test_docs.py` says what's missing).

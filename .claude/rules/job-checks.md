@@ -85,7 +85,7 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   it only in the text, six were internships (29 Dec), and the others want one he's done, or offer one beside a job. A wording it
   misses goes into `tests/test_left_out.py` first. Pay asks the same question, because a stipend isn't a salary, so whoever has the
   text passes it on. A new reason to leave a job out goes into `left_out` and `DROP_REASONS`.
-- Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027")
+- Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027", "batch of 2026-27")
   from its title and text. When the year in Your details isn't among them, the job is shown with a tag, scores 35 at most and gets
   no AI review, like one above your level that you've chosen to see: `matching.not_for_you` decides both. Kush asked for it on 25
   Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first. A job that names

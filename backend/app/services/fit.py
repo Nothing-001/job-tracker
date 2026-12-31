@@ -169,11 +169,11 @@ def over_level(years: int | None, level: str) -> bool:
 
 
 # The years a job wants people to graduate in: "intended for 2026 and 2025 graduates only", "Year of Graduation 2028", "2026
-# pass outs", "graduating by Spring 2027". A year next to anything else means something else: an internship's start, a
-# posting date.
+# pass outs", "graduating by Spring 2027", "batch of 2026-27". A year next to anything else means something else: an
+# internship's start, a posting date.
 _MONTH = r"(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?,?|spring|summer|fall|autumn|winter)"
 _SOME_YEARS = re.compile(rf"20[23]\d(?:[^\S\n]*(?:[,/&\u2010-\u2015-]|\b(?:and|or|to)\b)[^\S\n]*(?:(?:and|or)[^\S\n]+)?"
-                         rf"(?:{_MONTH}[^\S\n]+)?20[23]\d)*(?!\d)", re.I)
+                         rf"(?:{_MONTH}[^\S\n]+)?20[23]\d|[^\S\n]*[/\u2010-\u2015-][^\S\n]*[23]\d\b(?![.,]\d))*(?!\d)", re.I)
 _GRADUATES = (r"(?:graduat(?:e|es|ing|ed|ion)|grads?|batch(?:es)?|pass(?:ed|ing)?[ -]?outs?|(?:campus|university) hires?|"
               r"leadership development program(?:me)?s?)(?![a-z])")
 _THEN_GRADUATES = re.compile(
@@ -200,7 +200,7 @@ def graduation_years(text: str) -> tuple[int, int] | None:
             continue
         if before[-1:].isalnum() or _JUST_A_WISH.match(after):
             continue
-        how, named = led[1].lower().split() if led else [], [int(y) for y in re.findall(r"20[23]\d", years[0])]
+        how, named = led[1].lower().split() if led else [], [int(y[-2:]) + 2000 for y in re.findall(r"\d+", years[0])]
         until = {"by", "before", "until"} & set(how) or "no later than" in " ".join(how) or _OR_EARLIER.match(after)
         since = {"after", "since"} & set(how) or _OR_LATER.match(after)
         first, last = min(first, 0 if until else min(named)), max(last, 9999 if since else max(named))

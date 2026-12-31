@@ -63,6 +63,23 @@ APPLICATION = ("INSERT INTO applications (user_id, company, role, role_type, sta
                "VALUES (1, 'Adobe', 'SDE', 'sde', 'applied', '2026-11-02', '2026-11-02')")
 
 
+def _jobs(eng, *jobs: dict) -> None:
+    """Jobs as an earlier version stored them, with the keys k0, k1 and so on. Each says what's special about it."""
+    with eng.begin() as c:
+        for i, job in enumerate(jobs):
+            row = {"user_id": 1, "source": "lever:acme", "dedupe_key": f"k{i}", "title": "SDE", "company": "Acme", "fetched_at": "2026-12-01",
+                   "keyword_score": 0, "ai_reasons": "[]", "ai_gaps": "[]", "status": "new", **job}
+            c.execute(text(f"INSERT INTO job_postings ({', '.join(row)}) VALUES (:{', :'.join(row)})"), row)
+
+
+def _kept_pay(eng, **pays: dict) -> None:
+    """What a check kept of the pay of the jobs with these keys."""
+    with eng.begin() as c:
+        for key, pay in pays.items():
+            c.execute(text("INSERT INTO stated_pay (user_id, key, company, title, pay, seen_at) VALUES (1, :k, 'Acme', 'SDE', :p, '2026-12-01')"),
+                      {"k": key, "p": json.dumps(pay)})
+
+
 def _like_the_models(eng) -> bool:
     with eng.connect() as c:
         return compare_metadata(MigrationContext.configure(c, opts={"compare_type": True}), Base.metadata) == []
@@ -105,11 +122,7 @@ def test_source_names_that_were_cut_get_their_end_back(empty):
     ]
     _to(empty, "0006")
     _run(empty, USER)
-    with empty.begin() as c:
-        for i, (source, url, twin, twin_url, *_) in enumerate(rows):
-            c.execute(text("INSERT INTO job_postings (user_id, source, url, twin_source, twin_url, dedupe_key, title, company, fetched_at, "
-                           "keyword_score, ai_reasons, ai_gaps, status) VALUES (1, :s, :u, :t, :tu, :k, 'SDE', 'Acme', '2026-12-01', 0, "
-                           "'[]', '[]', 'new')"), {"s": source, "u": url, "t": twin, "tu": twin_url, "k": f"k{i}"})
+    _jobs(empty, *({"source": source, "url": url, "twin_source": twin, "twin_url": twin_url} for source, url, twin, twin_url, *_ in rows))
     names = text("SELECT source, twin_source FROM job_postings ORDER BY id")
     assert migrate.run_migrations(empty) == ALL[ALL.index("0007"):]
     with empty.connect() as c:
@@ -123,11 +136,7 @@ def test_jobs_whose_application_was_deleted_go_back_to_new(empty):
     _to(empty, "0007")
     _run(empty, USER, "INSERT INTO applications (id, user_id, company, role, role_type, status, created_at, updated_at) "
                       "VALUES (5, 1, 'Acme', 'SDE', 'sde', 'wishlist', '2026-12-01', '2026-12-01')")
-    with empty.begin() as c:
-        for i, (status, application) in enumerate([("added", None), ("added", 5), ("dismissed", None)]):
-            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, "
-                           "ai_gaps, status, application_id) VALUES (1, 'lever:acme', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', :s, :a)"),
-                      {"k": f"k{i}", "s": status, "a": application})
+    _jobs(empty, {"status": "added"}, {"status": "added", "application_id": 5}, {"status": "dismissed"})
     assert migrate.run_migrations(empty) == ALL[ALL.index("0008"):]
     with empty.connect() as c:
         assert list(c.execute(text("SELECT status FROM job_postings ORDER BY id")).scalars()) == ["new", "added", "dismissed"]
@@ -138,11 +147,7 @@ def test_estimates_from_the_ais_memory_go_and_stated_pay_stays(empty):
     _run(empty, USER)
     stated, guess = (json.dumps({"min": low, "max": high, "currency": "INR", "period": "year", "source": source, "confidence": "high", "note": ""})
                      for low, high, source in ((1800000, 2400000, "posting"), (60000000, 80000000, "ai")))
-    with empty.begin() as c:
-        for i, pay in enumerate((stated, guess, "null", None)):
-            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, "
-                           "ai_gaps, status, pay) VALUES (1, 'lever:acme', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', 'new', :p)"),
-                      {"k": f"k{i}", "p": pay})
+    _jobs(empty, *({"pay": pay} for pay in (stated, guess, "null", None)))
     assert migrate.run_migrations(empty) == ALL[ALL.index("0009"):]
     assert _like_the_models(empty)
     with Session(empty) as db:
@@ -152,11 +157,8 @@ def test_estimates_from_the_ais_memory_go_and_stated_pay_stays(empty):
 def test_reviews_made_from_a_long_jobs_opening_are_made_again(empty):
     _to(empty, "0010")
     _run(empty, USER)
-    with empty.begin() as c:
-        for i, (score, length, by) in enumerate([(60, 4000, None), (60, 4000, "claude_code"), (20, 4000, None), (60, 900, None), (None, 4000, None)]):
-            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, ai_gaps, "
-                           "status, ai_score, description, ai_by) VALUES (1, 'lever:acme', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', 'new', :s, :d, :b)"),
-                      {"k": f"k{i}", "s": score, "d": "x" * length, "b": by})
+    _jobs(empty, *({"ai_score": score, "description": "x" * length, "ai_by": by} for score, length, by in
+                   [(60, 4000, None), (60, 4000, "claude_code"), (20, 4000, None), (60, 900, None), (None, 4000, None)]))
     assert migrate.run_migrations(empty) == ALL[ALL.index("0011"):]
     with empty.connect() as c:
         assert list(c.execute(text("SELECT ai_by FROM job_postings ORDER BY id")).scalars()) == ["opening", "opening", None, None, None]
@@ -173,14 +175,8 @@ def test_pay_ranges_that_had_lost_their_dash_are_whole_again(empty):
             *((lost, pay, pay) for pay in (read | {"note": "Stated in the ad"}, read | {"source": "you", "note": "You entered “7.5L a year”"}, None))]
     _to(empty, "0015")
     _run(empty, USER)
-    with empty.begin() as c:
-        for i, (description, pay, _) in enumerate(rows):
-            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, ai_gaps, "
-                           "status, description, pay) VALUES (1, 'serpapi', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', 'new', :d, :p)"),
-                      {"k": f"k{i}", "d": description, "p": json.dumps(pay)})
-        for i in (0, 1, 9):
-            c.execute(text("INSERT INTO stated_pay (user_id, key, company, title, pay, seen_at) VALUES (1, :k, 'Acme', 'SDE', :p, '2026-12-01')"),
-                      {"k": f"k{i}", "p": json.dumps(read)})
+    _jobs(empty, *({"source": "serpapi", "description": description, "pay": json.dumps(pay)} for description, pay, _ in rows))
+    _kept_pay(empty, k0=read, k1=read, k9=read)
     assert migrate.run_migrations(empty) == ALL[ALL.index("0016"):]
     with Session(empty) as db:
         assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
@@ -213,13 +209,9 @@ def test_what_only_a_job_site_says_isnt_stated_by_the_posting(empty):
     ]
     _to(empty, "0016")
     _run(empty, USER)
-    with empty.begin() as c:
-        for i, (source, company, url, description, was, _) in enumerate(rows):
-            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, url, fetched_at, keyword_score, ai_reasons, ai_gaps, "
-                           "status, description, pay) VALUES (1, :s, :k, 'SDE', :c, :u, '2026-12-01', 0, '[]', '[]', 'new', :d, :p)"),
-                      {"s": source, "k": f"k{i}", "c": company, "u": url, "d": description, "p": json.dumps(was)})
-        c.execute(text("INSERT INTO stated_pay (user_id, key, company, title, pay, seen_at) VALUES (1, 'k0', 'Qualcomm', 'SDE', :p, '2026-12-01')"),
-                  {"p": json.dumps(rows[0][4])})
+    _jobs(empty, *({"source": source, "company": company, "url": url, "description": description, "pay": json.dumps(was)}
+                   for source, company, url, description, was, _ in rows))
+    _kept_pay(empty, k0=rows[0][4])
     assert migrate.run_migrations(empty) == ALL[ALL.index("0017"):]
     with Session(empty) as db:
         got = list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id)))
@@ -228,6 +220,25 @@ def test_what_only_a_job_site_says_isnt_stated_by_the_posting(empty):
             if was and was["source"] == "posting" and was["confidence"] == "high" and "Jobicy" not in was["note"]:
                 assert pay_of(RawPosting(source, "SDE", company, url=url, description=description, pay=Pay(**was))) == pay_now
 
+
+
+def test_pay_ranges_with_decimals_go_to_their_end(empty):
+    said = "Work Location: In person\n\nCompensation: 10,051.00 - 15,567.00 per month"
+    cut = {"min": 10051, "max": 10051, "currency": "INR", "period": "month", "source": "posting", "confidence": "high",
+           "note": "Stated in the posting: “Compensation: 10,051”"}
+    whole = parse_pay(said).as_dict()
+    assert (whole["min"], whole["max"]) == (10051, 15567)
+    rows = [(said, cut, whole), ("Compensation: 10,051.00 per month", cut, cut), (None, cut, cut),  # what was read, and what it should be now
+            *((said, pay, pay) for pay in (cut | {"source": "listing"}, cut | {"source": "you"}, cut | {"min": 9000, "max": 9000}, cut | {"period": "year"},
+                                           cut | {"max": 20000}, None))]
+    _to(empty, "0017")
+    _run(empty, USER)
+    _jobs(empty, *({"source": "jsearch", "description": description, "pay": json.dumps(pay)} for description, pay, _ in rows))
+    _kept_pay(empty, k0=cut, k1=cut, k9=cut)
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0018"):]
+    with Session(empty) as db:
+        assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
+        assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [Pay(**pay) for pay in (whole, cut, cut)]
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):

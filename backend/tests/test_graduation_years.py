@@ -20,6 +20,11 @@ from app.services import fit
     ("2027 Campus Hire_Engineer_SW", "2027 graduates"),
     ("Software Developer, 2027 Leadership Development Program, ION Group, India", "2027 graduates"),
     ("2026 - 2027: University Hire - Software Engineer - Full time", "2026\u20132027 graduates"),
+    # the second year in short: Bain's drive for 2027 stood as "for 2026 graduates" until 1 Jan 2027
+    ("Only applicable for the UG Batch of 2026-27 .", "2026\u20132027 graduates"),
+    ("Specialist Programmer & DSE Trainee, 2024\u201326 Batch | Up to \u20b921 LPA", "2024\u20132026 graduates"),
+    ("obal top-tier business school) graduating in 2027/28", "2027\u20132028 graduates"),
+    ("Eligibility: 2026 - 27 pass outs", "2026\u20132027 graduates"),
     # the usual ways to say it
     ("B.Tech / B.E. (2024, 2025 & 2026 batches)", "2024\u20132026 graduates"),
     ("Year of passing: 2025/2026", "2025\u20132026 graduates"),
@@ -31,6 +36,9 @@ from app.services import fit
     ("You graduated in 2025 or earlier", "graduates up to 2025"),
     ("graduates of 2026+", "graduates from 2026"),
     ("Software Engineer, University Hires 2027", "2027 graduates"),
+    # another number behind the year isn't a second one
+    ("Batch 2026 - 25,000 a month", "2026 graduates"),
+    ("Batch 2026-30LPA", "2026 graduates"),
     # said twice, it's open to either
     ("For the 2025 batch.\nThe 2027 batch may apply for an internship.", "2025\u20132027 graduates"),
 ])
@@ -54,6 +62,7 @@ def test_the_graduation_years_a_job_asks_for(text, said):
     "Our revenue passed 2030 million",
     "By 2030: Development of new programs",
     "2025 and 2026 batches preferred",
+    "Internship 2026-27",
 ])
 def test_years_that_ask_for_no_graduates(text):
     assert fit.graduation_years(text) is None
