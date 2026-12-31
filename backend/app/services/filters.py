@@ -141,7 +141,7 @@ def origin_of(source: str) -> str:
     return "alerts" if kind in ("alert", "email") else "boards"
 
 
-def listed_on(p: JobPosting) -> str | None:
+def listed_on(p: JobPosting | RawPosting) -> str | None:
     """The site whose page a job's link opens, when that page only lists the job: a job board or a job blog, not the company or
     the hiring platform it uses."""
     if not p.url or origin_of(p.source) == "company" or company_source(p.source) or takes_applications(p.url, p.company):

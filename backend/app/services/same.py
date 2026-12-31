@@ -19,7 +19,7 @@ are different by definition: with one side as a job blog would have it, up to 83
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import cached_property
 from typing import Literal
@@ -44,7 +44,7 @@ from .filters import (
     outside_cities,
 )
 from .matching import worth_keeping
-from .pay import Pay, gives_way, is_a_guess, surely_stated
+from .pay import gives_way, is_a_guess, said_by, surely_stated
 from .sources import site_of
 
 COPY = "copy"  # the status of a listing whose job has a card already: same_as says which
@@ -353,12 +353,6 @@ def cards(listings: Iterable[Listing], prefs: Preferences) -> Iterator[Job]:
 _REVIEW = ("ai_score", "ai_by", "ai_basis", "ai_summary", "ai_reasons", "ai_gaps")
 
 
-def _pay_there(pay: Pay, url: str | None) -> Pay:
-    """Pay that another listing states, for a card whose own posting doesn't: it says where, and isn't certain."""
-    where = f"on {site}" if (site := host_of(url)) else "in another listing"
-    return replace(pay, source="listing", confidence="medium", note=re.sub(r"^Stated in the (?:posting|ad)\b", f"Stated {where}", pay.note))
-
-
 def _take_over(card: JobPosting, x: Listing, prefs: Preferences) -> None:
     """What a card lacks and another listing of the job has: the company's own posting, which checks can follow, a description, a
     review (a job that had 90 mustn't sink because its card wasn't reviewed yet), and the pay it states or you typed. Seen there,
@@ -378,8 +372,8 @@ def _take_over(card: JobPosting, x: Listing, prefs: Preferences) -> None:
             card.ai_basis = None  # the AI hasn't read what the card says: it does when its turn comes
     if p.pay and p.pay.source == "you" and gives_way(card.pay):
         card.pay = p.pay
-    elif p.pay and surely_stated(p.pay) and is_a_guess(card.pay):
-        card.pay, taken["pay"] = _pay_there(p.pay, p.url), p.id
+    elif p.pay and (surely_stated(p.pay) or p.pay.source == "listing") and is_a_guess(card.pay):
+        card.pay, taken["pay"] = said_by(p.pay, host_of(p.url)), p.id
     card.taken = taken or None
     card.seen_at = max((t for t in (card.seen_at, last_confirmed(p)) if t), default=None)
 

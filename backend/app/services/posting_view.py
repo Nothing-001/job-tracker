@@ -98,7 +98,7 @@ PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads 
 
 def _listing_out(p: JobPosting) -> OtherListing:
     return OtherListing(id=p.id, title=p.title, location=p.location, url=p.url, site=host_of(p.url) or source_label(p.source)[0],
-                        pay=_pay_shown(p.pay) if p.pay and p.pay.source == "posting" else None)
+                        pay=_pay_shown(p.pay) if p.pay and p.pay.source in ("posting", "listing") else None)
 
 
 def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False, copies: Iterable[JobPosting] = ()) -> PostingOut:

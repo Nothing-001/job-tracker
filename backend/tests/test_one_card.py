@@ -9,7 +9,7 @@ from app.models import JobPosting, User, utcnow
 from app.services import discovery, same
 from app.services.fetching import SourceResult
 from app.services.matching import ai_verdict, display_score, not_for_you
-from app.services.pay import make_pay
+from app.services.pay import Pay, make_pay
 from app.services.pay_estimates import RealFigures
 from app.services.postings import PostingIndex, add_postings, fill_in
 from app.services.sources import RawPosting
@@ -489,6 +489,12 @@ def test_a_check_brings_one_job_that_two_sites_list(client, h, db, account, monk
         db.get(JobPosting, listing["id"]).pay = pay
         db.commit()
         assert (_new(client, h)[0]["also_listed"][0]["pay"] or {}).get("words") == words  # what that site states, not what the AI made of it
+    db.get(JobPosting, listing["id"]).pay = Pay(500_000, 600_000, "INR", "year", "listing", "medium", "Stated on blog.example")  # in its salary field
+    db.commit()
+    _check(db, account, monkeypatch, own, blog)
+    [card] = _new(client, h)
+    assert (card["pay"]["words"], card["pay"]["note"], card["also_listed"][0]["pay"]["words"]) == ("₹5–6 LPA", "Stated on blog.example", "₹5–6 LPA")
+    assert [f.amount for f in RealFigures(db, account).all] == ["5 to 6 LPA"]  # one job, one figure
     assert [p["id"] for p in _new(client, h, q="campus hire: software")] == [card["id"]]  # found by what the other site says
 
     # The company's site can't be read any more, and the blog goes on listing it: that confirms the job, and nothing is new.
