@@ -4,7 +4,7 @@ import type { RoundType } from './labels'
 
 /** Beside the menu. */
 export interface SidebarNumbers {
-  jobs: number // new ones that reach your minimum score
+  jobs: number // what Discover opens with
   outreach: number // emails worth writing
   alerts: number // problems that need you
   ai_ready: boolean
@@ -14,7 +14,7 @@ export interface SidebarNumbers {
 }
 /** Above the board. */
 export interface BoardNumbers {
-  matches: number // new jobs that reach your minimum score
+  matches: number // what Discover opens with
   updates: number // emails about your applications in the last 7 days
   next: { application_id: number; company: string; title: string | null; round_type: RoundType; scheduled_at: string } | null
 }
@@ -26,7 +26,8 @@ export interface DiscoverNumbers {
   ai: boolean // the AI can review jobs
   ai_per_run: number
   google: boolean // a job can be looked up on Google
-  min_score: number
+  min_score: number // where its two sliders start: your settings
+  min_pay: number
 }
 
 export const overviewApi = {

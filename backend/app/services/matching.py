@@ -31,6 +31,7 @@ log = logging.getLogger("uvicorn.error")
 Progress = Callable[[str, int, int], None]  # (phase, done, total)
 
 CAP_NOT_FOR_YOU = 35  # the most a job can score that isn't one for you (not_for_you)
+CAP_LOW_PAY = 10  # and one that's certain to pay less than you'd accept
 SECOND_LOOK = 20  # points: a review this far under your minimum isn't made again, because it wouldn't reach it
 MATCH_BATCH = 6  # postings per AI request: the resume and instructions are sent once for all of them
 MATCH_BATCH_SMALL = 2  # when a free backup answers: free tiers cap tokens per request
@@ -127,8 +128,8 @@ def promising(prefs: Preferences) -> Callable[[RawPosting], tuple]:
 def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
     """Why a job isn't one for you, whatever the AI or your keywords say: there may be no opening behind it (same.mark_templates),
     its last day to apply has passed, it asks for more experience than your level, or for people who graduate in other years
-    than you do (Your details), or it's certain to pay less than you'd accept. An estimate never counts, and an internship's
-    stipend isn't a year's pay. None for the rest. Worked out when it's used, so a change to your settings counts at once."""
+    than you do (Your details), or it's certain to pay less than you'd accept. None for the rest. Worked out when it's used, so a
+    change to your settings counts at once."""
     if p.same_text:
         return f"Made from a template: {listed_on(p)} has the same text for {p.same_text} companies"
     if (day := last_day(p)) and day < date.today():
@@ -137,9 +138,16 @@ def not_for_you(p: JobPosting, prefs: Preferences) -> str | None:
         return f"Asks for {years}+ years of experience"
     if (asked := years_named(p)) and takes(asked, prefs.graduates_in) is False:
         return f"For {graduates(*asked)}; you graduate in {prefs.graduates_in}"
-    if (pays := surely_at_most(p.pay)) and pays < prefs.least_pay and not is_internship(p.title, p.description):
+    if pays := pays_too_little(p, prefs):
         return f"Pays at most {pays:.3g} lakhs a year; you want {prefs.least_pay:.3g} or more"
     return None
+
+
+def pays_too_little(p: JobPosting, prefs: Preferences) -> float | None:
+    """What a job pays at most, in lakhs a year, when it's certain and less than you'd accept. An estimate never counts, and an
+    internship's stipend isn't a year's pay."""
+    pays = surely_at_most(p.pay)
+    return pays if pays and pays < prefs.least_pay and not is_internship(p.title, p.description) else None
 
 
 # How a reason of not_for_you starts, and the words with which the AI says the same.
@@ -155,8 +163,10 @@ def _named_first(why: str, gaps: list) -> list:
 
 
 def capped[N: (int, float)](p: JobPosting, score: N, prefs: Preferences) -> N:
-    """A score as it counts for you: a job that isn't one for you stays below the default "show matches from" score."""
-    return min(score, CAP_NOT_FOR_YOU) if not_for_you(p, prefs) else score
+    """A score as it counts for you: a job that isn't one for you stays below the default "show matches from" score, and one that
+    pays too little far below it."""
+    most = CAP_LOW_PAY if pays_too_little(p, prefs) else CAP_NOT_FOR_YOU if not_for_you(p, prefs) else score
+    return min(score, most)
 
 
 def ai_verdict(p: JobPosting, prefs: Preferences) -> tuple[int | None, list]:

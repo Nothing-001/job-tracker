@@ -19,7 +19,11 @@ paths:
   7,000 characters held all of the older one, and the newest lost its skills.
 - Pay he'd accept (`Preferences.least_pay`, 6 lakhs by default, `matching.not_for_you`, #83): Kush doesn't trust estimates
   (26 Dec), so only pay with confidence "high" lowers a score (`pay.surely_at_most`): stated in the posting or typed by him, not
-  called an estimate and not quoted from AmbitionBox, Glassdoor or Levels.fyi. Never let an estimate decide.
+  called an estimate and not quoted from AmbitionBox, Glassdoor or Levels.fyi. Never let an estimate decide. Such a job scores 10 at most
+  (`CAP_LOW_PAY`, #105: "rate jobs very harshly if job below that pay"), one with another reason 35.
+- The other pay in Settings (`Preferences.min_pay`, any by default, #105) is where Discover's Min pay slider starts. It lowers no score, and it goes by
+  estimates too, because nearly every pay is one: at 12 lakhs 79 of the 138 jobs on New went, 78 of them by an estimate, so Kush wanted the two apart. What
+  Discover opens with is `listing.matches`: the menu and the Board count that, and a notification names what's new in it.
 - Pay (`services/pay_estimates.py`, #79): every check keeps the rupee pay that engineering jobs in India state, also of jobs
   that don't fit the search (`stated_pay`, `postings.keep_stated_pay`), and an estimate is made beside the 8 figures most
   like the job, or beside what Kush typed himself (`pay.source` "you"). Asked in lakhs a year, 12 jobs a request. A free backup

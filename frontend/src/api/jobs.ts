@@ -111,7 +111,7 @@ export interface PostingQuery {
   origin?: Origin
   sort?: 'match' | 'pay' | 'newest'
   min_score?: number | 'yours' // your own, from Settings
-  min_pay?: number // lakhs of rupees a year; a job whose pay isn't known stays
+  min_pay?: number | 'yours' // lakhs of rupees a year; a job whose pay isn't known stays
   /** the jobs reaching min_score (the default), the ones below it the AI hasn't reviewed yet, or all the ones below it */
   group?: 'matches' | 'waiting' | 'below'
   offset?: number

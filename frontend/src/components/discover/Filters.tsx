@@ -15,14 +15,16 @@ interface Props {
   onChange: (some: Partial<Chosen>) => void
   /** the lowest score that counts: the chosen one, or your own once Settings has said it */
   minScore: number | null
+  /** the lowest pay, likewise */
+  minPay: number | null
   /** how many jobs the tab has from each kind of source, once that's known */
   counts?: PostingPage['counts']
 }
 
-export function Filters({ view, chosen, onChange, minScore, counts }: Props) {
+export function Filters({ view, chosen, onChange, minScore, minPay, counts }: Props) {
   const { q, from, sort, min, pay } = chosen
   const [open, setOpen] = useState(false) // on a phone, where they wait behind a button
-  const on = [from !== 'all', sort !== 'match', view === 'new' && min !== null, view === 'new' && pay > 0].filter(Boolean).length
+  const on = [from !== 'all', sort !== 'match', view === 'new' && min !== null, view === 'new' && pay !== null].filter(Boolean).length
   return (
     <div className={`toolbar folds ${open ? 'open' : ''}`}>
       <div className="input-icon">
@@ -41,7 +43,7 @@ export function Filters({ view, chosen, onChange, minScore, counts }: Props) {
       {view === 'new' && (
         <div className="sliders">
           <Slider name="Min score" value={minScore ?? 0} most={100} step={5} says={String(minScore ?? 0)} onChange={(least) => onChange({ min: least })} />
-          <Slider name="Min pay" value={pay} most={MOST_PAY} step={1} says={pay ? `₹${pay} LPA` : 'Any'} onChange={(least) => onChange({ pay: least })}
+          <Slider name="Min pay" value={minPay ?? 0} most={MOST_PAY} step={1} says={minPay ? `₹${minPay} LPA` : 'Any'} onChange={(least) => onChange({ pay: least })}
             hint="Goes by the top of a job's pay range, stated or estimated. Jobs whose pay isn't known stay, and so do internships." />
         </div>
       )}

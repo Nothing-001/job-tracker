@@ -52,6 +52,7 @@ export default function Discover() {
   const [chosen, setChosen] = useHere('filters', NOTHING_CHOSEN)
   const { from, sort } = chosen
   const minScore = chosen.min ?? now?.min_score ?? null
+  const minPay = chosen.pay ?? now?.min_pay ?? null
   const { run } = useAction()
   const [check, setCheck] = useState<RefreshStatus | null>(null)
   const [checksSeen, setChecksSeen] = useState(0)
@@ -63,7 +64,7 @@ export default function Discover() {
   const min = useSettled(chosen.min)
   const pay = useSettled(chosen.pay)
   const query: PostingQuery | null = view === 'sources' || view === 'rate' ? null
-    : { status: view, q: search, origin: from === 'all' ? undefined : from, sort, ...(view === 'new' && { min_score: min ?? 'yours', min_pay: pay || undefined }) }
+    : { status: view, q: search, origin: from === 'all' ? undefined : from, sort, ...(view === 'new' && { min_score: min ?? 'yours', min_pay: pay ?? 'yours' }) }
   // With AI on, keyword scores rarely reach the minimum: postings the AI hasn't reviewed yet wait in their own
   // group instead of disappearing. Reviewed ones below the minimum stay behind the slider, and so do jobs asking for
   // more experience than your level when Settings shows them (the AI doesn't review those: their score is capped).
@@ -165,7 +166,7 @@ export default function Discover() {
   const page = matches.page
   const inWaiting = view !== 'new' || !page ? 0 : aiReady ? page.waiting : page.waiting + page.reviewed_below
   const reviewedBelow = view === 'new' && page && aiReady ? page.reviewed_below : 0
-  const paysLess = page ? paysLessText(page, pay) : ''
+  const paysLess = page ? paysLessText(page, pay ?? now?.min_pay ?? 0) : ''
   const leftOut = [
     page?.hidden.level && `${plural(page.hidden.level, 'job')} asking for 3 or more years of experience`,
     page?.hidden.internship && plural(page.hidden.internship, 'internship'),
@@ -209,7 +210,7 @@ export default function Discover() {
         <SourcesView key={checksSeen} onManage={() => nav('/settings?tab=companies')} />
       ) : (
         <>
-          <Filters view={view} chosen={chosen} minScore={minScore} counts={page?.counts} onChange={(some) => setChosen({ ...chosen, ...some })} />
+          <Filters view={view} chosen={chosen} minScore={minScore} minPay={minPay} counts={page?.counts} onChange={(some) => setChosen({ ...chosen, ...some })} />
           {page === null ? (
             <Skeleton rows={4} />
           ) : page.items.length === 0 && inWaiting === 0 ? (

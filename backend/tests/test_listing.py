@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import JobPosting, User, utcnow
+from app.services import notify
 from app.services.pay import yearly_inr
 
 from .conftest import register
@@ -96,6 +97,42 @@ def test_a_minimum_pay_leaves_out_what_pays_less_and_says_how_many(client, me, d
     assert (page["pays_less"], page["by_estimate"]) == (4, 2) and (everything["pays_less"], everything["by_estimate"]) == (0, 0)
     assert page["waiting"] == everything["waiting"] - 1  # the one below your minimum score
     assert page["counts"] == everything["counts"] and page["hidden"] == everything["hidden"]
+
+
+def test_where_the_pay_slider_starts_is_yours_and_what_it_leaves_out_is_counted_nowhere(client, me, db):
+    """Settings has two lowest pays. This one lowers no score: an estimate counts, too, and moving the slider brings the jobs back."""
+    jobs = db.scalars(select(JobPosting).where(JobPosting.keyword_score >= 50).order_by(JobPosting.id).limit(3)).all()
+    for job, (most, source) in zip(jobs, [(9, "ai"), (8, "ai"), (4, "posting")], strict=True):
+        job.pay = {"min": 100_000 * most, "max": 100_000 * most, "currency": "INR", "period": "year", "source": source,
+                   "confidence": "high" if source == "posting" else "low", "note": ""}
+    db.commit()
+
+    def opens_with():
+        page = _page(client, me, min_score="yours", min_pay="yours", limit=500)
+        numbers = [client.get(f"/api/overview/{name}", headers=me).json()[number] for name, number in {"sidebar": "jobs", "board": "matches"}.items()]
+        named = notify.strong_new_matches(db, db.scalar(select(User)), [j.id for j in jobs])
+        assert numbers == [page["total"]] * 2 == [len(page["items"])] * 2 and [p.id for p, _ in named] == [p["id"] for p in page["items"] if p["id"] in {j.id for j in jobs}]
+        return page["total"], page["pays_less"], client.get("/api/overview/discover", headers=me).json()["min_pay"]
+
+    _prefs(client, me, locations=["India"], level="fresher", min_score=50, least_pay=0)
+    every, *rest = opens_with()
+    assert rest == [0, 0]  # any pay, until you say so
+    _prefs(client, me, locations=["India"], level="fresher", min_score=50, least_pay=0, min_pay=9)
+    assert opens_with() == (every - 2, 2, 9)
+    assert _page(client, me, min_score="yours", min_pay=0)["total"] == every  # the slider, moved to Any
+    assert {p["score"] for p in _page(client, me, limit=500)["items"] if p["id"] in {j.id for j in jobs}} == {j.keyword_score for j in jobs}
+    _prefs(client, me, locations=["India"], level="fresher", min_score=50, least_pay=6, min_pay=9)
+    assert opens_with() == (every - 2, 1, 9)  # the one that states less than you'd accept is below your minimum score by now
+    jobs[0].gone = 1  # its own site says so, once: it stays on the list until that's sure, but nobody is told about it
+    db.commit()
+    assert [p.id for p, _ in notify.strong_new_matches(db, db.scalar(select(User)), [j.id for j in jobs])] == []
+    assert _page(client, me, min_score="yours", min_pay="yours")["total"] == every - 2
+
+
+def test_the_pay_slider_starts_where_the_slider_can_stand(client, me):
+    for pay in (31, -1, 7.5):
+        assert client.put("/api/settings/preferences", json={"min_pay": pay}, headers=me).status_code == 422
+        assert client.get("/api/jobs", params={"min_pay": pay}, headers=me).status_code == (422 if pay < 0 else 200)
 
 
 def test_where_from_filters_the_list_and_leaves_the_counts(client, me):

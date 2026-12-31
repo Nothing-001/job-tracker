@@ -21,7 +21,7 @@ class Inbox(ORM):
 
 
 class Sidebar(BaseModel):
-    jobs: int  # new ones that reach your minimum score
+    jobs: int  # what Discover opens with (listing.matches)
     outreach: int  # emails worth writing
     alerts: int  # problems that need you
     ai_ready: bool
@@ -39,7 +39,7 @@ class NextRound(BaseModel):
 
 
 class Board(BaseModel):
-    matches: int  # new jobs that reach your minimum score
+    matches: int  # what Discover opens with
     updates: int  # emails about your applications in the last 7 days
     next: NextRound | None
 
@@ -51,7 +51,8 @@ class Discover(BaseModel):
     ai: bool  # the AI can review jobs
     ai_per_run: int
     google: bool  # a job can be looked up on Google
-    min_score: float
+    min_score: float  # where its two sliders start: your settings
+    min_pay: float
 
 
 @router.get("/sidebar", response_model=Sidebar)

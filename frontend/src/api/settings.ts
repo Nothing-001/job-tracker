@@ -47,6 +47,7 @@ export interface Preferences {
   exclude_keywords: string[]
   max_age_days: number
   least_pay: number // the lowest you'd accept, in lakhs a year; 0 = any
+  min_pay: number // where Discover's Min pay slider starts, the same
   companies: string[]
   career_sites: string[]
   use_adzuna: boolean

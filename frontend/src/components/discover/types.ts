@@ -11,10 +11,10 @@ export interface Chosen {
   sort: NonNullable<PostingQuery['sort']>
   /** the lowest score; null: your own, from Settings */
   min: number | null
-  /** the lowest pay, in lakhs of rupees a year; 0: any */
-  pay: number
+  /** the lowest pay, in lakhs of rupees a year; 0: any, null: your own */
+  pay: number | null
 }
-export const NOTHING_CHOSEN: Chosen = { q: '', from: 'all', sort: 'match', min: null, pay: 0 }
+export const NOTHING_CHOSEN: Chosen = { q: '', from: 'all', sort: 'match', min: null, pay: null }
 
 /** What the lowest pay leaves out: "52 more jobs pay less than ₹10 LPA, 42 of them only by an estimate. Lower …". */
 export function paysLessText({ pays_less: n, by_estimate: guessed }: PostingPage, pay: number): string {

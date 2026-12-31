@@ -74,7 +74,7 @@ def test_the_board_counts_this_weeks_emails_and_names_the_next_round(client, db,
 def test_discover_opens_without_the_sources_report(client, db, h, fake_llm):
     _prefs(client, h, career_sites=["greenhouse:acme", "lever:acme"], use_adzuna=False, min_score=40, ai_per_run=7)
     before = _get(client, h, "discover")["planned"]
-    _prefs(client, h, career_sites=["greenhouse:acme"], use_adzuna=False, min_score=40, ai_per_run=7)
+    _prefs(client, h, career_sites=["greenhouse:acme"], use_adzuna=False, min_score=40, min_pay=8, ai_per_run=7)
     checked = utcnow()
     us = db.scalar(select(UserSettings))
     us.discovery_ran_at, us.discovery_report = checked, {"sources": [{"token": "greenhouse:acme"}] * 500}
@@ -86,7 +86,7 @@ def test_discover_opens_without_the_sources_report(client, db, h, fake_llm):
         top = _get(client, h, "discover")
     finally:
         event.remove(db.get_bind(), "before_cursor_execute", listen)
-    assert top["planned"] == before - 1 and top["min_score"] == 40 and top["ai_per_run"] == 7 and top["ai"] is True
+    assert top["planned"] == before - 1 and (top["min_score"], top["min_pay"]) == (40, 8) and top["ai_per_run"] == 7 and top["ai"] is True
     assert top["last_checked"][:19] == checked.isoformat()[:19]
     assert asked and not any("discovery_report" in s for s in asked)  # a quarter of a megabyte, for the Sources tab only
 

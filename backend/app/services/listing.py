@@ -69,7 +69,7 @@ class Page:
     by_estimate: int  # how many of those by an estimate alone
 
 
-def _pays_less(p: JobPosting, least: float) -> bool:
+def pays_less(p: JobPosting, least: float) -> bool:
     """Whether a job pays less than so many lakhs a year, even at the top of its range, as far as anybody says: one whose pay isn't
     known doesn't. Nor does an internship, whose stipend isn't a year's pay."""
     top = at_most(p.pay)
@@ -77,16 +77,16 @@ def _pays_less(p: JobPosting, least: float) -> bool:
 
 
 def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: float = 0, group: Group = "matches",
-            origin: Origin | None = None, sort: Sort = "match", offset: int = 0, limit: int = 50) -> Page:
-    """One page of a tab. min_pay is in lakhs of rupees a year."""
+            origin: Origin | None = None, sort: Sort = "match", offset: int = 0, limit: int | None = 50) -> Page:
+    """One page of a tab, or all of it with no limit. min_pay is in lakhs of rupees a year."""
     rows, hidden = tab.rows, tab.hidden
     by_origin = Counter(origin_of(p.source) for p, _ in rows)
     counts = {"all": len(rows), **{o: by_origin[o] for o in ("company", "alerts", "boards")}}
     if origin:
         rows = [row for row in rows if origin_of(row[0].source) == origin]
         hidden = [(p, why) for p, why in hidden if origin_of(p.source) == origin]
-    less = [p for p, score in rows if score >= min_score and _pays_less(p, min_pay)]
-    rows = [row for row in rows if not _pays_less(row[0], min_pay)]
+    less = [p for p, score in rows if score >= min_score and pays_less(p, min_pay)]
+    rows = [row for row in rows if not pays_less(row[0], min_pay)]
     below = [row for row in rows if row[1] < min_score]
     waiting = [row for row in below if awaits_review(row[0], prefs)]
     chosen = {"matches": [row for row in rows if row[1] >= min_score], "waiting": waiting, "below": below}[group]
@@ -95,6 +95,12 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: floa
         chosen = sorted(chosen, key=lambda row: yearly_inr(row[0].pay), reverse=True)
     elif sort == "newest":
         chosen = sorted(chosen, key=lambda row: posted_on(row[0]) or row[0].fetched_at, reverse=True)
-    return Page(rows=chosen[offset : offset + limit], total=len(chosen), counts=counts, waiting=len(waiting),
+    return Page(rows=chosen[offset:][:limit], total=len(chosen), counts=counts, waiting=len(waiting),
                 reviewed_below=len(below) - len(waiting), hidden=dict(Counter(why for _, why in hidden)),
                 pays_less=len(less), by_estimate=sum(is_estimate(p.pay) for p in less))
+
+
+def matches(db: Session, user: User, prefs: Preferences) -> list[Row]:
+    """What Discover opens with: the jobs on New that reach your minimum score, without the ones that pay less than its slider starts
+    at. The menu and the Board count them, and a notification names the new ones."""
+    return page_of(on_tab(db, user, prefs), prefs, min_score=prefs.min_score, min_pay=prefs.min_pay, limit=None).rows
