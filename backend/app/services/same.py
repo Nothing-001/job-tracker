@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..job_pages import host_of, is_a_posting, is_form, same_link, takes_applications
+from ..job_pages import host_of, is_a_posting, is_form, takes_applications, whole_link
 from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences
@@ -143,16 +143,21 @@ class Listing:
         return url if url and is_a_posting(url, self.p.title, self.p.company) else None
 
     @cached_property
+    def address(self) -> tuple[str, tuple] | None:
+        """The site and the link of the company's own posting, to hold against another's. None for a form: one can be for several jobs."""
+        return (host_of(self.own), whole_link(self.own)) if self.own and not is_form(self.own) else None
+
+    @cached_property
     def number(self) -> str | None:
         """The number the company gave the opening: in its posting's address, or said in the text ("job ID 2016168")."""
         said = set(_SAID.findall(self.p.description or ""))
         return number_in(self.own) or (said.pop().lstrip("0") if len(said) == 1 else None)
 
     @cached_property
-    def text(self) -> frozenset[str]:
-        """The runs of four words in its description."""
+    def text(self) -> frozenset[int]:
+        """The runs of four words in its description, a number for each."""
         w = re.findall(r"[a-z0-9]+", (self.p.description or "").lower())
-        return frozenset(" ".join(w[i:i + 4]) for i in range(len(w) - 3))
+        return frozenset(map(hash, zip(w, w[1:], w[2:], w[3:], strict=False)))
 
     @cached_property
     def by_company(self) -> bool:
@@ -212,11 +217,11 @@ def _texts(a: Listing, b: Listing) -> Literal["agree", "differ", "silent"]:
 
 def _one_posting(a: Listing, b: Listing) -> bool | None:
     """What the company's own postings say about it, where both are known. None when they don't tell: a form can be for several."""
-    if not (a.own and b.own) or is_form(a.own) or is_form(b.own):
+    if a.address is None or b.address is None:
         return None
-    if same_link(a.own, b.own):
+    if a.address == b.address:
         return True
-    return False if host_of(a.own) == host_of(b.own) and (a.number is None or a.number != b.number) else None
+    return False if a.address[0] == b.address[0] and (a.number is None or a.number != b.number) else None
 
 
 def same_job(a: Listing, b: Listing) -> bool:

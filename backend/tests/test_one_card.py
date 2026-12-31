@@ -155,6 +155,13 @@ def me(db):
     return user
 
 
+def test_texts_are_compared_by_their_runs_of_four_words():
+    """In any case and with any marks between the words. Shorter runs would be shared by texts that have nothing to do with each other."""
+    one, same_words, shorter = (same.Listing(job("Engineer", text=t)).text for t in ("You will build and ship code.", "YOU will build, and ship: code!", "build and ship"))
+    assert len(one) == 3 and one == same_words and not shorter
+    assert not one & same.Listing(job("Engineer", text="We build and ship")).text
+
+
 @pytest.fixture
 def stored(db, me):
     """Store a job; `days` ago, 10 unless it says otherwise."""

@@ -55,5 +55,5 @@ def test_the_layout_lists_every_module_and_only_files_that_exist():
     modules = [p for p in app.rglob("*.py") if not p.stem.startswith("__") and "migrations" not in p.parts]
     assert [p.relative_to(app).as_posix() for p in modules if not re.search(rf"\b{p.stem}\b", LAYOUT)] == []
     folders = (app, ROOT / "backend/tests", ROOT / "frontend/src", ROOT / "frontend/public", ROOT / ".claude/hooks")
-    there = {p.name for folder in folders for p in folder.rglob("*.*")} | {p.name for p in (*ROOT.glob(".claude/*"), *ROOT.glob("backend/*.py"))}
+    there = {p.name for folder in folders for p in folder.rglob("*.*")} | {p.name for p in (*ROOT.glob(".claude/*"), *ROOT.glob("backend/*.*"))}
     assert [name for name in re.findall(r"\b\w+\.(?:py|tsx?|mjs|js|json|css)\b", LAYOUT) if name not in there] == []

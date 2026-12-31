@@ -17,13 +17,13 @@ import logging
 import os
 import shutil
 import sqlite3
-import sys
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.engine import make_url
 
+from .commands import asked
 from .config import get_settings
 
 log = logging.getLogger("uvicorn.error")
@@ -165,8 +165,7 @@ def status() -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     """python -m app.backup [--verify]: check every copy in data/backups (and the mirror), or make one now."""
-    args = sys.argv[1:] if argv is None else argv
-    if "--verify" in args:
+    if asked(main.__doc__, "--verify", argv=argv).verify:
         found = automatic_copies() + sorted(folder().glob("jobtracker-before-*.db"))
         if (m := mirror_folder()) is not None:
             found += automatic_copies(m)

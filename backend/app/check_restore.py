@@ -21,7 +21,6 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -33,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from . import backup, migrate
+from .commands import asked
 from .config import get_settings
 from .db import make_engine
 from .textutil import console_safe
@@ -280,9 +280,8 @@ def describe(report: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     console_safe()
-    args = sys.argv[1:] if argv is None else argv
-    files = [a for a in args if not a.startswith("--")]
-    copy = Path(files[0]) if files else newest_copy()
+    args = asked(__doc__, "--json", file=True, argv=argv)
+    copy = Path(args.file) if args.file else newest_copy()
     if copy is None or not copy.is_file():
         report = {"ok": False, "checked_at": datetime.now().isoformat(timespec="seconds"), "copy": None,
                   "problems": ["There's no backup to check yet (the first daily copy is made within a few minutes "
@@ -290,9 +289,9 @@ def main(argv: list[str] | None = None) -> int:
                   "warnings": []}
     else:
         report = rehearse(copy)
-    if not files:  # the newest copy: what the Backups card shows
+    if not args.file:  # the newest copy: what the Backups card shows
         save(report)
-    print(json.dumps(report) if "--json" in args else describe(report), flush=True)
+    print(json.dumps(report) if args.json else describe(report), flush=True)
     return 0 if report["ok"] else 1
 
 

@@ -20,6 +20,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .commands import asked
+
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 _SOURCES = ("src", "public", "index.html", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json",
             "tsconfig.app.json", "tsconfig.node.json")
@@ -139,8 +141,8 @@ def build(frontend: Path = FRONTEND) -> bool:
     return True
 
 
-def main(argv: list[str]) -> int:
-    if "--if-stale" in argv and not stale():
+def main(argv: list[str] | None = None) -> int:
+    if asked(__doc__, "--if-stale", argv=argv).if_stale and not stale():
         return 0
     print("Building the website (once after each update, about a minute)...")
     if build(FRONTEND):
@@ -149,4 +151,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

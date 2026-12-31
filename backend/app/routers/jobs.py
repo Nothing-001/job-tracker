@@ -46,7 +46,7 @@ def list_postings(db: Db, user: Me, status: str = "new", q: str | None = None, o
                   group: listing.Group = "matches", offset: Annotated[int, Query(ge=0)] = 0,
                   limit: Annotated[int, Query(ge=1, le=500)] = 50):
     prefs = preferences_of(db, user)
-    page = listing.page_of(listing.on_tab(db, user, prefs, status, q), prefs, group=group, origin=origin, sort=sort, offset=offset, limit=limit,
+    page = listing.page_of(listing.tab_to_show(db, user, prefs, status, q), prefs, group=group, origin=origin, sort=sort, offset=offset, limit=limit,
                            min_score=prefs.min_score if min_score == "yours" else min_score,
                            min_pay=prefs.min_pay if min_pay == "yours" else min_pay)
     copies = same.copies_of(db, [p for p, _ in page.rows])

@@ -1,5 +1,7 @@
 """The scripts you double-click, at the top of the project and in scripts/, find what they use from where they are."""
 
+import json
+import logging.config
 import re
 from pathlib import Path
 
@@ -39,6 +41,21 @@ def test_a_new_computer_gets_the_python_that_the_checks_run_on():
     tested = set(re.findall(r'python-version: "([\d.]+)"', ci))
     assert len(tested) == 1 and set(re.findall(r'"py -([\d.]+)"', installer)) == tested
     assert set(re.findall(r"downloads/latest/python([\d.]+)", installer + readme)) == tested
+
+
+def test_the_log_says_when(capsys):
+    """Its lines had no time, so nobody could tell a problem of today from one of last week."""
+    started = (ROOT / "backend/start-api-background.cmd").read_text(encoding="utf-8")
+    config = json.loads((ROOT / "backend" / re.search(r"--log-config (\S+) ", started)[1]).read_text(encoding="utf-8"))
+    log = logging.getLogger("uvicorn")
+    before = log.handlers[:], log.level, log.propagate
+    try:
+        logging.config.dictConfig(config)
+        logging.getLogger("uvicorn.error").info("Application startup complete.")
+        logging.getLogger("uvicorn.error").debug("a detail")
+    finally:
+        log.handlers[:], log.level, log.propagate = before
+    assert re.fullmatch(r"\[\d\d-\d\d-\d{4} \d\d:\d\d:\d\d\] INFO:     Application startup complete\.\n", capsys.readouterr().err)
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda s: s.name)

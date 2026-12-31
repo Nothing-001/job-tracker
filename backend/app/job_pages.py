@@ -28,7 +28,8 @@ def _inside(fragment: str) -> str:
     return fragment if re.search(r"[/\d]", fragment) else ""
 
 
-def _whole_link(url: str) -> tuple[str, list[tuple[str, str]], str]:
+def whole_link(url: str) -> tuple[str, list[tuple[str, str]], str]:
+    """What a link opens: the page, what tells it apart, and the place in it. Without tracking, to hold against another's."""
     parts = urlsplit(url)
     page = f"{(parts.hostname or '').removeprefix('www.')}{parts.path}".rstrip("/").lower()
     return page, sorted((k.lower(), v) for k, v in parse_qsl(parts.query) if not _TRACKING.match(k)), _inside(parts.fragment)
@@ -38,7 +39,7 @@ def same_link(a: str | None, b: str | None) -> bool:
     """Whether two links open the same page, whatever tracking they carry. For links from any site: url_key (postings.py)
     keeps only the job-id parameters it knows, so two jobs on a site that names them another way (Taleo's ?job=, a page
     after the #) would look like one."""
-    return bool(a and b) and _whole_link(a or "") == _whole_link(b or "")
+    return bool(a and b) and whole_link(a or "") == whole_link(b or "")
 
 
 def posting_address(url: str) -> str:
@@ -171,7 +172,7 @@ def is_titled(text: str | None, role: str | None, company: str | None = None) ->
 
 def without_tracking(url: str) -> str:
     """What an address opens: its path, query and page, without where you came from ("utm_source=google_jobs_apply")."""
-    path, query, inside = _whole_link(url)
+    path, query, inside = whole_link(url)
     return f"{path}?{urlencode(query)}#{inside}"
 
 

@@ -16,6 +16,7 @@ import threading
 import time
 
 from .check_public_link import tailscale_exe
+from .commands import asked
 
 TTL = 600  # seconds; the link rarely changes
 _lock = threading.Lock()
@@ -72,6 +73,7 @@ def _ask_tailscale() -> tuple[str | None, str | None]:
 
 
 if __name__ == "__main__":
+    asked(__doc__)
     _, found = _ask_tailscale()
     print(found or "off")
     sys.exit(0)

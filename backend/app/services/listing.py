@@ -6,11 +6,15 @@ from" filter, the minimum score and pay, and the counts. The sidebar's badge cou
 
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
+from threading import Lock
 from typing import Literal
+from weakref import WeakKeyDictionary
 
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, aliased
 
+from ..db import last_change
 from ..models import JobPosting, User
 from ..user_settings import Preferences
 from .filters import fits_search, is_unverified, left_out, origin_of, posted_on
@@ -29,7 +33,7 @@ Group = Literal["matches", "waiting", "below"]
 @dataclass
 class Tab:
     rows: list[Row]  # best match first
-    hidden: list[tuple[JobPosting, str]]  # they'd be here too, but you leave them out; and why (filters.left_out)
+    hidden: list[tuple[str, str]]  # where the ones are from that would be here too, and why you leave them out (filters.left_out)
 
 
 def on_tab(db: Session, user: User, prefs: Preferences, status: str = "new", q: str | None = None) -> Tab:
@@ -49,12 +53,32 @@ def on_tab(db: Session, user: User, prefs: Preferences, status: str = "new", q: 
         found, elsewhere = (p.title.ilike(like) | p.company.ilike(like) | p.location.ilike(like) for p in (JobPosting, copy))
         stmt = stmt.where(found | JobPosting.id.in_(select(copy.same_as).where(copy.status == COPY, elsewhere)))
     jobs = list(db.scalars(stmt))
-    hidden: list[tuple[JobPosting, str]] = []
+    hidden: list[tuple[str, str]] = []
     if status in ("new", "unverified"):  # these follow your current settings: jobs that no longer fit them drop off
-        jobs = [p for p in jobs if is_unverified(p) == (status == "unverified") and fits_search(p, prefs)]
-        hidden = [(p, why) for p in jobs if (why := left_out(p, prefs))]
-        jobs = [p for p in jobs if left_out(p, prefs) is None]
+        fit = [(p, left_out(p, prefs)) for p in jobs if is_unverified(p) == (status == "unverified") and fits_search(p, prefs)]
+        hidden = [(origin_of(p.source), why) for p, why in fit if why]
+        jobs = [p for p, why in fit if why is None]
     return Tab(sorted(((p, display_score(p, prefs)) for p in jobs), key=lambda row: (-row[1], row[0].id)), hidden)
+
+
+_kept: WeakKeyDictionary[Engine, dict[int, tuple[tuple, Tab]]] = WeakKeyDictionary()  # by database and account
+_making = Lock()
+
+
+def tab_to_show(db: Session, user: User, prefs: Preferences, status: str = "new", q: str | None = None) -> Tab:
+    """The same, to look at and not to change. New is worked out from every stored job, which takes a while, and the page, the menu and
+    the Board ask for it at the same moment. So it's made once and kept, until something is written to the database or the hour is
+    over: a last day passes at midnight, and a job gets too old. The rows belong to no session."""
+    engine = db.get_bind().engine
+    if status != "new" or (q and q.strip()) or last_change(engine) is None:
+        return on_tab(db, user, prefs, status, q)
+    with _making:
+        now = (last_change(engine), f"{datetime.now():%Y-%m-%d %H}")  # before it's made: what's written meanwhile makes it anew
+        mine = _kept.setdefault(engine, {})
+        if user.id not in mine or mine[user.id][0] != now:
+            with Session(engine, autoflush=False, expire_on_commit=False) as own:
+                mine[user.id] = now, on_tab(own, user, prefs)
+        return mine[user.id][1]
 
 
 @dataclass
@@ -84,7 +108,7 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: floa
     counts = {"all": len(rows), **{o: by_origin[o] for o in ("company", "alerts", "boards")}}
     if origin:
         rows = [row for row in rows if origin_of(row[0].source) == origin]
-        hidden = [(p, why) for p, why in hidden if origin_of(p.source) == origin]
+        hidden = [(source, why) for source, why in hidden if source == origin]
     less = [p for p, score in rows if score >= min_score and pays_less(p, min_pay)]
     rows = [row for row in rows if not pays_less(row[0], min_pay)]
     below = [row for row in rows if row[1] < min_score]
@@ -103,4 +127,4 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: floa
 def matches(db: Session, user: User, prefs: Preferences) -> list[Row]:
     """What Discover opens with: the jobs on New that reach your minimum score, without the ones that pay less than its slider starts
     at. The menu and the Board count them, and a notification names the new ones."""
-    return page_of(on_tab(db, user, prefs), prefs, min_score=prefs.min_score, min_pay=prefs.min_pay, limit=None).rows
+    return page_of(tab_to_show(db, user, prefs), prefs, min_score=prefs.min_score, min_pay=prefs.min_pay, limit=None).rows

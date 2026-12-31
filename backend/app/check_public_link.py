@@ -18,6 +18,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from .commands import asked
 from .config import get_settings
 from .textutil import console_safe
 
@@ -343,4 +344,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    asked(__doc__)
     raise SystemExit(main())

@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .commands import asked
+
 BACKEND = Path(__file__).resolve().parents[1]
 REQUIREMENTS = BACKEND / "requirements.txt"
 CONSTRAINTS = BACKEND / "constraints.txt"
@@ -89,17 +91,18 @@ def freeze(path: Path = CONSTRAINTS, installed: dict[str, str] | None = None) ->
     return changed
 
 
-def main(argv: list[str]) -> int:
-    if "--freeze" in argv:
+def main(argv: list[str] | None = None) -> int:
+    args = asked(__doc__, "--if-stale", "--freeze", argv=argv)
+    if args.freeze:
         changed = freeze()
         for name, what in sorted(changed.items()):
             print(f"  {name} {what}")
         print(f"constraints.txt: {len(changed) or 'no'} change{'' if len(changed) == 1 else 's'}.")
         return 0
-    if "--if-stale" in argv and not stale():
+    if args.if_stale and not stale():
         return 0
     return 0 if install() else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())
