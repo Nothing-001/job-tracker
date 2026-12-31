@@ -98,8 +98,15 @@ def gives_way(pay: dict | None) -> bool:
 
 
 def surely_at_most(pay: dict | None) -> float | None:
-    """The same when it's certain: its posting states it, or you typed it. None for an estimate, whoever made it."""
+    """The same when it's certain: its posting states it, or you typed it. None for an estimate, and for what only another
+    listing states."""
     return at_most(pay) if pay and pay["confidence"] == "high" else None
+
+
+def is_estimate(pay: dict | None) -> bool:
+    """Whether a pay is an estimate, whoever made it: the AI, Adzuna, or the posting when its text calls it one. What another
+    listing states isn't certain either, but it's no estimate."""
+    return bool(pay and pay["confidence"] != "high" and pay["source"] != "listing")
 
 
 _SIGN = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "SGD": "S$"}

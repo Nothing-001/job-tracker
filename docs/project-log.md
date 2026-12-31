@@ -12,6 +12,9 @@ Kush: "fix the pay for those two jobs too" (#103).
 - **It isn't the company's word.** Both figures are from the salary field that Google shows for those sites. Gartner's posting says "competitive salary", and the listings' texts name no figure. So such pay has a source of its own
   ("listing"): it takes an estimate's place, names the site, lowers no score, and goes when the company or Kush says what the job pays.
 - **On a copy of his data,** with the old and the new code side by side: those two jobs differ, in their pay alone. The list, its order and the real figures behind the estimates are the same.
+- **A count that was missed** (#104, "Yes, fix it"): the line under the Min pay slider says how many jobs it left out "only by an estimate", and counted all that isn't certain. Until #103 the two were the same.
+  So it would have counted Gartner's pay, which its row shows as stated. `pay.is_estimate` says now what an estimate is; an ad that calls its own figure one ("estimated ₹2.4 LPA to ₹4.2 LPA") still
+  counts. Of 2,440 answers of the list on that copy (each tab, origin and slider position), 216 differ, all in this count and by one: 41 of 48 below ₹7 LPA instead of 42.
 
 ## 31 Dec 2026, at night: pay ranges without their dash, a dead board, and GitHub's second run
 
