@@ -16,7 +16,8 @@ Kush: "check". Two more job checks had run by themselves (30 Dec in the evening,
   it would have taken "We published our annual report on 12 June" for the ad's date. In the 1,994 texts from companies' own lists, all 101 dates that the rule finds are posting dates.
 - **Not for a company's own list:** 32 jobs at Valeo, Hitachi and Rolls-Royce give a date over 45 days ago in their text, two of them in 2023. There the list decides, and not the text.
 - **Seen, and left:** the Greenhouse board `remotewoman` ("Upsun (via Remote Woman)") answers "not found" since 30 Dec. One job in London (Databricks) has India as its place.
-- **Not covered:** Postgres.
+- **GitHub's checks ran again,** for the first time since 23 Dec. One browser test of #85 failed there twice: it began to count what fades out before the page it had
+  opened was there, which only shows on a slow machine (it failed on the laptop, too, made 6 and 12 times slower). The app itself did it right at 16 times slower. The test waits now.
 
 ## 29 Dec 2026, afternoon: a check, and two small faults
 
