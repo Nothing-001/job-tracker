@@ -30,8 +30,8 @@ def me(client, db):
     return h, db.scalar(select(User))
 
 
-def _stated(lo, hi, currency="INR", period="year", source="posting"):
-    return Pay(lo, hi, currency, period, source).as_dict()
+def _stated(lo, hi, currency="INR", period="year", source="posting", by=""):
+    return Pay(lo, hi, currency, period, source, by=by)
 
 
 @pytest.fixture
@@ -90,7 +90,7 @@ def test_internships_are_compared_with_internships_and_priced_by_the_month(db, m
     ai = JobsAI()
     assert PE.estimate(db, me[1], ai, [intern]) == 1
     assert "- Backend Intern at Beta: up to 6 LPA" in ai.calls[0] and "40 to 60 LPA" not in ai.calls[0]
-    assert (intern.pay["min"], intern.pay["max"], intern.pay["period"]) == (67_000, 100_000, "month")  # 8 to 12 lakhs over a year
+    assert (intern.pay.min, intern.pay.max, intern.pay.period) == (67_000, 100_000, "month")  # 8 to 12 lakhs over a year
 
 
 def test_the_stipend_of_an_internship_that_only_its_text_names_is_no_jobs_pay(db, me, job):
@@ -120,9 +120,9 @@ def test_a_check_keeps_pay_from_jobs_you_never_see(client, db, me, monkeypatch):
     app.dependency_overrides[get_llm] = lambda: ai
     _refresh(client, me[0])
     [kept] = db.scalars(select(StatedPay))  # the senior job doesn't fit the search and isn't stored; the sales job isn't engineering
-    assert (kept.title, kept.years, kept.pay["min"], kept.pay["max"]) == ("Senior Software Engineer", 5, 30 * L, 45 * L)
+    assert (kept.title, kept.years, kept.pay.min, kept.pay.max) == ("Senior Software Engineer", 5, 30 * L, 45 * L)
     [shown] = client.get("/api/jobs", headers=me[0]).json()["items"]
-    assert shown["title"] == "Software Engineer" and shown["pay"]["confidence"] == "medium"  # its own company's pay is known
+    assert shown["title"] == "Software Engineer" and "medium confidence" in shown["pay"]["rests_on"]  # its own company's pay is known
     assert "- Senior Software Engineer at Acme, asks 5 years: 30 to 45 LPA" in ai.calls[-1]
 
 
@@ -142,7 +142,7 @@ def test_which_pay_a_check_keeps(db, me):
     keep_stated_pay(db, user, [_raw("Backend Engineer", "CTC 20-26 LPA. 2+ years of experience")], [])
     db.commit()
     [row] = db.scalars(select(StatedPay))
-    assert (row.title, row.years, row.pay["min"]) == ("Backend Engineer", 2, 20 * L)
+    assert (row.title, row.years, row.pay.min) == ("Backend Engineer", 2, 20 * L)
 
 
 # ------------------------------------------------------------------ the estimate
@@ -155,11 +155,11 @@ def test_what_the_ai_is_told_and_what_becomes_of_its_answer(db, me, job):
     asked = ai.calls[0]
     assert "Stated experience: 1+ years" in asked and "<candidate_level>\nfresher" in asked
     assert "- Software Engineer I at Acme: 18 to 24 LPA\n- Software Engineer (Payments) - Night Shift at Beta: 10 LPA" in asked
-    assert target.pay == {"min": 8 * L, "max": 12 * L, "currency": "INR", "period": "year", "source": "ai", "confidence": "medium", "by": "anthropic_api",
-                          "note": "AI estimate: fresher, next to Acme's known pay: Software Engineer I, 18 to 24 LPA"}
+    assert target.pay == Pay(8 * L, 12 * L, "INR", "year", "ai", "medium", by="anthropic_api",
+                             note="AI estimate: fresher, next to Acme's known pay: Software Engineer I, 18 to 24 LPA")
     elsewhere = job("Software Engineer", "Zeta")
     PE.estimate(db, me[1], ai, [elsewhere])
-    assert (elsewhere.pay["confidence"], elsewhere.pay["note"]) == ("low", "AI estimate: fresher, next to other companies' known pay")
+    assert (elsewhere.pay.confidence, elsewhere.pay.note) == ("low", "AI estimate: fresher, next to other companies' known pay")
 
 
 @pytest.mark.parametrize(("low", "high", "kept"), [(9, 14, True), (90, 140, False), (1.1, 1.5, False), (None, None, False), (5, 50, False)])
@@ -199,7 +199,7 @@ def test_a_check_prices_the_jobs_you_are_likely_to_open(db, me, job, monkeypatch
     for _ in range(3):
         PE.estimate_waiting(db, me[1], ai, prefs, lambda *step: None)
     assert sorted(i for ids in ai.about("pay")[4:] for i in ids) == [p.id for p in good]
-    assert {p.pay["confidence"] for p in good} == {"medium"} and saved.pay["confidence"] == "low"
+    assert {p.pay.confidence for p in good} == {"medium"} and saved.pay.confidence == "low"
 
 
 class Backup(JobsAI):
@@ -209,21 +209,21 @@ class Backup(JobsAI):
 def test_a_backup_prices_next_to_claudes_estimates_and_claude_does_it_again(client, db, me, job):
     """On its own a free model is far off. Kept to the scale of what Claude made of similar jobs, it isn't."""
     job("Data Engineer", "Beta", pay=_stated(9 * L, 13 * L))
-    by_claude = job("Software Engineer, Maps", "Gamma", pay=_stated(14 * L, 20 * L, source="ai") | {"by": "claude_code"})
+    by_claude = job("Software Engineer, Maps", "Gamma", pay=_stated(14 * L, 20 * L, source="ai", by="claude_code"))
     before = job("Software Engineer, Ads", "Delta", pay=_stated(10 * L, 15 * L, source="ai"))  # today's: Claude's, though it doesn't say
-    job("Software Engineer, Cloud", "Epsilon", pay=_stated(90 * L, 95 * L, source="ai") | {"by": "groq"})
+    job("Software Engineer, Cloud", "Epsilon", pay=_stated(90 * L, 95 * L, source="ai", by="groq"))
     p, prefs, backup, claude = job("Software Engineer", "Zeta", keyword_score=90.0), preferences_of(db, me[1]), Backup(), JobsAI()
     PE.estimate(db, me[1], backup, [p])
     asked = backup.calls[0]
     assert "- Data Engineer at Beta: 9 to 13 LPA\nCareful estimates made earlier for the jobs most like it:\n" in asked
     assert "- Software Engineer, Maps at Gamma: 14 to 20 LPA" in asked and "- Software Engineer, Ads at Delta: 10 to 15 LPA" in asked
     assert "Epsilon" not in asked  # another backup's: they'd only repeat each other
-    assert (p.pay["source"], p.pay["by"], p.pay["confidence"]) == ("ai", "groq", "low")
+    assert (p.pay.source, p.pay.by, p.pay.confidence) == ("ai", "groq", "low")
 
     PE.estimate_waiting(db, me[1], Backup(), prefs, lambda *step: None)  # Claude is still away: it stays
-    assert p.pay["by"] == "groq"
+    assert p.pay.by == "groq"
     PE.estimate_waiting(db, me[1], claude, prefs, lambda *step: None)
-    assert p.pay["by"] == "anthropic_api" and by_claude.id not in claude.about("pay")[0] and before.id not in claude.about("pay")[0]
+    assert p.pay.by == "anthropic_api" and by_claude.id not in claude.about("pay")[0] and before.id not in claude.about("pay")[0]
     assert "Careful estimates" not in claude.calls[0]  # Claude goes by real figures only
 
 
@@ -235,7 +235,7 @@ def test_the_backups_take_over_when_claude_reaches_its_limit(db, me, job):
     job("Software Engineer, Maps", "Gamma", pay=_stated(14 * L, 20 * L, source="ai"))
     p, backup = job("Software Engineer", "Zeta"), Backup()
     assert PE.estimate(db, me[1], LLM([Away(), backup]), [p]) == 1
-    assert p.pay["by"] == "groq" and "Careful estimates" in backup.calls[0]
+    assert p.pay.by == "groq" and "Careful estimates" in backup.calls[0]
 
 
 # ------------------------------------------------------------------ what you know
@@ -246,9 +246,10 @@ def test_pay_you_enter_counts_as_real_and_the_companys_other_jobs_are_estimated_
     p.pay, sister.pay, other.pay = guess, guess, guess
     db.commit()
     got = client.put(f"/api/jobs/{p.id}/pay", json={"text": " 18-22 LPA "}, headers=h).json()["pay"]
-    assert (got["min"], got["max"], got["source"], got["note"]) == (18 * L, 22 * L, "you", "You entered “18-22 LPA”")
+    assert (got["words"], got["estimate"], got["source"], got["note"]) == ("₹18–22 LPA", None, "you", "You entered “18-22 LPA”")
     db.expire_all()
-    assert sister.pay is None and other.pay == guess
+    mine = p.pay
+    assert (mine.min, mine.max) == (18 * L, 22 * L) and sister.pay is None and other.pay == guess
     ai = JobsAI()
     app.dependency_overrides[get_llm] = lambda: ai
     client.post(f"/api/jobs/{sister.id}/pay", headers=h)
@@ -257,7 +258,7 @@ def test_pay_you_enter_counts_as_real_and_the_companys_other_jobs_are_estimated_
 
     assert client.put(f"/api/jobs/{p.id}/pay", json={"text": "a lot"}, headers=h).status_code == 422
     db.expire_all()
-    assert p.pay == got and sister.pay["source"] == "ai"  # what can't be read changes nothing
+    assert p.pay == mine and sister.pay.source == "ai"  # what can't be read changes nothing
     assert client.put(f"/api/jobs/{p.id}/pay", json={"text": ""}, headers=h).json()["pay"] is None
     db.expire_all()
     assert sister.pay is None  # it rested on the figure you took back
@@ -273,7 +274,7 @@ def test_pay_you_enter_while_the_ai_is_asked_counts_for_more_than_its_answer(cli
 
     PE.estimate_waiting(db, me[1], Slow(), preferences_of(db, me[1]), lambda *step: None)
     db.expire_all()
-    assert (p.pay["source"], p.pay["max"], other.pay["source"]) == ("you", 20 * L, "ai")
+    assert (p.pay.source, p.pay.max, other.pay.source) == ("you", 20 * L, "ai")
 
 
 def test_pay_the_posting_states_stays(client, db, me, job):

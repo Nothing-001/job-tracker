@@ -4,7 +4,6 @@ import type { Posting } from '../../api'
 import { useAction } from '../../hooks'
 import Icon from '../Icon'
 import { Spinner } from '../ui'
-import { payBasis } from './PayLabels'
 
 interface Props {
   p: Posting
@@ -41,7 +40,7 @@ export function PayRow({ p, aiReady, onChanged }: Props) {
   return (
     <div className="pay-row small-text">
       <span className="muted">
-        {yours ? `You entered this pay. ${p.company || 'The company'}'s other jobs are estimated from it.` : p.pay ? payBasis(p.pay) : 'Pay not stated.'}
+        {yours ? `You entered this pay. ${p.company || 'The company'}'s other jobs are estimated from it.` : p.pay ? p.pay.rests_on : 'Pay not stated.'}
       </span>
       {!p.pay && aiReady && p.status !== 'expired' && (
         <button className="link small-text" onClick={() => run(async () => onChanged(await api.estimatePay(p.id)))} disabled={busy}>

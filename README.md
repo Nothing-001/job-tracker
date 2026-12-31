@@ -431,7 +431,7 @@ backend/app/
     google_match.py    which of Google's results is the job you asked about
     overview.py        the few numbers around the pages (beside the menu, above the board, at the top of Discover)
     matching.py        the keyword score, the AI's first look at titles and its reviews, the score Discover shows
-    pay.py             pay read from what a posting states, or from what you type
+    pay.py             a job's pay: read from what its posting states or you type, what it means, and how it's written
     pay_estimates.py   what similar jobs really pay, the AI's estimates made from it, and pay you enter
     listing.py         which jobs are on each Discover tab, their order, one page of them, and the counts
     posting_view.py    a posting as the website shows it

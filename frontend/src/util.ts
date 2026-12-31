@@ -110,22 +110,3 @@ export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 export const onLaptop = () => LOCAL_HOSTS.includes(window.location.hostname)
 
 // ---------------------------------------------------------------- pay
-const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', SGD: 'S$' }
-
-const trim = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ''))
-
-/** "₹18–24 LPA", "₹40k–60k/month", "$120k–150k/yr", "up to ₹25 LPA". Notifications say it the same way (in_short in pay.py). */
-export function formatPay(p: { min: number | null; max: number | null; currency: string; period: string }): string {
-  const sym = SYMBOL[p.currency] ?? `${p.currency} `
-  const lakhs = p.currency === 'INR' && p.period === 'year'
-  const one = (v: number) => {
-    if (lakhs) return trim(Math.round(v / 10_000) / 10)
-    if (v >= 100_000 && p.currency === 'INR') return `${trim(Math.round(v / 10_000) / 10)}L`
-    if (v >= 1_000_000) return `${trim(Math.round(v / 100_000) / 10)}M`
-    if (v >= 1000) return `${trim(Math.round(v / 100) / 10)}k`
-    return trim(v)
-  }
-  const range = p.min === null || p.min === p.max ? one(p.max ?? p.min ?? 0) : `${one(p.min)}–${one(p.max ?? p.min)}`
-  const unit = lakhs ? ' LPA' : p.period === 'year' ? '/yr' : p.period === 'hour' ? '/hr' : `/${p.period}`
-  return `${p.min === null ? 'up to ' : ''}${sym}${range}${unit}`
-}

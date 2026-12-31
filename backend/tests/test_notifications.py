@@ -151,7 +151,7 @@ def test_a_scheduled_check_names_its_new_strong_matches(client, db, monkeypatch)
     strong = [_posting(db, me, "Software Engineer, Payments", fit, 82), _posting(db, me, "Software Engineer, Search", fit, 64)]
     weak = _posting(db, me, "Software Engineer, Tools", fit, 30)
     senior = _posting(db, me, "Senior Software Engineer", "5+ years of experience.", 95)
-    strong[0].pay = make_pay(1_200_000, 1_800_000, "INR", "year").as_dict()
+    strong[0].pay = make_pay(1_200_000, 1_800_000, "INR", "year")
     db.commit()
     sent = []
     monkeypatch.setattr(webpush, "send", lambda *a, **kw: sent.append((json.loads(a[3]), kw)) or webpush.Sent(True, 201))
@@ -173,7 +173,7 @@ def test_many_matches_are_summed_up():
 def test_a_match_has_its_pay_and_an_estimate_says_that_it_is_one():
     """Kush, 31 Dec 2026: "can you add the pay in notifications too". A long title is cut, or a phone would show no pay."""
     def body(title, *pay):
-        return notify.matches_message([(JobPosting(company="Acme", title=title, pay=make_pay(*pay).as_dict()), 84)])["body"]
+        return notify.matches_message([(JobPosting(company="Acme", title=title, pay=make_pay(*pay)), 84)])["body"]
 
     assert body("ML Engineer", 400_000, 600_000, "INR", "year", "ai", "low") == "Acme — ML Engineer (84) · ≈ ₹4–6 LPA AI est."
     title = "Acme Hiring Data Science Trainee (Bangalore, Noida) | Freshers Eligible"

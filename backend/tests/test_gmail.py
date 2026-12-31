@@ -223,7 +223,7 @@ def test_a_placement_cells_mail_is_read_by_rule(client, google, db):
     p, plain = db.query(JobPosting).order_by(JobPosting.title.desc())
     assert (p.title, p.company, p.url, p.source) == ("Founder's Office Engineer", "Rao's Motors", job, "alert:superset")
     assert (plain.company, plain.url) == ("Plain", job.replace("4d9efc5b", "7c1b"))
-    assert "Skills: Python" in p.description and p.pay["min"] == 900_000  # the email is its description, pay included
+    assert "Skills: Python" in p.description and p.pay.min == 900_000  # the email is its description, pay included
     assert {j["source_label"] for j in client.get("/api/jobs", headers=h).json()["items"]} == {"Campus placement alert"}
     applied = _apps(client, h)["Acme Motors"]
     assert (applied["role"], applied["status"]) == ("Firmware Engineer", "applied")

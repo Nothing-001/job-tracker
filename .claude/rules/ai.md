@@ -37,8 +37,9 @@ paths:
   site. It's never certain, because a job blog can have guessed it: Gartner's own posting said "competitive salary", and a blog ₹5.5 to 6.5 lakhs. What the
   company states later, or Kush types, replaces it (`pay.gives_way`), and only the listing itself counts among the real figures.
   It's no estimate either: "not certain" and "an estimate" are two questions (`pay.surely_at_most`, `pay.is_estimate`, #104).
-  Pay in a few words ("≈ ₹8–12 LPA AI est.") is written in two places: `pay.in_short` for notifications, `formatPay` and `PayInline` for the
-  website. Change both, and compare them on the stored pays (#101: all 347 alike). An estimate always says that it's one.
+  A job keeps its `Pay` as it is (`models.PayColumn`), and only `services/pay.py` knows what one means (#107): whether it's certain or an estimate, what takes its
+  place, and its words, which the website shows as they come (`PayShown`). Before that, seven modules and the website each read it off `source` and `confidence`, and
+  the count under the Min pay slider got it wrong (#104). So a new question about pay becomes a function there. An estimate always says that it's one.
 - Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a
   request (`title_score`, never shown), and reviews take turns between that order and the keywords'. On 440 reviewed jobs the
   keyword score hardly agreed with the review (rank correlation 0.2, titles 0.55); of the first 40 waiting on 24 Dec, 15

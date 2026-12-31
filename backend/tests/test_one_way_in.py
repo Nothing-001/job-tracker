@@ -13,6 +13,7 @@ from app.main import app
 from app.models import Application, Contact, JobPosting, ResumeVersion, User, utcnow
 from app.pipeline import new_application
 from app.services import postings
+from app.services.pay import Pay
 from app.services.postings import same_link
 
 from .conftest import JobsAI, register
@@ -53,12 +54,12 @@ def _count(db):
 def test_an_imported_job_keeps_the_pay_it_states(client, me):
     h, _ = me
     pay = client.post("/api/jobs/import", json={"text": JD, "company": "Acme Robotics"}, headers=h).json()["pay"]
-    assert (pay["min"], pay["max"], pay["currency"], pay["source"]) == (1_200_000, 1_800_000, "INR", "posting")
+    assert (pay["words"], pay["estimate"], pay["source"]) == ("₹12–18 LPA", None, "posting")
 
 
-@pytest.mark.parametrize(("text", "source", "most"), [
-    (JD, "posting", 1_800_000), (JD.split("Salary:")[0] + "Apply soon.", "ai", 1_200_000)])
-def test_an_imported_job_is_reviewed_and_priced_when_it_states_no_pay(client, me, text, source, most):
+@pytest.mark.parametrize(("text", "source", "words"), [
+    (JD, "posting", "₹12–18 LPA"), (JD.split("Salary:")[0] + "Apply soon.", "ai", "₹8–12 LPA")])
+def test_an_imported_job_is_reviewed_and_priced_when_it_states_no_pay(client, me, text, source, words):
     class Reads(JobsAI):
         def complete_json(self, system, prompt, schema, **kw):
             if "jobs" in schema["properties"]:
@@ -70,7 +71,7 @@ def test_an_imported_job_is_reviewed_and_priced_when_it_states_no_pay(client, me
     client.post("/api/resumes", json={"name": "base", "content": "Python SQL backend"}, headers=h)
     app.dependency_overrides[get_llm] = lambda: ai
     p = client.post("/api/jobs/import", json={"text": text}, headers=h).json()
-    assert p["ai_score"] == 70 and (p["pay"]["source"], p["pay"]["max"]) == (source, most)
+    assert p["ai_score"] == 70 and (p["pay"]["source"], p["pay"]["words"]) == (source, words)
     assert len(ai.about("pay")) == (source == "ai")
 
 
@@ -88,16 +89,15 @@ def test_importing_the_company_page_of_an_alert_job_fills_that_job_in(client, me
                    twin_source="greenhouse:acme", title="SWE, Backend", description=None, location=None, keyword_score=0.0)
     got = _import(client, h, monkeypatch, LINK)
     assert got["id"] == alert.id and _count(db) == 1
-    assert "build Python services" in got["description"] and got["pay"]["min"] == 1_200_000
+    assert "build Python services" in got["description"] and got["pay"]["words"] == "₹12–18 LPA"
     assert got["title"] == "SWE, Backend"  # what it already had stays
 
 
 def test_an_import_never_overwrites_what_a_stored_job_has(client, me, db, monkeypatch):
     h, uid = me
-    stated = {"min": 9, "max": 9, "currency": "USD", "period": "hour", "source": "posting", "confidence": "high", "note": ""}
-    _store(db, uid, url=LINK, description="The board's own text.", pay=stated)
+    _store(db, uid, url=LINK, description="The board's own text.", pay=Pay(9, 9, "USD", "hour"))
     got = _import(client, h, monkeypatch, LINK)
-    assert got["description"] == "The board's own text." and got["pay"] == stated
+    assert got["description"] == "The board's own text." and got["pay"]["words"] == "$9/hr"
 
 
 @pytest.mark.parametrize(("a", "b", "same"), [

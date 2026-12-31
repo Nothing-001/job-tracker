@@ -1,13 +1,16 @@
 """Pay ranges: read from what postings state, otherwise a labelled estimate."""
 
+import json
+
 import httpx
 import pytest
+from sqlalchemy import select, text
 
 from app.llm import get_llm
 from app.main import app
 from app.models import JobPosting, User
 from app.services import sources as S
-from app.services.pay import in_short, make_pay, parse_pay, typed_pay
+from app.services.pay import Pay, in_short, make_pay, parse_pay, rests_on, typed_pay
 
 from .conftest import JobsAI, register
 from .test_discovery import RECENT, RECENT_MS, TERMS, _mock, _prefs, _refresh
@@ -140,8 +143,31 @@ def test_pay_you_type_is_read_as_you_mean_it(text, expected):
     ((800_000, 800_000, "INR", "year", "adzuna", "low"), "≈ ₹8 LPA Adzuna est."), ((600_000, 600_000, "INR", "year", "you"), "₹6 LPA"),
 ])
 def test_pay_in_a_few_words(pay, words):
-    """As formatPay and PayInline write it on a job's row (on 31 Dec 2026 they agreed on all 347 stored ones)."""
-    assert in_short(make_pay(*pay).as_dict()) == words
+    """In a notification, and on a job's row, which gets the same words in parts."""
+    assert in_short(make_pay(*pay)) == words
+
+
+@pytest.mark.parametrize(("pay", "says"), [
+    (("ai", "low", "AI estimate: fresher, next to Acme's known pay"), "Pay is the AI's estimate, low confidence: fresher, next to Acme's known pay"),
+    (("ai", "medium"), "Pay is the AI's estimate, medium confidence"), (("adzuna", "low", "Adzuna's own prediction"), "Pay is Adzuna's estimate, low confidence"),
+    (("listing", "medium", "Stated on shine.com: “5L”"), "Pay is stated on shine.com: “5L”, not in this posting."),
+    (("posting", "medium", "Stated in the posting: “estimated 5 LPA”"), ""), (("you", "high", "You entered “5 LPA”"), ""),
+])
+def test_the_details_say_what_a_pay_rests_on_unless_the_posting_does_or_you(pay, says):
+    assert rests_on(make_pay(5 * L, 5 * L, "INR", "year", *pay)) == says
+
+
+def test_a_pay_is_stored_as_it_always_was(client, db):
+    """What reads the table without the app's classes, a migration say, finds the same names in it. `by` is only in an estimate that has one."""
+    register(client)
+    made = [make_pay(5 * L, 6 * L, "INR", "year", note="Stated in the posting"), Pay(None, 6 * L, "INR", "year", "ai", "low", by="groq"), None]
+    db.add_all([JobPosting(user_id=db.scalar(select(User.id)), source="manual", dedupe_key=f"k{i}", title="Engineer", company="Acme", pay=p) for i, p in enumerate(made)])
+    db.commit()
+    raw = [json.loads(x) if isinstance(x, str) else x for x in db.execute(text("SELECT pay FROM job_postings ORDER BY dedupe_key")).scalars()]
+    names = ["min", "max", "currency", "period", "source", "confidence", "note"]
+    assert [x and sorted(x) for x in raw] == [sorted(names), sorted([*names, "by"]), None]
+    db.expire_all()
+    assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.dedupe_key))) == made
 
 
 def test_platform_salary_fields(monkeypatch, settings):
@@ -221,12 +247,13 @@ def test_discover_shows_stated_pay_and_ai_estimates(client, monkeypatch):
         _refresh(client, h)
         jobs = {j["title"]: j for j in client.get("/api/jobs", headers=h).json()["items"]}
         stated = jobs["Software Engineer, New Grad"]["pay"]
-        assert (stated["min"], stated["max"], stated["source"]) == (18 * L, 24 * L, "posting")
+        assert stated == {"words": "₹18–24 LPA", "estimate": None, "note": "Stated in the posting: “18-24 LPA”", "rests_on": "", "source": "posting"}
         # The other is priced next to it, which makes the estimate a better one. Only it: the first says what it pays.
         jid = jobs["Machine Learning Engineer"]["id"]
         est = jobs["Machine Learning Engineer"]["pay"]
-        assert (est["min"], est["max"], est["source"], est["confidence"]) == (8 * L, 12 * L, "ai", "medium")
-        assert est["note"] == "AI estimate: fresher, next to Acme's known pay: Software Engineer, 18 to 24 LPA"
+        beside = "fresher, next to Acme's known pay: Software Engineer, 18 to 24 LPA"
+        assert est == {"words": "₹8–12 LPA", "estimate": "AI est.", "note": f"AI estimate: {beside}", "source": "ai",
+                       "rests_on": f"Pay is the AI's estimate, medium confidence: {beside}"}
         assert ai.about("pay") == [[jid]]
 
         # on demand: an estimate for one posting; stated pay is returned untouched
@@ -272,13 +299,12 @@ def test_a_later_check_fills_in_listed_pay(client, monkeypatch, db):
     _refresh(client, h)
     first, second = sorted(db.query(JobPosting).all(), key=lambda j: j.title)
     assert first.pay is None and second.pay is None
-    second.pay = {"min": 900000, "max": 1300000, "currency": "INR", "period": "year", "source": "ai", "confidence": "low",
-                  "note": "AI estimate: guess"}
+    second.pay = Pay(900_000, 1_300_000, "INR", "year", "ai", "low", "AI estimate: guess")
     db.commit()
 
     salary["salaryRange"] = {"currency": "INR", "interval": "per-year-salary", "min": 1800000, "max": 2400000}
     _refresh(client, h)
     db.expire_all()
     for jp in (first, second):  # filled in, and the AI guess replaced by what's listed
-        assert (jp.pay["min"], jp.pay["max"], jp.pay["source"]) == (18 * L, 24 * L, "posting")
+        assert (jp.pay.min, jp.pay.max, jp.pay.source) == (18 * L, 24 * L, "posting")
     assert db.query(JobPosting).count() == 2  # still the same two postings

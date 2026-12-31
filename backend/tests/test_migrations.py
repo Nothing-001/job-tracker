@@ -17,7 +17,7 @@ from app import backup, migrate
 from app.config import get_settings
 from app.db import Base, make_engine
 from app.models import JobPosting, StatedPay
-from app.services.pay import parse_pay
+from app.services.pay import Pay, parse_pay
 
 PG = os.environ.get("TEST_DATABASE_URL", "")
 ALL = [r.revision for r in ScriptDirectory.from_config(migrate._config()).walk_revisions()][::-1]  # oldest first
@@ -134,7 +134,8 @@ def test_jobs_whose_application_was_deleted_go_back_to_new(empty):
 def test_estimates_from_the_ais_memory_go_and_stated_pay_stays(empty):
     _to(empty, "0008")
     _run(empty, USER)
-    stated, guess = '{"min": 1800000, "max": 2400000, "source": "posting"}', '{"min": 60000000, "max": 80000000, "source": "ai"}'
+    stated, guess = (json.dumps({"min": low, "max": high, "currency": "INR", "period": "year", "source": source, "confidence": "high", "note": ""})
+                     for low, high, source in ((1800000, 2400000, "posting"), (60000000, 80000000, "ai")))
     with empty.begin() as c:
         for i, pay in enumerate((stated, guess, "null", None)):
             c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, "
@@ -143,7 +144,7 @@ def test_estimates_from_the_ais_memory_go_and_stated_pay_stays(empty):
     assert migrate.run_migrations(empty) == ALL[ALL.index("0009"):]
     assert _like_the_models(empty)
     with Session(empty) as db:
-        assert [p.pay and p.pay["source"] for p in db.scalars(select(JobPosting).order_by(JobPosting.id))] == ["posting", None, None, None]
+        assert [p.pay and p.pay.source for p in db.scalars(select(JobPosting).order_by(JobPosting.id))] == ["posting", None, None, None]
 
 
 def test_reviews_made_from_a_long_jobs_opening_are_made_again(empty):
@@ -180,8 +181,8 @@ def test_pay_ranges_that_had_lost_their_dash_are_whole_again(empty):
                       {"k": f"k{i}", "p": json.dumps(read)})
     assert migrate.run_migrations(empty) == ALL[ALL.index("0016"):]
     with Session(empty) as db:
-        assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay for *_, pay in rows]
-        assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [whole, read, read]  # k9: that job isn't stored
+        assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
+        assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [Pay(**pay) for pay in (whole, read, read)]  # k9: that job isn't stored
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
