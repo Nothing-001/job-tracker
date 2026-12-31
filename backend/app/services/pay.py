@@ -2,11 +2,11 @@
 and what one means is asked here: whether it's certain, or an estimate, what takes its place, and how it's written.
 
 Sources, best first:
-- "posting": stated by the employer, from the job platform's salary fields or the posting text. High confidence, or medium
-  when the text itself calls it an estimate.
+- "posting": stated by the employer, in the salary field of its own hiring platform or in the posting's text. High confidence, or
+  medium when the text itself calls it an estimate.
 - "you": what you know a job pays, from campus placements say. High confidence.
-- "listing": what another site states that lists the same job, whose own posting doesn't say (same.py). Medium confidence: a job blog
-  can have guessed it, so it lowers no score.
+- "listing": what a site says that only lists the job, in its salary field (postings.pay_of) or in a listing of its own (same.py),
+  while the posting itself doesn't. Medium confidence: such a site can have guessed it, so it lowers no score.
 - "adzuna": Adzuna's own prediction for an ad that states no salary. Low confidence.
 - "ai": the AI's estimate from what similar jobs really pay (pay_estimates.py). Never more than medium confidence.
 
@@ -105,8 +105,26 @@ def gives_way(pay: Pay | None) -> bool:
 
 
 def is_a_guess(pay: Pay | None) -> bool:
-    """Whether what another listing of the job states takes its place, or a new estimate: there's none, or the AI made it."""
+    """Whether what a site says that lists the job takes its place, or a new estimate: there's none, or the AI made it."""
     return not pay or pay.source == "ai"
+
+
+def comes_before(new: Pay, old: Pay | None) -> bool:
+    """Whether a pay that was just read takes the place of the one a job has."""
+    return gives_way(old) if new.source == "posting" else is_a_guess(old) if new.source == "listing" else not old
+
+
+def bears_out(text: Pay | None, field: Pay | None) -> bool:
+    """Whether a posting's text says what its salary field does: the same top, give or take a tenth. Then the field has it more exactly."""
+    top, other = at_most(text), at_most(field)
+    return bool(top and other and abs(top - other) <= other / 10)
+
+
+def said_by(pay: Pay, site: str | None) -> Pay:
+    """The same as the word of a site that lists the job. It can be a guess: jobleads.com had 6 to 9 lakhs for a campus hire at
+    Qualcomm, whose text names no pay."""
+    where = f"on {site}" if site else "in another listing"
+    return replace(pay, source="listing", confidence="medium", note=re.sub(r"^Stated in the (?:posting|ad)\b", f"Stated {where}", pay.note))
 
 
 def surely_stated(pay: Pay | None) -> bool:
@@ -159,10 +177,10 @@ def in_short(pay: Pay) -> str:
 
 
 def rests_on(pay: Pay) -> str:
-    """What a job's details say about its pay: what an estimate rests on and how sure it is, or which other site states it. Nothing
-    where the posting does, or you."""
+    """What a job's details say about its pay: what an estimate rests on and how sure it is, or which site states it. Nothing where
+    the posting does, or you."""
     if pay.source == "listing":
-        return f"Pay is {re.sub('^Stated', 'stated', pay.note)}, not in this posting."
+        return f"Pay is {re.sub('^Stated', 'stated', pay.note)}. The posting itself doesn't say."
     if not whose_estimate(pay):
         return ""
     basis = re.sub(r"^AI estimate:\s*", "", pay.note) if pay.source == "ai" else ""

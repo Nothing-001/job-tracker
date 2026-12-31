@@ -47,11 +47,11 @@ test('a listing that a site made from a template says so', async ({ page }) => {
 
 test('pay that only another site states looks settled, says where it is from, and leaves room for what you know', async ({ page }) => {
   const note = 'Stated on jobblog.example: “₹5.5L–₹6.5L”'
-  const pay = { words: '₹5.5–6.5 LPA', estimate: null, note, rests_on: 'Pay is stated on jobblog.example: “₹5.5L–₹6.5L”, not in this posting.', source: 'listing' }
+  const pay = { words: '₹5.5–6.5 LPA', estimate: null, note, rests_on: "Pay is stated on jobblog.example: “₹5.5L–₹6.5L”. The posting itself doesn't say.", source: 'listing' }
   const job = await listedJob(page, { pay }, { pay })
   await expect(job.locator('.pay-stated')).toHaveText('₹5.5–6.5 LPA')
   await job.getByRole('button', { name: 'Details' }).click()
-  await expect(job).toContainText('Pay is stated on jobblog.example: “₹5.5L–₹6.5L”, not in this posting.') // a phone shows no tooltips
+  await expect(job).toContainText('Pay is stated on jobblog.example: “₹5.5L–₹6.5L”.') // a phone shows no tooltips
   await expect(job.getByRole('button', { name: 'I know the pay' })).toBeVisible()
 })
 

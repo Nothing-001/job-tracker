@@ -185,6 +185,43 @@ def test_pay_ranges_that_had_lost_their_dash_are_whole_again(empty):
         assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [Pay(**pay) for pay in (whole, read, read)]  # k9: that job isn't stored
 
 
+def test_what_only_a_job_site_says_isnt_stated_by_the_posting(empty):
+    def pay(note, source="posting", confidence="high"):
+        return {"min": 600000, "max": 900000, "currency": "INR", "period": "year", "source": source, "confidence": confidence, "note": note}
+
+    google, leads = "Stated in the posting: “₹6L–₹9L”", "https://www.jobleads.com/in/job/1"
+    rows = [  # where it's from, its company, link, text and pay, and what its pay says afterwards
+        ("serpapi", "Qualcomm", leads, "Python", pay(google), "Stated on jobleads.com: “₹6L–₹9L”"),
+        ("jsearch", "Acme", leads, None, pay("Stated in the ad"), "Stated on jobleads.com"),
+        ("himalayas", "Acme", "https://himalayas.app/x", "Python", pay("Stated in the posting (Himalayas)"), "Stated on himalayas.app"),
+        ("serpapi", "Acme", leads, "Salary: 7L9L a year", pay(google), None),  # the text bears it out, in its own words
+        ("jsearch", "Beta", leads, "CTC 5 LPA", pay("Stated in the ad"), "Stated in the posting: “5 LPA”"),  # and here it says something else
+        ("serpapi", "Logic Clutch", "https://logicclutch.ai/jobs/1", "Python", pay(google), None),  # the company's own site
+        ("lever:acme", "Acme", "https://jobs.lever.co/acme/1", "Python", pay("Stated in the posting"), None),
+        ("serpapi", "Acme", leads, "Python", pay("AI estimate: fresher", "ai", "low"), None),
+        ("serpapi", "Acme", leads, "Python", pay("You entered “6-9 LPA”", "you"), None),
+        ("serpapi", "Acme", leads, "Python", pay("Stated in the posting: “estimated ₹6L–₹9L”", confidence="medium"), None),
+        ("serpapi", "Acme", leads, "Python", None, None),
+    ]
+    _to(empty, "0016")
+    _run(empty, USER)
+    with empty.begin() as c:
+        for i, (source, company, url, description, was, _) in enumerate(rows):
+            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, url, fetched_at, keyword_score, ai_reasons, ai_gaps, "
+                           "status, description, pay) VALUES (1, :s, :k, 'SDE', :c, :u, '2026-12-01', 0, '[]', '[]', 'new', :d, :p)"),
+                      {"s": source, "k": f"k{i}", "c": company, "u": url, "d": description, "p": json.dumps(was)})
+        c.execute(text("INSERT INTO stated_pay (user_id, key, company, title, pay, seen_at) VALUES (1, 'k0', 'Qualcomm', 'SDE', :p, '2026-12-01')"),
+                  {"p": json.dumps(rows[0][4])})
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0017"):]
+    with Session(empty) as db:
+        got = list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id)))
+        for (*_, was, note), pay_now in zip(rows, got, strict=True):
+            if note and note.startswith("Stated on"):
+                was |= {"source": "listing", "confidence": "medium", "note": note}
+            assert pay_now == (Pay(500000, 500000, "INR", "year", note=note) if (note or "").endswith("“5 LPA”") else was and Pay(**was))
+        assert db.scalar(select(StatedPay.pay)) == got[0]
+
+
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
     """SQLite changes a column by copying the table and dropping the old one; with foreign keys on, the drop would
     delete every application of every user. Migrations run with them off."""

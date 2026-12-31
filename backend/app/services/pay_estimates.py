@@ -90,7 +90,8 @@ class RealFigures:
     def __init__(self, db: Session, user: User):
         paid = [(p, p.pay) for p in db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None))) if p.pay]
         real: list[tuple[JobPosting | StatedPay, Pay]] = [
-            (p, pay) for p, pay in paid if pay.source == "you" or (pay.source == "posting" and ENGINEERING_TITLE.search(p.title))]
+            (p, pay) for p, pay in paid if pay.source == "you" or (ENGINEERING_TITLE.search(p.title) and (
+                pay.source == "posting" or (pay.source == "listing" and "pay" not in (p.taken or {}))))]  # taken: the listing has it
         real += [(kept, kept.pay) for kept in db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))]
         once: dict[tuple, RealPay] = {}  # a job listed in three cities, or stored and kept as well, is one figure
         for j, pay in real:

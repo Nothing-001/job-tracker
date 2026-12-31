@@ -130,7 +130,7 @@ def test_which_pay_a_check_keeps(db, me):
     user = me[1]
     raws = [_raw("Backend Engineer"), _raw("Backend Engineer", location="Austin, TX"), _raw("Platform Engineer", "Great pay"),
             _raw("Data Engineer", "$120K-$150K salary"), _raw("Sales Engineer"), _raw("Firmware Engineer", location="3 Locations", india_checked=True),
-            _raw("ML Engineer", pay=Pay(9 * L, 9 * L, "INR", "year", "adzuna")), _raw(None), _raw("Nameless Engineer", company=None)]
+            _raw("ML Engineer", "Python", pay=Pay(9 * L, 9 * L, "INR", "year", "adzuna")), _raw(None), _raw("Nameless Engineer", company=None)]
     keep_stated_pay(db, user, raws, ["software engineer"])
     db.commit()
     assert sorted(db.scalars(select(StatedPay.title))) == ["Backend Engineer", "Firmware Engineer", "Nameless Engineer"]

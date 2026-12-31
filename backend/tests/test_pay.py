@@ -10,7 +10,9 @@ from app.llm import get_llm
 from app.main import app
 from app.models import JobPosting, User
 from app.services import sources as S
-from app.services.pay import Pay, in_short, make_pay, parse_pay, rests_on, typed_pay
+from app.services.pay import Pay, comes_before, in_short, make_pay, parse_pay, rests_on, typed_pay
+from app.services.pay_estimates import RealFigures
+from app.services.postings import add_postings, pay_of
 
 from .conftest import JobsAI, register
 from .test_discovery import RECENT, RECENT_MS, TERMS, _mock, _prefs, _refresh
@@ -150,11 +152,62 @@ def test_pay_in_a_few_words(pay, words):
 @pytest.mark.parametrize(("pay", "says"), [
     (("ai", "low", "AI estimate: fresher, next to Acme's known pay"), "Pay is the AI's estimate, low confidence: fresher, next to Acme's known pay"),
     (("ai", "medium"), "Pay is the AI's estimate, medium confidence"), (("adzuna", "low", "Adzuna's own prediction"), "Pay is Adzuna's estimate, low confidence"),
-    (("listing", "medium", "Stated on shine.com: “5L”"), "Pay is stated on shine.com: “5L”, not in this posting."),
+    (("listing", "medium", "Stated on shine.com: “5L”"), "Pay is stated on shine.com: “5L”. The posting itself doesn't say."),
     (("posting", "medium", "Stated in the posting: “estimated 5 LPA”"), ""), (("you", "high", "You entered “5 LPA”"), ""),
 ])
 def test_the_details_say_what_a_pay_rests_on_unless_the_posting_does_or_you(pay, says):
     assert rests_on(make_pay(5 * L, 5 * L, "INR", "year", *pay)) == says
+
+
+GOOGLE = make_pay(6 * L, 9 * L, "INR", "year", note="Stated in the posting: “₹6L–₹9L”")
+LEADS, SURE, THEIRS = "https://www.jobleads.com/in/job/1", ("posting", "high", "Stated in the posting: “12 LPA”"), ("listing", "medium", "Stated on jobleads.com: “₹6L–₹9L”")
+
+
+@pytest.mark.parametrize(("raw", "says"), [
+    # A site that only lists a job filled in the salary field itself. So the text comes first, and that figure is only the site's.
+    ({"source": "serpapi", "url": LEADS, "pay": GOOGLE}, THEIRS), ({"source": "serpapi", "url": LEADS, "pay": GOOGLE, "description": "CTC 12 LPA"}, SURE),
+    ({"source": "serpapi", "url": LEADS, "pay": GOOGLE, "description": "CTC: 70,000 per month"}, ("posting", "high", GOOGLE.note)),  # borne out
+    ({"source": "jsearch", "url": LEADS, "pay": make_pay(6 * L, 9 * L, "INR", "year", note="Stated in the ad")}, ("listing", "medium", "Stated on jobleads.com")),
+    ({"source": "serpapi", "url": LEADS, "pay": None, "description": "CTC 12 LPA"}, SURE), ({"source": "serpapi", "url": LEADS}, None),
+    # Where the link leads to the company, or the company's own platform sent it, the field is the company's.
+    ({"source": "serpapi", "url": "https://careers.acme.com/jobs/1", "pay": GOOGLE}, ("posting", "high", GOOGLE.note)),
+    ({"source": "lever:acme", "url": "https://jobs.lever.co/acme/1", "pay": GOOGLE, "description": "CTC 12 LPA"}, ("posting", "high", GOOGLE.note)),
+    # A prediction is neither's, and what the ad says itself comes before it.
+    ({"source": "adzuna", "url": "https://www.adzuna.in/1", "pay": Pay(6 * L, 6 * L, "INR", "year", "adzuna", "low")}, ("adzuna", "low", "")),
+    ({"source": "adzuna", "url": "https://www.adzuna.in/1", "pay": Pay(6 * L, 6 * L, "INR", "year", "adzuna", "low"), "description": "CTC 12 LPA"}, SURE),
+])
+def test_what_a_job_site_fills_in_isnt_what_the_posting_states(raw, says):
+    pay = pay_of(S.RawPosting(title="Engineer", company="Acme", **raw))
+    assert (pay and (pay.source, pay.confidence, pay.note)) == says
+
+
+@pytest.mark.parametrize(("new", "takes_the_place_of"), [
+    ("posting", {None, "ai", "listing"}), ("listing", {None, "ai"}), ("adzuna", {None}), ("ai", {None})])
+def test_which_pay_takes_the_place_of_which(new, takes_the_place_of):
+    def pay(source):
+        return source and Pay(5 * L, 6 * L, "INR", "year", source)
+    assert {old for old in (None, "posting", "you", "listing", "adzuna", "ai") if comes_before(pay(new), pay(old))} == takes_the_place_of
+
+
+def test_a_job_that_only_a_job_site_prices_low_keeps_its_score(client, db):
+    """The Qualcomm job left the list when Kush asked for 12 lakhs, by jobleads.com's figure. What the text says still counts, also when a
+    later check brings it."""
+    h = register(client)
+    _prefs(client, h, career_sites=[], use_adzuna=False, locations=["Noida"], level="fresher", least_pay=12)
+    me = db.scalar(select(User))
+    ad = {"source": "serpapi", "title": "Campus Hire, Engineer", "company": "Qualcomm", "location": "Noida, India", "url": LEADS, "pay": GOOGLE}
+    [job] = add_postings(db, me, [S.RawPosting(**ad, description="Python.")])
+    job.ai_score = 85
+    db.commit()
+
+    def shown():
+        [p] = client.get("/api/jobs", headers=h).json()["items"]
+        return p["score"], p["not_for_you"], p["pay"]["words"], p["pay"]["estimate"], p["pay"]["rests_on"]
+    assert shown() == (85, None, "₹6–9 LPA", None, "Pay is stated on jobleads.com: “₹6L–₹9L”. The posting itself doesn't say.")
+    assert [f.amount for f in RealFigures(db, me).all] == ["6 to 9 LPA"]  # it still says something about what such jobs pay
+    add_postings(db, me, [S.RawPosting(**ad, description="Python. CTC 7 LPA")])
+    db.commit()
+    assert shown()[:3] == (10, "Pays at most 7 lakhs a year; you want 12 or more", "₹7 LPA")
 
 
 def test_a_pay_is_stored_as_it_always_was(client, db):

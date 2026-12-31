@@ -23,10 +23,10 @@ from ..textutil import html_to_text, norm_company, norm_text
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import pay_estimates, same
 from . import sources as S
-from .filters import ENGINEERING_TITLE, company_source, filter_reason, last_day, origin_of
+from .filters import ENGINEERING_TITLE, company_source, filter_reason, last_day, listed_on, origin_of
 from .fit import is_internship, non_tech, stated_years
 from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
-from .pay import gives_way, parse_pay
+from .pay import Pay, bears_out, comes_before, gives_way, parse_pay, said_by
 from .ranking import score as rank
 from .ranking import score_new
 from .sources import DiscoveryError, RawPosting, is_indian
@@ -163,11 +163,11 @@ class PostingIndex:
             self.sightings.setdefault(pid, set())
             return None
         self.sightings.setdefault(pid, set()).add(raw.source)
-        if raw.pay and pid in self.payless:
+        if pid in self.payless and (pay := pay_of(raw) if listed_on(raw) else raw.pay):  # a company's texts are many, and read when stored
             jp = db.get(JobPosting, pid)
-            if jp and gives_way(jp.pay) and (not jp.pay or raw.pay.source == "posting"):
-                jp.pay = raw.pay
-                if raw.pay.source == "posting":
+            if jp and comes_before(pay, jp.pay):
+                jp.pay = pay
+                if pay.source == "posting":
                     self.payless.discard(pid)
         return pid
 
@@ -192,6 +192,17 @@ def save_sightings(db: Session, ix: PostingIndex) -> None:
 
 
 # ------------------------------------------------------------------ storing
+def pay_of(raw: RawPosting) -> Pay | None:
+    """What a posting says it pays: in the company's own salary field, or in its text. A site that only lists the job fills the field in
+    itself, and that's only its word unless the text bears it out. A prediction comes last."""
+    site = listed_on(raw)
+    if raw.pay is None or raw.pay.source != "posting":
+        return parse_pay(raw.description) or raw.pay
+    if not site or bears_out(text := parse_pay(raw.description), raw.pay):
+        return raw.pay
+    return text or said_by(raw.pay, site)
+
+
 def store(db: Session, user: User, raw: RawPosting, key: str, ix: PostingIndex | None = None) -> JobPosting:
     """Add a new posting (not yet flushed), trimming every field to its column. With an index, a job put up again
     after it closed is linked to its earlier posting."""
@@ -210,7 +221,7 @@ def store(db: Session, user: User, raw: RawPosting, key: str, ix: PostingIndex |
         repost_of=ix.repost_of(raw) if ix else None,
         also_on=ix.also_for(raw, key) if ix else None,
     )
-    jp.pay = raw.pay or parse_pay(raw.description)
+    jp.pay = pay_of(raw)
     db.add(jp)
     return jp
 
@@ -243,8 +254,8 @@ def keep_stated_pay(db: Session, user: User, raws: Iterable[RawPosting], roles: 
         engineering = ENGINEERING_TITLE.search(title) and not non_tech(title, roles)
         if not engineering or not (raw.india_checked or is_indian(raw.location)):
             continue
-        pay = raw.pay or parse_pay(raw.description)
-        if pay is None or (pay.source, pay.currency) != ("posting", "INR"):
+        pay = pay_of(raw)
+        if pay is None or pay.source not in ("posting", "listing") or pay.currency != "INR":
             continue
         if is_internship(title, raw.description) and not is_internship(title):
             continue  # a stipend, which would pass for a job's pay: only the title is kept
@@ -309,8 +320,8 @@ def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
         jp.description = (raw.description or "")[:20000]
     if raw.location and (jp.location or "India") == "India":
         jp.location = raw.location.strip()[:200]
-    pay = raw.pay or parse_pay(raw.description)
-    if pay and gives_way(jp.pay):
+    pay = pay_of(raw)
+    if pay and comes_before(pay, jp.pay):
         jp.pay = pay
     return described
 

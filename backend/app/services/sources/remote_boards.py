@@ -62,7 +62,7 @@ def fetch_remoteok(terms: SearchTerms) -> list[RawPosting]:
                 posted_at=_epoch(j.get("epoch")),
                 india_checked=bool(_INDIA.search(where)),
                 pay=make_pay(j.get("salary_min") or None, j.get("salary_max") or None, "USD", "year",
-                             note="Stated in the posting (Remote OK)"),
+                             note="Stated in the posting"),
             )
         )
     return out
@@ -88,7 +88,7 @@ def fetch_jobicy(terms: SearchTerms) -> list[RawPosting]:
                 posted_at=feed_date(j.get("pubDate")),
                 india_checked=True,  # asked for jobs open to India
                 pay=make_pay(j.get("salaryMin"), j.get("salaryMax"), j.get("salaryCurrency"),
-                             period_from(j.get("salaryPeriod")), note="Stated in the posting (Jobicy)"),
+                             period_from(j.get("salaryPeriod")), note="Stated in the posting"),
             )
         )
     return out

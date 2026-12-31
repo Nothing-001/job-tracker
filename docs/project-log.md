@@ -3,6 +3,17 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 1 Jan 2027, at night: what only a job site says
+
+Kush: "do all which u deem right", to what the two lowest pays had brought up (#108).
+
+- **What was found:** with 12 lakhs as the lowest pay to accept, 24 jobs were off New that would score 40 or more. For most of them the pay stood only in the salary field that a job site fills in for itself: two
+  campus hires at Qualcomm for 2027 had ₹6 to 9 and ₹6 to 11 lakhs from jobleads.com, and their texts name no pay. The app took that for stated by the posting. From another listing of the same job, such a figure
+  hasn't been certain since #103.
+- **Now** the company's own salary field counts as before, on its own page or hiring platform. On a page that only lists the job, the text comes first, and the site's figure is that site's word: the row shows it, the
+  details name the site, and it lowers no score. If the text names about the same top (a tenth more or less), the figure stands: the field has a range where the text's reader finds only its end ("$240–$280 USD/hour").
+- **Migration 0017** gives the stored jobs what a new one gets. On a copy: 60 pays change, five of them to another amount, which their text names, and 12 jobs come back to New. None leaves.
+
 ## 31 Dec 2026, late at night: could it be better?
 
 Kush: "can the code or anything else be more optimized or made better in terms of architecture and all look into it once", and then "bulid all 5" (#106, and the pay rules in #107).

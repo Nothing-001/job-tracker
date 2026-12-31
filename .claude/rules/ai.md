@@ -33,9 +33,11 @@ paths:
   Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
   What a posting states is read once, when it's stored (`pay.parse_pay`). So a better rule needs a migration for the jobs stored before, and for the
   figures in `stated_pay`, which count beside them (0016: ads found through Google lose their dash, "5L7L a year", and only the 7 was read, #102).
-  Pay that only another listing of a job states (`pay.source` "listing", `same._pay_there`, #103) takes an estimate's place on the job's card and names the
-  site. It's never certain, because a job blog can have guessed it: Gartner's own posting said "competitive salary", and a blog ₹5.5 to 6.5 lakhs. What the
-  company states later, or Kush types, replaces it (`pay.gives_way`), and only the listing itself counts among the real figures.
+  Pay that only a site says that lists the job (`pay.source` "listing") takes an estimate's place and names the site. It's in another listing of the job (#103,
+  `same._take_over`) or in the salary field that such a site fills in itself (#108, `postings.pay_of`), which Google for Jobs passes on. It's never certain, because
+  it can be a guess: Gartner's own posting said "competitive salary", and a blog ₹5.5 to 6.5 lakhs; jobleads.com had ₹6 to 9 lakhs for a campus hire at Qualcomm,
+  whose text names none. If the posting's text bears the field out (`pay.bears_out`), it's the posting's. What the company states later, or Kush types, replaces it
+  (`pay.comes_before`), and each listing's figure counts once among the real ones.
   It's no estimate either: "not certain" and "an estimate" are two questions (`pay.surely_at_most`, `pay.is_estimate`, #104).
   A job keeps its `Pay` as it is (`models.PayColumn`), and only `services/pay.py` knows what one means (#107): whether it's certain or an estimate, what takes its
   place, and its words, which the website shows as they come (`PayShown`). Before that, seven modules and the website each read it off `source` and `confidence`, and
