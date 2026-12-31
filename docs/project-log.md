@@ -8,8 +8,8 @@ changing the app are in `CLAUDE.md` and `.claude/rules/`.
 Kush: "can you add the pay in notifications too" (#101).
 
 - **What it says now:** "Oracle — Software Developer 1 (0–2+ Years) (87) · ≈ ₹12–19 LPA AI est.", for each of the three matches that a notification names. The words are the ones on the
-  job's row: the server's and the website's agree on all 347 pays stored that day, and on 4,000 made-up ones. A check estimates the pay before it notifies, so of
-  the 34 matches in the last two notifications one would have had none.
+  job's row: the server's and the website's agree on all 347 pays stored that day, and on 4,000 made-up ones. A check estimates the pay before it notifies: the
+  8 matches that the check of that day brought all had one.
 - **Titles are cut at 60 letters** (141 of 2,460 are longer), or a phone would show the title and no pay.
 
 ## 31 Dec 2026: another check, and old ads that looked new
