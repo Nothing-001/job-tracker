@@ -166,7 +166,7 @@ class PostingIndex:
         if raw.pay and pid in self.payless:
             jp = db.get(JobPosting, pid)
             if jp and gives_way(jp.pay) and (not jp.pay or raw.pay.source == "posting"):
-                jp.pay = raw.pay.as_dict()
+                jp.pay = raw.pay
                 if raw.pay.source == "posting":
                     self.payless.discard(pid)
         return pid
@@ -210,8 +210,7 @@ def store(db: Session, user: User, raw: RawPosting, key: str, ix: PostingIndex |
         repost_of=ix.repost_of(raw) if ix else None,
         also_on=ix.also_for(raw, key) if ix else None,
     )
-    pay = raw.pay or parse_pay(raw.description)
-    jp.pay = pay.as_dict() if pay else None
+    jp.pay = raw.pay or parse_pay(raw.description)
     db.add(jp)
     return jp
 
@@ -254,7 +253,7 @@ def keep_stated_pay(db: Session, user: User, raws: Iterable[RawPosting], roles: 
         if row is None:
             row = kept[key] = StatedPay(user_id=user.id, key=key, company=company[:200], title=title[:300])
             db.add(row)
-        row.years, row.pay, row.seen_at = stated_years(raw.description), pay.as_dict(), utcnow()
+        row.years, row.pay, row.seen_at = stated_years(raw.description), pay, utcnow()
     db.flush()
     db.execute(delete(StatedPay).where(StatedPay.user_id == user.id, StatedPay.seen_at < utcnow() - timedelta(days=PAY_DAYS)))
 
@@ -312,7 +311,7 @@ def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
         jp.location = raw.location.strip()[:200]
     pay = raw.pay or parse_pay(raw.description)
     if pay and gives_way(jp.pay):
-        jp.pay = pay.as_dict()
+        jp.pay = pay
     return described
 
 

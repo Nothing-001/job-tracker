@@ -1,4 +1,5 @@
-"""Pay ranges for job postings: what the posting states, or a clearly labelled estimate.
+"""Pay ranges for job postings: what the posting states, or a clearly labelled estimate. A job keeps its Pay as it is (models.PayColumn),
+and what one means is asked here: whether it's certain, or an estimate, what takes its place, and how it's written.
 
 Sources, best first:
 - "posting": stated by the employer, from the job platform's salary fields or the posting text. High confidence, or medium
@@ -15,6 +16,7 @@ Glassdoor, LinkedIn and similar sites offer no salary data to other apps and for
 import re
 from dataclasses import asdict, dataclass, replace
 from math import floor
+from typing import Literal
 
 PERIODS = ("year", "month", "week", "day", "hour")
 CONFIDENCE = ("low", "medium", "high")
@@ -32,21 +34,26 @@ _GENERIC_BOUNDS = {"year": (5_000, 5_000_000), "month": (500, 500_000), "week": 
                    "day": (20, 20_000), "hour": (3, 2_000)}
 
 
-@dataclass
+Source = Literal["posting", "you", "listing", "adzuna", "ai"]
+Confidence = Literal["low", "medium", "high"]
+
+
+@dataclass(frozen=True)
 class Pay:
-    min: float | None
-    max: float | None
+    min: float | None  # None: "up to"
+    max: float
     currency: str  # ISO 4217, e.g. INR
     period: str  # year | month | week | day | hour
-    source: str = "posting"  # posting | you | adzuna | ai
-    confidence: str = "high"  # low | medium | high
+    source: Source = "posting"
+    confidence: Confidence = "high"
     note: str = ""  # where it came from: the stated text, or what an estimate rests on
+    by: str = ""  # which AI made an estimate
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        return {k: v for k, v in asdict(self).items() if k != "by" or v}
 
 
-def make_pay(lo, hi, currency, period, source="posting", confidence="high", note="", upto=False) -> Pay | None:
+def make_pay(lo, hi, currency, period, source: Source = "posting", confidence: Confidence = "high", note="", upto=False) -> Pay | None:
     """A sane Pay from loose values, or None. Swaps reversed bounds; a single figure becomes a one-point range,
     except with `upto` ("up to 25 LPA"), which keeps the floor open (min None)."""
     try:
@@ -77,58 +84,89 @@ _RUPEES = {"INR": 1, "USD": 85, "EUR": 92, "GBP": 108, "SGD": 64, "AED": 23}
 _IN_A_YEAR = {"year": 1, "month": 12, "week": 52, "day": 260, "hour": 2080}
 
 
-def yearly_inr(pay: dict | None) -> float:
-    """Stored pay as a yearly amount in rupees, roughly, for sorting: the middle of its range, or its top when that's
-    all it states. 0 when there's none, or none in a currency known here."""
+def yearly_inr(pay: Pay | None) -> float:
+    """A pay as a yearly amount in rupees, roughly, for sorting: the middle of its range, or its top when that's all it states.
+    0 when there's none, or none in a currency known here."""
     if not pay:
         return 0.0
-    lo, hi = pay.get("min"), pay.get("max")
-    middle = (hi or 0) if lo is None else (lo + (lo if hi is None else hi)) / 2
-    return float(middle) * _IN_A_YEAR.get(pay.get("period") or "", 1) * _RUPEES.get(pay.get("currency") or "", 0)
+    middle = pay.max if pay.min is None else (pay.min + pay.max) / 2
+    return float(middle) * _IN_A_YEAR[pay.period] * _RUPEES.get(pay.currency, 0)
 
 
-def at_most(pay: dict | None) -> float | None:
+def at_most(pay: Pay | None) -> float | None:
     """The most a job pays a year, in lakhs of rupees, stated or estimated. None when that isn't known."""
-    return yearly_inr({**pay, "min": None}) / LAKH or None if pay else None
+    return yearly_inr(replace(pay, min=None)) / LAKH or None if pay else None
 
 
-def gives_way(pay: dict | None) -> bool:
+# ------------------------------------------------------------------ whose figure it is, and how sure
+def gives_way(pay: Pay | None) -> bool:
     """Whether what the job's own posting states, or you do, takes this pay's place: there's none, or it's from elsewhere."""
-    return not pay or pay.get("source") in ("ai", "listing")
+    return not pay or pay.source in ("ai", "listing")
 
 
-def surely_at_most(pay: dict | None) -> float | None:
-    """The same when it's certain: its posting states it, or you typed it. None for an estimate, and for what only another
-    listing states."""
-    return at_most(pay) if pay and pay["confidence"] == "high" else None
+def is_a_guess(pay: Pay | None) -> bool:
+    """Whether what another listing of the job states takes its place, or a new estimate: there's none, or the AI made it."""
+    return not pay or pay.source == "ai"
 
 
-def is_estimate(pay: dict | None) -> bool:
+def surely_stated(pay: Pay | None) -> bool:
+    """Whether the posting itself says so, and doesn't call it an estimate."""
+    return bool(pay and pay.source == "posting" and pay.confidence == "high")
+
+
+def surely_at_most(pay: Pay | None) -> float | None:
+    """What a job pays at most when it's certain: its posting states it, or you typed it. None for an estimate, and for what only
+    another listing states."""
+    return at_most(pay) if pay and pay.confidence == "high" else None
+
+
+def is_estimate(pay: Pay | None) -> bool:
     """Whether a pay is an estimate, whoever made it: the AI, Adzuna, or the posting when its text calls it one. What another
     listing states isn't certain either, but it's no estimate."""
-    return bool(pay and pay["confidence"] != "high" and pay["source"] != "listing")
+    return bool(pay and pay.confidence != "high" and pay.source != "listing")
 
 
+# ------------------------------------------------------------------ how it's written, on the website and in notifications
 _SIGN = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "SGD": "S$"}
 
 
-def in_short(pay: dict) -> str:
-    """Stored pay in a few words, as the website writes it on a job's row (formatPay and PayInline): "₹18–24 LPA", "₹40k–60k/month",
-    "up to $150k/yr", and an estimate as "≈ ₹8–12 LPA AI est."."""
-    inr, yearly = pay["currency"] == "INR", pay["period"] == "year"
+def amount_of(pay: Pay) -> str:
+    """The amount: "₹18–24 LPA", "₹40k–60k/month", "up to $150k/yr"."""
+    inr, yearly = pay.currency == "INR", pay.period == "year"
 
     def one(n: float) -> str:
         if inr and (yearly or n >= LAKH):
             size, unit = LAKH, "" if yearly else "L"
         else:
             size, unit = (1_000_000, "M") if n >= 1_000_000 else (1000, "k") if n >= 1000 else (1, "")
-        return f"{floor(n / size * 10 + 0.5) / 10:g}{unit}"  # half up, as the website rounds
+        return f"{floor(n / size * 10 + 0.5) / 10:g}{unit}"  # half up
 
-    lo, hi = pay["min"], pay["max"]
-    amount = one(hi) if lo in (None, hi) else f"{one(lo)}–{one(hi)}"
-    per = " LPA" if inr and yearly else {"year": "/yr", "hour": "/hr"}.get(pay["period"], f"/{pay['period']}")
-    said = f"{'up to ' if lo is None else ''}{_SIGN.get(pay['currency'], pay['currency'] + ' ')}{amount}{per}"
-    return said if pay["source"] in ("posting", "you", "listing") else f"≈ {said} {'Adzuna' if pay['source'] == 'adzuna' else 'AI'} est."
+    amount = one(pay.max) if pay.min is None or pay.min == pay.max else f"{one(pay.min)}–{one(pay.max)}"
+    per = " LPA" if inr and yearly else {"year": "/yr", "hour": "/hr"}.get(pay.period, f"/{pay.period}")
+    return f"{'up to ' if pay.min is None else ''}{_SIGN.get(pay.currency, pay.currency + ' ')}{amount}{per}"
+
+
+def whose_estimate(pay: Pay) -> str | None:
+    """What stands behind an amount that nobody states: "AI est.". An ad that calls its own figure an estimate states it all the
+    same, so nothing does there (is_estimate counts it as one)."""
+    return {"ai": "AI est.", "adzuna": "Adzuna est."}.get(pay.source)
+
+
+def in_short(pay: Pay) -> str:
+    """Both, for a notification: "₹18–24 LPA", or "≈ ₹8–12 LPA AI est."."""
+    whose = whose_estimate(pay)
+    return f"≈ {amount_of(pay)} {whose}" if whose else amount_of(pay)
+
+
+def rests_on(pay: Pay) -> str:
+    """What a job's details say about its pay: what an estimate rests on and how sure it is, or which other site states it. Nothing
+    where the posting does, or you."""
+    if pay.source == "listing":
+        return f"Pay is {re.sub('^Stated', 'stated', pay.note)}, not in this posting."
+    if not whose_estimate(pay):
+        return ""
+    basis = re.sub(r"^AI estimate:\s*", "", pay.note) if pay.source == "ai" else ""
+    return f"Pay is {'the AI' if pay.source == 'ai' else 'Adzuna'}'s estimate, {pay.confidence} confidence{basis and f': {basis}'}"
 
 
 def period_from(text: str | None) -> str | None:
@@ -256,7 +294,7 @@ class _PayReader:
             for m in pattern.finditer(self.text):
                 if not _benefit(self.text, m.start()) and not _ANOTHER_SITES.search(self._line(m)) and (pay := reading(m)):
                     if re.search(r"\bestimat", self._line(m), re.I):
-                        pay.confidence = "medium"
+                        pay = replace(pay, confidence="medium")
                     self.found.append((m.start(), m.end(), pay))
         return self._first()
 
@@ -356,9 +394,7 @@ def parse_pay(text: str | None, assume_pay: bool = False) -> Pay | None:
     (a salary field); otherwise amounts only count next to words like salary, CTC or stipend, and lakh figures
     (LPA) always count. Returns None when nothing plausible is stated."""
     pay = _PayReader(text, assume_pay).read() if text else None
-    if pay:
-        pay.note = f"Stated in the posting: “{pay.note[:120]}”"
-    return pay
+    return pay and replace(pay, note=f"Stated in the posting: “{pay.note[:120]}”")
 
 
 

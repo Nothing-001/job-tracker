@@ -19,7 +19,7 @@ are different by definition: with one side as a job blog would have it, up to 83
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cached_property
 from typing import Literal
@@ -44,7 +44,7 @@ from .filters import (
     outside_cities,
 )
 from .matching import worth_keeping
-from .pay import gives_way
+from .pay import Pay, gives_way, is_a_guess, surely_stated
 from .sources import site_of
 
 COPY = "copy"  # the status of a listing whose job has a card already: same_as says which
@@ -353,10 +353,10 @@ def cards(listings: Iterable[Listing], prefs: Preferences) -> Iterator[Job]:
 _REVIEW = ("ai_score", "ai_by", "ai_basis", "ai_summary", "ai_reasons", "ai_gaps")
 
 
-def _pay_there(pay: dict, url: str | None) -> dict:
+def _pay_there(pay: Pay, url: str | None) -> Pay:
     """Pay that another listing states, for a card whose own posting doesn't: it says where, and isn't certain."""
     where = f"on {site}" if (site := host_of(url)) else "in another listing"
-    return pay | {"source": "listing", "confidence": "medium", "note": re.sub(r"^Stated in the (?:posting|ad)\b", f"Stated {where}", pay["note"])}
+    return replace(pay, source="listing", confidence="medium", note=re.sub(r"^Stated in the (?:posting|ad)\b", f"Stated {where}", pay.note))
 
 
 def _take_over(card: JobPosting, x: Listing, prefs: Preferences) -> None:
@@ -376,9 +376,9 @@ def _take_over(card: JobPosting, x: Listing, prefs: Preferences) -> None:
             setattr(card, name, getattr(p, name))
         if not one_text:
             card.ai_basis = None  # the AI hasn't read what the card says: it does when its turn comes
-    if p.pay and p.pay["source"] == "you" and gives_way(card.pay):
+    if p.pay and p.pay.source == "you" and gives_way(card.pay):
         card.pay = p.pay
-    elif p.pay and (p.pay["source"], p.pay.get("confidence")) == ("posting", "high") and (not card.pay or card.pay["source"] == "ai"):
+    elif p.pay and surely_stated(p.pay) and is_a_guess(card.pay):
         card.pay, taken["pay"] = _pay_there(p.pay, p.url), p.id
     card.taken = taken or None
     card.seen_at = max((t for t in (card.seen_at, last_confirmed(p)) if t), default=None)
@@ -391,13 +391,13 @@ def _give_back(card: JobPosting, p: JobPosting) -> None:
         card.twin_url = card.twin_source = None
     if taken.get("description") == p.id and card.description == p.description:
         card.description = None
-    if taken.get("pay") == p.id and card.pay and card.pay["source"] == "listing":
+    if taken.get("pay") == p.id and card.pay and card.pay.source == "listing":
         card.pay = None
     card.taken = {name: whose for name, whose in taken.items() if whose != p.id} or None
     if p.ai_score is not None and (card.ai_score, card.ai_summary) == (p.ai_score, p.ai_summary):
         for name in _REVIEW:
             setattr(card, name, [] if name in ("ai_reasons", "ai_gaps") else None)
-    if p.pay and p.pay["source"] == "you" and card.pay == p.pay:
+    if p.pay and p.pay.source == "you" and card.pay == p.pay:
         card.pay = None
 
 

@@ -46,12 +46,22 @@ test('a listing that a site made from a template says so', async ({ page }) => {
 })
 
 test('pay that only another site states looks settled, says where it is from, and leaves room for what you know', async ({ page }) => {
-  const pay = { min: 550000, max: 650000, currency: 'INR', period: 'year', source: 'listing', confidence: 'medium', note: 'Stated on jobblog.example: “₹5.5L–₹6.5L”' }
+  const note = 'Stated on jobblog.example: “₹5.5L–₹6.5L”'
+  const pay = { words: '₹5.5–6.5 LPA', estimate: null, note, rests_on: 'Pay is stated on jobblog.example: “₹5.5L–₹6.5L”, not in this posting.', source: 'listing' }
   const job = await listedJob(page, { pay }, { pay })
-  await expect(job.locator('.pay-inline')).toHaveText('₹5.5–6.5 LPA')
+  await expect(job.locator('.pay-stated')).toHaveText('₹5.5–6.5 LPA')
   await job.getByRole('button', { name: 'Details' }).click()
   await expect(job).toContainText('Pay is stated on jobblog.example: “₹5.5L–₹6.5L”, not in this posting.') // a phone shows no tooltips
   await expect(job.getByRole('button', { name: 'I know the pay' })).toBeVisible()
+})
+
+test("an estimate says that it's one, whose it is, and what it rests on", async ({ page }) => {
+  const rests_on = "Pay is the AI's estimate, low confidence: fresher, next to other companies' known pay"
+  const pay = { words: '₹8–12 LPA', estimate: 'AI est.', note: "AI estimate: fresher, next to other companies' known pay", rests_on, source: 'ai' }
+  const job = await listedJob(page, { pay }, { pay })
+  await expect(job.locator('.pay-estimate')).toHaveText('≈ ₹8–12 LPA AI est.')
+  await job.getByRole('button', { name: 'Details' }).click()
+  await expect(job).toContainText(rests_on)
 })
 
 test('a job that is gone from its own site says so, and can be closed right there', async ({ page }) => {

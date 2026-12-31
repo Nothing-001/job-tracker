@@ -15,7 +15,7 @@ from .test_discovery import _prefs
 
 
 def _pays(lo, hi, period="year", source="posting", currency="INR"):
-    return make_pay(lo, hi, currency, period, source, "medium" if source == "ai" else "high", upto=lo is None).as_dict()
+    return make_pay(lo, hi, currency, period, source, "medium" if source == "ai" else "high", upto=lo is None)
 
 
 def _job(pay, title="AI/ML Fresher", **kw):
@@ -27,7 +27,7 @@ def _job(pay, title="AI/ML Fresher", **kw):
     (_pays(25_000, 30_000, "month"), "Pays at most 3.6 lakhs a year; you want 6 or more"),
     (_pays(400_000, 400_000), "Pays at most 4 lakhs a year; you want 6 or more"),
     (_pays(None, 500_000), "Pays at most 5 lakhs a year; you want 6 or more"),
-    (typed_pay("4.5").as_dict(), "Pays at most 4.5 lakhs a year; you want 6 or more"),
+    (typed_pay("4.5"), "Pays at most 4.5 lakhs a year; you want 6 or more"),
 ])
 def test_a_job_certain_to_pay_too_little_scores_low_and_says_why(pay, why):
     job, prefs = _job(pay), Preferences(least_pay=6)
@@ -45,7 +45,7 @@ def test_a_job_certain_to_pay_too_little_scores_low_and_says_why(pay, why):
 @pytest.mark.parametrize("pay", [
     None,
     _pays(300_000, 450_000, source="ai"),  # an estimate decides nothing, however low
-    parse_pay("Estimated starting salary: 3-4 LPA").as_dict(),
+    parse_pay("Estimated starting salary: 3-4 LPA"),
     _pays(300_000, 800_000),  # it may well pay enough
     _pays(600_000, 600_000),
     _pays(18, 20, "hour", currency="USD"),
@@ -90,4 +90,4 @@ def test_a_pay_the_posting_calls_an_estimate_is_shown_but_isnt_certain():
     """An employer writes it as well as a blog: "The estimated salary range for this role is \u20b91,670,600 - \u20b94,176,500"."""
     pay = parse_pay("COMPENSATION - The estimated salary range for this role is \u20b91,670,600 - \u20b94,176,500.")
     assert pay and (pay.min, pay.max, pay.source, pay.confidence) == (1_670_600, 4_176_500, "posting", "medium")
-    assert surely_at_most(pay.as_dict()) is None
+    assert surely_at_most(pay) is None

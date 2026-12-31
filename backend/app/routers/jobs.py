@@ -19,6 +19,7 @@ from ..services.closing import check_now, set_closed
 from ..services.discovery import CHECKS, run_discovery, run_review
 from ..services.fetching import plan_sources
 from ..services.google_match import same_job_hits
+from ..services.pay import is_a_guess
 from ..services.posting_view import PostingOut, posting_out
 from ..services.postings import add_to_board, import_posting
 from ..services.registry import STATUSES, registry
@@ -258,7 +259,7 @@ def add_to_pipeline(posting_id: int, db: Db, user: Me):
 def estimate_posting_pay(posting_id: int, db: Db, user: Me, llm: MyAI):
     """An AI estimate of the pay range, for a posting that states none. Stated pay is never replaced, nor yours."""
     p = _job(db, user, posting_id)
-    if not p.pay or p.pay["source"] == "ai":
+    if is_a_guess(p.pay):
         try:
             found = pay_estimates.estimate(db, user, llm, [p])
         except LLMError:

@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.models import JobPosting, User, utcnow
 from app.services import notify
-from app.services.pay import yearly_inr
+from app.services.pay import Pay, yearly_inr
 
 from .conftest import register
 from .test_discovery import _prefs
@@ -28,8 +28,7 @@ def me(client, db):
             user_id=uid, source=SOURCES[i % 3], dedupe_key=f"k{i}", title="Software Engineer", company=f"Acme {i}",
             location="Bengaluru, India", description="Python", keyword_score=90 - i * 0.3, fetched_at=utcnow(),
             posted_at=utcnow() - timedelta(hours=JOBS - i),
-            pay={"min": None, "max": 1_000_000 + i, "currency": "INR", "period": "year", "source": "posting", "confidence": "high",
-                 "note": ""},
+            pay=Pay(None, 1_000_000 + i, "INR", "year"),
         ))
     db.commit()
     return h
@@ -80,7 +79,7 @@ def test_jobs_below_your_minimum_are_counted_and_listed_apart(client, me, db):
 def test_a_minimum_pay_leaves_out_what_pays_less_and_says_how_many(client, me, db):
     """By the top of a job's range. A job whose pay isn't known stays, and so does an internship: a stipend isn't a year's pay."""
     def pay(lo, hi, source="posting", **kw):
-        return {"min": lo, "max": hi, "currency": "INR", "period": "year", "source": source, "confidence": "high", "note": "", **kw}
+        return Pay(**{"min": lo, "max": hi, "currency": "INR", "period": "year", "source": source, **kw})
 
     unknown, foreign, estimated, called_so, stated, elsewhere, wide, intern, low = db.scalars(
         select(JobPosting).order_by(JobPosting.id).limit(9)).all()
@@ -103,8 +102,7 @@ def test_where_the_pay_slider_starts_is_yours_and_what_it_leaves_out_is_counted_
     """Settings has two lowest pays. This one lowers no score: an estimate counts, too, and moving the slider brings the jobs back."""
     jobs = db.scalars(select(JobPosting).where(JobPosting.keyword_score >= 50).order_by(JobPosting.id).limit(3)).all()
     for job, (most, source) in zip(jobs, [(9, "ai"), (8, "ai"), (4, "posting")], strict=True):
-        job.pay = {"min": 100_000 * most, "max": 100_000 * most, "currency": "INR", "period": "year", "source": source,
-                   "confidence": "high" if source == "posting" else "low", "note": ""}
+        job.pay = Pay(100_000 * most, 100_000 * most, "INR", "year", source, "high" if source == "posting" else "low")
     db.commit()
 
     def opens_with():
@@ -155,12 +153,12 @@ def test_a_page_that_makes_no_sense_is_refused(client, me, bad):
 
 
 @pytest.mark.parametrize(("pay", "rupees"), [
-    (None, 0), ({}, 0),
-    ({"min": 1_000_000, "max": 2_000_000, "currency": "INR", "period": "year"}, 1_500_000),
-    ({"min": None, "max": 2_500_000, "currency": "INR", "period": "year"}, 2_500_000),  # "up to 25 LPA"
-    ({"min": 30_000, "max": 30_000, "currency": "INR", "period": "month"}, 360_000),
-    ({"min": 50, "max": 50, "currency": "USD", "period": "hour"}, 50 * 2080 * 85),
-    ({"min": 5, "max": 9, "currency": "XYZ", "period": "year"}, 0),  # a currency it can't compare
+    (None, 0),
+    (Pay(1_000_000, 2_000_000, "INR", "year"), 1_500_000),
+    (Pay(None, 2_500_000, "INR", "year"), 2_500_000),  # "up to 25 LPA"
+    (Pay(30_000, 30_000, "INR", "month"), 360_000),
+    (Pay(50, 50, "USD", "hour"), 50 * 2080 * 85),
+    (Pay(5, 9, "XYZ", "year"), 0),  # a currency it can't compare
 ])
 def test_pay_in_any_currency_and_period_sorts_as_yearly_rupees(pay, rupees):
     assert yearly_inr(pay) == rupees

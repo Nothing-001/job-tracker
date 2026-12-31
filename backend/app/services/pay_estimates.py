@@ -14,7 +14,7 @@ import heapq
 import logging
 import re
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from textwrap import shorten
 
 from sqlalchemy import select
@@ -31,7 +31,7 @@ from .filters import ENGINEERING_TITLE
 from .fit import is_internship, level_in_years, stated_years
 from .listing import on_tab
 from .matching import Progress, answered, job_for_ai
-from .pay import LAKH, Pay, make_pay, typed_pay
+from .pay import LAKH, Pay, is_a_guess, make_pay, typed_pay
 
 log = logging.getLogger("uvicorn.error")
 
@@ -72,37 +72,33 @@ class RealPay:
         return f"{self.title} at {self.company}{asks}: {self.amount}"
 
 
-def _figure(j: JobPosting | StatedPay, pay: dict) -> RealPay:
+def _figure(j: JobPosting | StatedPay, pay: Pay) -> RealPay:
     """What a stored job pays, or one that a check only kept the pay of (postings.keep_stated_pay: its title says what it is)."""
     years, text = (stated_years(j.description), j.description) if isinstance(j, JobPosting) else (j.years, None)
-    lakhs = LAKH if pay["period"] == "year" else LAKH / 12
-    return RealPay(j.company, j.title, years, is_internship(j.title, text), pay["min"] and pay["min"] / lakhs, pay["max"] / lakhs)
+    lakhs = LAKH if pay.period == "year" else LAKH / 12
+    return RealPay(j.company, j.title, years, is_internship(j.title, text), pay.min and pay.min / lakhs, pay.max / lakhs)
 
 
-def _source(p: JobPosting) -> str | None:
-    return p.pay["source"] if p.pay else None
-
-
-def _by_a_backup(p: JobPosting) -> bool:
+def _by_a_backup(pay: Pay) -> bool:
     """An estimate that a free backup made, while Claude was away."""
-    return (p.pay or {}).get("by", "") not in ("", *MAIN_PROVIDERS)
+    return pay.by not in ("", *MAIN_PROVIDERS)
 
 
 class RealFigures:
     """Every real figure one account has, read once, then compared with any number of jobs."""
 
     def __init__(self, db: Session, user: User):
-        paid = list(db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None))))
-        real: list[JobPosting | StatedPay] = [
-            p for p in paid if _source(p) == "you" or (_source(p) == "posting" and ENGINEERING_TITLE.search(p.title))]
-        real += db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))
+        paid = [(p, p.pay) for p in db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None))) if p.pay]
+        real: list[tuple[JobPosting | StatedPay, Pay]] = [
+            (p, pay) for p, pay in paid if pay.source == "you" or (pay.source == "posting" and ENGINEERING_TITLE.search(p.title))]
+        real += [(kept, kept.pay) for kept in db.scalars(select(StatedPay).where(StatedPay.user_id == user.id))]
         once: dict[tuple, RealPay] = {}  # a job listed in three cities, or stored and kept as well, is one figure
-        for j in real:
-            if (pay := j.pay) and pay["currency"] == "INR" and pay["period"] in ("year", "month"):
+        for j, pay in real:
+            if pay.currency == "INR" and pay.period in ("year", "month"):
                 f = _figure(j, pay)
                 once.setdefault((f.maker, norm_text(j.title), f.low, f.high), f)  # the stored job's, whose text says what it is
         self.all = list(once.values())
-        self.by_claude = [_figure(p, p.pay) for p in paid if p.pay and _source(p) == "ai" and not _by_a_backup(p)]
+        self.by_claude = [_figure(p, pay) for p, pay in paid if pay.source == "ai" and not _by_a_backup(pay)]
 
     def beside(self, p: JobPosting) -> list[RealPay]:
         """The figures most like this job."""
@@ -170,8 +166,8 @@ def estimate(db: Session, user: User, llm: LLM, jobs: list[JobPosting], real: Re
     done = 0
     for p, guess in answered(jobs, out.jobs):
         db.refresh(p, ["pay"])  # you may have entered it meanwhile
-        if _source(p) in (None, "ai") and (pay := _pay(p, guess, real)):
-            p.pay = pay.as_dict() | {"by": out.by}
+        if is_a_guess(p.pay) and (pay := _pay(p, guess, real)):
+            p.pay = replace(pay, by=out.by)
             done += 1
     return done
 
@@ -183,9 +179,9 @@ def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, prog
     real, claude = RealFigures(db, user), llm.without_backups()
 
     def wanted(p: JobPosting) -> bool:
-        if _source(p) != "ai" or not p.pay:
+        if not p.pay or p.pay.source != "ai":
             return not p.pay
-        return bool(claude and _by_a_backup(p)) or (p.pay["confidence"] == "low" and bool(real.same_company(p)))
+        return bool(claude and _by_a_backup(p.pay)) or (p.pay.confidence == "low" and bool(real.same_company(p)))
 
     listed = [p for p, _ in on_tab(db, user, prefs, "saved").rows if p.closed_at is None]
     listed += [p for p, score in on_tab(db, user, prefs, "new").rows if score >= prefs.min_score]
@@ -205,12 +201,12 @@ def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, prog
 def enter(db: Session, user: User, p: JobPosting, text: str) -> None:
     """What you know a job pays; nothing but you replaces it, and an empty text takes it back. The estimates of the company's
     other jobs go, so that the next check makes them again next to your figure."""
-    if _source(p) == "posting":
+    if p.pay and p.pay.source == "posting":
         raise Invalid("This job's posting states its pay.")
     pay = typed_pay(text)
     if text.strip() and not pay:
         raise Invalid("Write the pay like 18-22 LPA, or 40,000 a month.")
-    p.pay = pay.as_dict() if pay else None
+    p.pay = pay
     for other in db.scalars(select(JobPosting).where(JobPosting.user_id == user.id, JobPosting.pay.is_not(None))):
-        if other is not p and _source(other) == "ai" and norm_company(other.company) == norm_company(p.company) != "":
+        if other is not p and is_a_guess(other.pay) and norm_company(other.company) == norm_company(p.company) != "":
             other.pay = None

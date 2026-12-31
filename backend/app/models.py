@@ -5,11 +5,12 @@ import re
 from datetime import date, datetime
 from typing import Annotated
 
-from sqlalchemy import ForeignKey, SmallInteger, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, SmallInteger, String, TypeDecorator, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .clock import utcnow
 from .db import Base
+from .services.pay import Pay
 
 # What most tables have. A column's type comes from its annotation (db.Base): `str` alone is text of any length, `| None`
 # may be empty.
@@ -17,6 +18,18 @@ Id = Annotated[int, mapped_column(primary_key=True)]
 Owner = Annotated[int, mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)]
 OfApplication = Annotated[int, mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), index=True)]
 Now = Annotated[datetime, mapped_column(default=utcnow)]
+
+
+class PayColumn(TypeDecorator[Pay]):
+    """What a job pays (services/pay.py), as JSON."""
+
+    impl, cache_ok = JSON, True
+
+    def process_bind_param(self, value, dialect):
+        return value and value.as_dict()
+
+    def process_result_value(self, value, dialect):
+        return value and Pay(**value)
 
 
 class Status(str, enum.Enum):
@@ -285,8 +298,7 @@ class JobPosting(Base):
     ai_summary: Mapped[str | None] = mapped_column(String(500))
     ai_reasons: Mapped[list] = mapped_column(default=list)
     ai_gaps: Mapped[list] = mapped_column(default=list)
-    # {min, max, currency, period, source: posting|you|listing|adzuna|ai, confidence: low|medium|high, note} (services/pay.py)
-    pay: Mapped[dict | None]
+    pay: Mapped[Pay | None] = mapped_column(PayColumn)
     status: Mapped[str] = mapped_column(String(20), default="new")  # new | saved | dismissed | added | expired | copy (same_as)
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id", ondelete="SET NULL"))
     # Your own rating on Discover's Rate tab: 2 good, 1 maybe, 0 no. Used to measure and train the ranking.
@@ -344,7 +356,7 @@ class StatedPay(Base):
     company: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(String(300))
     years: Mapped[int | None] = mapped_column(SmallInteger)  # of experience it asks for
-    pay: Mapped[dict]  # as in JobPosting
+    pay: Mapped[Pay] = mapped_column(PayColumn)
     seen_at: Mapped[Now]
 
 

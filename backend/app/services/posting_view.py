@@ -13,7 +13,24 @@ from .filters import last_day, listed_on, origin_of, posted_on, unproven_form, u
 from .fit import graduates, in_words, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .originals import can_look
+from .pay import Pay, Source, amount_of, rests_on, whose_estimate
 from .source_labels import source_label
+
+
+class PayShown(BaseModel):
+    """What a job pays, in the words of its row (services/pay.py)."""
+
+    words: str  # "₹8–12 LPA"
+    estimate: str | None  # whose estimate it is, "AI est."; None when somebody states it
+    note: str  # where it's from
+    rests_on: str  # the same as a sentence, for the details; empty where the posting says it, or you do
+    source: Source
+
+
+def _pay_shown(pay: Pay | None) -> PayShown | None:
+    if pay is None:
+        return None
+    return PayShown(words=amount_of(pay), estimate=whose_estimate(pay), note=pay.note, rests_on=rests_on(pay), source=pay.source)
 
 
 class OtherListing(BaseModel):
@@ -24,7 +41,7 @@ class OtherListing(BaseModel):
     location: str | None
     url: str | None
     site: str  # "shine.com"
-    pay: dict | None = None  # what it says the job pays, if it does
+    pay: PayShown | None = None  # what it says the job pays, if it does
 
 
 class PostingOut(BaseModel):
@@ -45,8 +62,7 @@ class PostingOut(BaseModel):
     ai_summary: str | None
     ai_reasons: list
     ai_gaps: list
-    # Pay range: {min, max, currency, period, source: posting|you|listing|adzuna|ai, confidence, note}; None when unknown.
-    pay: dict | None = None
+    pay: PayShown | None = None
     status: str
     application_id: int | None
     score: float
@@ -75,14 +91,14 @@ class PostingOut(BaseModel):
     also_listed: list[OtherListing] = []  # this is one card for them all
 
 
-_COMPUTED = {"score", "source_label", "source_link", "origin", "experience_years", "graduates", "deadline", "not_for_you",
+_COMPUTED = {"score", "pay", "source_label", "source_link", "origin", "experience_years", "graduates", "deadline", "not_for_you",
              "description_full", "unverified_days", "outside_cities", "listed_on", "can_find_own", "said_gone", "unproven_form", "also_listed"}
 PREVIEW_CHARS = 700  # a list row shows a few lines; the full description loads when you open it
 
 
 def _listing_out(p: JobPosting) -> OtherListing:
     return OtherListing(id=p.id, title=p.title, location=p.location, url=p.url, site=host_of(p.url) or source_label(p.source)[0],
-                        pay=p.pay if p.pay and p.pay["source"] == "posting" else None)
+                        pay=_pay_shown(p.pay) if p.pay and p.pay.source == "posting" else None)
 
 
 def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False, copies: Iterable[JobPosting] = ()) -> PostingOut:
@@ -101,6 +117,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False, copies
     return PostingOut(
         **fields,
         score=display_score(p, prefs),
+        pay=_pay_shown(p.pay),
         outside_cities=place_penalty(p, prefs) > 0,
         source_label=label,
         source_link=link,

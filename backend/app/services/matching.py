@@ -23,7 +23,7 @@ from ..textutil import tokens
 from ..user_settings import Preferences, preferences_of
 from .filters import canon_place, city_match, last_day, listed_on, outside_cities, posting_visible, wants_all_india
 from .fit import graduates, in_words, is_internship, over_level, stated_years, takes, years_named
-from .pay import surely_at_most
+from .pay import is_a_guess, surely_at_most
 from .sources import RawPosting, describable
 
 log = logging.getLogger("uvicorn.error")
@@ -320,7 +320,7 @@ def resume_fit(llm: LLM, resume: str, prefs: Preferences, app: Application) -> i
 def forget_review(p: JobPosting) -> None:
     """Its description has come in, so what the AI made of the title alone, pay included, no longer counts."""
     p.ai_score, p.ai_by, p.ai_basis, p.ai_summary, p.ai_reasons, p.ai_gaps = None, None, None, None, [], []
-    if p.pay and p.pay["source"] == "ai":
+    if is_a_guess(p.pay):
         p.pay = None
 
 

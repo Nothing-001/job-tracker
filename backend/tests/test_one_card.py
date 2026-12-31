@@ -231,11 +231,12 @@ def test_with_no_company_list_the_card_is_in_your_cities_and_says_most(db, me, s
 
 @pytest.mark.parametrize("status", ["saved", "added"])
 def test_what_you_decided_on_stays_the_card_and_leads_to_the_company(db, me, stored, status):
-    yours, own = stored(status=status), stored(**_own(100200, ai_score=81, ai_summary="Fits", pay={"source": "you", "min": 9}))
+    pay = _pays(900_000, 900_000, "you", note="You entered “9 LPA”")
+    yours, own = stored(status=status), stored(**_own(100200, ai_score=81, ai_summary="Fits", pay=pay))
     _put_together(db, me)
     assert (yours.status, own.status, own.same_as) == (status, "copy", yours.id)
     assert (yours.twin_url, yours.twin_source) == (own.url, own.source)  # so that Open, form filling and checks follow it
-    assert (yours.ai_score, yours.ai_summary, yours.pay) == (81, "Fits", {"source": "you", "min": 9})
+    assert (yours.ai_score, yours.ai_summary, yours.pay) == (81, "Fits", pay)
     assert yours.seen_at == own.fetched_at  # found there, it was still up
 
 
@@ -255,7 +256,7 @@ def test_a_saved_job_has_the_text_of_another_listing_only_while_it_is_one(db, me
 
 
 def _pays(low, high, source="posting", confidence="high", note="Stated in the posting: “₹5.5L–₹6.5L”"):
-    return make_pay(low, high, "INR", "year", source, confidence, note).as_dict()
+    return make_pay(low, high, "INR", "year", source, confidence, note)
 
 
 def test_a_card_has_the_pay_that_only_another_listing_states(db, me, stored):
@@ -267,9 +268,9 @@ def test_a_card_has_the_pay_that_only_another_listing_states(db, me, stored):
         assert own.pay == _pays(350_000, 450_000, "listing", "medium", "Stated on blog.example: “₹5.5L–₹6.5L”")
     assert not_for_you(own, Preferences(least_pay=6)) is None  # a blog can have guessed it, so it lowers no score
     same.set_apart(db, silent)
-    assert own.pay["source"] == "listing"
+    assert own.pay.source == "listing"
     same.set_apart(db, blog)
-    assert own.pay is None and blog.pay["source"] == "posting"
+    assert own.pay is None and blog.pay.source == "posting"
 
 
 @pytest.mark.parametrize("first", ["you", "posting"])
@@ -286,7 +287,7 @@ def test_the_company_s_text_when_it_comes_in_has_the_last_word_on_pay(db, me, st
     _put_together(db, me)
     fill_in(own, RawPosting(own.source, own.title, own.company, description="CTC: 8-10 LPA"))
     _put_together(db, me)
-    assert (own.pay["source"], own.pay["max"]) == ("posting", 1_000_000)
+    assert (own.pay.source, own.pay.max) == ("posting", 1_000_000)
 
 
 def test_an_estimate_in_another_listing_is_no_pay_that_it_states(db, me, stored):
@@ -484,6 +485,10 @@ def test_a_check_brings_one_job_that_two_sites_list(client, h, db, account, monk
     [card] = _new(client, h)
     [listing] = card["also_listed"]
     assert card["url"] == OWN and (listing["site"], listing["title"]) == ("blog.example", "Campus Hire: Software Engineer")
+    for pay, words in ((make_pay(500_000, 700_000, "INR", "year", "ai", "low"), None), (make_pay(500_000, 700_000, "INR", "year"), "₹5–7 LPA")):
+        db.get(JobPosting, listing["id"]).pay = pay
+        db.commit()
+        assert (_new(client, h)[0]["also_listed"][0]["pay"] or {}).get("words") == words  # what that site states, not what the AI made of it
     assert [p["id"] for p in _new(client, h, q="campus hire: software")] == [card["id"]]  # found by what the other site says
 
     # The company's site can't be read any more, and the blog goes on listing it: that confirms the job, and nothing is new.
@@ -531,7 +536,7 @@ def test_the_company_s_own_pay_and_yours_take_the_place_of_what_another_site_sta
     assert typed("9 LPA")["source"] == after_a_check()["pay"]["source"] == "you"
     assert typed("") is None and after_a_check()["pay"]["source"] == "listing"
     own.pay = make_pay(800_000, 1_000_000, "INR", "year", note="Stated in the posting")
-    assert [after_a_check()["pay"]["max"] for _ in range(2)] == [1_000_000] * 2  # and it stays
+    assert [after_a_check()["pay"]["words"] for _ in range(2)] == ["₹8–10 LPA"] * 2  # and it stays
 
 
 def test_a_listing_can_be_set_apart(client, h, db, account, monkeypatch):

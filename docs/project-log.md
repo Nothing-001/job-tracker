@@ -16,6 +16,9 @@ Kush: "can the code or anything else be more optimized or made better in terms o
 - **Six of the app's commands did their work whatever they were asked:** `app.deps --help` started the installer (while this was looked into; nothing changed), and `app.rotate_secrets --help` would have gone on to
   make new secrets. They ask `commands.asked` first now.
 - **mypy** looks inside functions without type notes, too. It found nothing.
+- **What a pay means is decided in one place** (#107). A job's pay was a loose bundle of words, and seven modules of the server and the website each worked out from "source" and "confidence" whether it's certain, an estimate,
+  or neither. That's how the count under the slider went wrong (#104). A job keeps its `Pay` now, `services/pay.py` answers every question about it, and the website shows the words it's sent. Nothing looks different: for all
+  551 stored pays and 20,000 made-up ones, the old website's words and the new ones are the same, and the same round of storing, typing, grouping and estimating leaves the same 3,003 jobs.
 - **Measured and left:** checks in a process of their own (while a check reads, Discover isn't slowed; for some seconds while it sorts, 1.6 s instead of 0.2), two AI requests at a time (a minute less for a check
   that nobody waits for), GitHub's tests in two halves. Playwright's own waiting looks only every few hundred milliseconds: it made 0.6 s look like 0.9, so measure inside the page.
 

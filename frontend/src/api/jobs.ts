@@ -93,15 +93,17 @@ export interface Posting {
   also_listed: OtherListing[]
 }
 
-/** A pay range: stated in the posting, by you or in another listing of the job, or an estimate, Adzuna's or the AI's. Only the first two can be certain. */
+/** What a job pays, in the server's words (services/pay.py). */
 export interface Pay {
-  min: number | null
-  max: number | null
-  currency: string
-  period: 'year' | 'month' | 'week' | 'day' | 'hour'
-  source: 'posting' | 'you' | 'listing' | 'adzuna' | 'ai'
-  confidence: 'low' | 'medium' | 'high'
+  /** "₹8–12 LPA" */
+  words: string
+  /** whose estimate it is, "AI est."; null when it's stated: in the posting, by you or in another listing of the job */
+  estimate: string | null
+  /** where it's from */
   note: string
+  /** the same as a sentence, for the details; empty where the posting says it, or you do */
+  rests_on: string
+  source: 'posting' | 'you' | 'listing' | 'adzuna' | 'ai'
 }
 /** What to list on a Discover tab. The server sorts, filters and counts over every job on it. */
 export interface PostingQuery {
