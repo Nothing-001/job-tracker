@@ -3,6 +3,25 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 31 Dec 2026: another check, and old ads that looked new
+
+Kush: "check". Two more job checks had run by themselves (30 Dec in the evening, 31 Dec at 15:10). Then: "Yes, hide them" (#100).
+
+- **The check:** 154 new listings, 107 of them jobs that fit, 35 at his minimum score or above. 42 jobs closed, Salesforce's 2027 programme, Stripe's new-grad job and
+  Hevo's backend job among them, and 5 came back. #99 did what it should: Honeywell's three jobs have their texts, and of the new jobs whose text has the word, none is an internship.
+- **Old ads:** one recruiter (Pagaar India) had five ads from July on his list, three of them 10th, 11th and 39th. Their text says "Posted: 18/07/2026", and Google gave
+  7 or 24 December, or no date. 17 of the 453 stored ads from job boards say when they were posted, in ten wordings, and each is read rightly. The date in the text
+  counts now, when it's the earlier one: 6 of 2,570 jobs become too old (the five, and one of GalaxEye from July), and 13 show another date.
+- **What a review of it found:** the first version hid two ads of Thales from November, whose text goes on "we last checked it was still open on 4 Dec 2026". That counts, too, now. And
+  it would have taken "We published our annual report on 12 June" for the ad's date. In the 1,994 texts from companies' own lists, all 101 dates that the rule finds are posting dates.
+- **Not for a company's own list:** 32 jobs at Valeo, Hitachi and Rolls-Royce give a date over 45 days ago in their text, two of them in 2023. There the list decides, and not the text.
+- **Seen, and left:** the Greenhouse board `remotewoman` ("Upsun (via Remote Woman)") answers "not found" since 30 Dec. One job in London (Databricks) has India as its place.
+- **GitHub's checks ran again,** for the first time since 23 Dec. One browser test of #85 failed there twice: it began to count what fades out before the page it had
+  opened was there, which only shows on a slow machine (it failed on the laptop, too, made 6 and 12 times slower). The app itself did it right at 16 times slower. The test waits now.
+- **On Postgres the tests stood still** until GitHub stopped them after 15 minutes, without a word about which. A test had made an account's settings and not saved them, and the
+  request that it made next waited for them, which SQLite doesn't do. It saves them now. A test that hangs for 90 seconds says where every thread stands and ends the run
+  (`faulthandler_timeout` in `pyproject.toml`). Then 1,631 tests passed there in 82 s, with the migrations 0013 to 0015, which had never run on Postgres.
+
 ## 29 Dec 2026, afternoon: a check, and two small faults
 
 Kush: "do a check". One had just run by itself (15:07 to 15:13), so that one was looked at. Then: "Yes, fix both" (#99).

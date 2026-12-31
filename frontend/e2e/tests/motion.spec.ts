@@ -119,6 +119,7 @@ test('Back finds a page as you left it, before the server has answered', async (
 test('a phone that shows the way back itself, as you swipe, gets no second animation', async ({ page }) => {
   await logIn(page, { fading: true })
   await go(page, 'Upcoming')
+  await expect(page.getByRole('heading', { name: 'Upcoming' })).toBeVisible() // on a slow machine it opened after the counting had begun
   await page.evaluate(() => Object.defineProperty(PopStateEvent.prototype, 'hasUAVisualTransition', { get: () => true }))
   await watch(page)
   await page.goBack()

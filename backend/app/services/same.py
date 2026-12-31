@@ -32,7 +32,17 @@ from ..job_pages import host_of, is_a_posting, is_form, same_link, takes_applica
 from ..models import JobPosting, User
 from ..textutil import norm_company, norm_text
 from ..user_settings import Preferences
-from .filters import NCR, canon_place, cities_in, last_confirmed, listed_on, only_the_country, origin_of, outside_cities
+from .filters import (
+    NCR,
+    canon_place,
+    cities_in,
+    fits_search,
+    last_confirmed,
+    listed_on,
+    only_the_country,
+    origin_of,
+    outside_cities,
+)
 from .matching import worth_keeping
 from .sources import site_of
 
@@ -301,11 +311,12 @@ def _keeps_its_card(x: Listing) -> bool:
 
 
 def _as_card(x: Listing, prefs: Preferences) -> tuple:
-    """How good a card a listing makes: one you've decided on, then the company's own, then one in your cities, then the one that
-    leads furthest, says enough and suits you best. The oldest of equals, so that it doesn't change from one check to the next."""
+    """How good a card a listing makes: one you've decided on, then the company's own, then one that your settings show (an old ad's
+    card would hide a new one), one in your cities, and the one that leads furthest, says enough and suits you best. The oldest of
+    equals, so that it doesn't change from one check to the next."""
     p = x.p
-    return (p.status == "added", p.status == "saved", _keeps_its_card(x), x.by_company, not outside_cities(p.location, prefs), x.own is not None,
-            len(x.text) >= ENOUGH, -1 if p.ai_score is None else p.ai_score, -p.id)
+    return (p.status == "added", p.status == "saved", _keeps_its_card(x), x.by_company, fits_search(p, prefs), not outside_cities(p.location, prefs),
+            x.own is not None, len(x.text) >= ENOUGH, -1 if p.ai_score is None else p.ai_score, -p.id)
 
 
 def cards(listings: Iterable[Listing], prefs: Preferences) -> Iterator[Job]:

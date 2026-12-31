@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from ..job_pages import host_of
 from ..models import JobPosting
 from ..user_settings import Preferences
-from .filters import last_day, listed_on, origin_of, unproven_form, unverified_days
+from .filters import last_day, listed_on, origin_of, posted_on, unproven_form, unverified_days
 from .fit import graduates, in_words, stated_years, years_named
 from .matching import ai_verdict, display_score, not_for_you, place_penalty
 from .originals import can_look
@@ -91,7 +91,7 @@ def posting_out(p: JobPosting, prefs: Preferences, preview: bool = False, copies
     label, link = source_label(p.source)
     ai, gaps = ai_verdict(p, prefs)
     fields = {f: getattr(p, f) for f in PostingOut.model_fields if f not in _COMPUTED}
-    fields.update(ai_score=ai, ai_gaps=gaps)
+    fields.update(ai_score=ai, ai_gaps=gaps, posted_at=posted_on(p))
     desc, full = p.description, True
     if preview and desc and len(desc) > PREVIEW_CHARS:
         cut = desc.rfind(" ", 0, PREVIEW_CHARS)

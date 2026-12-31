@@ -38,7 +38,7 @@ from ..textutil import tokens
 from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import semantic
 from .background import Turns
-from .filters import canon_place, city_match, company_source
+from .filters import canon_place, city_match, company_source, posted_on
 from .fit import over_level, stated_years
 from .matching import capped, job_for_ai, pref_text, resume_text_for, role_token_sets
 from .same import COPY
@@ -115,7 +115,7 @@ class Context:
 def features(p: JobPosting, ctx: Context) -> list[float]:
     meaning = meaning_score(p, ctx.scale)
     title = set(tokens(p.title))
-    seen = p.posted_at or p.fetched_at or ctx.now
+    seen = posted_on(p) or p.fetched_at or ctx.now
     age = max(0.0, (ctx.now - seen).total_seconds() / 86400)
     return [
         p.keyword_score / 100,

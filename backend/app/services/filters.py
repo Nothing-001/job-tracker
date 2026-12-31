@@ -5,7 +5,7 @@ Discover lists stored ones (posting_visible), so all three follow the same rules
 """
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 
 from sqlalchemy import func
@@ -23,6 +23,7 @@ from .fit import (
     stated_years,
     takes,
     too_senior,
+    up_since,
     years_named,
 )
 from .sources import INDIAN_CITIES, PLATFORMS, RawPosting, is_indian, kind_of
@@ -162,10 +163,21 @@ def unproven_form(p: JobPosting) -> bool:
     return anybodys_form(way) and by_a_listing(p, way)
 
 
+def posted_on(p: RawPosting | JobPosting) -> datetime | None:
+    """When a job was posted. An ad on a job board can say so itself, and that counts: the date that Google gives with it can be when
+    it last looked. Ads of July stood 10th and 11th on Kush's list, one of them with a date in December (31 Dec 2026). What a company still lists
+    is open, however old its text is."""
+    if origin_of(p.source) != "boards" or not p.description:
+        return p.posted_at
+    said = up_since(p.description, (getattr(p, "fetched_at", None) or utcnow()).date())
+    days = (p.posted_at, datetime.combine(said, time()) if said else None)
+    return min((day for day in days if day), default=None)
+
+
 def last_day(p: JobPosting) -> date | None:
     """The last day to apply for a job, when it names one. Its company still listing it after that day means that it gave more
     time; a job board leaves old ones up."""
-    day = apply_by(f"{p.title}\n{p.description or ''}", (p.posted_at or p.fetched_at or utcnow()).date())
+    day = apply_by(f"{p.title}\n{p.description or ''}", (posted_on(p) or p.fetched_at or utcnow()).date())
     more_time = day and p.seen_at and p.seen_at.date() > day and origin_of(p.source) == "company"
     return None if more_time else day
 
@@ -195,7 +207,7 @@ def filter_reason(
         return "location"
     # Last, because it may need the job's text: programmes open in September for next summer's graduates, and one that names
     # your year isn't too old while its site still lists it.
-    if p.posted_at and p.posted_at < utcnow() - timedelta(days=prefs.max_age_days) and not takes(years_named(p), prefs.graduates_in):
+    if (day := posted_on(p)) and day < utcnow() - timedelta(days=prefs.max_age_days) and not takes(years_named(p), prefs.graduates_in):
         return "age"
     return None
 

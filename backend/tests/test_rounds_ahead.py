@@ -29,6 +29,7 @@ def shown(client, db, h):
         db.expire_all()
         user = db.scalar(select(User))
         summary = reminders.summary(db, user, preferences_of(db, user), day)
+        db.commit()  # preferences_of may have made the account's settings, and on Postgres a request waits for them until they're saved
         return {
             "upcoming": len(client.get("/api/rounds", headers=h).json()) == 1,
             "next up": client.get("/api/overview/board", headers=h).json()["next"] is not None,

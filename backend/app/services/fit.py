@@ -267,6 +267,28 @@ def apply_by(text: str, posted: date) -> date | None:
     return max((day for day in days if timedelta(days=-60) <= day - posted <= timedelta(days=400)), default=None)
 
 
+# ------------------------------------------------------------------ since when it's been up
+# "DelhiPosted: 18/07/2026Views: 13", "Posted on CodeMBS: 29 Nov 2026", "Posted on Thales's own careers page on 13 Nov 2026; we last
+# checked it was still open on 4 Dec 2026". What a company "published" in May was its results.
+_UP_SINCE = re.compile(
+    r"(?:posted|published|went up|posting dates?)(?:/updated)?"
+    r"(?: on(?:(?: (?!(?:apply|before|by|until|till|last|clos\w+|deadline)\b)[^\W\d][\w'\u2019]*){1,4}?(?: on)?)?)?"
+    rf"\s*[:\u2013-]?\s*({_DAY})", re.I)
+_STILL_UP = re.compile(rf"\b(?:(?:updated|refreshed|renewed)(?: on)?|open on(?: [\w'\u2019]+ on)?)\s*[:\u2013-]?\s*({_DAY})", re.I)
+
+
+@lru_cache(maxsize=4096)
+def up_since(text: str, seen: date) -> date | None:
+    """The day an ad says it was posted, or later on updated or still open; None when it doesn't say when it was posted. Of several,
+    and of a date that can be read in two ways, the latest that had come when the app saw it (`seen`): rather let a job through than
+    keep one from you."""
+    def days(says: re.Pattern[str]) -> list[date]:
+        return [day for m in says.finditer(text) for day in _meanings(m[1], seen) if day <= seen]
+
+    posted = days(_UP_SINCE)
+    return max(posted + days(_STILL_UP)) if posted else None
+
+
 def in_words(day: date) -> str:
     """ "9 Dec", with its year when that isn't this one."""
     return f"{day.day} {day:%b}" + (f" {day.year}" if day.year != date.today().year else "")
