@@ -3,6 +3,19 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 1 Jan 2027, at night: two misread ranges
+
+Kush: "the check is done", and then "Fix both" (#109).
+
+- **The first check with the rules of #108** did what it should: 52 jobs have pay that only a job site gives, and none scored low for it. Nine more reached the minimum score, because such a low figure doesn't keep the
+  AI from reviewing them any more. Two mistakes showed that are older than these rules.
+- **"UG Batch of 2026-27" was read as 2026 alone.** So a drive for 2027 was marked as one for other years, which means 35 points at most and no AI review. A second year in short, behind a dash or a slash, counts now.
+  "2024–26 Batch" hadn't been read at all.
+- **"Compensation: 10,051.00 - 15,567.00 per month" was read as 10,051.** Where no currency stands beside it, an amount could have no decimals, so the reader stopped there and saw neither the top nor the period. Since
+  #105 that matters more: "50,000.00 - 1,20,000.00 per month" would have been 6 lakhs a year for certain, and the job scored 10.
+- **On all 3,011 texts stored since 11 December** the old reading and the new one differ for five jobs, and each time the new one is what the text says. In 24,000 made-up texts, none that let 2027 in shuts it out now.
+  Migration 0018 gives the two stored pays their top figure.
+
 ## 1 Jan 2027, at night: what only a job site says
 
 Kush: "do all which u deem right", to what the two lowest pays had brought up (#108).

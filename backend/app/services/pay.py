@@ -203,6 +203,7 @@ LAKH, CRORE = 100_000, 10_000_000
 _NUM = r"\d+(?:\.\d+)?"
 # 12,00,000 / 120,000.50; 63.000 (European thousands: a dot and exactly three digits); 12.5
 _AMOUNT = r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+(?![\d.,])|\d+(?:\.\d+)?"
+_THOUSANDS = r"(?:\d{1,3}(?:,\d{2,3})+|\d{4,8})(?:\.\d+)?"  # 25,000 / 25000 / 10,051.00: pay without a currency is never less
 # "up to ₹25 LPA", "a max limit of Rs. 12.5k/month", "up to approximately $1,000,000": a ceiling, not a figure
 _UPTO = re.compile(r"(?:up\s*to|upto|max(?:imum)?|till|as\s+high\s+as)(?:\s+(?:limit|of|approximately|approx\.?|about|around))*"
                    r"[\s:]*$", re.I)
@@ -237,7 +238,7 @@ _LOST_DASH = [re.compile(rf"(?<![\w,])({amount}){unit}\s*(?=(?:{_CUR}\s*)?({amou
 _MONEY = re.compile(rf"({_CUR})\s*({_AMOUNT})\s*(k\b)?(?:{_DASH}(?:{_CUR})?\s*({_AMOUNT})\s*(k\b)?)?(?:{_PER})?", re.I)
 _MONEY_AFTER = re.compile(rf"({_AMOUNT})\s*(k\b)?(?:{_DASH}({_AMOUNT})\s*(k\b)?)?\s*(INR|rupees|rs\b\.?|USD|dollars)\b(?:{_PER})?", re.I)
 _BARE = re.compile(rf"(stipend|salary|ctc|compensation|package)\b[\s:\-–]{{0,6}}(?:of\s+|is\s+)?"
-                   rf"(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,8}})(?:{_DASH}(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,8}}))?(?:{_PER})?", re.I)
+                   rf"({_THOUSANDS})(?:{_DASH}({_THOUSANDS}))?(?:{_PER})?", re.I)
 _CRORE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})(?:{_DASH}({_NUM}))?\s*(?:cr|crores?)\b", re.I)
 _K_RANGE = re.compile(rf"({_NUM})\s*k{_DASH}({_NUM})\s*k\b(?:{_PER})?", re.I)
 

@@ -69,6 +69,9 @@ L = 100_000  # one lakh
         ("This will increase to a max limit of Rs. 12.5k/month.", ("INR", None, 12_500, "month")),
         ("Compensation: €46,560 - €58,200 per year", ("EUR", 46_560, 58_200, "year")),
         ("3-month contract, $3,000-6,000/month", ("USD", 3_000, 6_000, "month")),
+        ("Work Location: In person\n\nCompensation: 10,051.00 - 15,567.00 per month", ("INR", 10_051, 15_567, "month")),
+        ("Salary: 50000.00 - 120000.00 per month", ("INR", 50_000, 120_000, "month")),  # read as 6 lakhs a year at most, it would score 10
+        ("Stipend: 25,000. 10 seats", ("INR", 25_000, 25_000, "month")),
         # pay stated after a benefit still counts; the benefit itself doesn't
         ("Joining bonus of 2 lakhs and CTC 18 LPA", ("INR", 18 * L, 18 * L, "year")),
         ("Package of 12 LPA plus ₹2,00,000 relocation", ("INR", 12 * L, 12 * L, "year")),
