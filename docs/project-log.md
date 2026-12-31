@@ -3,6 +3,20 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 31 Dec 2026, at night: pay ranges without their dash, a dead board, and GitHub's second run
+
+Kush: "Anything left", and then "Yes do all" to the three things that were (#102).
+
+- **Pay:** ads found through Google can lose every dash on their way (five from shine.com, one each from placementindia.com and stuket.in). "Salary: 5L7L a year" was read as
+  7 lakhs, stated by the job: 7 of 2,447 texts, one of them 6th on his list. Two amounts of one kind with nothing between them are a range now. Read with the new
+  rule, those seven change and no other. Migration 0016 gave the stored ones their range, and the seven figures that estimates of other jobs are made beside.
+- **What was looked at and left:** four texts lost the dash in "0–1 year" as well ("Freshers (01 year)"). It's read as 1 or 2 years, and hides no job. An ad with "\*\*Salary:\*\* 50,000  70,000
+  per month" isn't read at all, because of the marks; its estimate is about right.
+- **A dead board:** `remotewoman` ("Upsun (via Remote Woman)") left the list. It never gave a job, and Upsun's own board is read. Off the list it would still have shown as failed, for good:
+  the page of all sources counted 22 results of sources that no check reads any more, so Greenhouse said "2 of 371 failed on the last check". A check drops them now.
+- **GitHub:** each merge ran the same tests again on `main`, 59 of the last 100 runs on 23 Dec. `main.yml` asks first whether the merged files are the ones that passed in the pull request. By hand, it
+  says yes for #100 and #101, and no for the 12 merges before them, whose runs never started. If it can't tell, the tests run.
+
 ## 31 Dec 2026, evening: the pay in notifications
 
 Kush: "can you add the pay in notifications too" (#101).

@@ -19,7 +19,7 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   setting with its line in `.env.example`; `tests/test_one_row_per_source.py` names whatever is missing. Company
   boards come from `sources.tokens.PLATFORMS`, one row per hiring platform: its name, reader, careers page, what its
   links look like, and its listing kind ("full" or "search"), which also sets the closing rules. A new platform is one
-  row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`).
+  row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`), as long as checks read it.
 - **One job, many sources** (`postings.PostingIndex`): a posting is stored once, by link (job-id query parameters kept) or
   company + title + place; where a search links to the company's own posting, the link counts as well (`key_of`). So of two
   openings on a company's own list with the same title and place only one is stored: known, and older than #87. Other

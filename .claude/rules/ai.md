@@ -27,6 +27,8 @@ paths:
   and never show Claude any: real figures only. To check a change, hide the stated pay
   of real jobs and compare (24 Dec, 68 jobs: 32% off from memory, 15–18% beside other companies' pay, 6% beside their own).
   Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
+  What a posting states is read once, when it's stored (`pay.parse_pay`). So a better rule needs a migration for the jobs stored before, and for the
+  figures in `stated_pay`, which count beside them (0016: ads found through Google lose their dash, "5L7L a year", and only the 7 was read, #102).
   Pay in a few words ("≈ ₹8–12 LPA AI est.") is written in two places: `pay.in_short` for notifications, `formatPay` and `PayInline` for the
   website. Change both, and compare them on the stored pays (#101: all 347 alike). An estimate always says that it's one.
 - Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a
