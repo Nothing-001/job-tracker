@@ -499,7 +499,6 @@ BOARDS: list[tuple[str, str, str]] = [
     ("uei", "Uei", "lever:uei"),
     ("uipath", "Uipath", "ashby:uipath"),
     ("platformsh", "Upsun", "greenhouse:platformsh"),
-    ("remotewoman", "Upsun (via Remote Woman)", "greenhouse:remotewoman"),
     ("uvcyber", "Uvcyber", "lever:uvcyber"),
     ("valdeseng", "Valdeseng", "lever:valdeseng"),
     ("valtech", "Valtech", "greenhouse:valtech"),

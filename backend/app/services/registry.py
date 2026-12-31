@@ -193,10 +193,12 @@ REGISTRY: tuple[Entry, ...] = (
 # ------------------------------------------------------------------ keeping count
 def record_checks(db: Session, user: User, results: list, resolved: dict | None = None) -> None:
     """After a check: add each source's outcome to its counts. Companies with no feed aren't counted (nothing to
-    read). An auto-detected company counts under the board it was found on."""
+    read). An auto-detected company counts under the board it was found on. What a check no longer reads loses its counts, or its
+    last failure would show for good."""
     resolved = resolved or {}
     now = utcnow()
     rows = {r.source: r for r in db.scalars(select(SourceStat).where(SourceStat.user_id == user.id))}
+    read: set[str] = set()
     for res in results:
         if res.skipped == "no_feed":
             continue
@@ -206,6 +208,7 @@ def record_checks(db: Session, user: User, results: list, resolved: dict | None 
             st = SourceStat(user_id=user.id, source=token[:400], checks=0, failures=0, recent=[], last_fetched=0, last_kept=0)
             db.add(st)
             rows[st.source] = st
+        read.add(st.source)
         st.checks += 1
         st.recent = [*(st.recent or []), 1 if res.ok else 0][-SourceStat.RECENT:]
         if res.ok:
@@ -213,6 +216,8 @@ def record_checks(db: Session, user: User, results: list, resolved: dict | None 
         else:
             st.failures += 1
             st.last_error, st.last_error_at = (res.error or "failed")[:500], now
+    for source in rows.keys() - read:
+        db.delete(rows[source])
     db.flush()
 
 

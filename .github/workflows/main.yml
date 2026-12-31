@@ -1,0 +1,39 @@
+# After a merge. Its pull request has tested the change, and testing the same files again took half of GitHub's free minutes, which
+# ran out on 23 December 2026. So on main the tests run only for what they haven't seen: a merge onto a main that had moved on, one
+# whose tests hadn't passed, or a commit that was pushed straight to main.
+name: main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tested:
+    name: Tested already?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # to see how the pull request's tests went
+    outputs:
+      already: ${{ steps.look.outputs.already }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2  # the merge and the two commits it joins
+      - id: look  # when something goes wrong here, the answer is no and the tests run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed() { gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=$1" --jq .total_count; }
+          if git diff --quiet HEAD^2 HEAD && [ "$(passed "$(git rev-parse HEAD^2)")" -gt 0 ]; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  tests:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
+    uses: ./.github/workflows/ci.yml

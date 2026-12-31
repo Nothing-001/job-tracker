@@ -149,24 +149,26 @@ _NOT_PAY = re.compile(r"^\s*(?:crore|cr\b|million|mn\b|billion|bn\b|m\b|b\b|user
 _PER_MONTH = r"(?:per\s*month|/\s*month|/\s*mo\b|p\.?\s?m\.?(?=\W)|monthly|a\s+month)"
 _PER_YEAR = r"(?:per\s*annum|p\.?\s?a\.?(?=\W)|per\s*year|/\s*year|/\s*yr\b|annually|a\s+year|yearly)"
 _PER_HOUR = r"(?:per\s*hour|/\s*hr\b|/\s*hour|an\s+hour|hourly)"
+_PER = rf"\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR})"
 
-# Some boards lose the dash: "4 LPA 6.75 LPA".
-_LPA_RANGE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})\s*(?:(?:l|lpa|lakhs?|lacs?)?{_DASH}|(?:lpa|lakhs?|lacs?)\s+)(?:{_CUR}\s*)?({_NUM})\s*"
+_LPA_RANGE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})\s*(?:l|lpa|lakhs?|lacs?)?{_DASH}(?:{_CUR}\s*)?({_NUM})\s*"
                         r"(?:lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b", re.I)
 # A single lakh figure. A bare "L" only counts after a currency sign or before a period ("₹6.5L", "6.5 L/yr").
 _LPA_ONE = re.compile(rf"(?P<cur>{_CUR}\s*)?(?P<n>{_NUM})\s*(?P<unit>lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b"
                       rf"(?P<per>\s*{_PER_YEAR})?", re.I)
 # "between 8 and 12 LPA" is a range: rewritten as "8 - 12 LPA" before reading.
 _BETWEEN = re.compile(rf"\bbetween\s+((?:{_CUR}\s*)?(?:{_AMOUNT})\s*(?:k|l|lpa|lakhs?|lacs?)?)\s+and\s+(?={_CUR}|\d)", re.I)
-_MONEY = re.compile(rf"({_CUR})\s*({_AMOUNT})\s*(k\b)?(?:{_DASH}(?:{_CUR})?\s*({_AMOUNT})\s*(k\b)?)?"
-                    rf"(?:\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR}))?", re.I)
-_MONEY_AFTER = re.compile(rf"({_AMOUNT})\s*(k\b)?(?:{_DASH}({_AMOUNT})\s*(k\b)?)?\s*(INR|rupees|rs\b\.?|USD|dollars)\b"
-                          rf"(?:\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR}))?", re.I)
+# Two amounts of one kind with nothing between them are a range whose dash got lost on the way, and get it back: "5L7L a year",
+# "4 LPA 6.75 LPA", "20K30K a month", "40,000 60,000 per month".
+_LOST_DASH = [re.compile(rf"(?<![\w,])({amount}){unit}\s*(?=(?:{_CUR}\s*)?({amount}){unit}{after})", re.I)
+              for amount, unit, after in ((_NUM, r"\s*(?:lpa|lakhs?|lacs?|l)", rf"\b(?:{_PER})?"), (_NUM, r"\s*k", rf"\b(?:{_PER})?"),
+                                          (r"\d{1,3}(?:,\d{2,3})*,\d{3}", "", _PER))]
+_MONEY = re.compile(rf"({_CUR})\s*({_AMOUNT})\s*(k\b)?(?:{_DASH}(?:{_CUR})?\s*({_AMOUNT})\s*(k\b)?)?(?:{_PER})?", re.I)
+_MONEY_AFTER = re.compile(rf"({_AMOUNT})\s*(k\b)?(?:{_DASH}({_AMOUNT})\s*(k\b)?)?\s*(INR|rupees|rs\b\.?|USD|dollars)\b(?:{_PER})?", re.I)
 _BARE = re.compile(rf"(stipend|salary|ctc|compensation|package)\b[\s:\-–]{{0,6}}(?:of\s+|is\s+)?"
-                   rf"(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,8}})(?:{_DASH}(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,8}}))?"
-                   rf"(?:\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR}))?", re.I)
+                   rf"(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,8}})(?:{_DASH}(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,8}}))?(?:{_PER})?", re.I)
 _CRORE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})(?:{_DASH}({_NUM}))?\s*(?:cr|crores?)\b", re.I)
-_K_RANGE = re.compile(rf"({_NUM})\s*k{_DASH}({_NUM})\s*k\b(?:\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR}))?", re.I)
+_K_RANGE = re.compile(rf"({_NUM})\s*k{_DASH}({_NUM})\s*k\b(?:{_PER})?", re.I)
 
 # What every way of writing pay has: a digit right beside a currency, a unit or a word for pay. Most descriptions have none,
 # and looking for that first makes them five times quicker to read.
@@ -231,6 +233,8 @@ class _PayReader:
     def read(self) -> Pay | None:
         if not _ANY_MONEY.search(self.text):
             return None
+        for gap in _LOST_DASH:
+            self.text = gap.sub(self._with_dash, self.text)
         patterns = ((_LPA_RANGE, self._lakh_range), (_LPA_ONE, self._lakhs), (_MONEY, self._money),
                     (_K_RANGE, self._thousands), (_MONEY_AFTER, self._money_after), (_BARE, self._bare),
                     (_CRORE, self._crores))
@@ -255,6 +259,10 @@ class _PayReader:
             if f[1] - f[0] > best[1] - best[0]:
                 best = f
         return best[2]
+
+    def _with_dash(self, m: re.Match) -> str:
+        low, high, per = m.groups()
+        return f"{m[0].rstrip()} - " if (per or self._is_pay(m)) and _amount(low) < _amount(high) else m[0]
 
     # -------------------------------------------------------------- what the words around an amount say
     def _is_pay(self, m: re.Match) -> bool:

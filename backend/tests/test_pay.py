@@ -43,6 +43,19 @@ L = 100_000  # one lakh
         ("between 8 and 12 LPA", ("INR", 8 * L, 12 * L, "year")),
         ("Salary / Package: 4 LPA 6.75 LPA Location: Pune", ("INR", 4 * L, 6.75 * L, "year")),  # a board that lost the dash
         ("Stipend between 20,000 and 30,000 per month", ("INR", 20_000, 30_000, "month")),
+        # the same loss in ads found through Google: on 31 Dec 2026 seven of Kush's jobs showed the upper figure alone
+        ("Salary: 5L7L a year", ("INR", 5 * L, 7 * L, "year")),
+        ("Rs.3.5L7.5L a year", ("INR", 3.5 * L, 7.5 * L, "year")),
+        ("CTC 4LPA6.75LPA", ("INR", 4 * L, 6.75 * L, "year")),
+        ("Stipend: 20K30K a month", ("INR", 20_000, 30_000, "month")),
+        ("Salary: 40,000  60,000 per month", ("INR", 40_000, 60_000, "month")),
+        ("Salary: ₹40,000₹60,000 a month", ("INR", 40_000, 60_000, "month")),
+        # nothing was lost here: a range or a figure said twice, one long number, a smaller amount behind a bigger one
+        ("CTC: 5,00,000 - 6,00,000   5,00,000 - 6,00,000 /year", ("INR", 5 * L, 6 * L, "year")),
+        ("CTC: 2,80,000   2,80,000 /year", ("INR", 2.8 * L, 2.8 * L, "year")),
+        ("Salary 1,482,000 per annum", ("INR", 14.82 * L, 14.82 * L, "year")),
+        ("CTC: ₹12L ₹3L joining bonus", ("INR", 12 * L, 12 * L, "year")),
+        ("Stipend: 25,000  40,000 students trained so far", ("INR", 25_000, 25_000, "month")),
         ("8 years and 12 LPA", ("INR", 12 * L, 12 * L, "year")),
         # from real postings
         ("Base Pay Range  €63.000—€90.000 EUR", ("EUR", 63_000, 90_000, "year")),
@@ -80,6 +93,8 @@ def test_reads_stated_pay(text, expected):
         "teams that drive approximately $5.3B in Contract Value (CV)",
         "What you will get: Competitive salary, generous paid time off",
         "between 2 and 4 years of experience",
+        "Salary negotiable. You'll tune L1L2L caches",
+        "Bottles of 1L 2L",
         "Not disclosed",
         "",
     ],

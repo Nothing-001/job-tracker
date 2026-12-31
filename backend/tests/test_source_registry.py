@@ -83,15 +83,15 @@ def test_record_checks_counts_and_error_rate(db):
     bad = SourceResult("greenhouse:acme", "Acme", None, error="Greenhouse board 'acme': returned 500.")
     auto = SourceResult("auto:beta", "Beta", "beta", ok=True, fetched=1)
     none = SourceResult("auto:gamma", "Gamma", "gamma", skipped="no_feed")
-    for res in (ok, bad, ok):
-        record_checks(db, user, [res])
-    record_checks(db, user, [auto, none], {"auto:beta": {"to": "lever:beta"}})
-    db.flush()
+    for results in ([ok], [bad], [ok, auto, none]):
+        record_checks(db, user, results, {"auto:beta": {"to": "lever:beta"}})
     rows = {s.source: s for s in db.scalars(select(SourceStat).where(SourceStat.user_id == user.id))}
     assert set(rows) == {"greenhouse:acme", "lever:beta"}  # auto: counts under the board found; no feed: not counted
     acme = rows["greenhouse:acme"]
     assert (acme.checks, acme.failures, acme.recent, acme.last_kept) == (3, 1, [1, 0, 1], 2)
     assert acme.last_error.endswith("returned 500.") and acme.last_ok_at >= acme.last_error_at
+    record_checks(db, user, [ok])  # the next check doesn't read Beta: it's off the list, or no longer ticked
+    assert list(db.scalars(select(SourceStat.source).where(SourceStat.user_id == user.id))) == ["greenhouse:acme"]
 
 
 def test_the_same_job_from_two_sources_is_stored_once_and_both_are_noted(client, db, monkeypatch, settings):

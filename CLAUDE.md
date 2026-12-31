@@ -9,9 +9,10 @@ every session needs before changing anything. It's read in full each time, so it
   SQLAlchemy backend in `backend/` (SQLite at `backend\jobtracker.db`) and a React + Vite + TypeScript site in
   `frontend/`, both served at http://localhost:8000. Tailscale gives it a phone address (the Public/Private link
   scripts).
-- **The code is on GitHub** in the private repo `Nothing-001/job-tracker`, branch `main`. Every pull request, and every
-  push to `main`, runs `.github/workflows/ci.yml` (a branch without a pull request runs nothing): ruff, mypy, pytest on SQLite and again on Postgres 17 (with Chromium for the
-  form-filling tests), the website's lint and build, and the Playwright end-to-end tests.
+- **The code is on GitHub** in the private repo `Nothing-001/job-tracker`, branch `main`. Every pull request runs
+  `.github/workflows/ci.yml` (a branch without one runs nothing): ruff, mypy, pytest on SQLite and again on Postgres 17 (with
+  Chromium for the form-filling tests), the website's lint and build, and the Playwright end-to-end tests. On `main` they run
+  only for files that haven't passed in a pull request (`main.yml`), because GitHub's free minutes ran out in December.
 
 ## Where the rest is
 
@@ -22,7 +23,7 @@ every session needs before changing anything. It's read in full each time, so it
 - **`docs/project-log.md`** is what was done and found, by date, and why some sites can't be read. Read it for the history.
 - **Outside the repo (Claude Docs, Kush's account):** the user guide
   https://claude.ai/artifact/7iw7dZu6kLpugCvLnRuLPR and the course "Job Tracker engineering, from scratch"
-  https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were checked against the code on 28 Dec and are up to date with #101.
+  https://claude.ai/artifact/TxALaHKUy6fYX7b9ZmYvt7. Both were checked against the code on 28 Dec and are up to date with #102.
   "Harness engineering", https://claude.ai/artifact/7JvTDzNQE1qYta41QeEQin, is a page that explains the set-up below.
 - **A new lesson goes where it can't be missed.** A command that must never run: `.claude/hooks/guard.mjs`, or a `deny`
   rule in `.claude/settings.json`. Something a program can check: a test or a lint rule. How one part works: the rule file

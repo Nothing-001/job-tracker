@@ -1,6 +1,7 @@
 """Migrations: a new database and an earlier one both end up exactly like the models, with their data. On SQLite, and on
 Postgres too when TEST_DATABASE_URL names one."""
 
+import json
 import os
 import sqlite3
 
@@ -15,7 +16,8 @@ from sqlalchemy.orm import Session
 from app import backup, migrate
 from app.config import get_settings
 from app.db import Base, make_engine
-from app.models import JobPosting
+from app.models import JobPosting, StatedPay
+from app.services.pay import parse_pay
 
 PG = os.environ.get("TEST_DATABASE_URL", "")
 ALL = [r.revision for r in ScriptDirectory.from_config(migrate._config()).walk_revisions()][::-1]  # oldest first
@@ -156,6 +158,30 @@ def test_reviews_made_from_a_long_jobs_opening_are_made_again(empty):
     with empty.connect() as c:
         assert list(c.execute(text("SELECT ai_by FROM job_postings ORDER BY id")).scalars()) == ["opening", "opening", None, None, None]
         assert set(c.execute(text("SELECT ai_basis FROM job_postings")).scalars()) == {None}  # 0012: for which resume, nobody kept
+
+
+def test_pay_ranges_that_had_lost_their_dash_are_whole_again(empty):
+    lost, once = "Company: Acme\nSalary: 3.5L7.5L a year\n\nPython", "Salary: 7.5L a year"
+    read = {"min": 750000, "max": 750000, "currency": "INR", "period": "year", "source": "posting", "confidence": "high",
+            "note": "Stated in the posting: “7.5L a year”"}
+    whole = parse_pay(lost).as_dict()
+    assert (whole["min"], whole["max"]) == (350000, 750000)
+    rows = [(lost, read, whole), (once, read, read), ("Salary: 12L7.5L a year", read, read),  # what was read, and what it should be now
+            *((lost, pay, pay) for pay in (read | {"note": "Stated in the ad"}, read | {"source": "you", "note": "You entered “7.5L a year”"}, None))]
+    _to(empty, "0015")
+    _run(empty, USER)
+    with empty.begin() as c:
+        for i, (description, pay, _) in enumerate(rows):
+            c.execute(text("INSERT INTO job_postings (user_id, source, dedupe_key, title, company, fetched_at, keyword_score, ai_reasons, ai_gaps, "
+                           "status, description, pay) VALUES (1, 'serpapi', :k, 'SDE', 'Acme', '2026-12-01', 0, '[]', '[]', 'new', :d, :p)"),
+                      {"k": f"k{i}", "d": description, "p": json.dumps(pay)})
+        for i in (0, 1, 9):
+            c.execute(text("INSERT INTO stated_pay (user_id, key, company, title, pay, seen_at) VALUES (1, :k, 'Acme', 'SDE', :p, '2026-12-01')"),
+                      {"k": f"k{i}", "p": json.dumps(read)})
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0016"):]
+    with Session(empty) as db:
+        assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay for *_, pay in rows]
+        assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [whole, read, read]  # k9: that job isn't stored
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):
