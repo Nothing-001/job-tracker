@@ -3,6 +3,19 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 31 Dec 2026: another check, and old ads that looked new
+
+Kush: "check". Two more job checks had run by themselves (30 Dec in the evening, 31 Dec at 15:10). Then: "Yes, hide them" (#100).
+
+- **The check:** 154 new listings, 107 of them jobs that fit, 35 at his minimum score or above. 42 jobs closed, Salesforce's 2027 programme, Stripe's new-grad job and
+  Hevo's backend job among them, and 5 came back. #99 did what it should: Honeywell's three jobs have their texts, and of the new jobs whose text has the word, none is an internship.
+- **Old ads:** one recruiter (Pagaar India) had five ads from July on his list, three of them 10th, 11th and 39th. Their text says "Posted: 18/07/2026", and Google gave
+  7 or 24 December, or no date. 17 of the 453 stored ads from job boards say when they were posted, in ten wordings, and each is read rightly. The date in the text
+  counts now, when it's the earlier one: 8 of 2,570 jobs become too old (the five, two of Thales from November, one of GalaxEye from July), and 13 show another date.
+- **Not for a company's own list:** 32 jobs at Valeo, Hitachi and Rolls-Royce give a date over 45 days ago in their text, two of them in 2023. They're still listed, so they stay.
+- **Seen, and left:** the Greenhouse board `remotewoman` ("Upsun (via Remote Woman)") answers "not found" since 30 Dec. One job in London (Databricks) has India as its place.
+- **Not covered:** Postgres.
+
 ## 29 Dec 2026, afternoon: a check, and two small faults
 
 Kush: "do a check". One had just run by itself (15:07 to 15:13), so that one was looked at. Then: "Yes, fix both" (#99).

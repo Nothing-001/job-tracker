@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, aliased
 
 from ..models import JobPosting, User
 from ..user_settings import Preferences
-from .filters import fits_search, is_unverified, left_out, origin_of
+from .filters import fits_search, is_unverified, left_out, origin_of, posted_on
 from .fit import is_internship
 from .matching import awaits_review, display_score
 from .pay import at_most, surely_at_most, yearly_inr
@@ -94,7 +94,7 @@ def page_of(tab: Tab, prefs: Preferences, *, min_score: float = 0, min_pay: floa
     if sort == "pay":
         chosen = sorted(chosen, key=lambda row: yearly_inr(row[0].pay), reverse=True)
     elif sort == "newest":
-        chosen = sorted(chosen, key=lambda row: row[0].posted_at or row[0].fetched_at, reverse=True)
+        chosen = sorted(chosen, key=lambda row: posted_on(row[0]) or row[0].fetched_at, reverse=True)
     return Page(rows=chosen[offset : offset + limit], total=len(chosen), counts=counts, waiting=len(waiting),
                 reviewed_below=len(below) - len(waiting), hidden=dict(Counter(why for _, why in hidden)),
                 pays_less=len(less), by_estimate=sum(surely_at_most(p.pay) is None for p in less))
