@@ -18,6 +18,9 @@ Kush: "check". Two more job checks had run by themselves (30 Dec in the evening,
 - **Seen, and left:** the Greenhouse board `remotewoman` ("Upsun (via Remote Woman)") answers "not found" since 30 Dec. One job in London (Databricks) has India as its place.
 - **GitHub's checks ran again,** for the first time since 23 Dec. One browser test of #85 failed there twice: it began to count what fades out before the page it had
   opened was there, which only shows on a slow machine (it failed on the laptop, too, made 6 and 12 times slower). The app itself did it right at 16 times slower. The test waits now.
+- **On Postgres the tests stood still** until GitHub stopped them after 15 minutes, without a word about which. A test had made an account's settings and not saved them, and the
+  request that it made next waited for them, which SQLite doesn't do. It saves them now. A test that hangs for 90 seconds says where every thread stands and ends the run
+  (`faulthandler_timeout` in `pyproject.toml`). Then 1,631 tests passed there in 82 s, with the migrations 0013 to 0015, which had never run on Postgres.
 
 ## 29 Dec 2026, afternoon: a check, and two small faults
 
