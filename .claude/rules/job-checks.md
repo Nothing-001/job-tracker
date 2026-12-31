@@ -27,7 +27,7 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
 - **One card for a job** (`services/same.py`, #87): listings that say the same job in other words are stored, and put under one of
   them: status `copy`, `same_as` the card's id (its own id: Kush said it's another job). `put_together` works it all out anew after
   every check, alert email and import, so a better rule mends old mistakes; `_give_back` first takes from a card what it had from
-  its copies (`taken`), or they'd prove themselves. A query on `status` must know that copies exist: they're on no tab, and never
+  its copies (`taken`: the company's link, the text, and pay that only they state), or they'd prove themselves. A query on `status` must know that copies exist: they're on no tab, and never
   reviewed, looked up or rated, but finding one again confirms it and its card (`seen_again`). **Rather one job twice than one job
   less** is Kush's wish: title words, numbers, level and city must agree, a company's own list is taken at its word, a listing that
   fits two of its openings stays alone, and the text only confirms or contradicts (Qualcomm's Engineer and Associate Engineer

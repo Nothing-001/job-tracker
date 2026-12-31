@@ -29,6 +29,9 @@ paths:
   Weekday, Glassdoor, LinkedIn and AmbitionBox forbid reading their salary pages by program.
   What a posting states is read once, when it's stored (`pay.parse_pay`). So a better rule needs a migration for the jobs stored before, and for the
   figures in `stated_pay`, which count beside them (0016: ads found through Google lose their dash, "5L7L a year", and only the 7 was read, #102).
+  Pay that only another listing of a job states (`pay.source` "listing", `same._pay_there`, #103) takes an estimate's place on the job's card and names the
+  site. It's never certain, because a job blog can have guessed it: Gartner's own posting said "competitive salary", and a blog ₹5.5 to 6.5 lakhs. What the
+  company states later, or Kush types, replaces it (`pay.gives_way`), and only the listing itself counts among the real figures.
   Pay in a few words ("≈ ₹8–12 LPA AI est.") is written in two places: `pay.in_short` for notifications, `formatPay` and `PayInline` for the
   website. Change both, and compare them on the stored pays (#101: all 347 alike). An estimate always says that it's one.
 - Review order (`matching.look_at_titles`, `review_candidates`, #79): the AI scores new jobs from their titles alone, 110 a

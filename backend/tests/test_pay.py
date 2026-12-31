@@ -135,6 +135,7 @@ def test_pay_you_type_is_read_as_you_mean_it(text, expected):
     ((120_000, 150_000, "USD", "year"), "$120k–150k/yr"), ((900_000, 1_200_000, "USD", "year"), "$900k–1.2M/yr"),
     ((20, 25, "USD", "hour"), "$20–25/hr"), ((3000, 3000, "AED", "month"), "AED 3k/month"),
     ((None, 2_500_000, "INR", "year", "posting", "high", "", True), "up to ₹25 LPA"),
+    ((550_000, 650_000, "INR", "year", "listing", "medium"), "₹5.5–6.5 LPA"),
     ((800_000, 1_200_000, "INR", "year", "ai", "low"), "≈ ₹8–12 LPA AI est."),
     ((800_000, 800_000, "INR", "year", "adzuna", "low"), "≈ ₹8 LPA Adzuna est."), ((600_000, 600_000, "INR", "year", "you"), "₹6 LPA"),
 ])

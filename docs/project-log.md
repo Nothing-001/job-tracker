@@ -3,6 +3,16 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 31 Dec 2026, at night: the pay that only another listing states
+
+Kush: "fix the pay for those two jobs too" (#103).
+
+- **The two:** Gartner's Associate Forward Deployed Data Scientist showed the AI's 5.5 to 8 lakhs, and BonusHub's Data Scientist nothing, though each had another listing on its card that states pay
+  (₹5.5–6.5 LPA on fresheroffcampus.com, ₹12–24 LPA on jobleads.com). A card took a listing's link, text and review, and only pay that Kush had typed.
+- **It isn't the company's word.** Both figures are from the salary field that Google shows for those sites. Gartner's posting says "competitive salary", and the listings' texts name no figure. So such pay has a source of its own
+  ("listing"): it takes an estimate's place, names the site, lowers no score, and goes when the company or Kush says what the job pays.
+- **On a copy of his data,** with the old and the new code side by side: those two jobs differ, in their pay alone. The list, its order and the real figures behind the estimates are the same.
+
 ## 31 Dec 2026, at night: pay ranges without their dash, a dead board, and GitHub's second run
 
 Kush: "Anything left", and then "Yes do all" to the three things that were (#102).

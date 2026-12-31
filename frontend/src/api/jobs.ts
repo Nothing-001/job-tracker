@@ -93,13 +93,13 @@ export interface Posting {
   also_listed: OtherListing[]
 }
 
-/** A pay range: stated in the posting, Adzuna's estimate, or the AI's estimate (never more than medium confidence). */
+/** A pay range: stated in the posting, by you or in another listing of the job, or an estimate, Adzuna's or the AI's. Only the first two can be certain. */
 export interface Pay {
   min: number | null
   max: number | null
   currency: string
   period: 'year' | 'month' | 'week' | 'day' | 'hour'
-  source: 'posting' | 'you' | 'adzuna' | 'ai'
+  source: 'posting' | 'you' | 'listing' | 'adzuna' | 'ai'
   confidence: 'low' | 'medium' | 'high'
   note: string
 }

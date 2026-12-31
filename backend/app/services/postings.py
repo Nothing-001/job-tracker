@@ -26,7 +26,7 @@ from . import sources as S
 from .filters import ENGINEERING_TITLE, company_source, filter_reason, last_day, origin_of
 from .fit import is_internship, non_tech, stated_years
 from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
-from .pay import parse_pay
+from .pay import gives_way, parse_pay
 from .ranking import score as rank
 from .ranking import score_new
 from .sources import DiscoveryError, RawPosting, is_indian
@@ -116,7 +116,7 @@ class PostingIndex:
             if copy:
                 ix.copies |= {k: row.id for k in (row.dedupe_key, uk) if k}
                 continue
-            if not row.pay or row.pay.get("source") == "ai":
+            if gives_way(row.pay):
                 ix.payless.add(pid)
             if row.closed_at is not None:
                 ix.closed[role_key(row.company, row.title)] = pid  # the newest closed copy wins
@@ -165,7 +165,7 @@ class PostingIndex:
         self.sightings.setdefault(pid, set()).add(raw.source)
         if raw.pay and pid in self.payless:
             jp = db.get(JobPosting, pid)
-            if jp and (not jp.pay or (jp.pay.get("source") == "ai" and raw.pay.source == "posting")):
+            if jp and gives_way(jp.pay) and (not jp.pay or raw.pay.source == "posting"):
                 jp.pay = raw.pay.as_dict()
                 if raw.pay.source == "posting":
                     self.payless.discard(pid)
@@ -303,7 +303,7 @@ def _have_already(db: Session, user: User, raw: RawPosting, key: str) -> JobPost
 
 def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
     """Give a stored job what another look at it brought and it lacks: an alert email names a job without describing it,
-    and so do many sites' lists. Nothing it has is replaced, except an AI estimate of pay by the pay the job states, and
+    and so do many sites' lists. Nothing it has is replaced, except pay from elsewhere by the pay the job states, and
     "India" by the place. True when the description is new, so the job is worth scoring again."""
     described = bool(raw.description) and not (jp.description or "").strip()
     if described:
@@ -311,7 +311,7 @@ def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
     if raw.location and (jp.location or "India") == "India":
         jp.location = raw.location.strip()[:200]
     pay = raw.pay or parse_pay(raw.description)
-    if pay and (not jp.pay or jp.pay.get("source") == "ai"):
+    if pay and gives_way(jp.pay):
         jp.pay = pay.as_dict()
     return described
 
