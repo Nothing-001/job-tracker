@@ -9,7 +9,9 @@ from app.models import JobPosting, User, utcnow
 from app.services import discovery, same
 from app.services.fetching import SourceResult
 from app.services.matching import ai_verdict, display_score, not_for_you
-from app.services.postings import PostingIndex, add_postings
+from app.services.pay import make_pay
+from app.services.pay_estimates import RealFigures
+from app.services.postings import PostingIndex, add_postings, fill_in
 from app.services.sources import RawPosting
 from app.user_settings import Preferences, preferences_of
 
@@ -245,6 +247,47 @@ def test_a_saved_job_has_the_text_of_another_listing_only_while_it_is_one(db, me
     assert alert.description is None and board.description == ADVERT
 
 
+def _pays(low, high, source="posting", confidence="high", note="Stated in the posting: “₹5.5L–₹6.5L”"):
+    return make_pay(low, high, "INR", "year", source, confidence, note).as_dict()
+
+
+def test_a_card_has_the_pay_that_only_another_listing_states(db, me, stored):
+    """Gartner's own posting said "competitive salary", and a job blog 5.5 to 6.5 lakhs. The row went on showing the AI's guess."""
+    own = stored(**_own(100200, pay=_pays(550_000, 800_000, "ai", "medium", "AI estimate")))
+    silent, blog = stored(), stored(url="https://www.blog.example/1", pay=_pays(350_000, 450_000))
+    for _ in range(2):
+        _put_together(db, me)
+        assert own.pay == _pays(350_000, 450_000, "listing", "medium", "Stated on blog.example: “₹5.5L–₹6.5L”")
+    assert not_for_you(own, Preferences(least_pay=6)) is None  # a blog can have guessed it, so it lowers no score
+    same.set_apart(db, silent)
+    assert own.pay["source"] == "listing"
+    same.set_apart(db, blog)
+    assert own.pay is None and blog.pay["source"] == "posting"
+
+
+@pytest.mark.parametrize("first", ["you", "posting"])
+def test_pay_you_typed_comes_before_what_another_site_states(db, me, stored, first):
+    own, pays = stored(**_own(100200)), [_pays(900_000, 900_000, "you", note="You entered “9 LPA”"), _pays(550_000, 650_000)]
+    for pay in pays if first == "you" else pays[::-1]:
+        stored(pay=pay)
+    _put_together(db, me)
+    assert own.pay == pays[0]
+
+
+def test_the_company_s_text_when_it_comes_in_has_the_last_word_on_pay(db, me, stored):
+    own, _ = stored(**_own(100200)), stored(pay=_pays(550_000, 650_000))
+    _put_together(db, me)
+    fill_in(own, RawPosting(own.source, own.title, own.company, description="CTC: 8-10 LPA"))
+    _put_together(db, me)
+    assert (own.pay["source"], own.pay["max"]) == ("posting", 1_000_000)
+
+
+def test_an_estimate_in_another_listing_is_no_pay_that_it_states(db, me, stored):
+    own, _ = stored(**_own(100200)), stored(pay=_pays(430_000, 750_000, confidence="medium"))
+    _put_together(db, me)
+    assert own.pay is None
+
+
 def test_two_you_decided_on_are_both_kept(db, me, stored):
     a, b = stored(status="saved"), stored(status="added")
     copy = stored()
@@ -462,6 +505,26 @@ def test_a_job_that_one_of_the_company_s_two_lists_dropped_stays(client, h, db, 
     db.expire_all()
     _check(db, account, monkeypatch, two)
     assert [p["url"] for p in _new(client, h)] == [two.url]
+
+
+def test_the_company_s_own_pay_and_yours_take_the_place_of_what_another_site_states(client, h, db, account, monkeypatch):
+    own, blog = _raw(GH, url=OWN), _raw(title="Campus Hire: Software Engineer", text="Salary: 5-7 LPA")
+
+    def after_a_check():
+        db.expire_all()
+        _check(db, account, monkeypatch, own, blog)
+        return _new(client, h)[0]
+
+    def typed(text):
+        return client.put(f"/api/jobs/{card['id']}/pay", json={"text": text}, headers=h).json()["pay"]
+
+    card = after_a_check()
+    assert (card["pay"]["source"], card["pay"]["note"]) == ("listing", "Stated on blog.example: “5-7 LPA”")
+    assert [f.amount for f in RealFigures(db, account).all] == ["5 to 7 LPA"]  # one job, one figure
+    assert typed("9 LPA")["source"] == after_a_check()["pay"]["source"] == "you"
+    assert typed("") is None and after_a_check()["pay"]["source"] == "listing"
+    own.pay = make_pay(800_000, 1_000_000, "INR", "year", note="Stated in the posting")
+    assert [after_a_check()["pay"]["max"] for _ in range(2)] == [1_000_000] * 2  # and it stays
 
 
 def test_a_listing_can_be_set_apart(client, h, db, account, monkeypatch):

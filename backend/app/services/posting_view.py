@@ -45,7 +45,7 @@ class PostingOut(BaseModel):
     ai_summary: str | None
     ai_reasons: list
     ai_gaps: list
-    # Pay range: {min, max, currency, period, source: posting|adzuna|ai, confidence, note}; None when unknown.
+    # Pay range: {min, max, currency, period, source: posting|you|listing|adzuna|ai, confidence, note}; None when unknown.
     pay: dict | None = None
     status: str
     application_id: int | None

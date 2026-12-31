@@ -285,7 +285,7 @@ class JobPosting(Base):
     ai_summary: Mapped[str | None] = mapped_column(String(500))
     ai_reasons: Mapped[list] = mapped_column(default=list)
     ai_gaps: Mapped[list] = mapped_column(default=list)
-    # {min, max, currency, period, source: posting|you|adzuna|ai, confidence: low|medium|high, note} (services/pay.py)
+    # {min, max, currency, period, source: posting|you|listing|adzuna|ai, confidence: low|medium|high, note} (services/pay.py)
     pay: Mapped[dict | None]
     status: Mapped[str] = mapped_column(String(20), default="new")  # new | saved | dismissed | added | expired | copy (same_as)
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id", ondelete="SET NULL"))
@@ -326,7 +326,7 @@ class JobPosting(Base):
     # Another listing of a job that has a card already (services/same.py): the card's id, with the status "copy". Its own id: you
     # said that it's a job of its own.
     same_as: Mapped[int | None]
-    # What a card has from another listing of its job, having had none itself: {"twin_url": that listing's id, "description": ...}.
+    # What a card has from another listing of its job, having had none itself: {"twin_url": that listing's id, "description": ..., "pay": ...}.
     taken: Mapped[dict | None]
     dismissed_at: Mapped[datetime | None]  # a listing of the same job that was there by then, and that you left, stays
 

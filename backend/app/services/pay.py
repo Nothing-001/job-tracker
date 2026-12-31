@@ -4,6 +4,8 @@ Sources, best first:
 - "posting": stated by the employer, from the job platform's salary fields or the posting text. High confidence, or medium
   when the text itself calls it an estimate.
 - "you": what you know a job pays, from campus placements say. High confidence.
+- "listing": what another site states that lists the same job, whose own posting doesn't say (same.py). Medium confidence: a job blog
+  can have guessed it, so it lowers no score.
 - "adzuna": Adzuna's own prediction for an ad that states no salary. Low confidence.
 - "ai": the AI's estimate from what similar jobs really pay (pay_estimates.py). Never more than medium confidence.
 
@@ -90,6 +92,11 @@ def at_most(pay: dict | None) -> float | None:
     return yearly_inr({**pay, "min": None}) / LAKH or None if pay else None
 
 
+def gives_way(pay: dict | None) -> bool:
+    """Whether what the job's own posting states, or you do, takes this pay's place: there's none, or it's from elsewhere."""
+    return not pay or pay.get("source") in ("ai", "listing")
+
+
 def surely_at_most(pay: dict | None) -> float | None:
     """The same when it's certain: its posting states it, or you typed it. None for an estimate, whoever made it."""
     return at_most(pay) if pay and pay["confidence"] == "high" else None
@@ -114,7 +121,7 @@ def in_short(pay: dict) -> str:
     amount = one(hi) if lo in (None, hi) else f"{one(lo)}–{one(hi)}"
     per = " LPA" if inr and yearly else {"year": "/yr", "hour": "/hr"}.get(pay["period"], f"/{pay['period']}")
     said = f"{'up to ' if lo is None else ''}{_SIGN.get(pay['currency'], pay['currency'] + ' ')}{amount}{per}"
-    return said if pay["source"] in ("posting", "you") else f"≈ {said} {'Adzuna' if pay['source'] == 'adzuna' else 'AI'} est."
+    return said if pay["source"] in ("posting", "you", "listing") else f"≈ {said} {'Adzuna' if pay['source'] == 'adzuna' else 'AI'} est."
 
 
 def period_from(text: str | None) -> str | None:

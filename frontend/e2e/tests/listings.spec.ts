@@ -45,6 +45,15 @@ test('a listing that a site made from a template says so', async ({ page }) => {
   await expect(page.locator('.posting').nth(1).getByText('Same text for')).toHaveCount(0)
 })
 
+test('pay that only another site states looks settled, says where it is from, and leaves room for what you know', async ({ page }) => {
+  const pay = { min: 550000, max: 650000, currency: 'INR', period: 'year', source: 'listing', confidence: 'medium', note: 'Stated on jobblog.example: “₹5.5L–₹6.5L”' }
+  const job = await listedJob(page, { pay }, { pay })
+  await expect(job.locator('.pay-inline')).toHaveText('₹5.5–6.5 LPA')
+  await job.getByRole('button', { name: 'Details' }).click()
+  await expect(job).toContainText('Pay is stated on jobblog.example: “₹5.5L–₹6.5L”, not in this posting.') // a phone shows no tooltips
+  await expect(job.getByRole('button', { name: 'I know the pay' })).toBeVisible()
+})
+
 test('a job that is gone from its own site says so, and can be closed right there', async ({ page }) => {
   const job = await listedJob(page, { said_gone: true })
   await job.getByRole('button', { name: 'Details' }).click()
