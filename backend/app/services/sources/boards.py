@@ -310,7 +310,7 @@ def fetch_himalayas(terms: SearchTerms) -> list[RawPosting]:
                 pay=make_pay(j.get("minSalary"), j.get("maxSalary"), j.get("currency") or "USD",
                              {"annual": "year", "monthly": "month", "weekly": "week", "hourly": "hour"}.get(
                                  (j.get("salaryPeriod") or "annual").lower()),
-                             note="Stated in the posting"),
+                             note="Stated in the posting (Himalayas)"),
             )
         )
     return out

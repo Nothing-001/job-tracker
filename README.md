@@ -113,7 +113,7 @@ Discover → **Rate** shows one job at a time; rate it **Good**, **Maybe** or **
 
 **Pay:** each posting shows a pay range with where it came from. In order of trust:
 
-- **From the posting** (green): pay the employer states, read from the salary fields of its own hiring platform (Lever, Ashby, Recruitee) or from the description ("CTC 18-24 LPA", "₹50,000/month", "6-10 Lacs P.A.", "$120K–$160K"). Bonuses, insurance cover, funding and company figures aren't mistaken for pay.
+- **From the posting** (green): pay the employer states, read from the salary fields of its own hiring platform (Lever, Ashby, Recruitee) or its page on Himalayas, or from the description ("CTC 18-24 LPA", "₹50,000/month", "6-10 Lacs P.A.", "$120K–$160K"). Bonuses, insurance cover, funding and company figures aren't mistaken for pay.
 - **What you know** (green): under a job's **Details**, press **I know the pay** and type it: "18-22 LPA", "40,000 a month", or just "18-22" (lakhs a year). It stays until you remove it, and the company's other jobs are estimated from it.
 - **A site that lists the job** (green): when the posting itself states no pay, but a job site does, in its salary field or in a listing of its own. **Details** says which site. It can have guessed it, so it lowers no score, and the company's own figure or yours takes its place. If the posting's text names about the same pay, the figure counts as the posting's.
 - **Adzuna estimate** (low confidence): Adzuna's own prediction when the ad states none.

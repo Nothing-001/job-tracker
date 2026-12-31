@@ -115,9 +115,10 @@ def comes_before(new: Pay, old: Pay | None) -> bool:
 
 
 def bears_out(text: Pay | None, field: Pay | None) -> bool:
-    """Whether a posting's text says what its salary field does: the same top, give or take a tenth. Then the field has it more exactly."""
+    """Whether a posting's text states what its salary field says: the same top, give or take a tenth. Then the field has it more
+    exactly. A text that calls its own figure an estimate bears nothing out."""
     top, other = at_most(text), at_most(field)
-    return bool(top and other and abs(top - other) <= other / 10)
+    return bool(surely_stated(text) and top and other and abs(top - other) <= other / 10)
 
 
 def said_by(pay: Pay, site: str | None) -> Pay:

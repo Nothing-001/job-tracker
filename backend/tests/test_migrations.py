@@ -18,6 +18,8 @@ from app.config import get_settings
 from app.db import Base, make_engine
 from app.models import JobPosting, StatedPay
 from app.services.pay import Pay, parse_pay
+from app.services.postings import pay_of
+from app.services.sources import RawPosting
 
 PG = os.environ.get("TEST_DATABASE_URL", "")
 ALL = [r.revision for r in ScriptDirectory.from_config(migrate._config()).walk_revisions()][::-1]  # oldest first
@@ -189,19 +191,25 @@ def test_what_only_a_job_site_says_isnt_stated_by_the_posting(empty):
     def pay(note, source="posting", confidence="high"):
         return {"min": 600000, "max": 900000, "currency": "INR", "period": "year", "source": source, "confidence": confidence, "note": note}
 
+    def theirs(site):
+        return {"source": "listing", "confidence": "medium", "note": f"Stated on {site}"}
+
     google, leads = "Stated in the posting: “₹6L–₹9L”", "https://www.jobleads.com/in/job/1"
-    rows = [  # where it's from, its company, link, text and pay, and what its pay says afterwards
-        ("serpapi", "Qualcomm", leads, "Python", pay(google), "Stated on jobleads.com: “₹6L–₹9L”"),
-        ("jsearch", "Acme", leads, None, pay("Stated in the ad"), "Stated on jobleads.com"),
-        ("himalayas", "Acme", "https://himalayas.app/x", "Python", pay("Stated in the posting (Himalayas)"), "Stated on himalayas.app"),
-        ("serpapi", "Acme", leads, "Salary: 7L9L a year", pay(google), None),  # the text bears it out, in its own words
-        ("jsearch", "Beta", leads, "CTC 5 LPA", pay("Stated in the ad"), "Stated in the posting: “5 LPA”"),  # and here it says something else
-        ("serpapi", "Logic Clutch", "https://logicclutch.ai/jobs/1", "Python", pay(google), None),  # the company's own site
-        ("lever:acme", "Acme", "https://jobs.lever.co/acme/1", "Python", pay("Stated in the posting"), None),
-        ("serpapi", "Acme", leads, "Python", pay("AI estimate: fresher", "ai", "low"), None),
-        ("serpapi", "Acme", leads, "Python", pay("You entered “6-9 LPA”", "you"), None),
-        ("serpapi", "Acme", leads, "Python", pay("Stated in the posting: “estimated ₹6L–₹9L”", confidence="medium"), None),
-        ("serpapi", "Acme", leads, "Python", None, None),
+    rows = [  # where it's from, its company, link, text and pay, and what of its pay is another one afterwards
+        ("serpapi", "Qualcomm", leads, "Python", pay(google), theirs("jobleads.com: “₹6L–₹9L”")),
+        ("jsearch", "Acme", leads, None, pay("Stated in the ad"), theirs("jobleads.com")),
+        ("jobicy", "Acme", "https://jobicy.com/jobs/1", "Python", pay("Stated in the posting (Jobicy)"), theirs("jobicy.com")),
+        ("himalayas", "Acme", "https://himalayas.app/companies/acme/jobs/1", "Python", pay("Stated in the posting (Himalayas)"), {}),  # the employer's page there
+        ("serpapi", "Acme", leads, "Salary: 7L9L a year", pay(google), {}),  # the text bears it out, in its own words
+        ("jsearch", "Beta", leads, "CTC 5 LPA", pay("Stated in the ad"), {"min": 500000, "max": 500000, "note": "Stated in the posting: “5 LPA”"}),
+        ("serpapi", "Beta", leads, "Estimated CTC: 6-9 LPA", pay(google), {"confidence": "medium", "note": "Stated in the posting: “6-9 LPA”"}),
+        ("serpapi", "Logic Clutch", "https://logicclutch.ai/jobs/1", "Python", pay(google), {}),  # the company's own site
+        ("serpapi", "Acme", "https://boards.greenhouse.io/acme/jobs/1", "Python", pay(google), {}),  # and where it takes applications
+        ("lever:acme", "Acme", "https://jobs.lever.co/acme/1", "Python", pay("Stated in the posting"), {}),
+        ("serpapi", "Acme", leads, "Python", pay("AI estimate: fresher", "ai", "low"), {}),
+        ("serpapi", "Acme", leads, "Python", pay("You entered “6-9 LPA”", "you"), {}),
+        ("serpapi", "Acme", leads, "Python", pay("Stated in the posting: “estimated ₹6L–₹9L”", confidence="medium"), {}),
+        ("serpapi", "Acme", leads, "Python", None, {}),
     ]
     _to(empty, "0016")
     _run(empty, USER)
@@ -215,11 +223,11 @@ def test_what_only_a_job_site_says_isnt_stated_by_the_posting(empty):
     assert migrate.run_migrations(empty) == ALL[ALL.index("0017"):]
     with Session(empty) as db:
         got = list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id)))
-        for (*_, was, note), pay_now in zip(rows, got, strict=True):
-            if note and note.startswith("Stated on"):
-                was |= {"source": "listing", "confidence": "medium", "note": note}
-            assert pay_now == (Pay(500000, 500000, "INR", "year", note=note) if (note or "").endswith("“5 LPA”") else was and Pay(**was))
-        assert db.scalar(select(StatedPay.pay)) == got[0]
+        assert got == [was and Pay(**(was | changed)) for *_, was, changed in rows] and db.scalar(select(StatedPay.pay)) == got[0]
+        for pay_now, (source, company, url, description, was, _) in zip(got, rows, strict=True):  # and that's what a new job gets
+            if was and was["source"] == "posting" and was["confidence"] == "high" and "Jobicy" not in was["note"]:
+                assert pay_of(RawPosting(source, "SDE", company, url=url, description=description, pay=Pay(**was))) == pay_now
+
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):

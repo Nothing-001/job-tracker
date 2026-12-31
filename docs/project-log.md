@@ -12,7 +12,8 @@ Kush: "do all which u deem right", to what the two lowest pays had brought up (#
   hasn't been certain since #103.
 - **Now** the company's own salary field counts as before, on its own page or hiring platform. On a page that only lists the job, the text comes first, and the site's figure is that site's word: the row shows it, the
   details name the site, and it lowers no score. If the text names about the same top (a tenth more or less), the figure stands: the field has a range where the text's reader finds only its end ("$240–$280 USD/hour").
-- **Migration 0017** gives the stored jobs what a new one gets. On a copy: 60 pays change, five of them to another amount, which their text names, and 12 jobs come back to New. None leaves.
+- **Migration 0017** gives the stored jobs what a new one gets: on a copy, it agrees with `postings.pay_of` on all 132 pays from sites with such a field. 54 change, four of them to another amount, which their
+  text names, and 12 jobs come back to New. None leaves.
 
 ## 31 Dec 2026, late at night: could it be better?
 

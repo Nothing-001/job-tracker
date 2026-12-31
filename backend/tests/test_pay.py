@@ -167,9 +167,12 @@ LEADS, SURE, THEIRS = "https://www.jobleads.com/in/job/1", ("posting", "high", "
     # A site that only lists a job filled in the salary field itself. So the text comes first, and that figure is only the site's.
     ({"source": "serpapi", "url": LEADS, "pay": GOOGLE}, THEIRS), ({"source": "serpapi", "url": LEADS, "pay": GOOGLE, "description": "CTC 12 LPA"}, SURE),
     ({"source": "serpapi", "url": LEADS, "pay": GOOGLE, "description": "CTC: 70,000 per month"}, ("posting", "high", GOOGLE.note)),  # borne out
+    ({"source": "serpapi", "url": LEADS, "pay": GOOGLE, "description": "Estimated CTC: 6-9 LPA"}, ("posting", "medium", "Stated in the posting: “6-9 LPA”")),
     ({"source": "jsearch", "url": LEADS, "pay": make_pay(6 * L, 9 * L, "INR", "year", note="Stated in the ad")}, ("listing", "medium", "Stated on jobleads.com")),
     ({"source": "serpapi", "url": LEADS, "pay": None, "description": "CTC 12 LPA"}, SURE), ({"source": "serpapi", "url": LEADS}, None),
-    # Where the link leads to the company, or the company's own platform sent it, the field is the company's.
+    # Where the link leads to the company, or the company's own platform sent it, the field is the company's. So it is on Himalayas.
+    ({"source": "himalayas", "url": "https://himalayas.app/companies/acme/jobs/1", "pay": GOOGLE}, ("posting", "high", GOOGLE.note)),
+    ({"source": "serpapi", "url": "https://boards.greenhouse.io/acme/jobs/1", "pay": GOOGLE}, ("posting", "high", GOOGLE.note)),
     ({"source": "serpapi", "url": "https://careers.acme.com/jobs/1", "pay": GOOGLE}, ("posting", "high", GOOGLE.note)),
     ({"source": "lever:acme", "url": "https://jobs.lever.co/acme/1", "pay": GOOGLE, "description": "CTC 12 LPA"}, ("posting", "high", GOOGLE.note)),
     # A prediction is neither's, and what the ad says itself comes before it.
