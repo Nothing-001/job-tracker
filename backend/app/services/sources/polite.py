@@ -450,14 +450,13 @@ def _polite(request: httpx.Request) -> None:
     if never_read(host):
         raise BlockedSite(host)
     key, delay, centre = _pace_key(host)
-    if url.path != "/robots.txt":
-        _check_cooldown(host)
-        if not _documented_api(host, url.path):
-            rules = robots_rules(host, url.scheme, url.port)
-            if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=centre is not None):
-                raise RobotsDisallowed(host)
-            if rules.crawl_delay:
-                delay = max(delay, min(rules.crawl_delay, MAX_CRAWL_DELAY))
+    _check_cooldown(host)
+    if url.path != "/robots.txt" and not _documented_api(host, url.path):
+        rules = robots_rules(host, url.scheme, url.port)
+        if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=centre is not None):
+            raise RobotsDisallowed(host)
+        if rules.crawl_delay:
+            delay = max(delay, min(rules.crawl_delay, MAX_CRAWL_DELAY))
     _pace(key, delay)
 
 

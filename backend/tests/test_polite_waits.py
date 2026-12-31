@@ -56,6 +56,21 @@ def test_a_whole_data_centres_wait_and_a_rate_limit_cool_down_outlast_a_restart(
     assert not polite.resting("other.example.com")
 
 
+def test_a_robots_txt_that_is_asked_for_by_itself_waits_too(asked):
+    """The app reads a site's robots.txt before anything else there, and looks at the waits first. A script that asked for the file
+    itself got past them: on 1 Jan 2027 Workday had refused, and 150 more of its sites were asked."""
+    for host in ("a", "b", "c"):
+        polite._bot_checked_by(f"{host}.wd1.myworkdayjobs.com")
+    polite._cool_down("slow.example.com", "120")
+    with polite.client() as c:
+        with pytest.raises(S.BotCheck):
+            c.get("https://d.wd1.myworkdayjobs.com/robots.txt")
+        with pytest.raises(S.SlowDown):
+            c.get("https://slow.example.com/robots.txt")
+        assert asked == []
+        assert c.get("https://other.example.com/robots.txt").status_code == 200
+
+
 def test_check_sources_leaves_alone_what_the_app_leaves_alone(asked, capsys):
     polite._bot_checked_by(BOARD)
     _restart()  # check_sources is a program of its own: it has only the file
