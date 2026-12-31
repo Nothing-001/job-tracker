@@ -81,17 +81,19 @@ def test_a_minimum_pay_leaves_out_what_pays_less_and_says_how_many(client, me, d
     def pay(lo, hi, source="posting", **kw):
         return {"min": lo, "max": hi, "currency": "INR", "period": "year", "source": source, "confidence": "high", "note": "", **kw}
 
-    unknown, foreign, estimated, called_so, stated, wide, intern, low = db.scalars(select(JobPosting).order_by(JobPosting.id).limit(8)).all()
+    unknown, foreign, estimated, called_so, stated, elsewhere, wide, intern, low = db.scalars(
+        select(JobPosting).order_by(JobPosting.id).limit(9)).all()
     unknown.pay, foreign.pay = None, pay(5, 9, currency="XYZ")
     estimated.pay, called_so.pay = pay(400_000, 800_000, "ai", confidence="low"), pay(400_000, 800_000, confidence="medium")
     stated.pay, wide.pay = pay(700_000, 800_000), pay(500_000, 900_000)
+    elsewhere.pay = pay(550_000, 650_000, "listing", confidence="medium")  # another site states it: not certain, but no estimate
     intern.title, intern.pay = "Software Engineer Intern", pay(20_000, 25_000, period="month")
     low.pay, low.keyword_score = pay(300_000, 300_000, "ai", confidence="low"), 10
     db.commit()
     page, everything = _page(client, me, min_score=50, min_pay=9, limit=500), _page(client, me, min_score=50, limit=500)
     gone = {p["id"] for p in everything["items"]} - {p["id"] for p in page["items"]}
-    assert gone == {estimated.id, called_so.id, stated.id} and page["total"] == everything["total"] - 3
-    assert (page["pays_less"], page["by_estimate"]) == (3, 2) and (everything["pays_less"], everything["by_estimate"]) == (0, 0)
+    assert gone == {estimated.id, called_so.id, stated.id, elsewhere.id} and page["total"] == everything["total"] - 4
+    assert (page["pays_less"], page["by_estimate"]) == (4, 2) and (everything["pays_less"], everything["by_estimate"]) == (0, 0)
     assert page["waiting"] == everything["waiting"] - 1  # the one below your minimum score
     assert page["counts"] == everything["counts"] and page["hidden"] == everything["hidden"]
 
