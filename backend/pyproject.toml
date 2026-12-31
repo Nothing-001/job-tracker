@@ -43,3 +43,9 @@ check_untyped_defs = false
 warn_unused_ignores = true
 no_implicit_optional = true
 exclude = ["app/migrations/versions/"]
+
+[tool.pytest.ini_options]
+# A test that hangs says where every thread stands, and ends the run. One did on Postgres (31 Dec 2026): GitHub stopped the job after 15
+# minutes without a word about which. The slowest test takes some 10 seconds.
+faulthandler_timeout = 90
+faulthandler_exit_on_timeout = true
