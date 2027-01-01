@@ -43,7 +43,8 @@ def fetch_smartrecruiters(cid: str, company: str | None = None, terms: SearchTer
     for pid, p in found.items():
         loc = p.get("location") or {}
         country = (loc.get("country") or "").lower()
-        where = loc.get("fullLocation") or _join([loc.get("city"), loc.get("region"), "India" if country == "in" else country.upper()])
+        where = _join((loc.get("fullLocation") or "").split(",")) or _join(  # it says "Hyderabad, , India" when there's no state
+            [loc.get("city"), loc.get("region"), "India" if country == "in" else country.upper()])
         out.append(
             RawPosting(
                 source=f"smartrecruiters:{cid}",

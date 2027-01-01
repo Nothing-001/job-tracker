@@ -1,4 +1,5 @@
-"""Files kept for each account, under DATA_DIR/users/<id>: resume PDFs, and what form filling hands to its browser."""
+"""Files kept for each account, under DATA_DIR/users/<id>: resume PDFs, what form filling hands to its browser, and what companies
+paid at your campus."""
 
 import shutil
 from pathlib import Path
@@ -17,6 +18,11 @@ def folder(user_id: int, kind: str) -> Path:
     d = _account(user_id) / kind
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def campus_pay(user_id: int) -> Path:
+    """What companies paid at your campus, if you have a list of it (campus.py)."""
+    return _account(user_id) / "campus-pay.csv"
 
 
 def delete_all(user_id: int) -> None:

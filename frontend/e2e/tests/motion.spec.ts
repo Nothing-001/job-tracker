@@ -52,6 +52,7 @@ for (const width of [1280, 1920])
     await logIn(page, { fading: true })
     await page.goto('/discover')
     await job(page, 'Paged 9').first().waitFor()
+    await expect(page.locator('.list')).toHaveCSS('opacity', '1') // it has come in: what can't be seen yet doesn't fade out
     await page.evaluate(() => window.scrollTo(0, 60))
     await watch(page)
     const list = await placeOf(page.locator('.list'))

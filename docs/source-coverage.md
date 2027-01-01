@@ -190,3 +190,19 @@ A site's robots.txt allowing a page isn't enough: its terms of use were read as 
   on the ones you like.
 - **WhatsApp groups and channels:** not read. Its terms forbid automated access, groups are private, and the business
   API only sends messages. Tools that drive WhatsApp Web get accounts banned. Use **Import a job** the same way.
+
+## Added on 1 January 2027
+
+Employers from the placement list of Kush's campus, 2019 to 2023. Read with the app's own readers, with the openings in India that night:
+
+| Company | How | India openings that night |
+|---|---|---|
+| BNY, Akamai | Oracle careers sites | 124, 10 |
+| Lam Research, NetApp, HSBC, Amdocs | Eightfold | 60, 19, 17, 2 |
+| Nagarro, Experian, Wabtec, Arista Networks, Blend, Shipsy, Skit.ai, Kore.ai, Espressif Systems | SmartRecruiters | 179, 39, 33, 27, 9, 4, 2, 1, 1 |
+| Headout, Bloomreach, Celigo, Teikametrics | Ashby, Greenhouse | 5, 1, 1, 1 |
+| Postman, Junglee Games | Workday (`postman.wd108/careers`, `flutterbe.wd3/Junglee_Games`) | 16, 1 |
+| Citi, Wells Fargo, Vanguard, Northern Trust, Synchrony, FICO, Q2, F5, Comcast, Blue Yonder, Amadeus, NCR Voyix, KLA, GE Vernova, Itron, Mavenir | Workday | Not tried: its servers were answering with bot checks. The names are from the companies' own job links in search results. |
+
+Not read: Intuit and Biz2X (their terms forbid automated reading), Palo Alto Networks (its terms don't clearly allow it), EY and Genpact (HTTP 403, not on the list), Barco, Axtria and PayU (SuccessFactors), GoKwik (Keka), CleverTap (Kula, whose terms forbid robots), and Addverb, GreyOrange, INDmoney, JustCall, MathWorks,
+OfBusiness, OYO, slice, SLB, Times Internet and udaan (lists that a script fills in, or no list that could be found).

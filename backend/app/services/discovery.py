@@ -39,7 +39,7 @@ from ..config import get_settings
 from ..llm import LLM
 from ..models import JobPosting, User
 from ..user_settings import Preferences, get_user_settings, preferences_of
-from . import closing, originals, pay_estimates, postings, same, texts
+from . import campus, closing, originals, pay_estimates, postings, same, texts
 from . import sources as S
 from .background import Turns
 from .fetching import Fetched, SourceResult, fetch_all, plan_sources, read_descriptions, remember_boards, search_terms
@@ -166,7 +166,8 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     S.load_facets(before.get("facets"))  # India filters found by earlier checks, also before a restart
     workers = max(1, get_settings().discovery_workers)
 
-    results = fetch_all(plan_sources(prefs), search_terms(prefs), resolved, workers, progress)  # 1
+    terms = search_terms(prefs, before.get("sources"), campus.paid(user.id))
+    results = fetch_all(plan_sources(prefs), terms, resolved, workers, progress)  # 1
     now_iso = utcnow().isoformat()
     remember_boards(results, resolved, now_iso)
     results.sort(key=_company_first)

@@ -15,7 +15,7 @@ from .sources import RawPosting, is_indian
 EARLY_LEVELS = ("intern", "fresher", "junior")
 
 SENIOR = re.compile(
-    r"\b(?:senior|sr\.?|staff|principal|lead|leader|manager|mgr|director|head|vp|avp|svp|evp|vice president|"
+    r"\b(?:senior|sr\.?|staff|principal|lead|leader|manager|mgr|director|dir|head|vp|avp|svp|evp|vice president|"
     r"architect|distinguished|fellow|iii|iv)\b",
     re.I,
 )

@@ -14,9 +14,11 @@ import httpx
 
 from ..clock import utcnow
 from ..config import get_settings
+from ..textutil import norm_company
 from ..user_settings import Preferences
 from . import catalog
 from . import sources as S
+from .campus import CampusPay
 from .filters import wants_all_india
 from .fit import EARLY_LEVELS
 from .matching import Progress
@@ -84,7 +86,24 @@ def google_searches(prefs: Preferences) -> list[str]:
     return [x for place, batch in zip(by_place, cycle(by_year), strict=False) for x in (place, f"{batch} in India")]
 
 
-def search_terms(prefs: Preferences) -> S.SearchTerms:
+def out_of_reach(prefs: Preferences, last: list[dict], paid: dict[str, CampusPay]) -> list[str]:
+    """The companies whose openings the app can't read (startups aside): those with no feed, and those whose every list the last check left
+    out on purpose, because no job board was found or the site asks tools to stay away. Every second JSearch search asks Google for one
+    of them, the next in this order. A month hasn't enough searches for them all, so those that paid at your campus what you'd accept
+    come first, the best payer at the top, and the rest begin with another one each month."""
+    known, left_out = {c.id: c for c in catalog.CATALOG if c.group != "yc"}, {s["token"] for s in last if s["skipped"]}
+    lost = {c.id for c in known.values() if left_out.issuperset(c.sources)}
+    read = [norm_company(c.name) for c in known.values() if c.id not in lost]
+    names = [re.sub(r"\s*\([^)]*\)", "", known[i].name) for i in known if i in lost]
+    names = [n for n in names if not any(f"{r} ".startswith(f"{norm_company(n)} ") for r in read)]  # Razorpay: another list has its board
+    pays = {n: there.middle for n in names if (there := paid.get(norm_company(n))) and there.middle >= prefs.least_pay}
+    rest, now = [n for n in names if n not in pays], utcnow()
+    start = (now.year * 12 + now.month) * 20 % (len(rest) or 1)
+    return sorted(pays, key=lambda n: -pays[n]) + rest[start:] + rest[:start]
+
+
+def search_terms(prefs: Preferences, last: list[dict] | None = None, paid: dict[str, CampusPay] | None = None) -> S.SearchTerms:
+    """What a search asks for. `last` is how each source did on the last check, and `paid` what companies paid at your campus."""
     places = [x for x in prefs.locations if x.strip() and x.strip().lower() not in ("india", "remote")]
     if wants_all_india(prefs):
         places = []  # search by country, not by your cities: jobs in them rank first when they're shown (matching.py)
@@ -95,7 +114,7 @@ def search_terms(prefs: Preferences) -> S.SearchTerms:
         queries = (queries[:3] + ["intern"])[:4]
     return S.SearchTerms(
         queries=queries, places=places, india=india, remote_ok=prefs.remote_ok, google=google_searches(prefs),
-        sweep=list(catalog.SWEEP_NAMES)
+        sweep=out_of_reach(prefs, last or [], paid or {}),
     )
 
 

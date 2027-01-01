@@ -263,6 +263,11 @@ def _job(j: dict, excerpt: tuple[int, int]) -> str:
         lines.append(f"Stated experience: {j['years']}+ years")
     if j.get("real_pay"):
         lines += ["Pay stated in other postings (real figures, for comparison):", *(f"- {x}" for x in j["real_pay"])]
+    if j.get("campus_pay"):
+        # Said with each job, not once for all: the free models go by the figure alone otherwise, at Accenture, too.
+        lines.append(f"What it paid graduates it hired at the candidate's college: {j['campus_pay']}. An engineer or data scientist who "
+                     "starts there gets about that. Support, testing and reporting jobs pay less. At an IT services, outsourcing or "
+                     "consulting firm nearly every job pays far less, often half")
     if j.get("estimates"):
         lines += ["Careful estimates made earlier for the jobs most like it:", *(f"- {x}" for x in j["estimates"])]
     return block(f"job id={j['id']}", "\n".join(lines) + "\n\n" + job_excerpt(compact(j["description"]), *excerpt))
