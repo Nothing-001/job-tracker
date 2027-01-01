@@ -199,7 +199,7 @@ def estimate(db: Session, user: User, llm: LLM, jobs: list[JobPosting], real: Re
 def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, progress: Progress) -> None:
     """The pay of the jobs you're likely to open: ones you saved, and ones on New that reach your minimum score, best match
     first. An estimate is made again once it's known what the job's company pays, from a posting or your campus, and once Claude
-    is back when a backup made it."""
+    is back when a backup made it. That can be dozens at once, so jobs without any come first: a notification may name them next."""
     real, claude = RealFigures(db, user), llm.without_backups()
 
     def wanted(p: JobPosting) -> bool:
@@ -209,7 +209,7 @@ def estimate_waiting(db: Session, user: User, llm: LLM, prefs: Preferences, prog
 
     listed = [p for p, _ in on_tab(db, user, prefs, "saved").rows if p.closed_at is None]
     listed += [p for p, score in on_tab(db, user, prefs, "new").rows if score >= prefs.min_score]
-    jobs = [p for p in listed if wanted(p) and not p.gone][:PER_CHECK]
+    jobs = sorted((p for p in listed if wanted(p) and not p.gone), key=lambda p: bool(p.pay))[:PER_CHECK]
     priced = 0
     for batch in llm.batches(jobs, BATCH, BATCH_SMALL):
         progress(f"Estimating the pay of {len(jobs)} jobs", priced, len(jobs))

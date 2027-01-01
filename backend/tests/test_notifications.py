@@ -159,7 +159,7 @@ def test_a_scheduled_check_names_its_new_strong_matches(client, db, monkeypatch)
     assert notify.notify_new_matches(db, user, [p.id for p in [*strong, weak, senior]]) == 1
     message, kw = sent[0]
     assert message["title"] == "2 new strong matches" and message["url"] == "/discover" and kw["topic"] == "matches"
-    assert message["body"].splitlines() == ["Acme — Software Engineer, Payments (82) · ₹12–18 LPA", "Acme — Software Engineer, Search (64)"]
+    assert message["body"].splitlines() == ["₹12–18 LPA · Acme — Software Engineer, Payments (82)", "Pay not stated · Acme — Software Engineer, Search (64)"]
     sent.clear()
     assert notify.notify_new_matches(db, user, [weak.id]) == 0 and sent == []  # nothing strong: no notification
 
@@ -171,13 +171,14 @@ def test_many_matches_are_summed_up():
 
 
 def test_a_match_has_its_pay_and_an_estimate_says_that_it_is_one():
-    """Kush, 31 Dec 2026: "can you add the pay in notifications too". A long title is cut, or a phone would show no pay."""
+    """Kush, 31 Dec 2026: "can you add the pay in notifications too". It comes first: folded up, a notification is one line on a phone,
+    and behind a long company and title it would be cut off."""
     def body(title, *pay):
         return notify.matches_message([(JobPosting(company="Acme", title=title, pay=make_pay(*pay)), 84)])["body"]
 
-    assert body("ML Engineer", 400_000, 600_000, "INR", "year", "ai", "low") == "Acme — ML Engineer (84) · ≈ ₹4–6 LPA AI est."
+    assert body("ML Engineer", 400_000, 600_000, "INR", "year", "ai", "low") == "≈ ₹4–6 LPA AI est. · Acme — ML Engineer (84)"
     title = "Acme Hiring Data Science Trainee (Bangalore, Noida) | Freshers Eligible"
-    assert body(title, 300_000, 600_000, "INR", "year") == "Acme — Acme Hiring Data Science Trainee (Bangalore, Noida) | Fresh… (84) · ₹3–6 LPA"
+    assert body(title, 300_000, 600_000, "INR", "year") == "₹3–6 LPA · Acme — Acme Hiring Data Science Trainee (Bangalore, Noida) | Fresh… (84)"
 
 
 def test_the_scheduler_notifies_after_its_own_checks(client, h, session_factory, monkeypatch, db):
