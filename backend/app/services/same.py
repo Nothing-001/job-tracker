@@ -10,8 +10,9 @@ Two listings are the same job when the company, the title and the place say so a
 its level and "software" or "hardware" count: "Data Scientist (1-3 Years)" isn't the one for 1-5 years, and Qualcomm's Associate
 Engineer isn't its Engineer, though both have the same description. The text can only confirm or contradict: the openings of one
 company share whole paragraphs. A company's own list is taken at its word: two openings on it are two jobs, and a listing that
-fits both is left alone. (Some companies have two lists, on Workday and on Eightfold, with the same jobs on both.) When in doubt
-you see one job twice, rather than one job less.
+fits both is left alone. Only one ad that it has put up several times, word for word, is one job with several openings. (Some
+companies have two lists, on Workday and on Eightfold, with the same jobs on both.) When in doubt you see one job twice, rather than
+one job less.
 
 Tried on 28 Dec 2026 on the 255 pairs of open jobs that looked alike, and on 26,394 pairs of openings from companies' own lists, which
 are different by definition: with one side as a job blog would have it, up to 83 looked the same (docs/project-log.md)."""
@@ -125,6 +126,11 @@ class Listing:
         return _title(self.p.title, self.p.company, self.p.location)
 
     @cached_property
+    def name(self) -> tuple[str, str]:
+        """Its title and place, as they stand there."""
+        return norm_text(self.p.title), norm_text(self.p.location)
+
+    @cached_property
     def cities(self) -> frozenset[str]:
         """Where it says it is. A site names one city, and another site another, of a job whose text names four."""
         said = " / ".join(_PLACE_LINE.findall(self.p.description or ""))
@@ -224,8 +230,16 @@ def _one_posting(a: Listing, b: Listing) -> bool | None:
     return False if a.address[0] == b.address[0] and (a.number is None or a.number != b.number) else None
 
 
+def _one_ad(a: Listing, b: Listing) -> bool:
+    """Whether a company has put one ad up twice: with the same title and place and, word for word, the same text. For somebody who applies that's one
+    job. Nearly the same isn't enough: of Bosch's three for "Application Engineering ADAS" two ask for 3 years and one for 5. Nor is a short text."""
+    return a.name == b.name and len(a.text) >= ENOUGH and a.text == b.text and _firms(a, b) == "same"
+
+
 def same_job(a: Listing, b: Listing) -> bool:
     """Whether two listings are the same job."""
+    if _one_ad(a, b):
+        return True
     if (told := _one_posting(a, b)) is not None:
         return told
     firms = _firms(a, b)
@@ -297,8 +311,11 @@ def _is_news(new: Listing, old: Listing) -> bool:
 
 
 def _two_openings(a: Listing, b: Listing) -> bool:
-    """Whether the company itself lists them as two: on one list of its own, or on two of them that don't prove to have the same."""
-    return a.by_company and b.by_company and (a.p.source == b.p.source or not _proven(a, b))
+    """Whether the company itself lists them as two: on one list of its own under two numbers (a link can change, and keeps its number), or on two
+    lists that don't prove to have the same. One ad put up twice is one."""
+    if not (a.by_company and b.by_company) or _one_ad(a, b):
+        return False
+    return (a.number is None or a.number != b.number) if a.p.source == b.p.source else not _proven(a, b)
 
 
 def _home(x: Listing, jobs: list[Job]) -> Job | None:
@@ -317,11 +334,12 @@ def _keeps_its_card(x: Listing) -> bool:
 
 
 def _as_card(x: Listing, prefs: Preferences) -> tuple:
-    """How good a card a listing makes: one you've decided on, then the company's own, then one that your settings show (an old ad's
-    card would hide a new one), one in your cities, and the one that leads furthest, says enough and suits you best. The oldest of
-    equals, so that it doesn't change from one check to the next."""
+    """How good a card a listing makes: one you've decided on, then the company's own, if it's still on the list, then one that your settings
+    show (an old ad's card would hide a new one), one in your cities, and the one that leads furthest, says enough and suits you best. The
+    oldest of equals, so that it doesn't change from one check to the next."""
     p = x.p
-    return (p.status == "added", p.status == "saved", _keeps_its_card(x), x.by_company, fits_search(p, prefs), not outside_cities(p.location, prefs),
+    return (p.status == "added", p.status == "saved", _keeps_its_card(x), x.by_company, x.by_company and not p.missed, fits_search(p, prefs),
+            not outside_cities(p.location, prefs),
             x.own is not None, len(x.text) >= ENOUGH, -1 if p.ai_score is None else p.ai_score, -p.id)
 
 

@@ -107,18 +107,15 @@ def test_a_job_is_never_too_old_while_its_companys_site_has_it(source, url, twin
         assert filter_reason(found, prefs, company=company_source(source)) == (None if stays else "age")
 
 
-def test_a_check_keeps_an_old_opening_of_a_company_and_of_two_with_one_name_the_newer(client, db, monkeypatch):
+def test_a_check_keeps_an_old_opening_of_a_company_and_drops_an_old_ad(client, db, monkeypatch):
     h = register(client)
     _prefs(client, h, career_sites=["greenhouse:acme"], locations=["Noida"], use_adzuna=False, max_age_days=45)
 
-    def opening(title, number, days, source="greenhouse:acme", url=None):
-        return RawPosting(source, title, "Acme", "Noida, India", url=url or f"https://job-boards.greenhouse.io/acme/jobs/{number}", posted_at=utcnow() - timedelta(days=days))
-
-    listed = [opening("ML Engineer", 1, 200), opening("Data Engineer", 2, 300), opening("Data Engineer", 3, 4)]
-    board = [opening("AI Engineer", 4, 200, "serpapi", BLOG)]
-    monkeypatch.setattr(discovery, "fetch_all", lambda *a: [(SourceResult(raws[0].source, "Acme", None, ok=True, fetched=len(raws)), raws) for raws in (listed, board)])
+    found = [RawPosting(source, title, "Acme", "Noida, India", url=url, posted_at=utcnow() - timedelta(days=200))
+             for source, title, url in (("greenhouse:acme", "ML Engineer", "https://job-boards.greenhouse.io/acme/jobs/1"), ("serpapi", "AI Engineer", BLOG))]
+    monkeypatch.setattr(discovery, "fetch_all", lambda *a: [(SourceResult(raw.source, "Acme", None, ok=True, fetched=1), [raw]) for raw in found])
     r = discovery.run_discovery(db, db.query(User).one(), None)
-    assert {p["url"][-1] for p in client.get("/api/jobs", params={"min_score": 0}, headers=h).json()["items"]} == {"1", "3"}
+    assert [p["title"] for p in client.get("/api/jobs", params={"min_score": 0}, headers=h).json()["items"]] == ["ML Engineer"]
     assert [s["dropped"] for s in r.sources] == [{}, {"age": 1}]
 
 

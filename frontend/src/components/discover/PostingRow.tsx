@@ -93,7 +93,7 @@ export function PostingRow({ p, view, aiReady, googleReady, onAct, onClosed, onC
             {p.also_listed.length > 0 && (
               <>
                 {SEP}
-                <button className="link" onClick={() => setOpen(true)} title={`The same job on ${p.also_listed.map((x) => x.site).join(', ')}`}>
+                <button className="link" onClick={() => setOpen(true)} title={`The same job on ${[...new Set(p.also_listed.map((x) => x.site))].join(', ')}`}>
                   {plural(p.also_listed.length, 'more listing').replace(/ /g, '\u00a0')}
                 </button>
               </>

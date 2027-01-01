@@ -13,6 +13,15 @@ Kush: "Recheck", and then, about jobs that leave the list: "If the listing is st
 - **On a copy,** as if every job listed now stayed listed: 63 jobs in the default view instead of 60 that day, and 51 instead of 37 a month later. Nothing leaves, and the six ads of July that job boards still show stay hidden.
 - **What comes in at the next check:** the one of 13:28 had dropped 969 openings on 288 companies' lists for their age. Most aren't for Kush: of 100 stored ones that had gone the same way, 67 ask for three years or more or are internships, and three reach the minimum
   score. The rest will wait their turn behind the 178 that the AI has yet to review. On 15 lists read that evening half of the old openings had been up for 135 days or more, and a quarter for over 14 months.
+- **The other way round, too: open jobs that never came in** (#114). A company's second opening with the same title and place was never stored. That was known since 28 December, but not how many there are. On the 15 lists, 86 openings of the last
+  45 days weren't stored for their name. 29 of them are the same ad once more, word for word (Bosch has put up one for a Calibration Engineer ten times). The other 57 the app never showed, and 30 of those don't ask for three years or more. In seven cases the stored one does, and another
+  doesn't: Texas Instruments' Applications Engineer, Honeywell's Software Engr II.
+- **And jobs that are gone, kept up by a namesake.** A check found a job on its company's list by its link, or by its title and place. 12 of 261 jobs on those lists stood there only because another opening has their name, and five of the six that Claude Code asked about were
+  gone. Their age had hidden them in the end. Without that they'd have stayed for good.
+- **Now an opening is its link,** for storing it and for finding it again. What other sites have under its name still goes with it, and one ad put up several times is one row, which goes on with an opening that's still listed. Word for word, because of the 16 pairs of texts that are 98% the same
+  six ask for other years.
+- **Tried on a copy, with the 15 lists and half a day between the checks:** 243 jobs came onto New instead of 138 with the first change alone, the second check brought nothing, and no two rows among the matches look alike. The gone ones that were on New closed after two "not found", and their namesakes stayed. Below the minimum score 70 do until their texts are read, 12 a site at each check. Texas Instruments' Test Engineer,
+  whose link had left the list, went on by itself as the same ad's other opening, with its review.
 - **Siemens' software site stays unread.** It lists 88 openings in India, and its robots.txt allows reading, but its terms of use don't. Claude Code read the list once before it had read the terms. Terms come first.
 
 ## 1 Jan 2027, at noon: the first check with the new companies, and a notification without pay
@@ -432,7 +441,7 @@ losing actual different jobs".
   company's opening of that title and city before the text is looked at: `closing._twin`). It's still there, under "1 more
   listing", and can be taken out.
 - **Known, and left as it is:** two openings on a company's own list with the same title and the same place share one key
-  (`dedupe_key`), so only the first is stored. That's from before. A row for each would look like a duplicate, and a job whose address
+  (`dedupe_key`), so only the first is stored (until 1 Jan 2027: #114). That's from before. A row for each would look like a duplicate, and a job whose address
   changed would show twice. How many there are isn't known: none among the 18 of Ericsson's that fit his search, and Cisco's site
   answered with a bot check.
 - **Nothing is dropped:** with all 335 open jobs from Google, boards and alerts taken off a copy, one check that found them again stored

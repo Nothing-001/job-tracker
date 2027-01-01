@@ -29,7 +29,7 @@ progress Discover shows. The curated employer list is in catalog.py; the readers
 
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -78,13 +78,13 @@ def _company_first(item: tuple[SourceResult, list[RawPosting]]) -> int:
 
 
 def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex, db: Session) -> tuple[Candidates, texts.Missing]:
-    """Step 2: postings that fit your search and aren't stored yet (by link or by company, title and place); and, by id,
+    """Step 2: postings that fit your search and aren't stored yet (postings.PostingIndex.find); and, by id,
     the stored ones on your lists that lack a description this listing can lead to. A job seen again otherwise only notes
     the source and takes the pay its listing now states."""
     out: Candidates = []
     missing: texts.Missing = {}
     for res, raws in results:
-        for raw in sorted(raws, key=lambda r: r.posted_at or datetime.min, reverse=True):  # of two openings with one name, the newer
+        for raw in raws:
             why = filter_reason(raw, prefs, company_source(raw.source))
             if why:
                 res.drop(why)

@@ -11,7 +11,7 @@ from app.services.fetching import SourceResult
 from app.services.matching import ai_verdict, display_score, not_for_you
 from app.services.pay import Pay, make_pay
 from app.services.pay_estimates import RealFigures
-from app.services.postings import PostingIndex, add_postings, fill_in
+from app.services.postings import PostingIndex, add_postings, dedupe_key, fill_in, key_of
 from app.services.sources import RawPosting
 from app.user_settings import Preferences, preferences_of
 
@@ -78,6 +78,9 @@ def _is_same(a: JobPosting, b: JobPosting) -> bool:
          "https://jobs.lever.co/ion/6f66cbb4-c882-4234-b84e-68baea56e1ea", text=ADVERT),
      job("Software Developer, 2027 Leadership Development Program", "ION Group", "Noida, Uttar Pradesh (+2 others)")),
     (job("Data Engineer at Acme Pvt. Ltd.", text=ADVERT), job("Data Engineer (Acme Group)", text=ADVERT)),
+    # one ad that the company has put up twice, word for word
+    (job("Software Engineer", url="https://jobs.lever.co/acme/7b352691-118c-47ff-a4d2-14fe1b33617d", text=ADVERT),
+     job("Software Engineer", url="https://jobs.lever.co/acme/f881172d-44c8-4629-ad74-0bada9554620", text=ADVERT)),
     # a place that isn't a city the app knows, and a state that the city is in
     (job("Software Engineer", location="Nashik, Maharashtra"), job("Software Engineer", location="Nashik Maharashtra")),
     (job("Software Engineer", location="Tamil Nadu"), job("Software Engineer", location="Chennai, Tamil Nadu")),
@@ -110,7 +113,7 @@ def test_one_job_on_two_sites(a, b):
      job("Software Engineer", "Cisco", "Bengaluru, Karnataka (+1 other)",
          url="https://careers.cisco.com/global/en/job/CISCISGLOBAL2031250EXTERNALENGLOBAL/Software-Engineer?utm_source=google_jobs_apply")),
     (job("Software Engineer", url="https://jobs.lever.co/acme/7b352691-118c-47ff-a4d2-14fe1b33617d", text=ADVERT),
-     job("Software Engineer", url="https://jobs.lever.co/acme/f881172d-44c8-4629-ad74-0bada9554620", text=ADVERT)),
+     job("Software Engineer", url="https://jobs.lever.co/acme/f881172d-44c8-4629-ad74-0bada9554620", text=f"{ADVERT} 5 to 8 years")),
     (job("Software Engineer - AI", "Barclays", text=ADVERT), job("Software Engineer AI", "Barclays", text=HALF)),
     (job("Python Developer", "Uplers", "India", text=ADVERT), job("Python Developer", "Uplers", "India", text=_words("client"))),
     (job("Software Engineer", location="Pune, India", text=ADVERT), job("Software Engineer", location="Bengaluru, India", text=ADVERT)),
@@ -217,6 +220,52 @@ def test_a_listing_that_fits_two_openings_of_the_company_is_on_neither(db, me, s
     blog.description = "Apply under job ID 100300."
     _put_together(db, me)
     assert blog.same_as == openings[1].id  # until one says which it is
+
+
+def test_one_ad_that_a_company_has_put_up_ten_times_is_one_row(db, me, stored):
+    """Bosch had ten openings for one Calibration Engineer on 1 Jan 2027, word for word the same. Ads that are nearly the same can ask for 3 years and
+    for 5, so they stay apart."""
+    ten = [stored(**_own(100200 + i, text=ADVERT)) for i in range(10)]
+    others = [stored(**_own(100300 + i, text=text, location=place)) for i, (text, place) in enumerate([
+        (f"{ADVERT} 5 to 8 years", "Pune, India"), (ADVERT, "Noida, India"), (None, "Pune, India"), ("Short and the same.", "Pune, India"),
+        ("Short and the same.", "Pune, India")])]
+    _put_together(db, me)
+    assert [p.same_as for p in ten] == [None] + [ten[0].id] * 9 and [p.same_as for p in others] == [None] * 5
+    others[2].description = ADVERT  # read by a later check
+    _put_together(db, me)
+    assert others[2].same_as == ten[0].id
+
+
+def test_the_row_for_one_ad_goes_on_with_an_opening_that_is_still_listed(db, me, stored):
+    first, second, third = (stored(**_own(100200 + i, text=ADVERT)) for i in range(3))
+    first.ai_score, first.ai_summary = 81, "Fits"
+    _put_together(db, me)
+    assert second.same_as == third.same_as == first.id
+    first.missed = 1  # its link has left the list
+    _put_together(db, me)
+    assert (second.status, second.ai_score, second.ai_summary) == ("new", 81, "Fits") and first.same_as == third.same_as == second.id
+
+
+def test_an_opening_whose_link_has_changed_is_the_same_one(db, me, stored):
+    """Workday's links end in the company's number, and sometimes in a "-1". In another place it's a job of its own, which could be in one of your cities."""
+    seen = stored(**_own(100200, status="dismissed", dismissed_at=utcnow() - timedelta(days=3), seen_at=utcnow()))
+    moved, elsewhere, other = (stored(**{**_own(number, days=0), **kw}) for number, kw in (("100200-1", {}), ("100200-2", {"location": "Noida, India"}), ("100201", {})))
+    assert _put_together(db, me, moved, elsewhere, other) == [elsewhere, other] and moved.same_as == seen.id
+
+
+def test_two_on_one_list_whose_links_say_nothing_are_two_jobs(db, me, stored):
+    openings = [stored(source="site:acme", url=f"https://careers.acme.com/openings?page={i}") for i in (1, 2)]
+    _put_together(db, me)
+    assert [p.status for p in openings] == ["new", "new"]
+
+
+def test_dismissing_an_ad_keeps_away_every_opening_it_was_put_up_for(db, me, stored):
+    first, second = (stored(**_own(100200 + i, text=ADVERT, seen_at=utcnow())) for i in range(2))
+    _put_together(db, me)
+    first.status, first.dismissed_at = "dismissed", utcnow() - timedelta(days=1)
+    later, another = stored(**_own(100204, text=ADVERT, days=0)), stored(**_own(100205, text=HALF, days=0))
+    assert _put_together(db, me, later, another) == [another]
+    assert second.same_as == later.same_as == first.id and another.status == "new"
 
 
 def test_with_no_company_list_the_card_is_in_your_cities_and_says_most(db, me, stored):
@@ -503,6 +552,74 @@ def test_a_check_brings_one_job_that_two_sites_list(client, h, db, account, monk
     db.expire_all()
     assert _check(db, account, monkeypatch, blog).added == 0
     assert _new(client, h)[0]["unverified_days"] == 0 and db.query(JobPosting).count() == 2
+
+
+@pytest.mark.parametrize("when", ["in the same check", "later"])
+def test_openings_of_a_company_with_one_name_are_jobs_of_their_own(client, h, db, account, monkeypatch, when):
+    """Texas Instruments had six Test Engineers in Bengaluru on 1 Jan 2027, each with another text, and only the first was stored. On 15 lists 57 ads of the
+    last 45 days were missing that way. What other sites and the company's second list have under that name is still one of them."""
+    monkeypatch.setattr(discovery.closing, "track", lambda *a, **k: {})
+    one, two = _raw(GH, url=OWN, text=ADVERT), _raw(GH, url=OWN + "1", text=HALF)
+    elsewhere = _raw(), _raw("alert:linkedin", url="https://www.linkedin.com/jobs/view/1"), _raw("eightfold:acme.com", url="https://careers.acme.com/careers/job/893398948059")
+    if when == "later":
+        assert _check(db, account, monkeypatch, one, two).added == 2
+    assert _check(db, account, monkeypatch, one, two, *elsewhere).added == (0 if when == "later" else 2)
+    assert {p["url"] for p in _new(client, h)} == {one.url, two.url} and db.query(JobPosting).count() == 2
+    assert {x for p in db.query(JobPosting) for x in p.also_on or []} == {"alert:linkedin", "eightfold:acme.com", "serpapi"}
+    assert _check(db, account, monkeypatch, one, two, _raw(GH, url=OWN + "2", text=_words("third"))).added == 1
+
+
+def test_what_a_blog_says_of_one_of_several_openings_is_given_to_none(client, h, db, account, monkeypatch):
+    """Which one it means isn't known. Where they're one job, it's that one's."""
+    monkeypatch.setattr(discovery.closing, "track", lambda *a, **k: {})
+    one, two, blog = _raw(GH, url=OWN), _raw(GH, url=OWN + "1"), _raw(text=f"Salary: 5-7 LPA. {ADVERT}")
+    _check(db, account, monkeypatch, one, two)
+    _check(db, account, monkeypatch, blog)
+    assert [(p.pay, p.description, p.also_on) for p in db.query(JobPosting)] == [(None, None, ["serpapi"])] * 2  # both are confirmed
+    for p in db.query(JobPosting):
+        p.description = HALF
+    db.commit()
+    for _ in range(2):  # they're one ad, put up twice: one row after the first check, and the second can tell whose the pay is
+        _check(db, account, monkeypatch, blog)
+    assert [p.pay and p.pay.max for p in db.query(JobPosting).order_by(JobPosting.id)] == [700_000, None]
+
+
+@pytest.mark.parametrize("again", [("greenhouse:acme", "https://job-boards.greenhouse.io/acme/jobs/100201"),
+                                   ("eightfold:acme.com", "https://careers.acme.com/careers/job/893398948059")], ids=["on the same list", "on its other list"])
+def test_a_closed_opening_hides_what_blogs_go_on_listing_of_it_and_not_what_its_company_does(client, h, db, account, monkeypatch, again):
+    monkeypatch.setattr(discovery.closing, "track", lambda *a, **k: {})
+    one = _raw(GH, url=OWN)
+    _check(db, account, monkeypatch, one)
+    db.query(JobPosting).one().closed_at, db.query(JobPosting).one().closed_by = utcnow(), "check"
+    db.commit()
+    assert _check(db, account, monkeypatch, _raw()).added == 0 and db.query(JobPosting).count() == 1
+    assert _check(db, account, monkeypatch, _raw(again[0], url=again[1])).added == 1
+    assert [p["url"] for p in _new(client, h)] == [again[1]]
+
+
+def test_an_opening_stored_under_its_name_alone_is_known_by_its_link(client, h, db, account, monkeypatch):
+    """As all of them were until 1 Jan 2027."""
+    monkeypatch.setattr(discovery.closing, "track", lambda *a, **k: {})
+    one, two = _raw(GH, url=OWN, text=ADVERT), _raw(GH, url=OWN + "1", text=HALF)
+    _check(db, account, monkeypatch, one)
+    db.query(JobPosting).one().dedupe_key = dedupe_key(one.company, one.title, one.location, None)
+    db.commit()
+    assert _check(db, account, monkeypatch, one, _raw()).added == 0
+    assert _check(db, account, monkeypatch, one, two).added == 1 and len(_new(client, h)) == 2
+
+
+def test_the_key_of_a_long_link_keeps_its_end():
+    """Where the number is. Motorola's link for one job has 297 letters."""
+    links = [f"{WD}{'-'.join(['Software-Engineer'] * 16)}_R10020{i}" for i in range(2)]
+    a, b = (key_of(_raw("workday:acme.wd5/External", url=u)) for u in links)
+    assert a != b and max(len(a), len(b)) <= 400
+
+
+def test_importing_the_text_of_a_job_gives_the_one_on_the_company_s_list(client, h, db, account, monkeypatch):
+    monkeypatch.setattr(discovery.closing, "track", lambda *a, **k: {})
+    _check(db, account, monkeypatch, _raw(GH, "Software Engineer", None, OWN, ADVERT))
+    r = client.post("/api/jobs/import", json={"text": "Software Engineer\n" + "Build and ship Python services. " * 8, "company": "Acme"}, headers=h).json()
+    assert r["url"] == OWN and db.query(JobPosting).count() == 1
 
 
 @pytest.mark.parametrize("when", ["in the same check", "before"])

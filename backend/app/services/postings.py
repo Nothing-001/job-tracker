@@ -58,14 +58,26 @@ def url_key(url: str | None) -> str | None:
 
 
 def key_of(raw: RawPosting) -> str:
-    """What a posting is stored under: its company, title and place. A search that links to the company's own posting says which
-    opening it is, so the link counts too: another opening of that name isn't dropped, nor is the company's link of a job that
-    a blog had first."""
-    key = dedupe_key(raw.company, raw.title, raw.location, raw.url)
-    search = origin_of(raw.source) == "boards" and raw.source != "manual"
-    if search and raw.url and takes_applications(raw.url, raw.company) and is_a_posting(raw.url, raw.title, raw.company):
-        return f"{key[:250]}|{url_key(raw.url)}"[:400]
+    """What a posting is stored under: its company, title and place, and the link where that is the company's own posting. A company can have
+    several openings with one title in one place, and each is a job (Texas Instruments had six Test Engineers on 1 Jan 2027). Nor is the
+    company's link of a job dropped that a blog had first. Of a long link the end counts, where the number is."""
+    key, search = dedupe_key(raw.company, raw.title, raw.location, raw.url), origin_of(raw.source) == "boards" and raw.source != "manual"
+    link = url_key(raw.url)
+    if link and (origin_of(raw.source) == "company" or (
+            search and takes_applications(raw.url, raw.company) and is_a_posting(raw.url or "", raw.title, raw.company))):
+        return f"{key[:250]}|{link[-149:]}"
     return key
+
+
+type _Openings[T] = dict[str, dict[str, list[T]]]  # open on companies' own lists: company, title and place → each list that has some → which
+
+
+def _namesakes[T](openings: _Openings[T], raw: RawPosting, key: str) -> list[T]:
+    """The openings on a company's own list that a listing from somewhere else can be, going by company, title and place. On one list two links are
+    two openings, and a search with the company's link says itself which one it found."""
+    name, own = dedupe_key(raw.company, raw.title, raw.location, raw.url), origin_of(raw.source) == "company"
+    lists = openings.get(name, {})
+    return [] if raw.source in lists or (key != name and not own) else list(dict.fromkeys(x for some in lists.values() for x in some))
 
 
 def role_key(company: str | None, title: str | None) -> tuple[str, str]:
@@ -78,13 +90,14 @@ UNSEEN = 25  # what a title counts for until the AI has looked at it: about the 
 
 @dataclass
 class PostingIndex:
-    """What's already stored, loaded once per check: each posting by link and by dedupe key, which ones lack stated
-    pay or, on your lists, a description, and closed postings by company and title (to spot reposts). Also collects
+    """What's already stored, loaded once per check: each posting by link and by key, companies' own openings by name, which ones lack
+    stated pay or, on your lists, a description, and closed postings by company and title (to spot reposts). Also collects
     which other sources list a stored job, written in one go by `save_sightings`. Whether two postings with other links and
     words are one job is decided once they're stored (same.py)."""
 
     by_key: dict[str, int] = field(default_factory=dict)
     by_url: dict[str, int] = field(default_factory=dict)
+    openings: _Openings[int] = field(default_factory=dict)
     copies: dict[str, int] = field(default_factory=dict)  # another listing of a job (same.py), by its link and its key
     payless: set[int] = field(default_factory=set)
     undescribed: dict[int, int] = field(default_factory=dict)  # and what the AI made of its title, 0-100
@@ -93,13 +106,14 @@ class PostingIndex:
     # Postings picked to be stored in this check, not yet in the database: their dedupe key and link, each mapped
     # to the dedupe key they were picked under, and the other sources that listed them meanwhile.
     pending: dict[str, str] = field(default_factory=dict)
+    pending_openings: _Openings[str] = field(default_factory=dict)
     pending_seen: dict[str, set[str]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, db: Session, user: User) -> "PostingIndex":
         ix = cls()
         rows = db.execute(
-            select(JobPosting.id, JobPosting.same_as, JobPosting.dedupe_key, JobPosting.url, JobPosting.twin_url, JobPosting.pay,
+            select(JobPosting.id, JobPosting.source, JobPosting.same_as, JobPosting.dedupe_key, JobPosting.url, JobPosting.twin_url, JobPosting.pay,
                    JobPosting.closed_at, JobPosting.company, JobPosting.title, JobPosting.location, JobPosting.status,
                    (func.coalesce(JobPosting.description, "") == "").label("no_text"),
                    func.coalesce(JobPosting.ai_score, JobPosting.title_score, UNSEEN).label("by_title"))
@@ -113,6 +127,12 @@ class PostingIndex:
                 ix.by_url[uk] = pid
             if twin := url_key(row.twin_url):
                 ix.by_url.setdefault(twin, pid)  # an alert's job on the company's own site, unless that's on the list itself
+            if origin_of(row.source) == "company":
+                name = dedupe_key(row.company, row.title, row.location, row.url)
+                if row.closed_at is None:
+                    ix.openings.setdefault(name, {}).setdefault(row.source, []).append(pid)
+                else:
+                    ix.by_key.setdefault(name, pid)  # what other sites go on listing of it isn't new
             if copy:
                 ix.copies |= {k: row.id for k in (row.dedupe_key, uk) if k}
                 continue
@@ -125,14 +145,14 @@ class PostingIndex:
         return ix
 
     def find(self, raw: RawPosting, key: str | None = None) -> int | None:
-        """The stored job this one is (same link, else same company, title and place), if any."""
-        uk = url_key(raw.url)
-        return (self.by_url.get(uk) if uk else None) or self.by_key.get(key or key_of(raw))
+        """The stored job this one is, if any: the same link, or else the same company, title and place, unless its company lists both."""
+        uk, key = url_key(raw.url), key or key_of(raw)
+        return (self.by_url.get(uk) if uk else None) or next(iter(_namesakes(self.openings, raw, key)), None) or self.by_key.get(key)
 
     def _picked(self, raw: RawPosting, key: str) -> str | None:
         """The key this job was picked under earlier in this check, if it was."""
         uk = url_key(raw.url)
-        return self.pending.get(key) or (self.pending.get(uk) if uk else None)
+        return self.pending.get(key) or (self.pending.get(uk) if uk else None) or next(iter(_namesakes(self.pending_openings, raw, key)), None)
 
     def known(self, raw: RawPosting, key: str) -> bool:
         """Stored already, or picked to be stored earlier in this check."""
@@ -143,6 +163,8 @@ class PostingIndex:
         self.pending[key] = key
         if uk := url_key(raw.url):
             self.pending[uk] = key
+        if origin_of(raw.source) == "company":
+            self.pending_openings.setdefault(dedupe_key(raw.company, raw.title, raw.location, raw.url), {}).setdefault(raw.source, []).append(key)
 
     def also_for(self, raw: RawPosting, key: str) -> list[str] | None:
         """For a posting being stored: the other sources that listed it in this check."""
@@ -152,7 +174,8 @@ class PostingIndex:
 
     def seen_again(self, db: Session, raw: RawPosting, key: str) -> int | None:
         """A job listed again: note the source, and for a stored one take the pay its listing now states. Returns the stored job,
-        unless this is another listing of it: that and its card are confirmed, and what it says is its own."""
+        unless this is another listing of it: that and its card are confirmed, and what it says is its own. So are all openings of a
+        company that this can be, where it has several: what it says can't be told to be one's."""
         pid = self.find(raw, key)
         if pid is None:
             if picked := self._picked(raw, key):
@@ -162,7 +185,11 @@ class PostingIndex:
             self.sightings.setdefault(copy, set())
             self.sightings.setdefault(pid, set())
             return None
-        self.sightings.setdefault(pid, set()).add(raw.source)
+        namesakes = [] if self.by_url.get(url_key(raw.url) or "") else _namesakes(self.openings, raw, key)
+        for one in namesakes or [pid]:
+            self.sightings.setdefault(one, set()).add(raw.source)
+        if len(namesakes) > 1:
+            return None
         if pid in self.payless and (pay := pay_of(raw) if listed_on(raw) else raw.pay):  # a company's texts are many, and read when stored
             jp = db.get(JobPosting, pid)
             if jp and comes_before(pay, jp.pay):
@@ -306,8 +333,9 @@ def _have_already(db: Session, user: User, raw: RawPosting, key: str) -> JobPost
         JobPosting.user_id == user.id, or_(JobPosting.url.is_not(None), JobPosting.twin_url.is_not(None))
     ).order_by(JobPosting.id.desc())) if raw.url else ()
     found = next((pid for pid, url, twin in links if same_link(url, raw.url) or same_link(twin, raw.url)), None)
-    jp = db.scalar(select(JobPosting).where(JobPosting.user_id == user.id,
-                                            JobPosting.dedupe_key == key if found is None else JobPosting.id == found))
+    by_name = or_(JobPosting.dedupe_key == key, JobPosting.dedupe_key.startswith(f"{key[:250]}|", autoescape=True))
+    jp = db.scalar(select(JobPosting).where(JobPosting.user_id == user.id, by_name if found is None else JobPosting.id == found)
+                   .order_by(JobPosting.closed_at.is_not(None), JobPosting.id).limit(1))
     return jp and same.card_of(db, jp)
 
 
