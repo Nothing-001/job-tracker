@@ -3,6 +3,23 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 2 Jan 2027, early in the morning: whose pay is it?
+
+Kush: "Do the check", and then "Yes" to the two things it turned up (#115).
+
+- **The check** (00:37 to 00:48, 811 lists, 58,155 openings, 40 reviews) was the first one with #113 and #114. It stored 1,400 jobs, 700 of them for New, and closed 36. WorldQuant's three jobs and Hevo Data's two, which had been dropped for their age before, came in. From the
+  minimum score up no two rows look alike, and no list lost its jobs: 48 of 1,508 weren't on theirs any more. All of Workday's servers answered. 12 of the 15 names that nobody could try on 1 January are right, and Citi's and Synchrony's robots.txt keep tools off.
+- **Amadeus** had another address. Its careers page leads to `amadeus.wd502`, which lists 6 openings in Bangalore. Its terms allow personal use and say nothing about automated reading.
+- **Pay in New York, shown on a job in Bangalore.** Squarepoint's ad says "The minimum base salary for this role is $150,000 if located in New York". The reader took the amount and not the rest. HPE's, HP's, Cisco's and DocsDocs' did the same, and remote jobs of GitLab, Rubrik and
+  Together AI would have. Now the words that go with a figure count: its sentence, and the heading above it. DocsDocs says "India: USD 1,500/month" in the same line, and that's what it shows.
+- **Built on one set of ads, tried on another:** 7,481 ads with an amount from 60 job boards, then 8,770 from 295 others, of companies with openings in India. In every ad for India and elsewhere that gave another country's pay, the place stood in the sentence or the heading. So the
+  currency alone doesn't decide: a job for Manila, New Delhi and Dhaka pays $1,100 to $1,900 a month, and that's right.
+- **Also read wrongly until now:** MoonPay's "$250,000 equity grant" and PairSoft's insurance for "INR 400,000" as the salary (PairSoft's job scored 10 for it), "$6-to- $65 per hour" as $65, "1.8 lakh per month" as 1.8 lakhs a year, and
+  "$75,000 - $100,000 USD annually" as $100,000, because the longest reading won and not the first.
+- **Old reader against new, on all 20,301 texts:** 866 differ, each kind was read, and each is right now. One slip came out that way: a "Sign-On Bonus" in the next line had cost three jobs their hourly pay. Migration 0019 reads the stored pays again: 46 of 4,057 jobs differ, 10 of them have no stated pay any more, and
+  the 63 jobs that Discover opens with stay.
+- **Left:** a job blog's "(Expected)" behind an amount still counts as the posting's own word (four jobs). "Estimated" doesn't.
+
 ## 1 Jan 2027, in the evening: what a company still lists stays on the list
 
 Kush: "Recheck", and then, about jobs that leave the list: "If the listing is still there on the main website don't scrap those jibs" (#113).

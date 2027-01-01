@@ -40,6 +40,10 @@ paths:
   without (20 jobs): they're shown Claude's estimates of the company's other jobs anyway, and the list helps where there are none (Microsoft: 40 to 64 lakhs, not 12 to 19).
   What a posting states is read once, when it's stored (`pay.parse_pay`). So a better rule needs a migration for the jobs stored before, and for the
   figures in `stated_pay`, which count beside them (0016: ads found through Google lose their dash, "5L7L a year", and only the 7 was read, #102).
+  A figure for a place abroad isn't what a job in India pays (`_PayReader._whose`, `_ABROAD`, #115): Squarepoint's "$150,000 if located in New York" stood on a job in Bangalore.
+  Its sentence counts, and the heading above it ("United States Salary Range"). Once an ad has named a place abroad, only rupees count, or what it says is for India. That goes for whatever
+  can be done from India, "Remote" too, and `pay_of` says which that is. 30 of about 180 such ads with a foreign figure named a place on 2 Jan. A wording that's misread goes into `tests/test_pay.py` first; then run
+  the old reader and the new one over every text there is, and read each difference.
   Pay that only a site says that lists the job (`pay.source` "listing") takes an estimate's place and names the site. It's in another listing of the job (#103,
   `same._take_over`) or in the salary field that such a site fills in itself (#108, `postings.pay_of`), which Google for Jobs passes on. It's never certain, because
   it can be a guess: Gartner's own posting said "competitive salary", and a blog ₹5.5 to 6.5 lakhs; jobleads.com had ₹6 to 9 lakhs for a campus hire at Qualcomm,
