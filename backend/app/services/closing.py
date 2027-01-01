@@ -219,7 +219,7 @@ class _Ask:
 # ------------------------------------------------------------------ what this check's sources listed
 @dataclass
 class _Listed:
-    keys: dict[str, set[str]] = field(default_factory=dict)  # source → the links and keys it listed
+    keys: dict[str, set[str]] = field(default_factory=dict)  # source → the links it listed, and the key of what has none
     counts: Counter[str] = field(default_factory=Counter)
     whole: dict[str, bool] = field(default_factory=dict)  # source → whether that was its complete listing
     attempted: set[str] = field(default_factory=set)
@@ -228,8 +228,8 @@ class _Listed:
     suspect: list[str] = field(default_factory=list)  # sources that listed under half as many jobs as last time
 
     def has(self, p: JobPosting, src: str, url: str | None) -> bool:
-        have = self.keys.get(src, set())
-        return url_key(url) in have or (src == p.source and p.dedupe_key in have)
+        """By its link: another opening of the company can have the same title and place."""
+        return (url_key(url) or p.dedupe_key) in self.keys.get(src, set())
 
     def shows_missing(self, src: str) -> bool:
         """Whether a job this source didn't list is missing from it: a complete listing, of a believable size."""
@@ -241,10 +241,7 @@ def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
     for res, raws in results:
         complete = res.ok and not res.note and bool(raws)
         for raw in raws:
-            keys = out.keys.setdefault(raw.source, set())
-            if uk := url_key(raw.url):
-                keys.add(uk)
-            keys.add(dedupe_key(raw.company, raw.title, raw.location, raw.url))
+            out.keys.setdefault(raw.source, set()).add(url_key(raw.url) or dedupe_key(raw.company, raw.title, raw.location, None))
             out.counts[raw.source] += 1
             out.whole[raw.source] = out.whole.get(raw.source, True) and complete
             if raw.url and kind_of(raw.source) in COMPANY_SITES:

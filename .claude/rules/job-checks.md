@@ -21,8 +21,12 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   links look like, and its listing kind ("full" or "search"), which also sets the closing rules. A new platform is one
   row there plus its reader module. `record_checks` keeps each source's checks, failures, last success and last error (`SourceStat`), as long as checks read it.
 - **One job, many sources** (`postings.PostingIndex`): a posting is stored once, by link (job-id query parameters kept) or
-  company + title + place; where a search links to the company's own posting, the link counts as well (`key_of`). So of two
-  openings on a company's own list with the same title and place only one is stored: known, and older than #87. Other
+  company + title + place. On a company's own list, and where a search links to the company's own posting, the link says which opening
+  it is (`key_of`, #114). Until 1 Jan 2027 a company's second opening with the same title and place was never stored: on 15 lists 57 ads of the last 45 days
+  were missing, 30 of them without 3 or more years asked. What another site, or the company's second list, has under that name is one of them
+  (`_namesakes`); its text and pay are only taken when there's just one. So an opening that only the second list has still doesn't come in when the
+  first has one of that name. A link can change but keeps its number, so on one list one number is one job (`same._two_openings`). Not `external_id`: on
+  Motorola's list that's the office. Other
   sources that list it go in `also_on`; a closed job's same company + title coming back sets `repost_of`.
 - **One card for a job** (`services/same.py`, #87): listings that say the same job in other words are stored, and put under one of
   them: status `copy`, `same_as` the card's id (its own id: Kush said it's another job). `put_together` works it all out anew after
@@ -35,7 +39,9 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   rule, add the pair to `tests/test_one_card.py`, then run it over pairs of openings on one company's own list, which are
   different by definition (`docs/project-log.md`, 28 Dec). A dismissed job hides what's found of it later, not what stood beside
   it (`dismissed_at`), and a closed one hides nothing that the company goes on listing. A part of a title that is only the company's
-  full name ("ION Group") doesn't count; a department after its name ("Acme HR") does.
+  full name ("ION Group") doesn't count; a department after its name ("Acme HR") does. One ad that a company has put up several times is one job
+  (`_one_ad`, #114: the same title, place and text, word for word; Bosch had one ten times), and its row goes on with an opening that is still listed.
+  Texts that are 98% the same can ask for other years, and EXL has one short text for three jobs, so neither is enough.
 - **One text for many companies** (`same.mark_templates`, #91): a site can make a page for each company from one template. On 28 Dec
   myinternships.in had seven on Kush's list with 61 to 80, and the first check that read blogs by itself spent 4 of its 10 pages on
   them: their Apply leads to the companies' general careers pages. When one site has the same text for 3 companies that have nothing
@@ -51,6 +57,8 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   and keeps its own pace, so none stands in line behind another's. A request looks at the waits before it queues and again when its turn has come
   (`polite._pace`, #112): the site may have refused another one meanwhile. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
+- **A job is on its site's list by its link** (`closing._Listed.has`, #114), not by its title and place: 12 of 261 jobs on 15 lists stood there only because
+  the company had another of that name, and five of the six that were asked about were gone.
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Full lists without a lookup (Ashby, Workable, Recruitee, Personio,
   Breezy HR, Teamtailor, Rippling, Zoho, `site:` readers): missing 3 times.

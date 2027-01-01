@@ -3,12 +3,12 @@ import { joined, SEP } from '../../util'
 import { ExternalLink } from '../ExternalLink'
 import { PayInline } from './PayLabels'
 
-/** Where else a job is listed. Its card stands for them all, and you can say that one of them is another job. */
+/** Where else a job is listed, on other sites or on its company's own. Its card stands for them all, and you can say that one of them is another job. */
 export function OtherListings({ p, onApart }: { p: Posting; onApart: (listing: OtherListing) => void }) {
   if (p.also_listed.length === 0) return null
   return (
     <div>
-      <span className="muted">The same job, listed elsewhere:</span>
+      <span className="muted">The same job is also here:</span>
       {p.also_listed.map((x) => (
         <div key={x.id} className="pay-row">
           <span>

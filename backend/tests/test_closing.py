@@ -155,6 +155,16 @@ def test_a_listing_that_shrank_by_half_shows_nothing_missing(db, user):
     assert r["suspect"] == [] and p.missed == 1 and r["counts"] == {GH: 5}
 
 
+def test_another_opening_with_its_name_doesnt_keep_a_job_up(db, user):
+    """Of 261 jobs on 15 companies' lists, 12 stood there only because the company had another with that title and place, and five of the six
+    that were asked about were gone (1 Jan 2027)."""
+    p, without_link = _posting(db, user, GH, GH_URL.format(1)), _posting(db, user, GH, None, title="Data Engineer")
+    listed = _raw(GH, GH_URL.format(2)), _raw(GH, None, title="Data Engineer")
+    _run(db, user, _listing(GH, *listed))
+    _run(db, user, _listing(GH, *listed), hours=12, lookup=Answers(False))
+    assert p.closed_at is not None and without_link.closed_at is None and without_link.missed == 0
+
+
 def test_a_check_that_would_close_most_of_a_sources_jobs_closes_none(db, user):
     jobs = [_posting(db, user, GH, GH_URL.format(i), title=f"Job {i}", missed=3) for i in range(10)]
     r = _run(db, user, _listing(GH, OTHER))  # all 10 at their fourth miss
