@@ -134,6 +134,7 @@ _robots: dict[str, tuple[float, R.Rules | None, int]] = {}  # rules None: robots
 _robots_locks: dict[str, threading.Lock] = {}
 _robots_guard = threading.Lock()
 _next_slot: dict[str, float] = {}
+_holds: dict[str, int] = {}  # queue -> how often a site in it has asked the app to slow down
 _limited: dict[str, dict[str, float]] = {}  # Workday data centre -> {site: when it rate-limited the app}
 _bot_centres: dict[str, set[str]] = {}  # Workday data centre -> companies that gave a bot check since one last worked
 _pace_guard = threading.Lock()
@@ -226,7 +227,7 @@ def _save_waits() -> None:
 
 def reset_politeness() -> None:
     """Forget what's in memory, as a restart does: robots.txt files, pacing, waits and India filters (tests)."""
-    for kept in (_india_facets, _robots, _robots_locks, _next_slot, _cooldown, _limited, _bot_checked, _bot_centres,
+    for kept in (_india_facets, _robots, _robots_locks, _next_slot, _holds, _cooldown, _limited, _bot_checked, _bot_centres,
                  _bot_centre_until, _waits_read):
         kept.clear()
 
@@ -245,25 +246,29 @@ def workday_centre(host: str) -> str | None:
     return m.group(1) if m else None
 
 
-def _pace_key(host: str) -> tuple[str, float, str | None]:
-    """Which queue a request waits in, how far apart its requests go, and the Workday data centre if any. Queues
-    are per site, except that Workday companies on one data centre (wd1, wd5...) share one."""
+def _pace_key(host: str) -> tuple[str, float]:
+    """Which queue a request waits in, and how far apart its requests go. Queues are per site, except that Workday
+    companies on one data centre (wd1, wd5...) share one."""
     host = host.lower()
     if centre := workday_centre(host):
-        return centre, max(WORKDAY_INTERVAL, HOST_INTERVALS.get(host, 0.0)), centre
-    return host, HOST_INTERVALS.get(host, MIN_INTERVAL), None
+        return centre, max(WORKDAY_INTERVAL, HOST_INTERVALS.get(host, 0.0))
+    return host, HOST_INTERVALS.get(host, MIN_INTERVAL)
 
 
-def _pace(key: str, delay: float) -> None:
-    """Wait for this queue's next free slot, so parallel workers never burst requests at one site."""
-    if delay <= 0:
-        return
-    with _pace_guard:
-        now = time.monotonic()
-        slot = max(now, _next_slot.get(key, 0.0))
-        _next_slot[key] = slot + delay
-    if slot > now:
-        time.sleep(slot - now)
+def _pace(host: str, crawl_delay: float = 0.0) -> None:
+    """Wait for the next free slot in this site's queue, so parallel workers never burst requests at it. The answer to
+    another request can come in meanwhile: once the site has refused, this one isn't sent, and once it has asked to slow
+    down, this one goes to the end of the queue."""
+    key, interval = _pace_key(host)
+    delay, holds = max(interval, crawl_delay), -1
+    while delay > 0 and holds != _holds.get(key, 0):  # the first time, and again if there was one while this waited
+        with _pace_guard:
+            holds, now = _holds.get(key, 0), time.monotonic()
+            slot = max(now, _next_slot.get(key, 0.0))
+            _next_slot[key] = slot + delay
+        if slot > now:
+            time.sleep(slot - now)
+        _check_cooldown(host)
 
 
 def _hold(host: str, seconds: float) -> None:
@@ -271,6 +276,7 @@ def _hold(host: str, seconds: float) -> None:
     key = _pace_key(host)[0]
     with _pace_guard:
         _next_slot[key] = max(_next_slot.get(key, 0.0), time.monotonic() + seconds)
+        _holds[key] = _holds.get(key, 0) + 1
 
 
 def _cool_down(host: str, asked: str | None = None) -> None:
@@ -390,7 +396,7 @@ def _fetch_robots(base: str, host: str) -> tuple[R.Rules | None, int]:
                       trust_env=False, follow_redirects=False, headers=headers) as c:
         for _ in range(6):  # RFC 9309: follow at least five redirects
             at = urlsplit(url).hostname or host
-            _pace(*_pace_key(at)[:2])
+            _pace(at)
             with c.stream("GET", url) as r:
                 if r.is_redirect:
                     nxt = urljoin(url, r.headers.get("location", ""))
@@ -449,15 +455,14 @@ def _polite(request: httpx.Request) -> None:
     host = url.host.lower()
     if never_read(host):
         raise BlockedSite(host)
-    key, delay, centre = _pace_key(host)
     _check_cooldown(host)
+    crawl_delay = 0.0
     if url.path != "/robots.txt" and not _documented_api(host, url.path):
         rules = robots_rules(host, url.scheme, url.port)
-        if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=centre is not None):
+        if not rules.allowed(url.raw_path.decode("ascii", "replace"), ignore_case=workday_centre(host) is not None):
             raise RobotsDisallowed(host)
-        if rules.crawl_delay:
-            delay = max(delay, min(rules.crawl_delay, MAX_CRAWL_DELAY))
-    _pace(key, delay)
+        crawl_delay = min(rules.crawl_delay or 0.0, MAX_CRAWL_DELAY)
+    _pace(host, crawl_delay)
 
 
 def _start_of(r: httpx.Response) -> httpx.Response:

@@ -71,6 +71,50 @@ def test_a_robots_txt_that_is_asked_for_by_itself_waits_too(asked):
         assert c.get("https://other.example.com/robots.txt").status_code == 200
 
 
+def _while_waiting(monkeypatch, *events) -> list[float]:
+    """Requests to one site are a second apart, and while one waits for its turn the next of these happens. Returns the waits."""
+    happens, waits = iter(events), []
+
+    def sleep(seconds: float) -> None:
+        waits.append(round(seconds))
+        next(happens, lambda: None)()
+
+    monkeypatch.setattr(polite, "WORKDAY_INTERVAL", 1.0)
+    monkeypatch.setattr(polite.time, "sleep", sleep)
+    return waits
+
+
+@pytest.mark.parametrize("refused", [["a"], ["b", "c", "d"]], ids=["the site itself", "its data centre"])
+def test_a_request_in_the_queue_isnt_sent_once_the_site_has_refused(asked, monkeypatch, refused):
+    """It had looked at the waits before it queued. On 1 Jan 2027 six Workday sites were asked again a second or two after a bot check."""
+    def refuse() -> None:
+        for company in refused:
+            polite._bot_checked_by(f"{company}.wd1.myworkdayjobs.com")
+
+    waits = _while_waiting(monkeypatch, refuse)
+    with polite.client() as c, pytest.raises(S.BotCheck):
+        c.get("https://a.wd1.myworkdayjobs.com/jobs")
+    assert asked == ["a.wd1.myworkdayjobs.com"] and waits == [1]  # its robots.txt; the page would have been next
+
+
+def test_a_robots_txt_in_the_queue_isnt_asked_for_either(asked, monkeypatch):
+    waits = _while_waiting(monkeypatch, lambda: polite._bot_checked_by("b.wd1.myworkdayjobs.com"))
+    polite._pace("a.wd1.myworkdayjobs.com")
+    with pytest.raises(S.BotCheck):
+        S.robots_rules("b.wd1.myworkdayjobs.com")
+    assert asked == [] and waits == [1]
+
+
+def test_a_request_in_the_queue_waits_longer_when_the_site_asks_to_slow_down(asked, monkeypatch):
+    """Careers.qualcomm.com said it on 1 Jan 2027, and the next in the queue asked a second later."""
+    waits = _while_waiting(monkeypatch, lambda: None, lambda: polite._hold("b.wd1.myworkdayjobs.com", 30))
+    with polite.client() as c:
+        assert c.get("https://a.wd1.myworkdayjobs.com/jobs").status_code == 200
+        assert waits == [1]
+        c.get("https://a.wd1.myworkdayjobs.com/more")
+    assert waits == [1, 2, 30] and asked == ["a.wd1.myworkdayjobs.com"] * 3
+
+
 def test_check_sources_leaves_alone_what_the_app_leaves_alone(asked, capsys):
     polite._bot_checked_by(BOARD)
     _restart()  # check_sources is a program of its own: it has only the file

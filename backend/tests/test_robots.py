@@ -95,7 +95,8 @@ def test_robots_server_errors_and_crawl_delay(monkeypatch):
     waits: list[float] = []
     monkeypatch.setattr(S.polite, "MAX_CRAWL_DELAY", 10.0)
     monkeypatch.setattr(S.polite.time, "sleep", lambda s: waits.append(s))
-    robots: dict[str, str | int] = {"dell.wd1.myworkdayjobs.com": 503, "feeds.example.org": "User-agent: *\nCrawl-delay: 3\n"}
+    robots: dict[str, str | int] = {"dell.wd1.myworkdayjobs.com": 503, "feeds.example.org": "User-agent: *\nCrawl-delay: 3\n",
+                                    "slow.example.org": "User-agent: *\nCrawl-delay: 600\n"}
     feed = b'<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>'
     hits = _transport(monkeypatch, lambda r: httpx.Response(200, content=feed, headers={"content-type": "application/rss+xml"}), robots)
     monkeypatch.setattr(S.polite, "_resolve", lambda host: ["93.184.216.34"])
@@ -108,6 +109,17 @@ def test_robots_server_errors_and_crawl_delay(monkeypatch):
 
     assert S.fetch_rss("https://feeds.example.org/a.rss") == [] and S.fetch_rss("https://feeds.example.org/b.rss") == []
     assert len(waits) == 1 and 2.5 < waits[0] <= 3  # the second request waited for the site's Crawl-delay
+    assert S.fetch_rss("https://slow.example.org/a.rss") == [] and S.fetch_rss("https://slow.example.org/b.rss") == []
+    assert len(waits) == 2 and 9.5 < waits[1] <= 10  # a check can't wait ten minutes
+
+
+def test_workday_paths_are_compared_whatever_their_case(monkeypatch):
+    """Workday opens a site as /HARMAN/ and as /harman/, so its robots.txt means both."""
+    _transport(monkeypatch, lambda r: httpx.Response(200, json={}), {"harman.wd3.myworkdayjobs.com": "User-agent: *\nDisallow: /HARMAN/\n"})
+    with S.polite.client() as c:
+        with pytest.raises(S.RobotsDisallowed):
+            c.get("https://harman.wd3.myworkdayjobs.com/harman/job/1")
+        assert c.get("https://harman.wd3.myworkdayjobs.com/other/job/1").status_code == 200
 
 
 def test_detection_skips_a_platform_that_opts_out(monkeypatch):
