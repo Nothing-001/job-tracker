@@ -48,7 +48,8 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   "jobs-noreply" emails have a whole job in one, the title and then "Company · City" (`html_links`, for job blogs, doesn't). Until #91 they were run together, and none of
   the 9 jobs from those emails had a company.
 - **Reading many things at once** goes through `in_lanes` (`sources/lanes.py`): each server gets up to 3 lanes of its own
-  and keeps its own pace, so none stands in line behind another's. A reader gives a description as
+  and keeps its own pace, so none stands in line behind another's. A request looks at the waits before it queues and again when its turn has come
+  (`polite._pace`, #112): the site may have refused another one meanwhile. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Full lists without a lookup (Ashby, Workable, Recruitee, Personio,

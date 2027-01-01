@@ -3,11 +3,29 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 1 Jan 2027, at noon: the first check with the new companies, and a notification without pay
+
+Kush: "check". Then, with a picture of the phone: "Pay is not shown in notifications fix thus" (#112).
+
+- **The check** (12:51 to 12:58, 811 lists, 55,072 openings, 40 reviews, 36 estimates) stored 34 jobs. 22 are from the new companies, and none of those reaches the minimum score: NetApp's System Engineer has 37, Headout's Software Engineer in Test 33.
+  The estimates moved as they had on the copy: Oracle's Software Developer 1 from 12–19 to 20–32 lakhs, Qualcomm's 2027 software engineer from 15–23 to 22–34, EXL's data scientist from 8–12 to 6.5–10.
+- **Workday refused 62 of its 87 lists** with bot checks. All 67 had been read twelve hours earlier. In between a script had asked 150 of its sites for a robots.txt (see below), which may have had a part in it, but 57 of 67 refused on 28 December, too. Of the
+  16 names that nobody could try, Comcast's is right (22 openings). The other 15 are still open.
+- **"1 new strong match", and no pay.** The notification shows the pay that is known, and nobody had looked at this job's. A check makes 36 estimates, the best matches first. The campus list had 50 to be made again, and 30 of the places went to those. Jobs without
+  any pay come first now. Tried on a copy with Claude: six of the seven that had none get one (the seventh is a job in London).
+- **That job wouldn't have been announced at all.** It comes out at 4 to 6 lakhs, and the slider starts at 12. Two better matches hadn't been named for the same reason. A job whose pay isn't known stays on the list, so it had got through. Of the last five days' new
+  matches 2 to 10 a day pass the slider. Where there's still no pay, the notification says "Pay not stated".
+- **The pay comes first in the line.** Folded up, a notification shows one line, and that job's company and title have 90 letters.
+- **Refused, and asked again two seconds later.** 7 of the 36 bot checks came after the app knew: it looks at the waits before a request queues for its turn, and another one's answer came in meanwhile. It looks again when the turn has come. The same with "slow
+  down": what was in line went out regardless. In a simulation five lists of a company that refuses get one request instead of five, and ten companies on a data centre three instead of ten.
+- **Protegrity** has moved from Ashby to Greenhouse. The job it had listed on both stays one job.
+- Two companies stood in the campus list twice, once by an older year. It has 681 now.
+
 ## 1 Jan 2027, early in the morning: who hires at Kush's campus, and for how much
 
 Kush, with a PDF: "These are some of the companies which generally come on out campus and their payscale use it to better your findings and also add the companies relevant to me" (#111).
 
-- **The list** has 13,606 offers from 2019 to 2023 on 334 pages, each with the student's name. Only employer, year and pay were taken out of it. The 683 companies with three offers or more are in `campus-pay.csv` on the laptop, and
+- **The list** has 13,606 offers from 2019 to 2023 on 334 pages, each with the student's name. Only employer, year and pay were taken out of it. The 681 companies with three offers or more are in `campus-pay.csv` on the laptop, and
   nothing of it is in git.
 - **The estimates were a third too low at the companies that pay best.** Of the 159 jobs on Kush's list 61 are at a company with campus pay, and the middle of an entry-level estimate stood at 0.68 of what that company had paid. Claude made 51 again
   next to it: Qualcomm's engineers went from 15–23 to 20–32 lakhs, Oracle's Software Developer 1 from 12–19 to 18–28, Micron's from 11–16 to 15–22, EXL's data scientists down from 8–12 to 6–9, and Accenture, Wipro and IBM hardly moved. The middle is

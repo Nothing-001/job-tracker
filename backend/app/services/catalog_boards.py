@@ -389,7 +389,7 @@ BOARDS: list[tuple[str, str, str]] = [
     ("project44", "project44", "greenhouse:project44"),
     ("propelsoftware", "Propelsoftware", "lever:propelsoftware"),
     ("prophecysimpledatalabs", "Prophecy", "greenhouse:prophecysimpledatalabs"),
-    ("protegrity", "Protegrity", "ashby:protegrity"),
+    ("protegrity", "Protegrity", "greenhouse:protegrityusainc"),
     ("protolabs", "Protolabs", "lever:protolabs"),
     ("pubmatic", "PubMatic", "greenhouse:pubmatic"),
     ("quberesearchandtechnologies", "Qube Research & Technologies", "greenhouse:quberesearchandtechnologies"),

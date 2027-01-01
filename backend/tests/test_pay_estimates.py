@@ -202,6 +202,18 @@ def test_a_check_prices_the_jobs_you_are_likely_to_open(db, me, job, monkeypatch
     assert {p.pay.confidence for p in good} == {"medium"} and saved.pay.confidence == "low"
 
 
+def test_a_job_with_no_pay_comes_before_an_estimate_made_again(db, me, job, monkeypatch):
+    """On 1 Jan 2027 a new list of what companies pay had 50 estimates made again. They took 30 of the check's 36 places, and the phone was
+    told of a new match without its pay."""
+    monkeypatch.setattr(PE, "PER_CHECK", 2)
+    known = [job(f"Engineer, Team {t}", "Beta", keyword_score=90.0 - n, pay=Pay(9 * L, 12 * L, "INR", "year", "ai", "low")) for n, t in enumerate("AB")]
+    keep_stated_pay(db, me[1], [_raw("Data Engineer", company="Beta")], [])  # those two were made without knowing this
+    new = job("Engineer", "Zeta", keyword_score=50.0)
+    ai = JobsAI()
+    PE.estimate_waiting(db, me[1], ai, preferences_of(db, me[1]), lambda *step: None)
+    assert ai.about("pay") == [[new.id, known[0].id]]
+
+
 class Backup(JobsAI):
     name, label = "groq", "Groq"
 

@@ -16,7 +16,7 @@ from .pay import in_short
 
 log = logging.getLogger("uvicorn.error")
 LISTED = 3  # matches named in one notification
-TITLE = 60  # and so many letters of a title: some go on for 100, and a phone would show no pay
+TITLE = 60  # and so many letters of a title: some go on for 100
 
 
 def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[JobPosting, float]]:
@@ -25,9 +25,10 @@ def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[Jo
 
 
 def _line(p: JobPosting, score: float) -> str:
-    """ "Acme — Software Engineer (82) · ₹12–18 LPA", with the pay as on the job's row: an estimate says that it's one."""
+    """ "₹12–18 LPA · Acme — Software Engineer (82)". The pay is as on the job's row, where an estimate says that it's one, and it comes
+    first: a phone folds a notification up to one line, and a company and a title can fill that by themselves."""
     title = p.title if len(p.title) <= TITLE else p.title[: TITLE - 1].rstrip() + "…"
-    return f"{p.company} — {title} ({round(score)})" + (f" · {in_short(p.pay)}" if p.pay else "")
+    return f"{in_short(p.pay) if p.pay else 'Pay not stated'} · {p.company} — {title} ({round(score)})"
 
 
 def matches_message(matches: list[tuple[JobPosting, float]]) -> dict:
