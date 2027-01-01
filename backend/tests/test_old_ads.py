@@ -1,5 +1,5 @@
 """How old an ad is, as it says itself. A recruiter's ads of July stood 10th, 11th and 39th on Kush's list on 31 Dec 2026, though he hides
-what's over 45 days old: Google gave them a date in December, or none."""
+what's over 45 days old: Google gave them a date in December, or none. What the company's own site still has is never too old."""
 
 from datetime import date, datetime, timedelta
 
@@ -7,8 +7,9 @@ import pytest
 from sqlalchemy import select
 
 from app.models import JobPosting, User, utcnow
-from app.services import same
-from app.services.filters import filter_reason, last_day, posted_on, posting_visible
+from app.services import discovery, same
+from app.services.fetching import SourceResult
+from app.services.filters import company_source, filter_reason, last_day, posted_on, posting_visible
 from app.services.fit import up_since
 from app.services.posting_view import posting_out
 from app.services.ranking import Context, features
@@ -75,10 +76,50 @@ def test_an_ad_that_says_it_is_old_is_too_old_whatever_google_says():
     assert _fits(_ad(f"For the 2027 batch. {old}")) is None  # a programme for your year opens long before
 
 
-def test_what_a_company_still_lists_is_open_however_old_its_text():
-    """Valeo's and Hitachi's own lists have jobs that were posted a year ago."""
+def test_the_text_of_a_companys_own_posting_says_nothing_about_its_age():
+    """Valeo's and Hitachi's own lists have jobs that give a date of a year ago in their text."""
     raw = _ad(f"Job Posting Date: {_days_ago(330)}. Posted: {_days_ago(330)}", source="workday:acme.wd3/jobs")
-    assert _fits(raw) is None and posted_on(raw) == raw.posted_at
+    assert posted_on(raw) == raw.posted_at
+
+
+OWN, BLOG, ALERT, FORM = "https://careers.acme.com/jobs/12345", "https://freshersdunia.in/acme", "https://www.linkedin.com/jobs/view/1", "https://forms.gle/acmeCampus2027a1"
+
+
+@pytest.mark.parametrize(("source", "url", "twin", "stays"), [
+    ("workday:acme.wd3/jobs", "https://acme.wd3.myworkdayjobs.com/jobs/job/Noida/ML-Engineer_R1", None, True),  # the company's own list
+    ("serpapi", OWN, None, True), ("jsearch", "https://jobs.lever.co/acme/1", None, True),  # found by a search, on the company's own page
+    ("serpapi", BLOG, OWN, True), ("alert:linkedin", ALERT, OWN, True),  # or its page was found later, and checks follow it
+    ("serpapi", BLOG, None, False), ("alert:linkedin", ALERT, None, False), ("jsearch", None, None, False),
+    ("himalayas", "https://himalayas.app/companies/acme/jobs/ml", None, False),
+    ("serpapi", FORM, None, False), ("serpapi", BLOG, FORM, False),  # anybody can make a form, and leave it up
+])
+def test_a_job_is_never_too_old_while_its_companys_site_has_it(source, url, twin, stays):
+    """Kush, 1 Jan 2027: "If the listing is still there on the main website don't scrap those". Microsoft's Applied Sciences (87) would have left
+    his list three days later, and 11 more of the 29 matches from companies' own lists within a month."""
+    prefs = Preferences(locations=["Noida"], max_age_days=45)
+    job = JobPosting(source=source, url=url, twin_url=twin, title="ML Engineer", company="Acme", location="Noida, India", posted_at=utcnow() - timedelta(days=300),
+                     fetched_at=utcnow() - timedelta(days=290), seen_at=utcnow(), status="new")
+    assert posting_visible(job, prefs) is stays
+    job.seen_at = utcnow() - timedelta(days=12)
+    assert not posting_visible(job, prefs)  # no check has found it there lately
+    if twin is None:
+        found = RawPosting(source, "ML Engineer", "Acme", "Noida, India", url=url, posted_at=job.posted_at)
+        assert filter_reason(found, prefs, company=company_source(source)) == (None if stays else "age")
+
+
+def test_a_check_keeps_an_old_opening_of_a_company_and_of_two_with_one_name_the_newer(client, db, monkeypatch):
+    h = register(client)
+    _prefs(client, h, career_sites=["greenhouse:acme"], locations=["Noida"], use_adzuna=False, max_age_days=45)
+
+    def opening(title, number, days, source="greenhouse:acme", url=None):
+        return RawPosting(source, title, "Acme", "Noida, India", url=url or f"https://job-boards.greenhouse.io/acme/jobs/{number}", posted_at=utcnow() - timedelta(days=days))
+
+    listed = [opening("ML Engineer", 1, 200), opening("Data Engineer", 2, 300), opening("Data Engineer", 3, 4)]
+    board = [opening("AI Engineer", 4, 200, "serpapi", BLOG)]
+    monkeypatch.setattr(discovery, "fetch_all", lambda *a: [(SourceResult(raws[0].source, "Acme", None, ok=True, fetched=len(raws)), raws) for raws in (listed, board)])
+    r = discovery.run_discovery(db, db.query(User).one(), None)
+    assert {p["url"][-1] for p in client.get("/api/jobs", params={"min_score": 0}, headers=h).json()["items"]} == {"1", "3"}
+    assert [s["dropped"] for s in r.sources] == [{}, {"age": 1}]
 
 
 def test_a_stored_ad_shows_its_own_date_and_leaves_the_list():

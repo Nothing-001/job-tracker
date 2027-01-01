@@ -32,7 +32,8 @@ export function WhatToLookFor({ saved, onSaved }: { saved: Preferences; onSaved:
           Hide jobs that ask for 3 or more years of experience
         </Switch>
         <div className="form-grid" key={round} style={{ marginTop: 14 }}>
-          <Box label="Hide jobs older than (days)" type="number" min={1} max={365} {...field('max_age_days', Number)} />
+          <Box label="Hide jobs older than (days)" type="number" min={1} max={365} {...field('max_age_days', Number)}
+            hint="Jobs that the company's own site still has stay, however old they are." />
           <ListBox label="Hide jobs with these words in the title" {...list('exclude_keywords')} placeholder="sales, support" />
         </div>
         <p className="hint-text">Jobs outside engineering are always left out, and so are senior jobs unless your level is Any.</p>

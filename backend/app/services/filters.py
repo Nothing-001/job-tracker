@@ -163,10 +163,19 @@ def unproven_form(p: JobPosting) -> bool:
     return anybodys_form(way) and by_a_listing(p, way)
 
 
+def on_its_own_site(p: RawPosting | JobPosting) -> bool:
+    """Whether a job was found on the company's own site, in its list or by a link to its page, or is followed there. Not by a form:
+    anybody can make one."""
+    if origin_of(p.source) == "company":
+        return True
+    twin = p.twin_url if isinstance(p, JobPosting) else None
+    return not anybodys_form(twin or p.url) and (twin is not None or takes_applications(p.url, p.company))
+
+
 def posted_on(p: RawPosting | JobPosting) -> datetime | None:
     """When a job was posted. An ad on a job board can say so itself, and that counts: the date that Google gives with it can be when
-    it last looked. Ads of July stood 10th and 11th on Kush's list, one of them with a date in December (31 Dec 2026). What a company still lists
-    is open, however old its text is."""
+    it last looked. Ads of July stood 10th and 11th on Kush's list, one of them with a date in December (31 Dec 2026). The text of a company's own
+    posting says nothing about it."""
     if origin_of(p.source) != "boards" or not p.description:
         return p.posted_at
     said = up_since(p.description, (getattr(p, "fetched_at", None) or utcnow()).date())
@@ -205,9 +214,11 @@ def filter_reason(
     india = india_checked or bool(getattr(p, "india_checked", False))
     if check_location and not location_ok(p.location, prefs, india):
         return "location"
-    # Last, because it may need the job's text: programmes open in September for next summer's graduates, and one that names
-    # your year isn't too old while its site still lists it.
-    if (day := posted_on(p)) and day < utcnow() - timedelta(days=prefs.max_age_days) and not takes(years_named(p), prefs.graduates_in):
+    # Only ads elsewhere get too old, because they often outlive the job. What the company's own site has is open, however long ago it was
+    # posted, and a check that finds it gone closes it. Last, because it may need the ad's text: one that names your year isn't too old,
+    # because programmes open in September for next summer's graduates.
+    long_ago = utcnow() - timedelta(days=prefs.max_age_days)
+    if not on_its_own_site(p) and (day := posted_on(p)) and day < long_ago and not takes(years_named(p), prefs.graduates_in):
         return "age"
     return None
 

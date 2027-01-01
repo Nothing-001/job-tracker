@@ -29,7 +29,7 @@ progress Discover shows. The curated employer list is in catalog.py; the readers
 
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -84,7 +84,7 @@ def _candidates(prefs: Preferences, results: Fetched, ix: postings.PostingIndex,
     out: Candidates = []
     missing: texts.Missing = {}
     for res, raws in results:
-        for raw in raws:
+        for raw in sorted(raws, key=lambda r: r.posted_at or datetime.min, reverse=True):  # of two openings with one name, the newer
             why = filter_reason(raw, prefs, company_source(raw.source))
             if why:
                 res.drop(why)

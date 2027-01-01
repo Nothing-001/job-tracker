@@ -156,7 +156,7 @@ def test_new_list_follows_current_settings(client, h, db):
     _posting(db, me, "Software Engineer (L2)", location="Remote - Ireland")
     _posting(db, me, "Sales Engineer")
     _posting(db, me, "Machine Learning Engineer 3")
-    _posting(db, me, "Data Scientist", posted_at=datetime.now() - timedelta(days=90))
+    _posting(db, me, "Data Scientist", source="serpapi", posted_at=datetime.now() - timedelta(days=90))
     _posting(db, me, "Payroll Specialist", source="manual")  # imported by you: always shown
     _posting(db, me, "Backend Engineer", location="Bengaluru", source="alert:linkedin")  # your own alert: location not re-checked
     titles = {j["title"] for j in client.get("/api/jobs", headers=h).json()["items"]}

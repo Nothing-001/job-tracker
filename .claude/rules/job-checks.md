@@ -89,9 +89,12 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
 - Graduation years: `graduation_years` (`services/fit.py`) reads who a job is for ("2026 pass outs", "graduating by Spring 2027", "batch of 2026-27")
   from its title and text. When the year in Your details isn't among them, the job is shown with a tag, scores 35 at most and gets
   no AI review, like one above your level that you've chosen to see: `matching.not_for_you` decides both. Kush asked for it on 25
-  Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first. A job that names
-  his year isn't too old while its site lists it (`filter_reason`, which looks at the date last, because this may need the text):
-  ION's and Qualcomm's 2027 programmes, read at every check, had been dropped for opening in September (#83).
+  Dec: 11 of 2,081 jobs named a year. A wording it misses goes into `tests/test_graduation_years.py` first. An ad that names
+  his year isn't too old (`filter_reason`, which looks at the date last, because this may need the text):
+  ION's and Qualcomm's 2027 programmes had been dropped for opening in September (#83).
+- **Only ads elsewhere get too old** (`filters.on_its_own_site`, #113). Kush, 1 Jan: "If the listing is still there on the main website don't scrap those".
+  A job on a company's own list, found by a search on the company's own page, or followed there, stays until the checks find it gone. Until then the 45
+  days counted there too, and 12 of the 29 matches from companies' own lists would have gone within a month. Some companies leave openings up for years.
 - Searches on Google (`fetching.google_searches`, `sources/plans.py`, #83): SerpApi and JSearch take turns through one list,
   JSearch from its end: role × city and India, and every second one for his graduation year. `Plan.searches` spreads what's left of
   the month's free searches over its days. Until 26 Dec each made one search a check, for the first three roles only, and in all
@@ -111,8 +114,8 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
 - When a job was posted (`filters.posted_on`): an ad on a job board can say so in its text ("Posted: 18/07/2026Views: 13"), and then that
   date counts if it's the earlier one, or the later day on which it says it was updated or still open (`fit.up_since`; a new wording goes
   into `tests/test_old_ads.py` first). Google's date can be when it last looked: on 31 Dec three ads of
-  July stood 10th, 11th and 39th on Kush's list, though he hides what's over 45 days old. Only for boards: Valeo's and Hitachi's
-  own lists have jobs from a year ago, and what a company still lists is open. Ask `posted_on`, never `posted_at`, for a job's date. Of a job's
+  July stood 10th, 11th and 39th on Kush's list, though he hides what's over 45 days old. Only for boards: the text of a company's own
+  posting says nothing about its age. Ask `posted_on`, never `posted_at`, for a job's date. Of a job's
   listings one that his settings show is the row (`same._as_card`), so an old ad can't hide a new one.
 - A job on a page that only lists it (`filters.listed_on`; 200 of the 226 found through Google on 28 Dec): opening it, or adding it to
   the pipeline, reads that page once and looks for the company's own posting (`services/originals.py`, `job_pages.way_to_posting`),

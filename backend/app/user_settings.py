@@ -108,7 +108,7 @@ class Preferences(BaseModel):
     hide_over_level: bool = True  # leave out jobs whose description asks for more experience than the level (fit.over_level)
     hide_internships: bool = False  # leave out internships, unless the level is "intern"
     exclude_keywords: list[str] = Field(default_factory=list)
-    max_age_days: int = Field(default=45, ge=1, le=365)  # skip postings older than this
+    max_age_days: int = Field(default=45, ge=1, le=365)  # hide ads older than this (filters.filter_reason)
     # Two lowest pays, in lakhs of rupees a year; 0 = any. A job that's certain to pay less than you'd accept gets next to no score
     # (matching.capped). And Discover opens without the ones that pay less than its slider starts at, by an estimate as well.
     least_pay: float = Field(default=6, ge=0, le=200)
