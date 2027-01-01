@@ -245,8 +245,8 @@ CATALOG: list[Company] = [
     C("oyo", "OYO", "india_product", "Gurugram", added=CAMPUS),
     C("timesinternet", "Times Internet", "india_product", "Noida, Gurugram", added=CAMPUS),
     C("gokwik", "GoKwik", "india_product", "Gurugram", portal="https://gokwik.keka.com/careers/", note=NO_READER, added=CAMPUS),
-    C("justcall", "JustCall (SaaS Labs)", "india_product", "Noida", portal="https://careers.kula.ai/saas-labs", note=NO_READER, added=CAMPUS),
-    C("udaan", "udaan", "india_product", "Bengaluru", portal="https://careers.udaan.com/", note=NO_READER, added=CAMPUS),
+    C("justcall", "JustCall (SaaS Labs)", "india_product", "Noida", added=CAMPUS),
+    C("udaan", "udaan", "india_product", "Bengaluru", added=CAMPUS),
     # ------------------------------------------------------------ fintech, banking & finance
     C("phonepe", "PhonePe", "fintech", "Bengaluru, Pune", ["auto:phonepe"], portal="https://www.phonepe.com/careers/"),
     C("paytm", "Paytm", "fintech", "Noida, Bengaluru", ["lever:paytm"]),

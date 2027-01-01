@@ -204,5 +204,5 @@ Employers from the placement list of Kush's campus, 2019 to 2023. Read with the 
 | Postman, Junglee Games | Workday (`postman.wd108/careers`, `flutterbe.wd3/Junglee_Games`) | 16, 1 |
 | Citi, Wells Fargo, Vanguard, Northern Trust, Synchrony, FICO, Q2, F5, Comcast, Blue Yonder, Amadeus, NCR Voyix, KLA, GE Vernova, Itron, Mavenir | Workday | Not tried: its servers were answering with bot checks. The names are from the companies' own job links in search results. |
 
-Not read: Intuit and Biz2X (their terms forbid automated reading), Palo Alto Networks (its terms don't clearly allow it), EY and Genpact (HTTP 403, not on the list), Barco, Axtria and PayU (SuccessFactors), GoKwik (Keka), JustCall and CleverTap (Kula), and Addverb, GreyOrange, INDmoney, MathWorks,
+Not read: Intuit and Biz2X (their terms forbid automated reading), Palo Alto Networks (its terms don't clearly allow it), EY and Genpact (HTTP 403, not on the list), Barco, Axtria and PayU (SuccessFactors), GoKwik (Keka), CleverTap (Kula, whose terms forbid robots), and Addverb, GreyOrange, INDmoney, JustCall, MathWorks,
 OfBusiness, OYO, slice, SLB, Times Internet and udaan (lists that a script fills in, or no list that could be found).
