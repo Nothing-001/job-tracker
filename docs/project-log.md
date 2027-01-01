@@ -3,6 +3,18 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 1 Jan 2027, in the evening: what a company still lists stays on the list
+
+Kush: "Recheck", and then, about jobs that leave the list: "If the listing is still there on the main website don't scrap those jibs" (#113).
+
+- **The 45 days of "Hide jobs older than" counted for companies' own lists too,** unless the job names Kush's year. Microsoft's Applied Sciences (87), open at Microsoft, had three days left. Of the 29 matches in the default view that come from companies' own lists, 12
+  would have gone within 30 days.
+- **Now only ads elsewhere get too old** (`filters.on_its_own_site`). A job on a company's own list, found by a search on the company's own page, or followed there, stays until the checks find it gone.
+- **On a copy,** as if every job listed now stayed listed: 63 jobs in the default view instead of 60 that day, and 51 instead of 37 a month later. Nothing leaves, and the six ads of July that job boards still show stay hidden.
+- **What comes in at the next check:** the one of 13:28 had dropped 969 openings on 288 companies' lists for their age. Most aren't for Kush: of 100 stored ones that had gone the same way, 67 ask for three years or more or are internships, and three reach the minimum
+  score. The rest will wait their turn behind the 178 that the AI has yet to review. On 15 lists read that evening half of the old openings had been up for 135 days or more, and a quarter for over 14 months.
+- **Siemens' software site stays unread.** It lists 88 openings in India, and its robots.txt allows reading, but its terms of use don't. Claude Code read the list once before it had read the terms. Terms come first.
+
 ## 1 Jan 2027, at noon: the first check with the new companies, and a notification without pay
 
 Kush: "check". Then, with a picture of the phone: "Pay is not shown in notifications fix thus" (#112).

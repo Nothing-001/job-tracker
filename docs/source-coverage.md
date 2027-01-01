@@ -163,6 +163,7 @@ A site's robots.txt allowing a page isn't enough: its terms of use were read as 
 | Zoho (Zoho Recruit) | Read, from the RSS feed the site publishes for job boards and search engines. Any `*.zohorecruit.com/.in/.eu` site works the same way. |
 | D. E. Shaw India | Read. Its terms forbid scraping only where robots.txt disallows it, and the careers page is allowed. |
 | SAP | Not read. Its terms of use forbid bots, scrapers and automated extraction. |
+| Siemens' software site (`jobs.sw.siemens.com`, 1 January 2027) | Its list isn't read. robots.txt allows it, but section 6.2 of siemens.com's terms of use forbids text and data mining and automated scraping. Google finds its jobs. |
 | Nutanix | Not read. Its terms forbid any robot, spider or scraper without written permission. |
 | Apple, Flipkart, Meta | Not read. Their terms forbid robots, spiders, scrapers or automated collection. |
 | Walmart, Goldman Sachs, Uber (its job feed) | Not read. Their robots.txt disallows it. |
