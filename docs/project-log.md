@@ -21,7 +21,8 @@ Kush, with a PDF: "These are some of the companies which generally come on out c
 - **29 companies had been forgotten.** Their job board can't be found (PhonePe, Myntra, Atlassian, Urban Company…), so nothing was read, and since they counted as readable, they weren't looked for on Google either. They are now, in the order of what they paid on
   campus, and so is a company whose site opts out. Names with brackets had never matched what Google brought ("Info Edge (Naukri)"), and "Ola" would have matched "Coca Cola".
 - **A gap in the waiting rule.** Workday had refused, and a script that asked for robots.txt files by itself went on to 150 more of its sites: the client looked at the waits for every address but that one. It looks for all of them now. The app had never asked that way.
-- Beside it: "Dir, Engineering" is a director's job, and SmartRecruiters' "Hyderabad, , India" is "Hyderabad, India".
+- Beside it: "Dir, Engineering" is a director's job, and SmartRecruiters' "Hyderabad, , India" is "Hyderabad, India". And the animation test that "fails now and then on a busy computer" failed twice in a row, with the code from before, too: it clicked while the list
+  was still at opacity 0, and what can't be seen doesn't fade out. It waits for the list now.
 
 ## 1 Jan 2027, at night: two misread ranges
 
