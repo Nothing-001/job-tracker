@@ -217,8 +217,8 @@ _NOT_PAY_BEFORE = re.compile(r"insurance|cover(?:age)?|medical|bonus|relocation|
                              r"allowance|loan|funding|raised|revenue|valuation|turnover|budget|prize|award|grant|"
                              r"\b\dx (?:\w+ ){0,3}(?:pay|salary|ctc)", re.I)  # what a life insurance pays: "2x annual base pay"
 # And ones right before these: "a $250,000 equity grant", "$2,000 learning stipend". An intern's "₹15,000 monthly stipend" is pay.
-_A_BENEFIT = re.compile(r" ?(?:annual |yearly |one[- ]time )?(?:joining|sign(?:ing|[- ]?on)|retention|referral|relocation|equity|stock|"
-                        r"learning|training|development|wellness) (?:bonus|grant|award|stipend|budget|allowance|package)", re.I)
+_A_BENEFIT = re.compile(r" ?(?:annual |yearly |one[- ]time )?(?:training budget|(?:joining|sign(?:ing|[- ]?on)|retention|referral|relocation|"
+                        r"equity|stock|learning|development|wellness) (?:bonus|grant|award|stipend|budget|allowance|package))", re.I)
 # A job board that fills in what the employer left out: "Estimated annual compensation of ₹4–6 LPA based on AmbitionBox".
 _ANOTHER_SITES = re.compile(r"\bambition ?box|\bglassdoor|\blevels\.fyi", re.I)
 _NOT_PAY = re.compile(r"^\s*(?:crore|cr\b|million|mn\b|billion|bn\b|m\b|b\b|users|customers|employees|"
@@ -230,10 +230,10 @@ _PER = rf"\s*({_PER_MONTH}|{_PER_YEAR}|{_PER_HOUR})"
 _MONTHLY = re.compile(r"\bmonthly (?:\w+ )?(?:salary|pay|compensation|remuneration|stipend|package|ctc)\b[^.\n]{0,20}$", re.I)
 
 _LPA_RANGE = re.compile(rf"(?:{_CUR}\s*)?({_NUM})\s*(?:l|lpa|lakhs?|lacs?)?{_DASH}(?:{_CUR}\s*)?({_NUM})\s*"
-                        rf"(?:lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b(?P<per>\s*{_PER_MONTH})?", re.I)
+                        rf"(?:lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b(?P<per>(?!\s*monthly)\s*{_PER_MONTH})?", re.I)
 # A single lakh figure. A bare "L" only counts after a currency sign or before a period ("₹6.5L", "6.5 L/yr").
 _LPA_ONE = re.compile(rf"(?P<cur>{_CUR}\s*)?(?P<n>{_NUM})\s*(?P<unit>lpa|l\.p\.a\.?|lakhs?|lacs?|l)\b"
-                      rf"(?P<per>\s*(?:{_PER_YEAR}|{_PER_MONTH}))?", re.I)
+                      rf"(?P<per>(?!\s*monthly)\s*(?:{_PER_YEAR}|{_PER_MONTH}))?", re.I)  # "CTC 6 lakhs Monthly incentives"
 # "between 8 and 12 LPA" is a range: rewritten as "8 - 12 LPA" before reading.
 _BETWEEN = re.compile(rf"\bbetween\s+((?:{_CUR}\s*)?(?:{_AMOUNT})\s*(?:k|l|lpa|lakhs?|lacs?)?)\s+and\s+(?={_CUR}|\d)", re.I)
 # Two amounts of one kind with nothing between them are a range whose dash got lost on the way, and get it back: "5L7L a year",
@@ -255,13 +255,13 @@ _ANY_MONEY = re.compile(rf"(?:{_CUR}|\b(?:stipend|salary|ctc|compensation|packag
                         r"\d[\d,.]*\s*(?:k|l|lpa|l\.p\.a|lakhs?|lacs?|cr|crores?|inr|rupees|rs|usd|dollars)\b", re.I)
 
 # Places that ads name beside what they pay there: "US Pay Range", "if located in New York", "(applies to United States candidates
-# only)". Nearly all were found in 20,000 ads on 2 Jan 2027. "US Eastern Time" says when, not where.
+# only)". Nearly all were found in 20,000 ads on 2 Jan 2027. "US Eastern Time" says when, and "US dollars" what in.
 _ABROAD = re.compile(
-    r"\b(?:U\.S\.(?:A\.)?|USA?|U\.K\.|UK|EMEA|NYC|SF|DC|D\.C\.|(?i:United States|America|Canada|Canadian|Mexico|United Kingdom|London|"
+    r"\b(?:U\.S\.A\.|USA|(?:U\.S\.|US)(?! ?\$)|U\.K\.|UK|EMEA|NYC|SF|DC|D\.C\.|(?i:United States|America|Canada|Canadian|Mexico|United Kingdom|London|"
     r"Ireland|Germany|France|Spain|Portugal|Italy|Netherlands|Luxembourg|Greece|Poland|Europe|Singapore|Australia|"
     r"Ontario|British Columbia|Toronto|California|Colorado|Connecticut|Hawaii|Illinois|Maryland|Massachusetts|Minnesota|Nevada|"
     r"New Jersey|New York|Rhode Island|Texas|Vermont|Virginia|Washington|San Francisco|Bay Area|Silicon Valley|San Diego|"
-    r"Seattle|Denver|Chicago|Boston|Atlanta|Dallas))(?!\w)(?! (?i:(?:eastern |central |mountain |pacific )?(?:time|hours|shift)))")
+    r"Seattle|Denver|Chicago|Boston|Atlanta|Dallas))(?!\w)(?! (?i:(?:eastern |central |mountain |pacific )?(?:time|hours|shift|dollars?)))")
 _HERE = re.compile(r"\bIndian?\b")
 _SENTENCES = re.compile(r"(?<!\.[A-Z])[.!?;]\s+|\s[|•]\s")  # where one ends, but not behind "in the U.S."
 
@@ -372,7 +372,7 @@ class _PayReader:
         if another := re.search(rf"{_CUR}\s*\d", after, re.I):
             after = re.sub(r"[^,(]*:\s*$", "", after[:another.start()])  # "US: $20/hr, India: $8/hr": the second name isn't the first's
         above = self.text[:line].rstrip().rpartition("\n")[2].rstrip()
-        return f"{above if above.endswith(':') or not re.search(r'\w', before) else ''}\n{before} {after}"
+        return f"{above if above.endswith(':') or not re.search(r'\w', before) else ''}\n{before}{self.text[start:end]}{after}"
 
     def _of_the_company(self, m: re.Match) -> bool:
         return bool(_NOT_PAY.match(self.text[m.end():]))  # "$5 million in funding", "$2 billion valuation"
@@ -381,12 +381,16 @@ class _PayReader:
         """Over what time a figure is paid: what stands behind it, or before it ("monthly salary of ₹1.7 lakh"), else what's usual."""
         return _per(per) or ("month" if _MONTHLY.search(self.text[max(0, m.start() - 60): m.start()]) else usual)
 
+    def _lakhs_over(self, m: re.Match) -> str:
+        """The same for a figure in lakhs. LPA is a year's pay, whatever stands beside it: "Monthly stipend + PPO of 12 LPA"."""
+        return "year" if re.search(r"l\.?p\.?a", m[0], re.I) else self._period(m, m["per"], "year")
+
     def _ceiling(self, m: re.Match) -> bool:
         return bool(_UPTO.search(self.text[max(0, m.start() - 40): m.start()]))
 
     # -------------------------------------------------------------- one method per pattern
     def _lakh_range(self, m: re.Match) -> Pay | None:
-        return make_pay(float(m[1]) * LAKH, float(m[2]) * LAKH, "INR", self._period(m, m["per"], "year"), note=m[0])
+        return make_pay(float(m[1]) * LAKH, float(m[2]) * LAKH, "INR", self._lakhs_over(m), note=m[0])
 
     def _lakhs(self, m: re.Match) -> Pay | None:
         if any(a <= m.start() < b for a, b, _ in self.found):
@@ -397,7 +401,7 @@ class _PayReader:
         if not (unit.startswith(("lpa", "l.p.a")) or m["per"] or self._is_pay(m)):
             return None  # "5 lakh" on its own is too often an insurance cover or a bonus
         amount = float(m["n"]) * LAKH
-        return make_pay(amount, amount, "INR", self._period(m, m["per"], "year"), note=m[0], upto=self._ceiling(m))
+        return make_pay(amount, amount, "INR", self._lakhs_over(m), note=m[0], upto=self._ceiling(m))
 
     def _money(self, m: re.Match) -> Pay | None:
         sign, low, low_k, high, high_k, per = m.groups()

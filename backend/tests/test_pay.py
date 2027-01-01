@@ -80,6 +80,11 @@ L = 100_000  # one lakh
         ("Salary: ₹1L–₹1.5L a month", ("INR", 100_000, 150_000, "month")),
         ("Competitive monthly salary of ₹1.7 lakh (₹1,70,000)", ("INR", 170_000, 170_000, "month")),
         ("Monthly fees paid by us. Salary: ₹6 lakh", ("INR", 6 * L, 6 * L, "year")),
+        ("Monthly stipend + PPO of 12 LPA", ("INR", 12 * L, 12 * L, "year")),  # LPA is a year's pay, whatever stands beside it
+        ("Monthly salary: 3 - 4.5 LPA", ("INR", 3 * L, 4.5 * L, "year")),
+        ("CTC 6 LPA Monthly incentives", ("INR", 6 * L, 6 * L, "year")),
+        ("CTC 3-6 Lacs Monthly incentives", ("INR", 3 * L, 6 * L, "year")),
+        ("Salary: 6 lakhs\nMonthly incentives", ("INR", 6 * L, 6 * L, "year")),
         # pay stated after a benefit still counts; the benefit itself doesn't
         ("Joining bonus of 2 lakhs and CTC 18 LPA", ("INR", 18 * L, 18 * L, "year")),
         ("Package of 12 LPA plus ₹2,00,000 relocation", ("INR", 12 * L, 12 * L, "year")),
@@ -87,6 +92,7 @@ L = 100_000  # one lakh
         ("Salary Range: ₹12,00,000 to ₹18,00,000 plus 10% bonus", ("INR", 12 * L, 18 * L, "year")),
         ("Salary Range: $130,000 - $155,000 Equity in the form of options", ("USD", 130_000, 155_000, "year")),
         ("a 6-month intern (₹15,000/month disclosed stipend)", ("INR", 15_000, 15_000, "month")),
+        ("Trainees get a ₹15,000/month training stipend", ("INR", 15_000, 15_000, "month")),
         ("Pay Range: $21.00 - $34.00 hourly\nSign-On Bonus of up to $4,000", ("USD", 21, 34, "hour")),
         ("Salary Range $200,000—$247,000 USD\nOn-call pay: $50 per hour", ("USD", 200_000, 247_000, "year")),
         ("Salary range: $75,000 - $100,000 USD annually", ("USD", 75_000, 100_000, "year")),  # not "100,000 USD annually"
@@ -234,6 +240,9 @@ NEW_YORK = "London, New York, Singapore & Bangalore"
     ("New York", "The minimum base salary for this role is $150,000 if located in New York.", (150_000, 150_000, "USD", "year")),
     ("Manila, Philippines; New Delhi, India", "Salary: $1,100 - $1,900 per month", (1_100, 1_900, "USD", "month")),
     ("India", "US Eastern Time (7:30am - 4:30pm)\n$5 per Hour", (5, 5, "USD", "hour")),
+    ("Remote (India)", "Pay: US $1,500 per month", (1_500, 1_500, "USD", "month")),
+    ("Remote", "Pay in California $150,000 - $180,000 a year", None),
+    ("Remote (India)", "Salary: $3,000 per month, paid in US dollars", (3_000, 3_000, "USD", "month")),
     ("Remote (India)", "Candidates from India, the United States and Canada: $60-$120/hour", (60, 120, "USD", "hour")),
     ("Noida, India", "For our US clients. CTC 6 LPA, US shift", (6 * L, 6 * L, "INR", "year")),
     (None, "We have an office in San Francisco. Salary: $3,000 per month", (3_000, 3_000, "USD", "month")),

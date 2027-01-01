@@ -177,7 +177,7 @@ def test_pay_ranges_that_had_lost_their_dash_are_whole_again(empty):
     _run(empty, USER)
     _jobs(empty, *({"source": "serpapi", "description": description, "pay": json.dumps(pay)} for description, pay, _ in rows))
     _kept_pay(empty, k0=read, k1=read, k9=read)
-    assert migrate.run_migrations(empty) == ALL[ALL.index("0016"):]
+    _to(empty, "0016")
     with Session(empty) as db:
         assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
         assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [Pay(**pay) for pay in (whole, read, read)]  # k9: that job isn't stored
@@ -257,6 +257,7 @@ def test_pay_read_wrongly_from_a_text_is_read_again(empty):
         ("India", "Group Insurance for employees, their spouses and up to 2 Kids of INR\u00a0400,000 per annum", read("INR 400,000 per annum", 400_000, "INR"), None),
         *(("India", "Compensation: 10,051.00 per month", pay, pay) for pay in (read("Compensation: 10,051", 10_051, "INR", "month"),)),  # the same figure
         # from a salary field, from you, from another site, and an estimate
+        ("India", "a pay range of $8 to $65 per hour", None, read("$8 to $65 per hour", 65, period="hour", low=8)),  # was more than six times as much
         *(("New York, Bangalore", there, pay, pay) for pay in (read("$140K", 140_000), york | {"note": "Stated in the posting (salary range)"}, york | {"source": "you"},
                                                                york | {"source": "listing"}, york | {"source": "ai", "confidence": "low"}, None)),
     ]

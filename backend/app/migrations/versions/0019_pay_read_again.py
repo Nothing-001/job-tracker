@@ -2,8 +2,8 @@
 
 Until 2 January 2027 a job in New York and Bengaluru showed what it pays in New York, an equity grant or the sum of an insurance passed
 for the pay, "$6-to- $65 per hour" was $65, and "1.8 lakh per month" a year's pay. The reader knows better now (services/pay.py). The
-jobs stored before are read again here if the figure is from their text. One that states no pay after all gets an estimate from the next
-check. What a check kept of such a job for the estimates (stated_pay) follows.
+jobs stored before are read again here if the figure is from their text, or there's none or only an estimate. One that states no pay after
+all gets an estimate from the next check. What a check kept of such a job for the estimates (stated_pay) follows.
 
 Revision ID: 0019
 Revises: 0018
@@ -32,14 +32,15 @@ def upgrade() -> None:
     from app.services.pay import parse_pay
 
     db = op.get_bind()
-    for job in db.execute(sa.select(postings).where(postings.c.pay.is_not(None), postings.c.description.is_not(None))).all():
+    for job in db.execute(sa.select(postings).where(postings.c.description.is_not(None))).all():
         was = job.pay or {}
         figure = re.search('“(.+)”', was.get('note') or '', re.S)
-        if was.get('source') != 'posting' or not figure or figure[1] not in job.description.replace('\u00a0', ' '):
-            continue  # what you typed, an estimate, or from a salary field
+        read = was.get('source') == 'posting' and figure and figure[1] in job.description.replace('\u00a0', ' ')
+        if not read and was.get('source', 'ai') != 'ai':
+            continue  # what you typed, or from a salary field
         now = parse_pay(job.description, in_india=remote_open_to_india(job.location or ''))
-        if now and now.as_dict() | {'note': was['note']} == was:
-            continue  # the same figure
+        if (now and now.as_dict() | {'note': was.get('note')} == was) or not (now or read):
+            continue  # the same figure, or still none
         db.execute(postings.update().where(postings.c.id == job.id).values(pay=now and now.as_dict()))
         for row in db.execute(sa.select(kept).where(kept.c.user_id == job.user_id, kept.c.key == job.dedupe_key)).all():
             if row.pay == was and now and now.currency == 'INR':

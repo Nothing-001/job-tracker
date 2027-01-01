@@ -16,9 +16,10 @@ Kush: "Do the check", and then "Yes" to the two things it turned up (#115).
   currency alone doesn't decide: a job for Manila, New Delhi and Dhaka pays $1,100 to $1,900 a month, and that's right.
 - **Also read wrongly until now:** MoonPay's "$250,000 equity grant" and PairSoft's insurance for "INR 400,000" as the salary (PairSoft's job scored 10 for it), "$6-to- $65 per hour" as $65, "1.8 lakh per month" as 1.8 lakhs a year, and
   "$75,000 - $100,000 USD annually" as $100,000, because the longest reading won and not the first.
-- **Old reader against new, on all 20,301 texts:** 866 differ, each kind was read, and each is right now. One slip came out that way: a "Sign-On Bonus" in the next line had cost three jobs their hourly pay. Migration 0019 reads the stored pays again: 46 of 4,057 jobs differ, 10 of them have no stated pay any more, and
-  the 63 jobs that Discover opens with stay.
-- **Left:** a job blog's "(Expected)" behind an amount still counts as the posting's own word (four jobs). "Estimated" doesn't.
+- **Old reader against new, on all 20,301 texts:** 866 differ, each kind was read, and each is right now. One slip came out that way: a "Sign-On Bonus" in the next line had cost four jobs their hourly pay. Another one didn't, because no stored text has such words: "Monthly stipend + PPO of 12 LPA"
+  would have been 12 lakhs a month. A second look at the code found it. Migration 0019 reads the stored texts again: 58 of 4,057 jobs differ. 10 have no stated pay any more, 12 have one that had none, and the 63 jobs that Discover opens with stay.
+- **Left:** a job blog's "(Expected)" behind an amount still counts as the posting's own word (four jobs). "Estimated" doesn't. And what checks kept for the estimates can't be read again where the job itself isn't stored: Nextiva's Staff AI Engineer at 10 lakhs, of 28 December, is
+  probably the sum of an insurance, and counts for a year.
 
 ## 1 Jan 2027, in the evening: what a company still lists stays on the list
 
