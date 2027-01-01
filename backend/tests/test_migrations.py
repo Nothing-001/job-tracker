@@ -177,7 +177,7 @@ def test_pay_ranges_that_had_lost_their_dash_are_whole_again(empty):
     _run(empty, USER)
     _jobs(empty, *({"source": "serpapi", "description": description, "pay": json.dumps(pay)} for description, pay, _ in rows))
     _kept_pay(empty, k0=read, k1=read, k9=read)
-    assert migrate.run_migrations(empty) == ALL[ALL.index("0016"):]
+    _to(empty, "0016")
     with Session(empty) as db:
         assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
         assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [Pay(**pay) for pay in (whole, read, read)]  # k9: that job isn't stored
@@ -235,10 +235,43 @@ def test_pay_ranges_with_decimals_go_to_their_end(empty):
     _run(empty, USER)
     _jobs(empty, *({"source": "jsearch", "description": description, "pay": json.dumps(pay)} for description, pay, _ in rows))
     _kept_pay(empty, k0=cut, k1=cut, k9=cut)
-    assert migrate.run_migrations(empty) == ALL[ALL.index("0018"):]
+    _to(empty, "0018")
     with Session(empty) as db:
         assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
         assert list(db.scalars(select(StatedPay.pay).order_by(StatedPay.id))) == [Pay(**pay) for pay in (whole, cut, cut)]
+
+
+def test_pay_read_wrongly_from_a_text_is_read_again(empty):
+    def read(figure, top, currency="USD", period="year", low=None, **other):
+        return {"min": low or top, "max": top, "currency": currency, "period": period, "source": "posting", "confidence": "high",
+                "note": f"Stated in the posting: “{figure}”"} | other
+
+    there, here = "The base salary is $150,000 if located in New York.", "US: $20/hr + equity; India: USD 1,500/month"
+    york, lakhs = read("$150,000", 150_000), "Salary: ₹1.8 lakh per month"
+    rows = [  # the job's place, its text, the pay that was read, and what it should be now
+        ("New York, Bangalore", there, york, None), ("New York", there, york, york), (None, there, york, None),
+        ("REMOTE (US or India)", here, read("$20/hr", 20, period="hour"), read("USD 1,500/month", 1_500, period="month")),
+        ("Bengaluru", "20 employees a year, each earning a $250,000 equity grant", read("$250,000", 250_000), None),
+        ("India", "a pay range of $6-to- $65 per hour", read("$65 per hour", 65, period="hour"), read("$6-to- $65 per hour", 65, period="hour", low=6)),
+        ("India", lakhs, read("₹1.8 lakh", 180_000, "INR"), read("₹1.8 lakh per month", 180_000, "INR", "month")),
+        ("India", "Group Insurance for employees, their spouses and up to 2 Kids of INR\u00a0400,000 per annum", read("INR 400,000 per annum", 400_000, "INR"), None),
+        *(("India", "Compensation: 10,051.00 per month", pay, pay) for pay in (read("Compensation: 10,051", 10_051, "INR", "month"),)),  # the same figure
+        # from a salary field, from you, from another site, and an estimate
+        ("India", "a pay range of $8 to $65 per hour", None, read("$8 to $65 per hour", 65, period="hour", low=8)),  # was more than six times as much
+        *(("New York, Bangalore", there, pay, pay) for pay in (read("$140K", 140_000), york | {"note": "Stated in the posting (salary range)"}, york | {"source": "you"},
+                                                               york | {"source": "listing"}, york | {"source": "ai", "confidence": "low"}, None)),
+    ]
+    _to(empty, "0018")
+    _run(empty, USER)
+    _jobs(empty, *({"source": "greenhouse:acme", "location": place, "description": said, "pay": json.dumps(was)} for place, said, was, _ in rows))
+    _kept_pay(empty, k4=rows[8][2], k6=rows[6][2], k7=rows[7][2], k8=rows[8][2])
+    assert migrate.run_migrations(empty) == ALL[ALL.index("0019"):]
+    with Session(empty) as db:
+        assert list(db.scalars(select(JobPosting.pay).order_by(JobPosting.id))) == [pay and Pay(**pay) for *_, pay in rows]
+        assert list(db.scalars(select(StatedPay.key).order_by(StatedPay.key))) == ["k4", "k6", "k8"]  # k4 was kept from another listing
+        assert db.scalar(select(StatedPay.pay).where(StatedPay.key == "k6")) == Pay(**rows[6][3])
+        for place, said, _, pay in rows[:8]:  # and that's what a new job gets
+            assert pay_of(RawPosting("greenhouse:acme", "SDE", "Acme", location=place, description=said)) == (pay and Pay(**pay))
 
 
 def test_copying_a_table_during_an_upgrade_doesnt_cascade_deletes(tmp_path):

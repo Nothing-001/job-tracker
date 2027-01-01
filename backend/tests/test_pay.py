@@ -1,6 +1,7 @@
 """Pay ranges: read from what postings state, otherwise a labelled estimate."""
 
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -13,6 +14,7 @@ from app.services import sources as S
 from app.services.pay import Pay, comes_before, in_short, make_pay, parse_pay, rests_on, typed_pay
 from app.services.pay_estimates import RealFigures
 from app.services.postings import add_postings, pay_of
+from app.services.texts import put_in
 
 from .conftest import JobsAI, register
 from .test_discovery import RECENT, RECENT_MS, TERMS, _mock, _prefs, _refresh
@@ -72,10 +74,30 @@ L = 100_000  # one lakh
         ("Work Location: In person\n\nCompensation: 10,051.00 - 15,567.00 per month", ("INR", 10_051, 15_567, "month")),
         ("Salary: 50000.00 - 120000.00 per month", ("INR", 50_000, 120_000, "month")),  # read as 6 lakhs a year at most, it would score 10
         ("Stipend: 25,000. 10 seats", ("INR", 25_000, 25_000, "month")),
+        ("We offer a pay range of $8\u2011to\u2011$65 per hour", ("USD", 8, 65, "hour")),  # only the 65 was read until 2 Jan 2027
+        ("We offer a pay range of $6-to- $65 per hour", ("USD", 6, 65, "hour")),
+        ("Salary: ₹1.8 lakh per month (₹1.8 LPM)", ("INR", 180_000, 180_000, "month")),  # not 1.8 lakhs a year, which would score 10
+        ("Salary: ₹1L–₹1.5L a month", ("INR", 100_000, 150_000, "month")),
+        ("Competitive monthly salary of ₹1.7 lakh (₹1,70,000)", ("INR", 170_000, 170_000, "month")),
+        ("Monthly fees paid by us. Salary: ₹6 lakh", ("INR", 6 * L, 6 * L, "year")),
+        ("Monthly stipend + PPO of 12 LPA", ("INR", 12 * L, 12 * L, "year")),  # LPA is a year's pay, whatever stands beside it
+        ("Monthly salary: 3 - 4.5 LPA", ("INR", 3 * L, 4.5 * L, "year")),
+        ("CTC 6 LPA Monthly incentives", ("INR", 6 * L, 6 * L, "year")),
+        ("CTC 3-6 Lacs Monthly incentives", ("INR", 3 * L, 6 * L, "year")),
+        ("Salary: 6 lakhs\nMonthly incentives", ("INR", 6 * L, 6 * L, "year")),
         # pay stated after a benefit still counts; the benefit itself doesn't
         ("Joining bonus of 2 lakhs and CTC 18 LPA", ("INR", 18 * L, 18 * L, "year")),
         ("Package of 12 LPA plus ₹2,00,000 relocation", ("INR", 12 * L, 12 * L, "year")),
         ("CTC of 12 LPA. Stipend during training ₹30,000/month", ("INR", 12 * L, 12 * L, "year")),
+        ("Salary Range: ₹12,00,000 to ₹18,00,000 plus 10% bonus", ("INR", 12 * L, 18 * L, "year")),
+        ("Salary Range: $130,000 - $155,000 Equity in the form of options", ("USD", 130_000, 155_000, "year")),
+        ("a 6-month intern (₹15,000/month disclosed stipend)", ("INR", 15_000, 15_000, "month")),
+        ("Trainees get a ₹15,000/month training stipend", ("INR", 15_000, 15_000, "month")),
+        ("Pay Range: $21.00 - $34.00 hourly\nSign-On Bonus of up to $4,000", ("USD", 21, 34, "hour")),
+        ("Salary Range $200,000—$247,000 USD\nOn-call pay: $50 per hour", ("USD", 200_000, 247_000, "year")),
+        ("Salary range: $75,000 - $100,000 USD annually", ("USD", 75_000, 100_000, "year")),  # not "100,000 USD annually"
+        ("Salary range: $12,000 - $15,000 USD per month", ("USD", 12_000, 15_000, "month")),
+        ("Salary: 100k-150k USD", ("USD", 100_000, 150_000, "year")),  # "100k-150k" alone would be rupees
     ],
 )
 def test_reads_stated_pay(text, expected):
@@ -91,6 +113,11 @@ def test_reads_stated_pay(text, expected):
         "We need 2-4 years of experience and 5+ years of growth",
         "Health insurance cover of 5 lakhs for your family",
         "₹3,00,000 joining bonus",
+        "Salary reviews twice a year, and a ₹2 lakh joining bonus",
+        "20 employees a year, each earning a $250,000 equity grant",  # shown as the salary of four jobs until 2 Jan 2027
+        "$500 wellness stipend\nGrowth: $2,000 learning stipend",
+        "Company Paid Group Mediclaim Insurance for employees, spouse and up to 2 Kids of INR 400,000 per annum",
+        "Accident & Life: 2x Annual Base Pay (minimum INR 10L, maximum INR 50L)",
         "Our database of 10,000 customers",
         "Raised $50M in funding",
         "a ₹10,000 crore company",
@@ -115,6 +142,7 @@ def test_ranges_are_sanity_checked():
     assert make_pay(24 * L, 18 * L, "INR", "year").min == 18 * L  # reversed bounds are swapped
     assert make_pay(5000, 5000, "INR", "year") is None  # ₹5,000 a year is a parsing accident
     assert make_pay(3 * L, 40 * L, "INR", "year") is None  # 13x spread: not a real range
+    assert make_pay(3 * L, 30 * L, "INR", "year") is None and make_pay(6, 65, "USD", "hour").min == 6  # an hour's pay can differ more
     assert make_pay(10, 20, "INR", "fortnight") is None  # unknown period
     assert make_pay(None, None, "INR", "year") is None
 
@@ -126,6 +154,7 @@ def test_ranges_are_sanity_checked():
     ("up to 25 lakhs", (None, 25 * L, "INR", "year")),
     ("6.5L", (6.5 * L, 6.5 * L, "INR", "year")),
     ("40k a month", (40_000, 40_000, "INR", "month")),  # no currency: rupees
+    ("1.5 lakh a month", (1.5 * L, 1.5 * L, "INR", "month")),
     ("40,000 - 50,000 per month", (40_000, 50_000, "INR", "month")),
     ("1200000", (12 * L, 12 * L, "INR", "year")),
     ("$120-150k", (120_000, 150_000, "USD", "year")),
@@ -185,6 +214,60 @@ LEADS, SURE, THEIRS = "https://www.jobleads.com/in/job/1", ("posting", "high", "
 def test_what_a_job_site_fills_in_isnt_what_the_posting_states(raw, says):
     pay = pay_of(S.RawPosting(title="Engineer", company="Acme", **raw))
     assert (pay and (pay.source, pay.confidence, pay.note)) == says
+
+
+NEW_YORK = "London, New York, Singapore & Bangalore"
+
+
+@pytest.mark.parametrize(("place", "text", "says"), [
+    # From real ads for jobs in India and elsewhere, or anywhere: what they pay abroad isn't what you'd get.
+    (NEW_YORK, "The minimum base salary for this role is $150,000 if located in New York.", None),
+    ("London, Montreal & Bangalore", "The minimum base salary for this role is $100,000 if located in New York.", None),
+    ("Westford, Massachusetts; Bengaluru, India", "– United States of America: Annual Salary USD 108,500 - 205,500 in Massachusetts", None),
+    ("Spring, Texas; Bengaluru, India", "The pay range for this role is $147,050 to $230,850 USD annually (applies to United States of America candidates only)", None),
+    ("RTP, North Carolina, US; New Delhi, India", "The starting salary range posted for this position is $117,400.00 to $172,500.00 and reflects the "
+     "projected salary range for new hires in this position in U.S. and/or Canada locations.", None),
+    ("Remote, Canada; Remote, India", "United States Salary Range\n\n$115,200—$194,400 USD\n\nHow GitLab Supports Full-Time Employees", None),
+    ("Pune, India; Remote - United States", "The current pay scale for this role is $156,000 to $210,000 annually for U.S.-based hires only. Elsewhere it varies.", None),
+    ("Remote", "US (SF Bay Area, DC Metro, NYC, Seattle) Pay Range\n$185,200—$277,800 USD\nThe other locations\n$140,000—$210,000 USD", None),
+    ("Remote", "For candidates located in California:\nThe base salary for this position is $100,000-$200,000 annually.", None),
+    ("REMOTE (US or India)", "US: $20/hr + equity; India: USD 1,500/month", (1_500, 1_500, "USD", "month")),
+    ("REMOTE (US or India)", "US: $20/hr, India: $8/hr", (8, 8, "USD", "hour")),
+    ("REMOTE (US or India)", "Pay: $20/hr (US), $8/hr (India)", (8, 8, "USD", "hour")),
+    ("Remote", "In the U.S. the base salary for this role is $150,000.", None),
+    (NEW_YORK, "Base salary in New York: $150,000. In Bangalore: ₹30-40 LPA", (30 * L, 40 * L, "INR", "year")),
+    # It is where the job is only there, and where the ad doesn't say whose pay it is. A time zone isn't a place, and rupees are paid here.
+    ("New York", "The minimum base salary for this role is $150,000 if located in New York.", (150_000, 150_000, "USD", "year")),
+    ("Manila, Philippines; New Delhi, India", "Salary: $1,100 - $1,900 per month", (1_100, 1_900, "USD", "month")),
+    ("India", "US Eastern Time (7:30am - 4:30pm)\n$5 per Hour", (5, 5, "USD", "hour")),
+    ("Remote (India)", "Pay: US $1,500 per month", (1_500, 1_500, "USD", "month")),
+    ("Remote", "Pay in California $150,000 - $180,000 a year", None),
+    ("Remote (India)", "Salary: $3,000 per month, paid in US dollars", (3_000, 3_000, "USD", "month")),
+    ("Remote (India)", "Candidates from India, the United States and Canada: $60-$120/hour", (60, 120, "USD", "hour")),
+    ("Noida, India", "For our US clients. CTC 6 LPA, US shift", (6 * L, 6 * L, "INR", "year")),
+    (None, "We have an office in San Francisco. Salary: $3,000 per month", (3_000, 3_000, "USD", "month")),
+    ("Remote (India)", "Our offices are in London and San Francisco\nSalary: $3,000 per month", (3_000, 3_000, "USD", "month")),
+])
+def test_what_a_job_pays_abroad_isnt_what_it_pays_here(place, text, says):
+    pay = pay_of(S.RawPosting("greenhouse:acme", "Engineer", "Acme", location=place, url="https://boards.greenhouse.io/acme/jobs/1", description=text))
+    assert (pay and (pay.min, pay.max, pay.currency, pay.period)) == says
+
+
+def test_a_list_read_for_india_says_where_a_job_can_be():
+    """Workday's list names one of a job's places, which needn't be the one in India that it was found by."""
+    ad = S.RawPosting("workday:acme.wd1/x", "Engineer", "Acme", location="Dallas, Texas", description="The salary is $150,000 if located in New York.")
+    assert pay_of(ad).max == 150_000 and pay_of(replace(ad, india_checked=True)) is None
+
+
+def test_a_text_that_comes_later_is_read_for_the_jobs_own_place(client, db):
+    """A site's page about a job can leave out where it is (texts.put_in): the stored job knows."""
+    register(client)
+    jobs = [JobPosting(user_id=db.scalar(select(User.id)), source="workday:acme.wd1/x", dedupe_key=place, title="Engineer", company="Acme", location=place)
+            for place in ("New York; Bengaluru, India", "New York")]
+    db.add_all(jobs)
+    for job in jobs:
+        assert put_in(job, {"description": "The base salary is $150,000 if located in New York."})
+    assert [job.pay and job.pay.max for job in jobs] == [None, 150_000]
 
 
 @pytest.mark.parametrize(("new", "takes_the_place_of"), [

@@ -204,7 +204,10 @@ Employers from the placement list of Kush's campus, 2019 to 2023. Read with the 
 | Headout, Bloomreach, Celigo, Teikametrics | Ashby, Greenhouse | 5, 1, 1, 1 |
 | Postman, Junglee Games | Workday (`postman.wd108/careers`, `flutterbe.wd3/Junglee_Games`) | 16, 1 |
 | Comcast | Workday (`comcast.wd115/Comcast_Careers`) | 22, at the check of 1 January, 12:51 |
-| Citi, Wells Fargo, Vanguard, Northern Trust, Synchrony, FICO, Q2, F5, Blue Yonder, Amadeus, NCR Voyix, KLA, GE Vernova, Itron, Mavenir | Workday | Not read yet: its servers answered with bot checks that night, and again at that check. The names are from the companies' own job links in search results. |
+| GE Vernova, Vanguard, KLA, Blue Yonder, F5, NCR Voyix | Workday | over 150, 84, 64, 52, 43, 42, at the check of 2 January, 00:37: until then its servers answered with bot checks |
+| Northern Trust, Wells Fargo, Q2, Mavenir, Itron, FICO | Workday | 25, 23, 20, 15, 8, 7, at the same check |
+| Amadeus | Workday (`amadeus.wd502/jobs`, where its careers page leads; the address from a search result answered with an error) | 6, on 2 January |
+| Citi, Synchrony | Workday | Not read: their robots.txt keeps tools off their careers sites |
 
 Not read: Intuit and Biz2X (their terms forbid automated reading), Palo Alto Networks (its terms don't clearly allow it), EY and Genpact (HTTP 403, not on the list), Barco, Axtria and PayU (SuccessFactors), GoKwik (Keka), CleverTap (Kula, whose terms forbid robots), and Addverb, GreyOrange, INDmoney, JustCall, MathWorks,
 OfBusiness, OYO, slice, SLB, Times Internet and udaan (lists that a script fills in, or no list that could be found).

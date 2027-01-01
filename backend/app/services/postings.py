@@ -24,7 +24,7 @@ from ..user_settings import Preferences, get_user_settings, preferences_of
 from . import pay_estimates, same
 from . import sources as S
 from .filters import ENGINEERING_TITLE, company_source, filter_reason, last_day, listed_on, origin_of
-from .fit import is_internship, non_tech, stated_years
+from .fit import is_internship, non_tech, remote_open_to_india, stated_years
 from .matching import ai_rerank_one, display_score, forget_review, keyword_scores, resume_text_for
 from .pay import Pay, bears_out, comes_before, gives_way, parse_pay, said_by
 from .ranking import score as rank
@@ -219,15 +219,16 @@ def save_sightings(db: Session, ix: PostingIndex) -> None:
 
 
 # ------------------------------------------------------------------ storing
-def pay_of(raw: RawPosting) -> Pay | None:
+def pay_of(raw: RawPosting, place: str | None = None) -> Pay | None:
     """What a posting says it pays: in the company's own salary field, or in its text. A site that only lists the job fills the field in
-    itself, and that's only its word unless the text bears it out. A prediction comes last."""
+    itself, and that's only its word unless the text bears it out. A prediction comes last. `place` is the job's when `raw` has none."""
     site = listed_on(raw)
+    if raw.pay and raw.pay.source == "posting" and not site:
+        return raw.pay  # its text is only worked out when it's needed
+    said = parse_pay(raw.description, in_india=raw.india_checked or remote_open_to_india(raw.location or place or ""))
     if raw.pay is None or raw.pay.source != "posting":
-        return parse_pay(raw.description) or raw.pay
-    if not site or bears_out(text := parse_pay(raw.description), raw.pay):
-        return raw.pay
-    return text or said_by(raw.pay, site)
+        return said or raw.pay
+    return raw.pay if bears_out(said, raw.pay) else said or said_by(raw.pay, site)
 
 
 def store(db: Session, user: User, raw: RawPosting, key: str, ix: PostingIndex | None = None) -> JobPosting:
@@ -348,7 +349,7 @@ def fill_in(jp: JobPosting, raw: RawPosting) -> bool:
         jp.description = (raw.description or "")[:20000]
     if raw.location and (jp.location or "India") == "India":
         jp.location = raw.location.strip()[:200]
-    pay = pay_of(raw)
+    pay = pay_of(raw, jp.location)
     if pay and comes_before(pay, jp.pay):
         jp.pay = pay
     return described
