@@ -4,7 +4,7 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models import JobPosting, User, utcnow
 from app.services import notify
@@ -105,11 +105,15 @@ def test_where_the_pay_slider_starts_is_yours_and_what_it_leaves_out_is_counted_
         job.pay = Pay(100_000 * most, 100_000 * most, "INR", "year", source, "high" if source == "posting" else "low")
     db.commit()
 
+    def named():
+        """What a notification would name, had you never been told of any."""
+        db.execute(update(JobPosting).values(matched_at=None))
+        return [p.id for p, _ in notify.note_matches(db, db.scalar(select(User)))]
+
     def opens_with():
         page = _page(client, me, min_score="yours", min_pay="yours", limit=500)
         numbers = [client.get(f"/api/overview/{name}", headers=me).json()[number] for name, number in {"sidebar": "jobs", "board": "matches"}.items()]
-        named = notify.strong_new_matches(db, db.scalar(select(User)), [j.id for j in jobs])
-        assert numbers == [page["total"]] * 2 == [len(page["items"])] * 2 and [p.id for p, _ in named] == [p["id"] for p in page["items"] if p["id"] in {j.id for j in jobs}]
+        assert numbers == [page["total"]] * 2 == [len(page["items"])] * 2 and named() == [p["id"] for p in page["items"]]
         return page["total"], page["pays_less"], client.get("/api/overview/discover", headers=me).json()["min_pay"]
 
     _prefs(client, me, locations=["India"], level="fresher", min_score=50, least_pay=0)
@@ -123,8 +127,7 @@ def test_where_the_pay_slider_starts_is_yours_and_what_it_leaves_out_is_counted_
     assert opens_with() == (every - 2, 1, 9)  # the one that states less than you'd accept is below your minimum score by now
     jobs[0].gone = 1  # its own site says so, once: it stays on the list until that's sure, but nobody is told about it
     db.commit()
-    assert [p.id for p, _ in notify.strong_new_matches(db, db.scalar(select(User)), [j.id for j in jobs])] == []
-    assert _page(client, me, min_score="yours", min_pay="yours")["total"] == every - 2
+    assert _page(client, me, min_score="yours", min_pay="yours")["total"] == every - 2 == len(named()) + 1 and jobs[0].id not in named()
 
 
 def test_the_pay_slider_starts_where_the_slider_can_stand(client, me):

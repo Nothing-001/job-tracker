@@ -32,6 +32,7 @@ which, unlike Dismiss, says nothing about whether you'd like it.
 """
 
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
@@ -220,6 +221,7 @@ class _Ask:
 @dataclass
 class _Listed:
     keys: dict[str, set[str]] = field(default_factory=dict)  # source → the links it listed, and the key of what has none
+    numbers: dict[str, set[str]] = field(default_factory=dict)  # source that lists every opening → what it calls each
     counts: Counter[str] = field(default_factory=Counter)
     whole: dict[str, bool] = field(default_factory=dict)  # source → whether that was its complete listing
     attempted: set[str] = field(default_factory=set)
@@ -228,12 +230,19 @@ class _Listed:
     suspect: list[str] = field(default_factory=list)  # sources that listed under half as many jobs as last time
 
     def has(self, p: JobPosting, src: str, url: str | None) -> bool:
-        """By its link: another opening of the company can have the same title and place."""
-        return (url_key(url) or p.dedupe_key) in self.keys.get(src, set())
+        """By its link: another opening of the company can have the same title and place. A link found elsewhere can have another form than the
+        list's, but the job's number is in it."""
+        return (url_key(url) or p.dedupe_key) in self.keys.get(src, set()) or not _words(url).isdisjoint(self.numbers.get(src, set()))
 
     def shows_missing(self, src: str) -> bool:
         """Whether a job this source didn't list is missing from it: a complete listing, of a believable size."""
         return self.whole.get(src, False) and src not in self.suspect
+
+
+def _words(url: str | None) -> set[str]:
+    """What stands between the signs of a link, with its hyphens (an id can have them) and without."""
+    whole = re.findall(r"[a-z0-9-]+", (url or "").lower())
+    return {word for part in whole for word in (part, *part.split("-"))}
 
 
 def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
@@ -244,6 +253,8 @@ def _read_listings(results: Results, previous: dict[str, int]) -> _Listed:
             out.keys.setdefault(raw.source, set()).add(url_key(raw.url) or dedupe_key(raw.company, raw.title, raw.location, None))
             out.counts[raw.source] += 1
             out.whole[raw.source] = out.whole.get(raw.source, True) and complete
+            if raw.external_id and kind_of(raw.source) in LISTED_AND_LOOKUP + LISTED_ONLY:
+                out.numbers.setdefault(raw.source, set()).add(str(raw.external_id).lower())
             if raw.url and kind_of(raw.source) in COMPANY_SITES:
                 out.by_company.setdefault(norm_company(raw.company), []).append(raw)
                 if res.ok and kind_of(raw.source) in SEARCHABLE:

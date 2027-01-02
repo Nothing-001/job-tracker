@@ -3,6 +3,22 @@
 What was done and found, by date. It isn't loaded into Claude Code's sessions: `CLAUDE.md` points here. The rules for
 changing the app are in `CLAUDE.md` and `.claude/rules/`.
 
+## 2 Jan 2027, in the evening: the phone named one match of five, and that one was closed
+
+Claude Code found two faults behind it and asked, and Kush said "Yes" (#116).
+
+- **At noon.** The check of 12:48 put five jobs on the list that Discover opens with. The phone named one, "Associate Software Engineer Jobs at Qualcomm" (73), and Qualcomm had already closed it. The other four, with Graviton's Quantitative Analyst (83) first, had been found the night
+  before and got their AI review only now. 580 more jobs waited for theirs, at 40 a check.
+- **A notification named what the check had found.** Now it names what the check has put on that list, each job once. `matched_at` (migration 0020) notes when a job was first there. What's there when the check begins is noted without a word, so a change of settings is no news.
+- **Tried on copies:** for the two checks of that day it gives five jobs at night, as the old rule does, and four at noon instead of one. From 27 December to 2 January 48 jobs came onto the list, by the settings of that day. None of them had been there before, left and come back, but the copies cover six days only, and a site that refuses
+  the app takes its jobs off the list after ten. Two were another listing of a job that was there already.
+- **Why nobody knew that Qualcomm's job was closed.** When a job blog leads to the company, a check asks the company at once (#88). This link goes on behind the job's number, `/careers/job/446706882405-2026-campus-hire-associate-engineer…`, and the app looked for the number at the end. It found none, asked nobody, and took the job for open.
+- **Four of 4,109 stored links** were like that. Two on SmartRecruiters have words behind the number as well, and got no clear answer at any check. Tower Research's is Greenhouse's form in a page of the company's (`/embed/job_app?token=…`), and the app had closed that job after four checks without an answer: the company's list has another link for it, if it has the job
+  at all. All four got a clear answer that evening: Qualcomm's and Tower Research's are gone, and the other two, which score 16 and 5, are open.
+- **On a list of every opening the job's number in a link counts now, too.** Workable's list says `/j/CODE` and the address bar `/acme/j/CODE/`. A job that a blog had led to there would have been closed after three checks, without a question. None has been so far. Tried on the 1,228 stored jobs of such companies, with the open ones among them for a list: the number puts
+  no job on it that its link doesn't.
+- **Left:** when an automatic check fails, or the app is stopped in the middle of one, the jobs it had put on the list by then aren't named later.
+
 ## 2 Jan 2027, early in the morning: whose pay is it?
 
 Kush: "Do the check", and then "Yes" to the two things it turned up (#115).

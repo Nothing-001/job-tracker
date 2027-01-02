@@ -31,7 +31,7 @@ from .services.background import Busy
 from .services.discovery import run_discovery
 from .services.email_sync import sync_account
 from .services.fetching import has_sources
-from .services.notify import notify_new_matches, send_to_user
+from .services.notify import note_matches, notify_new_matches, send_to_user
 from .user_settings import get_user_settings, preferences_of, zone_of
 
 log = logging.getLogger("uvicorn.error")
@@ -92,6 +92,7 @@ def _check_jobs(db: Session, llm: LLM) -> int:
 def _check_for(db: Session, user: User, llm: LLM) -> bool:
     """One account's job check, with what it means for its alerts and its phone. False when it didn't run."""
     try:
+        note_matches(db, user)  # what's on your list by now is no news: you've changed your settings, or run a check yourself
         result = run_discovery(db, user, use_ai(db, user, llm))
     except Busy:
         return False  # a check you started is already running
@@ -107,7 +108,7 @@ def _check_for(db: Session, user: User, llm: LLM) -> bool:
     elif result.fetched:
         alerts.resolve(db, user, "discovery")
     try:
-        notify_new_matches(db, user, result.new_ids)  # your phone hears about strong matches right away
+        notify_new_matches(db, user)  # your phone hears about strong matches right away
     except Exception:
         log.exception("Notifying about new matches failed for user %s", user.id)
         db.rollback()

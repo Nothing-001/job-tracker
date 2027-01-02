@@ -47,7 +47,7 @@ def _has(r: httpx.Response, field: str) -> bool | None:
 
 def _greenhouse(board: str, url: str, external_id: str | None) -> bool | None:
     jid = external_id if (external_id or "").isdigit() else None
-    if not jid and (m := re.search(r"(?:/jobs/|[?&]gh_jid=)(\d+)", url)):
+    if not jid and (m := re.search(r"(?:/jobs/|[?&]gh_jid=|/embed/job_app\?(?:.*&)?token=)(\d+)", url)):
         jid = m.group(1)
     if not jid:
         return None
@@ -126,7 +126,7 @@ def workday_path(site: WorkdaySite, url: str) -> str | None:
     """A job's path on its site, as the site's API takes it."""
     parts, base = urlsplit(url), urlsplit(site.careers_url).path
     path = re.sub(r"^/[a-z]{2}-[A-Z]{2}(?=/)", "", parts.path)  # a link copied from a browser may carry /en-US
-    return path[len(base):] if parts.hostname == site.host and path.startswith(base + "/job/") else None
+    return path[len(base):].rstrip("/") if parts.hostname == site.host and path.startswith(base + "/job/") else None
 
 
 def _workday(key: str, url: str, _external_id: str | None) -> bool | None:
@@ -161,8 +161,11 @@ def _oracle(key: str, url: str, _external_id: str | None) -> bool | None:
     return None if items is None else bool(items)
 
 
+_WORDS_AFTER = r"(?:-[^/]*)?"  # a link found elsewhere can go on behind the job's number: .../job/446706882405-2026-campus-hire
+
+
 def eightfold_job(url: str) -> str | None:
-    m = re.search(r"/(\d{6,})/?$", urlsplit(url).path)
+    m = re.search(rf"/(\d{{6,}}){_WORDS_AFTER}/?$", urlsplit(url).path)
     return m.group(1) if m else None
 
 
@@ -184,6 +187,8 @@ def _eightfold(domain: str, url: str, _external_id: str | None) -> bool | None:
 
 def smartrecruiters_posting(company: str, url: str, external_id: str | None) -> str | None:
     pid = external_id or urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    if (m := re.fullmatch(rf"(\d{{6,}}){_WORDS_AFTER}", pid)) and not _UUID.fullmatch(pid):
+        pid = m.group(1)
     known = re.fullmatch(r"[\w-]{1,60}", pid)
     return f"https://api.smartrecruiters.com/v1/companies/{company}/postings/{pid}" if known else None
 

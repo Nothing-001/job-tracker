@@ -1,11 +1,11 @@
-"""Notifications to your devices: new strong matches found by a scheduled check, and a test from Settings."""
+"""Notifications to your devices: the jobs that a scheduled check put on your list, and a test from Settings."""
 
 from __future__ import annotations
 
 import json
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..clock import utcnow
@@ -19,9 +19,17 @@ LISTED = 3  # matches named in one notification
 TITLE = 60  # and so many letters of a title: some go on for 100
 
 
-def strong_new_matches(db: Session, user: User, ids: list[int]) -> list[tuple[JobPosting, float]]:
-    """Of these postings, the ones that Discover opens with, best first. Not one that its own site already says is gone."""
-    return [(p, s) for p, s in listing.matches(db, user, preferences_of(db, user)) if p.id in ids and not p.gone] if ids else []
+def note_matches(db: Session, user: User) -> list[listing.Row]:
+    """Note which jobs are on the list that Discover opens with by now. Returns the ones that never were before, best first, so that you're
+    told about a job once, whichever of its listings is its card (same.py). One that its own site says is gone isn't noted yet: should it
+    turn out to be there, that's news."""
+    rows = [(p, score) for p, score in listing.matches(db, user, preferences_of(db, user)) if not p.gone]
+    ids = [p.id for p, _ in rows]
+    of_them = or_(JobPosting.id.in_(ids), JobPosting.same_as.in_(ids))
+    known = set(db.scalars(select(func.coalesce(JobPosting.same_as, JobPosting.id)).where(of_them, JobPosting.matched_at.is_not(None))))
+    db.execute(update(JobPosting).where(of_them, JobPosting.matched_at.is_(None)).values(matched_at=utcnow()))
+    db.commit()
+    return [(p, score) for p, score in rows if p.id not in known]
 
 
 def _line(p: JobPosting, score: float) -> str:
@@ -31,7 +39,7 @@ def _line(p: JobPosting, score: float) -> str:
     return f"{in_short(p.pay) if p.pay else 'Pay not stated'} · {p.company} — {title} ({round(score)})"
 
 
-def matches_message(matches: list[tuple[JobPosting, float]]) -> dict:
+def matches_message(matches: list[listing.Row]) -> dict:
     n = len(matches)
     lines = [_line(p, s) for p, s in matches[:LISTED]]
     if n > LISTED:
@@ -63,13 +71,13 @@ def send_to_user(db: Session, user: User, message: dict, *, topic: str | None = 
     return {"sent": sent, "failed": len(errors), "errors": errors}
 
 
-def notify_new_matches(db: Session, user: User, ids: list[int]) -> int:
-    """After a scheduled check: one notification naming the new strong matches, if any and if a device wants them."""
+def notify_new_matches(db: Session, user: User) -> int:
+    """After a scheduled check: one notification naming the matches that are new since it began, if any and if a device wants them."""
     if not db.scalar(select(PushSubscription.id).where(PushSubscription.user_id == user.id).limit(1)):
         return 0
     if not preferences_of(db, user).notify_matches:
         return 0
-    matches = strong_new_matches(db, user, ids)
+    matches = note_matches(db, user)
     if not matches:
         return 0
     result = send_to_user(db, user, matches_message(matches), topic="matches")

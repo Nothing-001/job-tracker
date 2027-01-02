@@ -232,7 +232,7 @@ def test_a_job_that_is_gone_costs_no_review_and_tells_nobody(db, me, stored, web
     gone, other = db.scalars(select(JobPosting).order_by(JobPosting.id))
     assert (gone.gone, gone.closed_at, gone.twin_url) == (1, None, OWN) and result.added == 2
     assert {i for _, ids in ai.asked for i in ids} == {other.id}
-    assert [p.id for p, _ in notify.strong_new_matches(db, me, result.new_ids)] == [other.id]
+    assert [p.id for p, _ in notify.note_matches(db, me)] == [other.id]
     gone.checked_at -= timedelta(days=1)
     db.commit()
     check()
@@ -242,11 +242,22 @@ def test_a_job_that_is_gone_costs_no_review_and_tells_nobody(db, me, stored, web
 def test_a_listing_made_from_a_template_costs_no_review_and_its_page_isnt_read(db, me, web, check):
     calls, ai = web({}), JobsAI()
     text = " ".join(f"word{i}" for i in range(120))
-    result = check(*(RawPosting("serpapi", "Software Engineer (Freshers)", company, "Noida", url=f"{BLOG}{company}", description=f"{company}: {text}")
-                     for company in ("PhonePe", "Testbook", "GirnarSoft")), llm=ai)
+    check(*(RawPosting("serpapi", "Software Engineer (Freshers)", company, "Noida", url=f"{BLOG}{company}", description=f"{company}: {text}")
+            for company in ("PhonePe", "Testbook", "GirnarSoft")), llm=ai)
     made = db.scalars(select(JobPosting)).all()
     assert {p.same_text for p in made} == {3} and not any(originals.can_look(p) for p in made)
-    assert calls == ai.asked == [] and notify.strong_new_matches(db, me, result.new_ids) == []
+    assert calls == ai.asked == [] and notify.note_matches(db, me) == []
+
+
+def test_a_company_link_with_words_after_its_number_says_that_the_job_is_gone(db, me, web, check):
+    """The first match that Kush's phone named on 2 Jan 2027: Qualcomm had closed it, and nobody had asked."""
+    own = "https://acme.eightfold.ai/careers/job/446706882405-2026-campus-hire-associate-engineer-sw-noida-india?domain=acme.com"
+    web({BLOG: LISTING.replace(f"{OWN}?utm_source=blog", own)})
+    ai = JobsAI()
+    check(_google(BLOG), llm=ai)
+    p = db.scalar(select(JobPosting))
+    assert (p.twin_source, p.twin_url, p.gone) == ("eightfold:acme.com", own, 1)
+    assert ai.asked == [] and notify.note_matches(db, me) == []
 
 
 def test_two_listings_that_lead_to_one_posting_are_one_new_job(db, stored, web, check):
