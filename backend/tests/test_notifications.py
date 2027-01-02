@@ -1,17 +1,24 @@
 import json
 import struct
+from datetime import timedelta
 
 import jwt
+import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app import scheduler
-from app.models import JobPosting, PushSubscription, User
-from app.services import notify, webpush
+from app.llm import get_llm
+from app.models import JobPosting, PushSubscription, User, utcnow
+from app.services import discovery, notify, webpush
 from app.services.discovery import DiscoveryResult
+from app.services.fetching import SourceResult
 from app.services.pay import make_pay
+from app.services.sources import RawPosting
 
+from .conftest import JobsAI
+from .test_discovery import _prefs
 from .test_efficiency import _me, _posting
 
 
@@ -156,12 +163,12 @@ def test_a_scheduled_check_names_its_new_strong_matches(client, db, monkeypatch)
     sent = []
     monkeypatch.setattr(webpush, "send", lambda *a, **kw: sent.append((json.loads(a[3]), kw)) or webpush.Sent(True, 201))
     user = db.get(User, me)
-    assert notify.notify_new_matches(db, user, [p.id for p in [*strong, weak, senior]]) == 1
+    assert notify.notify_new_matches(db, user) == 1
     message, kw = sent[0]
     assert message["title"] == "2 new strong matches" and message["url"] == "/discover" and kw["topic"] == "matches"
     assert message["body"].splitlines() == ["₹12–18 LPA · Acme — Software Engineer, Payments (82)", "Pay not stated · Acme — Software Engineer, Search (64)"]
-    sent.clear()
-    assert notify.notify_new_matches(db, user, [weak.id]) == 0 and sent == []  # nothing strong: no notification
+    assert notify.notify_new_matches(db, user) == 0 and len(sent) == 1  # nothing else is strong, and each is named once: no notification
+    assert (weak.matched_at, senior.matched_at) == (None, None)
 
 
 def test_many_matches_are_summed_up():
@@ -185,7 +192,103 @@ def test_the_scheduler_notifies_after_its_own_checks(client, h, session_factory,
     uid = db.query(User).one().id
     client.put("/api/settings/preferences", json={"career_sites": ["greenhouse:acme"]}, headers=h)
     told = []
-    monkeypatch.setattr(scheduler, "run_discovery", lambda db, user, llm: DiscoveryResult(3, 2, 0, [], new_ids=[7, 8]))
-    monkeypatch.setattr(scheduler, "notify_new_matches", lambda db, user, ids: told.append((user.id, ids)))
+    monkeypatch.setattr(scheduler, "run_discovery", lambda db, user, llm: DiscoveryResult(3, 2, 0, []))
+    monkeypatch.setattr(scheduler, "notify_new_matches", lambda db, user: told.append(user.id))
     scheduler.run_due_jobs()
-    assert told == [(uid, [7, 8])]
+    assert told == [uid]
+
+
+# ------------------------------------------------------------------ which jobs it names: each once, when it first gets onto your list
+GH, FIT = "greenhouse:acme", "Python, SQL. 0-1 years of experience."
+
+
+@pytest.fixture
+def phone(client, db, session_factory, monkeypatch):
+    """Runs the automatic check, in which the company lists these jobs, and returns what your phone then says, line by line."""
+    h, uid = _me(client)
+    _subscribe(client, h)
+    sent = []
+    monkeypatch.setattr(webpush, "send", lambda *a, **kw: sent.append(json.loads(a[3])) or webpush.Sent(True, 201))
+
+    def check(*listed, llm=None, run=scheduler._check_for):
+        monkeypatch.setattr(discovery, "fetch_all", lambda *a: [(SourceResult(GH, "Acme", None, ok=True, fetched=len(listed)), list(listed))])
+        sent.clear()
+        with session_factory() as s:
+            assert run(s, s.get(User, uid), llm or get_llm())
+        return [line for message in sent for line in message["body"].splitlines()]
+
+    check.account = h
+    return check
+
+
+def _opening(n, title="Platform Engineer"):
+    return RawPosting(GH, title, "Acme", "Noida, India", url=f"https://job-boards.greenhouse.io/acme/jobs/{n}", description="Terraform. 0-1 years of experience.")
+
+
+def test_a_job_found_earlier_is_named_when_its_review_puts_it_on_your_list(phone):
+    """At noon on 2 Jan 2027 four jobs got onto Kush's list that way, one of them with 83. The phone named the only one that the check had just
+    found, and that one was closed."""
+    old, new = _opening(1), _opening(2, "Data Engineer")
+    assert phone(old) == []  # no AI looks at it, and by its words it's no match
+    assert phone(old, new, llm=JobsAI()) == [f"≈ ₹8–12 LPA AI est. · Acme — {title} (70)" for title in ("Platform Engineer", "Data Engineer")]
+    assert phone(old, new, llm=JobsAI()) == []
+
+
+def test_what_you_have_brought_onto_your_list_yourself_is_no_news(phone, client):
+    def your_own_check(db, user, llm):
+        return discovery.run_discovery(db, user, llm)
+
+    _prefs(client, phone.account, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False, min_score=80)
+    assert phone(_opening(1), llm=JobsAI()) == []  # it has 70
+    _prefs(client, phone.account, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False, min_score=60)
+    assert phone(_opening(1), llm=JobsAI()) == []  # a change of your settings has put it there
+    assert phone(_opening(1), _opening(2, "Data Engineer"), llm=JobsAI(), run=your_own_check) == []
+    assert phone(_opening(1), _opening(2, "Data Engineer"), _opening(3, "ML Engineer"), llm=JobsAI()) == ["≈ ₹8–12 LPA AI est. · Acme — ML Engineer (70)"]
+
+
+@pytest.fixture
+def job(client, db):
+    h, me = _me(client)
+    _prefs(client, h, locations=["Noida"], level="fresher", career_sites=[], use_adzuna=False, min_pay=9)
+    return _posting(db, me, "Software Engineer", FIT, 82)
+
+
+def _named(db, job):
+    return [p.id for p, _ in notify.note_matches(db, db.get(User, job.user_id))]
+
+
+OFF_YOUR_LIST = {
+    "it has no review yet": {"keyword_score": 30},
+    "its text asks for more": {"description": "6+ years of experience."},
+    "by an estimate it pays less than your slider starts at": {"pay": make_pay(400_000, 800_000, "INR", "year", "ai", "low")},
+    "no check has found it for two weeks": {"fetched_at": utcnow() - timedelta(days=14)},
+    "it's closed": {"closed_at": utcnow(), "closed_by": "check"},
+}
+
+
+@pytest.mark.parametrize("why", [*OFF_YOUR_LIST, "its own site says that it's gone"])
+def test_a_job_is_named_when_it_first_gets_onto_your_list_and_never_again(db, job, why):
+    off = OFF_YOUR_LIST.get(why, {"gone": 1})
+    on = {name: getattr(job, name) for name in off}
+
+    def set_to(values):
+        for name, value in values.items():
+            setattr(job, name, value)
+        db.commit()
+        return _named(db, job)
+
+    assert set_to(off) == [] and job.matched_at is None
+    assert set_to(on) == [job.id]
+    assert set_to(off) == set_to(on) == []
+
+
+def test_another_listing_of_a_job_that_you_were_told_of_is_no_news(db, job):
+    assert _named(db, job) == [job.id]
+    theirs, third = (_posting(db, job.user_id, f"Software Engineer {n}", FIT, 90 + n) for n in (1, 2))
+    for p, card in ((job, theirs), (third, theirs)):  # the company's own posting turns up, and is the card now
+        p.status, p.same_as = "copy", card.id
+    db.commit()
+    assert _named(db, job) == []
+    theirs.closed_at, third.status, third.same_as = utcnow(), "new", None  # and when that one closes, another has a card of its own
+    db.commit()
+    assert _named(db, job) == []

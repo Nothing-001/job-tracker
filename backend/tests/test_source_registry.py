@@ -145,6 +145,9 @@ def test_link_keys_keep_job_ids_but_drop_tracking():
     assert k("https://in.indeed.com/rc/clk?jk=a1&from=ja") != k("https://in.indeed.com/rc/clk?jk=b2&from=ja")
     assert k("https://www.acme.com/jobs/1/?utm_source=x") == k("http://acme.com/jobs/1#apply")
     assert k("https://acme.com/careers?gh_jid=7&utm=x") == "acme.com/careers?gh_jid=7"
+    form = "https://job-boards.greenhouse.io/embed/job_app?for={}&token={}"
+    assert k(form.format("acme", 7)) != k(form.format("beta", 8))  # Greenhouse's form in a page of the company's own
+    assert k("https://acme.com/jobs/1?token=a1b2") == k("https://acme.com/jobs/1?token=c3d4")  # anywhere else it says who was sent the link
 
 
 def test_jobs_without_a_company_keep_their_job_id_in_the_key():

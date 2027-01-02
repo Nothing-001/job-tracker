@@ -120,7 +120,7 @@ def test_backup_and_job_check_failures_raise_alerts(client, me, db, pushes, sess
     monkeypatch.setattr(backup, "backup_if_due", broken)
     monkeypatch.setattr(scheduler, "run_discovery",
                         lambda db, user, llm: DiscoveryResult(0, 0, 0, ["Lever: 503", "Workday: timed out"]))
-    monkeypatch.setattr(scheduler, "notify_new_matches", lambda db, user, ids: 0)
+    monkeypatch.setattr(scheduler, "notify_new_matches", lambda db, user: 0)
     scheduler.run_due_jobs()
     db.expire_all()
     kinds = {a.kind: a for a in alerts.active(db, user)}

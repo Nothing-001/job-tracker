@@ -2,7 +2,7 @@
 paths:
   - "backend/app/services/sources/**"
   - "backend/app/services/{catalog,catalog_boards,catalog_yc,closing,discovery,fetching,filters,fit,google_match,job_boards}.py"
-  - "backend/app/services/{listing,originals,posting_view,postings,ranking,registry,robots,same,source_labels,source_status,texts}.py"
+  - "backend/app/services/{listing,notify,originals,posting_view,postings,ranking,registry,robots,same,source_labels,source_status,texts}.py"
   - "backend/app/{blocked_sites,check_sources}.py"
 ---
 
@@ -58,7 +58,17 @@ Reviews, pay and the order of reviews are in `ai.md`. Which sites were tried, an
   (`polite._pace`, #112): the site may have refused another one meanwhile. A reader gives a description as
   `partial(_text, html)`, which runs only if somebody reads it: a check stores a few of the 60,000 openings it's shown.
 - **A job is on its site's list by its link** (`closing._Listed.has`, #114), not by its title and place: 12 of 261 jobs on 15 lists stood there only because
-  the company had another of that name, and five of the six that were asked about were gone.
+  the company had another of that name, and five of the six that were asked about were gone. A link found elsewhere can have another form than the
+  list's: Workable gives `/j/CODE`, the address bar says `/acme/j/CODE/`. So on a list of every opening the job's number in the link counts, too (#116). Not on
+  a searched site: Workday has one number for a job in two places.
+- **The number in a link** (`sources/lookup.py`, #116). A link from a blog or from Google can go on behind it (Eightfold's and SmartRecruiters'
+  `/446706882405-2026-campus-hire-associate-engineer`), or be Greenhouse's form in a page of the company's (`/embed/job_app?token=7270660`). Where no number is found,
+  nobody is asked: the job counts as open, or as missing from a full list. To look for more, run each platform's reader over all stored links
+  (`closing.where_to_ask`) and see where it finds none, and ask about the jobs whose answers are always unclear (`closing.answers` in the check's report): a number with words
+  behind it is a wrong one. On 2 Jan 2027 that was two and two of 4,109 links. Put a new form into `test_a_link_in_another_form_asks_about_the_same_job` first.
+- **A notification names what an automatic check puts on the list Discover opens with** (`notify.note_matches`, #116), not what it found. Until 2 Jan 2027 a job
+  that had waited for its AI review was never named: at noon that day four of five weren't. `JobPosting.matched_at` notes when a job, whichever listing is its card, was first
+  there, so each is named once. The scheduler notes what's there before the check begins, without a word: a change of settings, or a check that Kush started, is no news.
 - Taken-down jobs (`services/closing.py`) close only when separate signals agree. Full boards (Greenhouse, Lever,
   Radancy): missing twice and the job's own page or API says "not found". Full lists without a lookup (Ashby, Workable, Recruitee, Personio,
   Breezy HR, Teamtailor, Rippling, Zoho, `site:` readers): missing 3 times.

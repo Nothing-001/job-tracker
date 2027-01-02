@@ -341,6 +341,8 @@ class JobPosting(Base):
     # What a card has from another listing of its job, having had none itself: {"twin_url": that listing's id, "description": ..., "pay": ...}.
     taken: Mapped[dict | None]
     dismissed_at: Mapped[datetime | None]  # a listing of the same job that was there by then, and that you left, stays
+    # When a check first found it among your matches, which Discover opens with: you're told about a job once (notify.note_matches).
+    matched_at: Mapped[datetime | None]
 
 
 class StatedPay(Base):

@@ -52,7 +52,8 @@ def url_key(url: str | None) -> str | None:
     if not url:
         return None
     base, _, query = url.split("#")[0].partition("?")
-    ids = sorted(f"{k.lower()}={v}" for k, v in parse_qsl(query) if k.lower() in _JOB_ID_PARAMS and v)
+    names = _JOB_ID_PARAMS | {"token"} if base.endswith("/embed/job_app") else _JOB_ID_PARAMS  # Greenhouse's form in a company's own page
+    ids = sorted(f"{k.lower()}={v}" for k, v in parse_qsl(query) if k.lower() in names and v)
     key = re.sub(r"^https?://(www\.)?", "", base).rstrip("/").lower()
     return ((key + "?" + "&".join(ids)) if ids else key)[:500] or None
 

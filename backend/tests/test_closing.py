@@ -495,6 +495,58 @@ def test_lookups_answer_only_on_a_clear_reply(monkeypatch, source, url, reply, e
     assert still_open(source, url) is expect
 
 
+UUID = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+SR_URL = "https://jobs.smartrecruiters.com/acme/"
+
+
+@pytest.mark.parametrize(("source", "theirs", "found"), [  # as the company's own list has it, and as a blog or Google does
+    (EF, EF_URL, f"{EF_URL}-2026-campus-hire-associate-engineer-sw-india?domain=acme.com"),
+    ("smartrecruiters:acme", SR_URL + "103415610", SR_URL + "103415610-immediate-hiring-software-engineer-php-fresher"),
+    (GH, GH_URL.format(7270660), "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=7270660"),
+    (GH, GH_URL.format(7270660), "https://boards.greenhouse.io/embed/job_app?token=7270660&for=acme"),
+    (WD, WD_URL.format(1), WD_URL.format(1).replace("/External/", "/en-GB/External/") + "/"),
+])
+def test_a_link_in_another_form_asks_about_the_same_job(monkeypatch, source, theirs, found):
+    asked: dict[str, list[str]] = {}
+    for url in (theirs, found):
+        calls = asked[url] = []
+        monkeypatch.setattr("app.services.sources.lookup.client", lambda calls=calls: httpx.Client(transport=httpx.MockTransport(
+            lambda r: calls.append(str(r.url)) or httpx.Response(404))))
+        assert still_open(source, url) is False
+    assert asked[theirs] == asked[found] != []
+
+
+@pytest.mark.parametrize("last", ["7444", UUID, "12345678-4f50-6172-8394-a5b6c7d8e9f0", "REF1234-5"])
+def test_only_words_after_a_number_are_left_out(last):
+    assert S.lookup.smartrecruiters_posting("acme", SR_URL + last, None).endswith(f"/postings/{last}")
+
+
+@pytest.mark.parametrize(("source", "theirs", "found"), [
+    ("workable:acme", ("1630D704D0", "https://apply.workable.com/j/1630D704D0"), "https://apply.workable.com/acme/j/1630D704D0/"),
+    ("rippling:acme", (UUID, f"https://ats.rippling.com/acme/jobs/{UUID}"), f"https://ats.rippling.com/en-GB/acme/jobs/{UUID}"),
+    ("breezy:acme", ("4c20e7e1f3a5", "https://acme.breezy.hr/p/4c20e7e1f3a5-engineer"), "https://acme.breezy.hr/p/4c20e7e1f3a5-firmware-engineer"),  # its old title
+    (GH, ("7270660", "https://www.acme.com/open-positions/?gh_jid=7270660"), "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=7270660"),
+    ("lever:acme", (10020, "https://jobs.lever.co/acme/engineer?id=10020"), "https://jobs.lever.co/acme/10020"),  # a reader gives the id as its site does
+])
+def test_a_link_in_another_form_is_on_the_list_by_its_number(db, user, source, theirs, found):
+    """Until 2 Jan 2027 such a job counted as missing. Tower Research's was closed that way, and nobody had been asked."""
+    number, url = theirs
+    listed = [RawPosting(source=source, title="Engineer", company="Acme", url=url, external_id=number), _raw(source, "https://acme.com/9", title="Other")]
+    here, gone = (_posting(db, user, "serpapi", f"https://blog.example/{n}", title=f"Engineer {n}", twin_source=source, twin_url=link)
+                  for n, link in enumerate((found, found.replace("0", "8"))))
+    for day in range(4):
+        _run(db, user, _listing(source, *listed), hours=24 * day, lookup=Answers())
+    assert (here.missed, here.closed_at) == (0, None) and here.seen_at == T0 + timedelta(days=3) and gone.closed_by == "check"
+
+
+def test_one_number_for_a_job_in_two_places_says_nothing_about_either(db, user):
+    """Workday has a link for each place, with "-1" or "-2" behind the number. Only the one that's listed is open."""
+    p = _posting(db, user, WD, WD_URL.format("10020-1"), external_id="R10020")
+    there = RawPosting(source=WD, title="Firmware Engineer", company="Acme", location="Pune", url=WD_URL.format("10020-2"), external_id="R10020")
+    _run(db, user, _listing(WD, there))
+    assert p.missed == 1
+
+
 @pytest.mark.parametrize(("source", "url", "gone"), [(WD, WD_URL.format(1), _site(403, TAKEN_DOWN)),
                                                       (EF, EF_URL, _eightfold((404, NOT_THERE), OLD_RECORD))])
 def test_a_job_its_site_took_down_closes_on_the_second_day(db, user, monkeypatch, source, url, gone):

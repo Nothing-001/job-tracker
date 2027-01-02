@@ -529,7 +529,7 @@ def _new(client, h, **params):
 def test_a_check_brings_one_job_that_two_sites_list(client, h, db, account, monkeypatch):
     own, blog = _raw(GH, url=OWN, text=ADVERT), _raw(title="Campus Hire: Software Engineer", location="Noida (+2 others)")
     r = _check(db, account, monkeypatch, own, blog)
-    assert r.added == len(r.new_ids) == 1
+    assert r.added == 1
     assert [(s["kept"], s["dropped"]) for s in r.sources] == [(1, {}), (0, {"same": 1})]
     [card] = _new(client, h)
     [listing] = card["also_listed"]

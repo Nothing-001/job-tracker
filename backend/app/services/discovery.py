@@ -60,7 +60,6 @@ class DiscoveryResult:
     errors: list[str]
     sources: list[dict] = field(default_factory=list)
     seconds: float = 0.0
-    new_ids: list[int] = field(default_factory=list)  # the jobs this check brought that you didn't have
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -125,18 +124,16 @@ def _store_new(db: Session, user: User, prefs: Preferences, candidates: Candidat
     return new
 
 
-def _count_news(db: Session, user: User, prefs: Preferences, new: New) -> list[JobPosting]:
-    """After step 7, which can show that two listings lead to one posting: the jobs this check brought that you didn't have. It
-    counts for each source the ones on your list."""
-    news = same.put_together(db, user, prefs, [p for _, p in new])
-    ids = {p.id for p in news}
+def _count_news(db: Session, user: User, prefs: Preferences, new: New) -> None:
+    """After step 7, which can show that two listings lead to one posting: count for each source the jobs it brought that you didn't
+    have, and that are on your list."""
+    ids = {p.id for p in same.put_together(db, user, prefs, [p for _, p in new])}
     for res, p in new:
         why = left_out(p, prefs) if p.id in ids else "same"
         if why:
             res.drop(why)  # stored, but not on your list
         else:
             res.kept += 1
-    return news
 
 
 def _expire_stale(db: Session, user: User) -> None:
@@ -185,7 +182,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     same.put_together(db, user, prefs)  # 6
     db.commit()
     listings_report = originals.look_for_some(db, user, prefs, progress)  # 7
-    news = _count_news(db, user, prefs, new)
+    _count_news(db, user, prefs, new)
     db.commit()
     scored = 0
     if llm and prefs.ai_per_run:
@@ -213,7 +210,7 @@ def _run(db: Session, user: User, llm: LLM | None, progress: Progress) -> Discov
     errors = [r.error for r, _ in results if r.error and not r.skipped]
     return DiscoveryResult(
         fetched=fetched, added=added, ai_scored=scored, errors=errors,
-        sources=report, seconds=seconds, new_ids=[p.id for p in news],
+        sources=report, seconds=seconds,
     )
 
 
